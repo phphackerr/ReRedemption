@@ -9,6 +9,7 @@ re_core = { path = "../re_core" }
 re_scene = { path = "../re_scene" }
 re_ui = { path = "../re_ui" }
 bytemuck.workspace = true
+tracing.workspace = true
 glam.workspace = true
 wgpu.workspace = true
 winit.workspace = true

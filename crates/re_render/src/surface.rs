@@ -23,6 +23,7 @@ pub enum RenderBackendError {
     Poll(wgpu::PollError),
     BufferMap(wgpu::BufferAsyncError),
     BufferMapChannelClosed,
+    MapRange(wgpu::MapRangeError),
 }
 
 impl fmt::Display for RenderBackendError {
@@ -37,6 +38,7 @@ impl fmt::Display for RenderBackendError {
             }
             Self::Poll(error) => write!(f, "failed while waiting for GPU work: {error}"),
             Self::BufferMap(error) => write!(f, "failed to map GPU readback buffer: {error}"),
+            Self::MapRange(error) => write!(f, "failed to read mapped GPU buffer: {error}"),
             Self::BufferMapChannelClosed => {
                 write!(
                     f,
@@ -152,15 +154,8 @@ pub struct HeadlessRenderer {
 
 impl HeadlessRenderer {
     pub async fn new(config: OffscreenRenderConfig) -> Result<Self, RenderBackendError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await
-            .map_err(RenderBackendError::RequestAdapter)?;
+        let instance = new_instance();
+        let adapter = request_preferred_adapter(&instance, None).await?;
         let (device, queue) = request_default_device(&adapter).await?;
 
         Ok(Self {
@@ -512,18 +507,11 @@ impl SurfaceRenderer {
         window: Arc<Window>,
         config: RenderSurfaceConfig,
     ) -> Result<Self, RenderBackendError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = new_instance();
         let surface = instance
             .create_surface(window)
             .map_err(RenderBackendError::CreateSurface)?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: Some(&surface),
-            })
-            .await
-            .map_err(RenderBackendError::RequestAdapter)?;
+        let adapter = request_preferred_adapter(&instance, Some(&surface)).await?;
         let (device, queue) = request_default_device(&adapter).await?;
 
         let surface_config = choose_surface_config(&surface, &adapter, config)?;
@@ -872,7 +860,7 @@ impl SurfaceRenderer {
 
         let submit_present_start = Instant::now();
         self.queue.submit(Some(command_buffer));
-        frame.present();
+        self.queue.present(frame);
         let submit_present_ms = elapsed_ms(submit_present_start);
         self.last_frame_timing = SurfaceFrameTiming {
             total_ms: elapsed_ms(frame_start),
@@ -1110,7 +1098,9 @@ fn read_offscreen_rgba(
         .map_err(|_| RenderBackendError::BufferMapChannelClosed)?
         .map_err(RenderBackendError::BufferMap)?;
 
-    let mapped = slice.get_mapped_range();
+    let mapped = slice
+        .get_mapped_range()
+        .map_err(RenderBackendError::MapRange)?;
     let stats = summarize_offscreen_rgba(&mapped, width, height, bytes_per_row);
     drop(mapped);
     buffer.unmap();
@@ -1159,9 +1149,78 @@ fn summarize_offscreen_rgba(
     }
 }
 
+/// An instance with every compiled backend, or only the ones named in
+/// `WGPU_BACKEND` (for example `dx12`, `vulkan` or `gl`).
+fn new_instance() -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+}
+
+/// Backends in the order they are tried. DirectX 12 also covers DirectX 11
+/// class GPUs (feature level 11_0); OpenGL is the fallback for older hardware.
+#[cfg(target_os = "windows")]
+const BACKEND_PRIORITY: &[wgpu::Backend] = &[
+    wgpu::Backend::Dx12,
+    wgpu::Backend::Vulkan,
+    wgpu::Backend::Gl,
+];
+#[cfg(not(target_os = "windows"))]
+const BACKEND_PRIORITY: &[wgpu::Backend] = &[
+    wgpu::Backend::Vulkan,
+    wgpu::Backend::Metal,
+    wgpu::Backend::Gl,
+];
+
+/// Picks the adapter from the first backend in [`BACKEND_PRIORITY`] that has a
+/// usable GPU, preferring discrete over integrated GPUs within a backend.
+/// With `WGPU_BACKEND` set, wgpu's own choice among the allowed backends is used.
+async fn request_preferred_adapter(
+    instance: &wgpu::Instance,
+    surface: Option<&wgpu::Surface<'_>>,
+) -> Result<wgpu::Adapter, RenderBackendError> {
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        let mut adapters = instance.enumerate_adapters(wgpu::Backends::all()).await;
+        adapters
+            .retain(|adapter| surface.is_none_or(|surface| adapter.is_surface_supported(surface)));
+        let device_rank = |adapter: &wgpu::Adapter| match adapter.get_info().device_type {
+            wgpu::DeviceType::DiscreteGpu => 0,
+            wgpu::DeviceType::IntegratedGpu => 1,
+            wgpu::DeviceType::VirtualGpu => 2,
+            wgpu::DeviceType::Other => 3,
+            wgpu::DeviceType::Cpu => 4,
+        };
+        for backend in BACKEND_PRIORITY {
+            if let Some(index) = adapters
+                .iter()
+                .enumerate()
+                .filter(|(_, adapter)| adapter.get_info().backend == *backend)
+                .min_by_key(|(_, adapter)| device_rank(adapter))
+                .map(|(index, _)| index)
+            {
+                return Ok(adapters.swap_remove(index));
+            }
+        }
+    }
+    instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+            compatible_surface: surface,
+        })
+        .await
+        .map_err(RenderBackendError::RequestAdapter)
+}
+
 async fn request_default_device(
     adapter: &wgpu::Adapter,
 ) -> Result<(wgpu::Device, wgpu::Queue), RenderBackendError> {
+    let info = adapter.get_info();
+    tracing::info!(
+        backend = ?info.backend,
+        adapter = %info.name,
+        driver = %info.driver,
+        "selected GPU adapter"
+    );
     adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("ReRedemption device"),

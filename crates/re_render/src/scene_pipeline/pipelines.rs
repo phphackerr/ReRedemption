@@ -219,7 +219,7 @@ pub(crate) fn create_scene_pipeline_with_depth_compare_and_bias(
             module: shader,
             entry_point: Some(vertex_entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[vertex_layout],
+            buffers: &[Some(vertex_layout)],
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,

@@ -139,8 +139,8 @@ impl SceneDebugCamera {
             .up_direction
             .and_then(|up| glam::Vec3::from_array(up).try_normalize())
             .unwrap_or(glam::Vec3::Z);
-        let view = glam::Mat4::look_at_rh(eye, target, up);
-        let projection = glam::Mat4::perspective_rh(58.0_f32.to_radians(), aspect, near, far);
+        let view = glam::camera::rh::view::look_at_mat4(eye, target, up);
+        let projection = perspective_rh_zero_to_one(58.0_f32.to_radians(), aspect, near, far);
 
         (projection * view).to_cols_array_2d()
     }
@@ -152,9 +152,9 @@ impl SceneDebugCamera {
             .up_direction
             .and_then(|up| glam::Vec3::from_array(up).try_normalize())
             .unwrap_or(glam::Vec3::Z);
-        let view = glam::Mat4::look_at_rh(glam::Vec3::ZERO, forward, up);
+        let view = glam::camera::rh::view::look_at_mat4(glam::Vec3::ZERO, forward, up);
         let projection =
-            glam::Mat4::perspective_rh(58.0_f32.to_radians(), aspect, 0.05, 1_000_000.0);
+            perspective_rh_zero_to_one(58.0_f32.to_radians(), aspect, 0.05, 1_000_000.0);
 
         (projection * view).to_cols_array_2d()
     }
@@ -277,4 +277,24 @@ impl SceneBoundsAccumulator {
             max: self.max,
         })
     }
+}
+
+/// Right-handed perspective projection with a `[0, 1]` depth range and +Y up,
+/// matching wgpu's clip space.
+fn perspective_rh_zero_to_one(
+    vertical_fov: f32,
+    aspect_ratio: f32,
+    z_near: f32,
+    z_far: f32,
+) -> glam::Mat4 {
+    let (sin_fov, cos_fov) = (0.5 * vertical_fov).sin_cos();
+    let h = cos_fov / sin_fov;
+    let w = h / aspect_ratio;
+    let r = z_far / (z_near - z_far);
+    glam::Mat4::from_cols(
+        glam::Vec4::new(w, 0.0, 0.0, 0.0),
+        glam::Vec4::new(0.0, h, 0.0, 0.0),
+        glam::Vec4::new(0.0, 0.0, r, -1.0),
+        glam::Vec4::new(0.0, 0.0, r * z_near, 0.0),
+    )
 }

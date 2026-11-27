@@ -361,12 +361,19 @@ fn archive_members(
         if file.is_dir() {
             continue;
         }
-        let name = normalize_asset_path(file.name());
+        let zip_name = file
+            .name()
+            .map_err(|source| AssetError::Zip {
+                path: path.display().to_string(),
+                source,
+            })?
+            .into_owned();
+        let name = normalize_asset_path(&zip_name);
         if !name.is_empty() {
             members.insert(
                 name,
                 ArchiveMember {
-                    zip_name: file.name().to_owned(),
+                    zip_name,
                     size_bytes: file.size(),
                 },
             );

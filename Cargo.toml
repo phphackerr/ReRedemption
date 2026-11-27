@@ -20,15 +20,26 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-anyhow = "1.0"
-bitflags = "2.11.1"
-bytemuck = { version = "1.24", features = ["derive"] }
-glam = "0.32.1"
-pollster = "0.4"
-rodio = { version = "0.22.2", default-features = false, features = ["playback", "wav", "mp3"] }
-thiserror = "2.0"
+anyhow = "1.0.105"
+bitflags = "2.13.2"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+glam = "0.34.3"
+pollster = "1.0.3"
+rodio = { version = "0.23.0", default-features = false, features = [
+    "playback",
+    "wav",
+    "mp3",
+] }
+thiserror = "2.0.21"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-wgpu = { version = "29.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
+wgpu = { version = "30.0.1", default-features = false, features = [
+    "std",
+    "wgsl",
+    "vulkan",
+    "dx12",
+    "metal",
+    "gles",
+] }
 winit = { version = "0.30", features = ["android-native-activity"] }
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.8.2", default-features = false, features = ["deflate"] }

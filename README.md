@@ -16,7 +16,9 @@ opening sequence.
 ## Requirements
 
 - Rust (stable, edition 2024).
-- A GPU with Vulkan support.
+- A GPU with DirectX 12, Vulkan, Metal or OpenGL support. On Windows the order is DirectX 12
+  (which also runs on DirectX 11 class GPUs), then Vulkan, then OpenGL; elsewhere Vulkan, then
+  Metal, then OpenGL. Set `WGPU_BACKEND` (`dx12`, `vulkan`, `metal`, `gl`) to force one.
 - For Android: the Android NDK and [`cargo-apk`](https://crates.io/crates/cargo-apk).
 
 ## Running
@@ -101,6 +103,8 @@ cargo run --release -p re_app -- --game-data <game folder> --scene-smoke-limit 1
 cargo run --release -p re_app -- --game-data <game folder> --render-scene-smoke-limit 1000 --render-scene-smoke-strict
 cargo run --release -p re_app -- --game-data <game folder> --render-scene-gpu-smoke scenes\sew2_35_1.nsd
 ```
+
+GPU smoke frames differ slightly between backends; compare hashes on the same backend.
 
 ## Legal
 

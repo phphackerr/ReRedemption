@@ -977,7 +977,7 @@ fn create_particle_pipeline(
             module: shader,
             entry_point: Some("vs_particle"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[particle_vertex_buffer_layout()],
+            buffers: &[Some(particle_vertex_buffer_layout())],
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
@@ -1190,8 +1190,8 @@ fn particle_globals_for_upload(
     let half_width = (half_height * aspect).max(extent.x * 0.6).max(1.0);
     let depth = extent.z.max(1.0);
     let eye = center + glam::Vec3::Z * (depth * 2.0 + 10.0);
-    let view = glam::Mat4::look_at_rh(eye, center, glam::Vec3::Y);
-    let projection = glam::Mat4::orthographic_rh(
+    let view = glam::camera::rh::view::look_at_mat4(eye, center, glam::Vec3::Y);
+    let projection = orthographic_rh_zero_to_one(
         -half_width,
         half_width,
         -half_height,
@@ -1472,4 +1472,30 @@ mod tests {
         assert_eq!(layout.attributes[6].format, wgpu::VertexFormat::Float32x4);
         assert_eq!(layout.attributes[7].format, wgpu::VertexFormat::Float32x4);
     }
+}
+
+/// Right-handed orthographic projection with a `[0, 1]` depth range, matching
+/// wgpu's clip space.
+fn orthographic_rh_zero_to_one(
+    left: f32,
+    right: f32,
+    bottom: f32,
+    top: f32,
+    near: f32,
+    far: f32,
+) -> glam::Mat4 {
+    let rcp_width = 1.0 / (right - left);
+    let rcp_height = 1.0 / (top - bottom);
+    let r = 1.0 / (near - far);
+    glam::Mat4::from_cols(
+        glam::Vec4::new(rcp_width + rcp_width, 0.0, 0.0, 0.0),
+        glam::Vec4::new(0.0, rcp_height + rcp_height, 0.0, 0.0),
+        glam::Vec4::new(0.0, 0.0, r, 0.0),
+        glam::Vec4::new(
+            -(left + right) * rcp_width,
+            -(top + bottom) * rcp_height,
+            r * near,
+            1.0,
+        ),
+    )
 }
