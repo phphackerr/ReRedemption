@@ -12,9 +12,10 @@ pub(crate) const SILHOUETTE_SHADOW_MASK_SIZE: usize = 128;
 
 pub(crate) const MAX_ACTIVE_SILHOUETTE_SHADOW_DRAWS: usize = 64;
 
-// Shadow receivers are queried with shadowHeight * modelRadius and capped
-// at SHADOW_MAXSURFACES. The shipped graphics presets use shadowHeight=4.0
-// and a 0x800 surface buffer.
+// Shadow receivers are the surfaces touching a sphere around the caster's feet (plus four
+// units) whose radius is shadowHeight times the collision extent: cylinder height, otherwise
+// collision radius. At most 0x800 surfaces are taken. The shipped graphics presets use
+// shadowHeight=4.0.
 pub(crate) const FULL_SHADOW_MAX_RECEIVERS: usize = 0x800;
 
 pub(crate) const SILHOUETTE_SHADOW_NEAR_BEHIND_CAMERA: f32 = 96.0;
@@ -40,8 +41,15 @@ pub(crate) fn silhouette_shadow_receiver_ranges(
     receivers: &[WorldShadowReceiverUpload],
     shadow_height: f32,
 ) -> Vec<(u32, u32)> {
-    let center = glam::Vec3::from_array(shadow.center);
-    let query_radius = (shadow.radius * shadow_height.max(0.0)).max(1.0);
+    let (center, extent) = if shadow.receiver_extent > 0.0 {
+        (
+            glam::Vec3::from_array(shadow.receiver_center),
+            shadow.receiver_extent,
+        )
+    } else {
+        (glam::Vec3::from_array(shadow.center), shadow.radius)
+    };
+    let query_radius = (extent * shadow_height.max(0.0)).max(1.0);
     if !center.is_finite() || !query_radius.is_finite() {
         return Vec::new();
     }
@@ -210,7 +218,6 @@ pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
     let projection_v_axis = glam::Vec3::from_array(shadow.projection_v_axis)
         .try_normalize()
         .unwrap_or(glam::Vec3::Y);
-    let projection_source = glam::Vec3::from_array(shadow.projection_source);
     if !projection_center.is_finite()
         || !projection_radius.is_finite()
         || projection_radius <= 0.001
@@ -268,24 +275,10 @@ pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
                 projected.push(glam::Vec2::splat(f32::NAN));
                 continue;
             }
-            let projected_position = if shadow.projection_is_point {
-                let ray = position - projection_source;
-                let denom = ray.dot(projection_direction);
-                if denom.abs() <= 0.00001 {
-                    projected.push(glam::Vec2::splat(f32::NAN));
-                    continue;
-                }
-                let t = (projection_center - projection_source).dot(projection_direction) / denom;
-                if !t.is_finite() || t <= 0.0 {
-                    projected.push(glam::Vec2::splat(f32::NAN));
-                    continue;
-                }
-                projection_source + ray * t
-            } else {
-                position
-                    - projection_direction
-                        * (position - projection_center).dot(projection_direction)
-            };
+            // The model is flattened into the mask along the light direction for every light
+            // type, matching how the mask is laid back onto receivers.
+            let projected_position = position
+                - projection_direction * (position - projection_center).dot(projection_direction);
             let delta = projected_position - projection_center;
             projected.push(glam::Vec2::new(
                 delta.dot(projection_u_axis),
@@ -542,6 +535,8 @@ pub(crate) fn reframe_silhouette_shadow_from_runtime_source(
     shadow.projection_center = projection_center.to_array();
     shadow.projection_radius = projection_radius;
     shadow.projection_half_extents = projection_half_extents.to_array();
+    shadow.receiver_center = runtime.caster_position;
+    shadow.receiver_extent = collision_extent;
     shadow.source_alpha = (runtime_source.alpha * 3.0).clamp(0.0, 1.0);
     shadow.alpha = runtime_source.alpha;
     let metadata_changed = *shadow != old;

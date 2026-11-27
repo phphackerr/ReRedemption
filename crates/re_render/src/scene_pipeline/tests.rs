@@ -249,10 +249,11 @@ fn rough_shadow_gpu_slots_follow_retained_casters_not_initial_sources() {
 #[test]
 fn shader_renders_full_shadow_mask_as_projected_receiver_decal() {
     assert!(SCENE_SHADER.contains("fn fs_world_full_shadow"));
+    // Coverage lives in the mask's alpha; its colour channels are always white.
     assert!(
-        SCENE_SHADER
-            .contains("let profile = max(max(shadow.r, shadow.a), max(shadow.g, shadow.b));")
+        SCENE_SHADER.contains("let profile = textureSample(base_texture, linear_sampler, uv).a;")
     );
+    assert!(SCENE_SHADER.contains("(3.0 - 2.0 * clamp(uv.y, 0.0, 1.0))"));
     assert!(SCENE_SHADER.contains("material.lightblob_center_distance.xyz"));
     assert!(SCENE_SHADER.contains("material.lightblob_center_distance.w"));
 }

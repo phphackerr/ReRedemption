@@ -320,34 +320,15 @@ fn fs_world_full_shadow(input: VertexOut) -> @location(0) vec4<f32> {
     let u_axis = normalize(u_scaled_axis);
     let v_axis = normalize(v_scaled_axis);
     let projection_direction = normalize(cross(u_axis, v_axis));
-    let is_point = material.lightblob_u_axis.w > 0.5;
     let max_distance = max(material.lightblob_v_axis.w, 0.001);
-    var projected = input.world_position;
-
-    if (is_point) {
-        let source = material.lightblob_color_scale.xyz;
-        let ray = input.world_position - source;
-        let denom = dot(ray, projection_direction);
-        if (abs(denom) <= 0.00001) {
-            discard;
-        }
-        let plane_t = dot(center - source, projection_direction) / denom;
-        if (plane_t <= 0.0) {
-            discard;
-        }
-        let receiver_along = dot(input.world_position - source, projection_direction);
-        let caster_along = dot(center - source, projection_direction);
-        if (receiver_along < caster_along - radius || receiver_along > caster_along + max_distance) {
-            discard;
-        }
-        projected = source + ray * plane_t;
-    } else {
-        let along = dot(input.world_position - center, projection_direction);
-        if (along < -radius || along > max_distance) {
-            discard;
-        }
-        projected = input.world_position - projection_direction * along;
+    // Point lights project like directional ones: the frame is pushed onto receivers along the
+    // single light-to-caster direction, not along diverging rays from the light, which keeps
+    // shadows from stretching without bound as the caster nears the light's height.
+    let along = dot(input.world_position - center, projection_direction);
+    if (along < -radius || along > max_distance) {
+        discard;
     }
+    let projected = input.world_position - projection_direction * along;
 
     let receiver_dx = dpdx(input.world_position);
     let receiver_dy = dpdy(input.world_position);
@@ -368,13 +349,17 @@ fn fs_world_full_shadow(input: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    let shadow = textureSample(base_texture, linear_sampler, uv);
-    let profile = max(max(shadow.r, shadow.a), max(shadow.g, shadow.b));
-    let alpha = profile * material.lightblob_color_scale.w;
+    // The silhouette mask is white with coverage in alpha.
+    let profile = textureSample(base_texture, linear_sampler, uv).a;
+    // The shadow frame runs from the caster's feet (v = 0) to past its head (v = 1). The full
+    // light strength darkens the feet end and a third of it the far end, interpolated across
+    // the frame; the uniform carries that far-end third.
+    let strength = material.lightblob_color_scale.w * (3.0 - 2.0 * clamp(uv.y, 0.0, 1.0));
+    let alpha = profile * strength;
     if (alpha <= (2.0 / 255.0) / 3.0) {
         discard;
     }
-    return vec4<f32>(0.0, 0.0, 0.0, clamp(alpha, 0.0, 1.0 / 3.0));
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(alpha, 0.0, 1.0));
 }
 
 @fragment

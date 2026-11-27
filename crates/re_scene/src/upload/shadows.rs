@@ -106,6 +106,12 @@ pub struct SilhouetteShadowUpload {
     pub projection_center: [f32; 3],
     pub projection_radius: f32,
     pub projection_half_extents: [f32; 2],
+    /// Centre of the sphere searched for surfaces the shadow falls on: the caster's feet plus
+    /// four units, as for every thing shadow.
+    pub receiver_center: [f32; 3],
+    /// Collision extent the search radius is scaled from (cylinder height, otherwise radius);
+    /// the radius is `shadowHeight * receiver_extent`. Zero when the caster has no collision.
+    pub receiver_extent: f32,
     /// Full-shadow opacity before the shadow pass divides by three.
     /// Kept separately because directional shadows consume the frame-global 150-alpha budget.
     pub source_alpha: f32,
@@ -242,6 +248,7 @@ pub(crate) struct SilhouetteShadowMaskFrame {
     pub(crate) origin: glam::Vec3,
     pub(crate) half_extents: glam::Vec2,
     pub(crate) center_v_offset: f32,
+    pub(crate) collision_extent: f32,
 }
 
 pub(crate) fn silhouette_shadow_mask_frame(
@@ -263,6 +270,7 @@ pub(crate) fn silhouette_shadow_mask_frame(
         origin: caster.position - glam::Vec3::Z * 4.0,
         half_extents: glam::Vec2::new(radius * 2.0, extent * 0.75),
         center_v_offset: extent * 0.75 - radius,
+        collision_extent: extent,
     })
 }
 
@@ -1420,7 +1428,8 @@ pub fn runtime_silhouette_shadow_source(
                 runtime.collide_radius
             };
             position.z = position.z.max(thing_origin.z + top_extent.max(0.0));
-            let direction = (caster_position - position).try_normalize()?;
+            // The shadow is cast along the line from the light to the thing's feet.
+            let direction = (thing_origin - position).try_normalize()?;
             Some(RuntimeSilhouetteShadowSource {
                 direction: direction.to_array(),
                 position: position.to_array(),
@@ -1473,7 +1482,7 @@ pub(crate) fn silhouette_shadow_sources_for_drawable(
             alpha,
             ..
         } => Some(SilhouetteShadowSource {
-            direction: (caster.position - position).try_normalize()?,
+            direction: (caster.position - glam::Vec3::Z * 4.0 - position).try_normalize()?,
             position: Some(position),
             position_relative: relative,
             max_distance: plan.visual.shadow_max_distance,
@@ -1686,6 +1695,13 @@ pub(crate) fn append_silhouette_shadow_for_drawables(
         projection_center: projection_center.to_array(),
         projection_radius,
         projection_half_extents: projection_half_extents.to_array(),
+        receiver_center: source
+            .mask_frame
+            .map_or(model_center, |frame| frame.origin + glam::Vec3::Z * 4.0)
+            .to_array(),
+        receiver_extent: source
+            .mask_frame
+            .map_or(0.0, |frame| frame.collision_extent),
         source_alpha: (source.alpha * 3.0).clamp(0.0, 1.0),
         alpha: source.alpha,
     })
@@ -1699,9 +1715,17 @@ pub fn apply_full_shadow_alpha_budget(shadows: &mut [SilhouetteShadowUpload]) ->
     // but still consume the budget.
     const DIRECTIONAL_BUDGET: f32 = 150.0 / 255.0;
     let mut accumulated = 0.0f32;
+    let mut current_thing = None;
     let mut changed = Vec::new();
 
     for (index, shadow) in shadows.iter_mut().enumerate() {
+        // The accumulator is reset before each thing's shadows, so one actor's lights never
+        // eat into another actor's directional shadow.
+        let thing = (shadow.thing_index, shadow.thing_guid);
+        if current_thing != Some(thing) {
+            current_thing = Some(thing);
+            accumulated = 0.0;
+        }
         let source_alpha = shadow.source_alpha.clamp(0.0, 1.0);
         let next_alpha = if source_alpha <= 0.0 {
             0.0
