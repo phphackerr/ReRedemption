@@ -689,3 +689,36 @@ pub(crate) fn armor_model_rebuild_drops_body_and_head_animation_snapshots() {
     assert_eq!(retained[0].thing_guid, 8);
     assert!(!retained[0].looping);
 }
+
+#[test]
+pub(crate) fn merged_scene_layers_keep_one_copy_of_level_lights() {
+    let light = |thing_index: usize, thing_guid: u32, x: f32| re_scene::RenderLocalLightPlan {
+        thing_index,
+        thing_guid,
+        sector_index: Some(2),
+        position: [x, 0.0, 0.0],
+        direction: [0.0, 0.0, -1.0],
+        color_rgb: [1.0, 0.8, 0.6],
+        intensity: 300.0,
+        radius: 300.0,
+        attenuation: 1.0,
+        light_type: 0,
+        cone_dot: 0.0,
+        style_id: 0,
+    };
+    let level_light = light(usize::MAX, 0, 10.0);
+    let base = re_scene::RenderScenePlan {
+        local_lights: vec![level_light.clone()],
+        ..re_scene::RenderScenePlan::default()
+    };
+    let overlay = re_scene::RenderScenePlan {
+        local_lights: vec![level_light.clone(), light(0, 1, 20.0)],
+        ..re_scene::RenderScenePlan::default()
+    };
+
+    let merged = merge_render_scene_layers(base, overlay);
+
+    assert_eq!(merged.local_lights.len(), 2);
+    assert_eq!(merged.local_lights[0], level_light);
+    assert_eq!(merged.local_lights[1].position, [20.0, 0.0, 0.0]);
+}

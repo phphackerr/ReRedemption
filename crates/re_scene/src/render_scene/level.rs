@@ -51,6 +51,51 @@ pub struct RenderLevelSectorTopologyPlan {
     pub portals: Vec<RenderLevelPortalPlan>,
 }
 
+/// Sector flag: things inside are also lit by the level-wide light.
+pub const SECTOR_FLAG_GLOBAL_LIGHT: u32 = 0x0001_0000;
+
+impl RenderLevelSectorTopologyPlan {
+    /// Whether `point` is on the inner side of every containment plane.
+    pub fn contains(&self, point: [f32; 3]) -> bool {
+        self.containment_planes.iter().all(|plane| {
+            plane.normal[0] * point[0] + plane.normal[1] * point[1] + plane.normal[2] * point[2]
+                - plane.distance
+                >= 0.0
+        })
+    }
+}
+
+/// Index of the sector containing `point`. `hint` is tested first and returned unchanged when
+/// no sector contains the point, so a thing keeps its last known sector at a seam.
+pub fn containing_sector_index(
+    topology: &[RenderLevelSectorTopologyPlan],
+    point: [f32; 3],
+    hint: Option<u32>,
+) -> Option<u32> {
+    if let Some(index) = hint
+        && topology
+            .get(index as usize)
+            .is_some_and(|sector| sector.contains(point))
+    {
+        return Some(index);
+    }
+    topology
+        .iter()
+        .position(|sector| sector.contains(point))
+        .map(|index| index as u32)
+        .or(hint)
+}
+
+/// Whether a thing in `sector_index` receives the level-wide light.
+pub fn sector_uses_global_light(
+    topology: &[RenderLevelSectorTopologyPlan],
+    sector_index: Option<u32>,
+) -> bool {
+    sector_index
+        .and_then(|index| topology.get(index as usize))
+        .is_some_and(|sector| sector.flags & SECTOR_FLAG_GLOBAL_LIGHT != 0)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RenderLevelPlanePlan {
     pub normal: [f32; 3],
@@ -174,6 +219,7 @@ pub fn build_render_level_plan_with_cache(
         primary_level_name: level.level_name.clone(),
         lighting_level_name: level.level_name.clone(),
         level: Some(level),
+        appended_thing_collisions: BTreeMap::new(),
         visual: build_render_level_visual_plan(provider),
         ..RenderScenePlan::default()
     })

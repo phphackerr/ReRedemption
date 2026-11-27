@@ -855,6 +855,7 @@ fn rough_shadow_batch_movement_updates_all_casters_before_reselection() {
     let styles = crate::LightStyleRuntime::default();
 
     assert!(translate_world_shadow_casters_and_reselect_sources_batch(
+        &[],
         &mut casters,
         &mut sources,
         &[],
@@ -908,6 +909,7 @@ fn moving_owned_light_forces_reselection_for_stationary_caster() {
     let mut sources = Vec::new();
 
     assert!(translate_world_shadow_casters_and_reselect_sources_batch(
+        &[],
         &mut casters,
         &mut sources,
         &[light],
@@ -2164,4 +2166,93 @@ fn test_level_vertex(position: [f32; 3]) -> crate::RenderLevelVertex {
         flags: 0,
         payload_words: [0; 4],
     }
+}
+
+/// Axis-aligned box sector `[min, max]` described by six inward-facing planes.
+fn box_sector(min: [f32; 3], max: [f32; 3], flags: u32) -> crate::RenderLevelSectorTopologyPlan {
+    let mut containment_planes = Vec::new();
+    for axis in 0..3 {
+        let mut normal = [0.0; 3];
+        normal[axis] = 1.0;
+        containment_planes.push(crate::RenderLevelPlanePlan {
+            normal,
+            distance: min[axis],
+        });
+        normal[axis] = -1.0;
+        containment_planes.push(crate::RenderLevelPlanePlan {
+            normal,
+            distance: -max[axis],
+        });
+    }
+    crate::RenderLevelSectorTopologyPlan {
+        flags,
+        containment_planes,
+        portals: Vec::new(),
+    }
+}
+
+#[test]
+fn containing_sector_prefers_hint_and_keeps_it_outside_every_sector() {
+    let topology = vec![
+        box_sector([0.0, 0.0, 0.0], [100.0, 100.0, 100.0], 0),
+        box_sector([50.0, 0.0, 0.0], [200.0, 100.0, 100.0], 0),
+    ];
+    assert_eq!(
+        crate::containing_sector_index(&topology, [10.0, 10.0, 10.0], None),
+        Some(0)
+    );
+    assert_eq!(
+        crate::containing_sector_index(&topology, [150.0, 10.0, 10.0], None),
+        Some(1)
+    );
+    assert_eq!(
+        crate::containing_sector_index(&topology, [75.0, 10.0, 10.0], Some(1)),
+        Some(1)
+    );
+    assert_eq!(
+        crate::containing_sector_index(&topology, [500.0, 10.0, 10.0], Some(1)),
+        Some(1)
+    );
+    assert_eq!(
+        crate::containing_sector_index(&topology, [500.0, 10.0, 10.0], None),
+        None
+    );
+}
+
+#[test]
+fn shadow_caster_without_sector_links_is_placed_by_position() {
+    let mut drawable = test_drawable("actor", Some("actor"), Some(7), None);
+    drawable.thing_index = 3;
+    drawable.thing_guid = 40;
+    drawable.frame_position = Some([150.0, 50.0, 0.0]);
+    drawable.geometry.vertices = vec![
+        test_model_vertex([-4.0, -4.0, 0.0]),
+        test_model_vertex([4.0, -4.0, 0.0]),
+        test_model_vertex([0.0, 4.0, 60.0]),
+    ];
+    drawable.geometry.indices = vec![0, 1, 2];
+    let mut plan = crate::RenderScenePlan::default();
+    let mut level = test_level_floor();
+    level.sector_topology = vec![
+        box_sector([0.0, 0.0, -50.0], [100.0, 100.0, 200.0], 0),
+        box_sector([100.0, 0.0, -50.0], [200.0, 100.0, 200.0], 0x0001_0000),
+    ];
+    plan.level = Some(level);
+    plan.appended_thing_collisions.insert(
+        40,
+        crate::ThingCollisionShapePlan {
+            collide_type: 2,
+            collide_radius_bits: 14.0f32.to_bits(),
+            collide_height_bits: 72.0f32.to_bits(),
+        },
+    );
+    plan.drawables.push(drawable);
+
+    let bases = scene_shadow_caster_bases(&plan);
+    assert_eq!(bases.len(), 1);
+    assert_eq!(bases[0].sector_index, Some(1));
+    assert!(bases[0].uses_sector_global_light);
+    assert_eq!(bases[0].collide_type, 2);
+    assert_eq!(bases[0].collide_radius, 14.0);
+    assert_eq!(bases[0].collide_height, 72.0);
 }

@@ -69,6 +69,9 @@ pub struct RenderScenePlan {
     pub alternate_starts: Vec<RenderSceneCameraStartPlan>,
     pub interest_points: Vec<RenderSceneInterestPointPlan>,
     pub instances: Vec<RenderSceneInstance>,
+    /// Collision shapes of things added to the plan without a scene instance, such as the
+    /// player model, keyed by thing guid.
+    pub appended_thing_collisions: BTreeMap<u32, ThingCollisionShapePlan>,
     pub drawables: Vec<RenderSceneDrawable>,
     pub weapon_fx: Vec<RenderSceneWeaponFxPlan>,
     pub actor_ai: Vec<RenderSceneActorAiPlan>,
@@ -83,6 +86,15 @@ pub struct RenderScenePlan {
     pub missing_templates: usize,
     pub embedded_static_instances: usize,
     pub surface_value_instances: usize,
+}
+
+/// A thing's collision shape: type (0 none, 1 sphere, 2 cylinder, 3 box) plus raw radius and
+/// height bits as stored in templates.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ThingCollisionShapePlan {
+    pub collide_type: i32,
+    pub collide_radius_bits: u32,
+    pub collide_height_bits: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -683,6 +695,7 @@ pub fn build_render_scene_plan_with_cache(
         alternate_starts,
         interest_points,
         instances,
+        appended_thing_collisions: BTreeMap::new(),
         drawables,
         weapon_fx,
         actor_ai,

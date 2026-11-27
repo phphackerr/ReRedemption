@@ -1018,10 +1018,7 @@ fn ray_triangle_distance(
 }
 
 fn point_inside_sector(point: [f32; 3], sector: &crate::RenderLevelSectorTopologyPlan) -> bool {
-    sector
-        .containment_planes
-        .iter()
-        .all(|plane| dot3(plane.normal, point) - plane.distance >= 0.0)
+    sector.contains(point)
 }
 
 fn sweep_line_plane(

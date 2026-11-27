@@ -278,6 +278,14 @@ pub(crate) fn append_window_player_visual_to_render_plan(
     ) {
         Ok(true) => {
             if let Some(player_template) = player_template {
+                plan.appended_thing_collisions.insert(
+                    PLAYER_VISUAL_THING_GUID,
+                    re_scene::ThingCollisionShapePlan {
+                        collide_type: player_template.collide_type,
+                        collide_radius_bits: player_template.collide_radius_bits,
+                        collide_height_bits: player_template.collide_height_bits,
+                    },
+                );
                 let equipped_weapon = initial_player_weapon_template_name(player_template);
                 if let Some(weapon_template) = equipped_weapon {
                     let _ = re_scene::set_actor_weapon_drawable_in_render_scene_plan_with_cache(
@@ -686,7 +694,11 @@ pub(crate) fn merge_render_scene_layers(
         fx.thing_guid = rebase_guid(fx.thing_guid);
     }
 
+    // Both layers usually sit on the same level, so the level's own lights (not owned by a
+    // thing) arrive twice; keep one copy or every actor is lit and shadowed twice by them.
     let mut overlay_local_lights = overlay.local_lights;
+    overlay_local_lights
+        .retain(|light| light.thing_index != usize::MAX || !base.local_lights.contains(light));
     for light in &mut overlay_local_lights {
         if light.thing_index != usize::MAX {
             light.thing_index += instance_offset;

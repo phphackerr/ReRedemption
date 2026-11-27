@@ -129,9 +129,7 @@ pub(crate) fn update_shadow_caster_sectors(
             continue;
         };
         let uses_sector_global_light = !caster.has_prelit_surface_state
-            && sector_index
-                .and_then(|sector_index| topology.get(sector_index as usize))
-                .is_some_and(|sector| sector.flags & 0x0001_0000 != 0);
+            && re_scene::sector_uses_global_light(topology, sector_index);
         if caster.sector_index == sector_index
             && caster.uses_sector_global_light == uses_sector_global_light
         {
@@ -642,6 +640,7 @@ impl GpuSceneStaticResources {
         let max_lights = self.blueprint.visual.max_thing_lights as usize;
         let filtered_lights = self.current_active_shadow_lights();
         let changed = re_scene::upload::translate_world_shadow_casters_and_reselect_sources_batch(
+            &self.blueprint.sector_topology,
             &mut self.blueprint.world_shadow_casters,
             &mut self.blueprint.world_shadow_sources,
             &filtered_lights,

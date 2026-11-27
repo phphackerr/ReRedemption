@@ -532,17 +532,26 @@ pub(crate) fn world_shadow_caster_base(
     instance: Option<&crate::RenderSceneInstance>,
 ) -> Option<WorldShadowCaster> {
     let origin = glam::Vec3::from_array(drawable.frame_position?);
-    let collide_type = instance.map_or(0, |instance| instance.collide_type);
-    let collide_radius = instance
-        .and_then(|instance| game_collision_extent(instance.collide_radius_bits))
-        .unwrap_or(0.0);
-    let collide_height = instance
-        .and_then(|instance| game_collision_extent(instance.collide_height_bits))
-        .unwrap_or(0.0);
+    let shape = instance
+        .map(|instance| crate::ThingCollisionShapePlan {
+            collide_type: instance.collide_type,
+            collide_radius_bits: instance.collide_radius_bits,
+            collide_height_bits: instance.collide_height_bits,
+        })
+        .or_else(|| {
+            plan.appended_thing_collisions
+                .get(&drawable.thing_guid)
+                .copied()
+        })
+        .unwrap_or_default();
+    let collide_type = shape.collide_type;
+    let collide_radius = game_collision_extent(shape.collide_radius_bits).unwrap_or(0.0);
+    let collide_height = game_collision_extent(shape.collide_height_bits).unwrap_or(0.0);
     let (min, max) = transformed_drawable_bounds(drawable)?;
     let model_radius = ((max - min) * 0.5).length();
-    let authored_radius =
-        instance.and_then(|instance| world_shadowblob_radius(instance.collide_radius_bits));
+    let authored_radius = (shape.collide_type != 0)
+        .then(|| world_shadowblob_radius(shape.collide_radius_bits))
+        .flatten();
     let radius_source = if let Some(radius) = authored_radius {
         radius
     } else {
@@ -563,16 +572,18 @@ pub(crate) fn world_shadow_caster_base(
     // additionally excludes render instances whose saved surface state table
     // was loaded. drawable.has_prelit_colors is our direct representation of
     // that table.
-    let sector_index = instance.and_then(|instance| instance.sector_links.first().copied());
-    let uses_sector_global_light = !drawable.has_prelit_colors
-        && sector_index
-            .and_then(|sector_index| {
-                plan.level
-                    .as_ref()?
-                    .sector_topology
-                    .get(sector_index as usize)
-            })
-            .is_some_and(|sector| sector.flags & 0x0001_0000 != 0);
+    // Scene files rarely link actors to a sector; place them by position like the game does
+    // when it inserts a thing into the world. Without a sector no level light reaches them.
+    let topology = plan
+        .level
+        .as_ref()
+        .map_or(&[][..], |level| level.sector_topology.as_slice());
+    let shadow_origin = [origin.x, origin.y, origin.z + 4.0];
+    let sector_index = instance
+        .and_then(|instance| instance.sector_links.first().copied())
+        .or_else(|| crate::containing_sector_index(topology, shadow_origin, None));
+    let uses_sector_global_light =
+        !drawable.has_prelit_colors && crate::sector_uses_global_light(topology, sector_index);
     Some(WorldShadowCaster {
         thing_guid: drawable.thing_guid,
         thing_index: drawable.thing_index,
@@ -939,6 +950,7 @@ pub(crate) fn retain_and_order_shadow_lights_with_global<T>(
 }
 
 pub fn translate_world_shadow_casters_and_reselect_sources_batch(
+    topology: &[crate::RenderLevelSectorTopologyPlan],
     casters: &mut [WorldShadowCasterUpload],
     sources: &mut Vec<WorldShadowSourceUpload>,
     lights: &[WorldDynamicLightUpload],
@@ -963,6 +975,10 @@ pub fn translate_world_shadow_casters_and_reselect_sources_batch(
                 continue;
             }
             caster.position = position.to_array();
+            caster.sector_index =
+                crate::containing_sector_index(topology, caster.position, caster.sector_index);
+            caster.uses_sector_global_light = !caster.has_prelit_surface_state
+                && crate::sector_uses_global_light(topology, caster.sector_index);
             changed_things.insert(thing_index);
         }
     }
@@ -1109,6 +1125,7 @@ pub(crate) fn translate_world_shadow_casters_and_reselect_sources(
     max_sources: usize,
 ) -> bool {
     translate_world_shadow_casters_and_reselect_sources_batch(
+        &[],
         casters,
         sources,
         lights,
