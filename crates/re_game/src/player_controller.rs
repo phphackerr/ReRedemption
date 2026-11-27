@@ -433,7 +433,7 @@ impl WorldCollisionMesh {
         }
 
         let target = [from[0] + delta_xy[0], from[1] + delta_xy[1], from[2]];
-        if self.blocks_capsule_segment(from, target, radius, height) {
+        if self.blocks_capsule_segment(from, target, radius, height, step_up) {
             let floor = self.floor_at_xy_near(from[0], from[1], from[2], step_up, snap_down);
             return WorldGroundMoveReport {
                 position: from,
@@ -552,7 +552,7 @@ impl WorldCollisionMesh {
             for &neighbor in neighbors {
                 let from_center = self.triangles[node.triangle_index].center();
                 let to_center = self.triangles[neighbor].center();
-                if self.blocks_capsule_segment(from_center, to_center, radius, height) {
+                if self.blocks_capsule_segment(from_center, to_center, radius, height, step_up) {
                     continue;
                 }
                 let step_cost = self.nav_heuristic(node.triangle_index, neighbor).max(0.001);
@@ -626,6 +626,7 @@ impl WorldCollisionMesh {
         to: [f32; 3],
         radius: f32,
         height: f32,
+        step_up: f32,
     ) -> bool {
         let movement = [to[0] - from[0], to[1] - from[1]];
         let movement_len = (movement[0] * movement[0] + movement[1] * movement[1]).sqrt();
@@ -635,7 +636,9 @@ impl WorldCollisionMesh {
         let steps = ((movement_len / radius.max(1.0)) * 2.0)
             .ceil()
             .clamp(2.0, 10.0) as usize;
-        let z_min = from[2] + 2.0;
+        // Anything that does not rise above the step height is a ledge to climb, not a wall:
+        // stair risers and the low edges where slopes meet floors end below this band.
+        let z_min = from[2] + step_up.max(2.0);
         let z_max = from[2] + height.max(1.0);
         let radius_sq = radius.max(0.0) * radius.max(0.0);
 
@@ -1088,6 +1091,160 @@ fn dot2(a: [f32; 2], b: [f32; 2]) -> f32 {
 mod tests {
     use super::*;
 
+    /// Adds an axis-aligned quad to a triangle soup.
+    fn push_quad(vertices: &mut Vec<[f32; 3]>, indices: &mut Vec<u32>, corners: [[f32; 3]; 4]) {
+        let base = vertices.len() as u32;
+        vertices.extend(corners);
+        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    /// Walks along +x from `start` and returns the final position.
+    fn walk_forward(mesh: &WorldCollisionMesh, start: [f32; 3], distance: f32) -> [f32; 3] {
+        let mut position = start;
+        let mut walked = 0.0;
+        while walked < distance {
+            let report = mesh.resolve_ground_move(position, [4.0, 0.0], 14.0, 72.0, 22.0, 96.0);
+            assert!(report.moved, "stuck at {position:?}");
+            position = report.position;
+            walked += 4.0;
+        }
+        position
+    }
+
+    #[test]
+    fn ground_move_climbs_and_descends_stairs() {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        let (tread, riser, width) = (24.0, 16.0, 64.0);
+        push_quad(
+            &mut vertices,
+            &mut indices,
+            [
+                [-200.0, -width, 0.0],
+                [0.0, -width, 0.0],
+                [0.0, width, 0.0],
+                [-200.0, width, 0.0],
+            ],
+        );
+        for step in 0..6 {
+            let x = step as f32 * tread;
+            let (low, high) = (step as f32 * riser, (step + 1) as f32 * riser);
+            push_quad(
+                &mut vertices,
+                &mut indices,
+                [
+                    [x, -width, low],
+                    [x, width, low],
+                    [x, width, high],
+                    [x, -width, high],
+                ],
+            );
+            let far = if step == 5 { x + 200.0 } else { x + tread };
+            push_quad(
+                &mut vertices,
+                &mut indices,
+                [
+                    [x, -width, high],
+                    [far, -width, high],
+                    [far, width, high],
+                    [x, width, high],
+                ],
+            );
+        }
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &indices);
+
+        let top = walk_forward(&mesh, [-60.0, 0.0, 0.0], 260.0);
+        assert_eq!(top[2], 96.0);
+
+        let mut position = top;
+        for _ in 0..80 {
+            position = mesh
+                .resolve_ground_move(position, [-4.0, 0.0], 14.0, 72.0, 22.0, 96.0)
+                .position;
+        }
+        assert_eq!(position[2], 0.0);
+    }
+
+    #[test]
+    fn ground_move_blocks_wall_taller_than_a_step() {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        push_quad(
+            &mut vertices,
+            &mut indices,
+            [
+                [-200.0, -64.0, 0.0],
+                [200.0, -64.0, 0.0],
+                [200.0, 64.0, 0.0],
+                [-200.0, 64.0, 0.0],
+            ],
+        );
+        push_quad(
+            &mut vertices,
+            &mut indices,
+            [
+                [0.0, -64.0, 0.0],
+                [0.0, 64.0, 0.0],
+                [0.0, 64.0, 40.0],
+                [0.0, -64.0, 40.0],
+            ],
+        );
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &indices);
+        let report =
+            mesh.resolve_ground_move([-16.0, 0.0, 0.0], [4.0, 0.0], 14.0, 72.0, 22.0, 96.0);
+        assert!(report.blocked);
+    }
+
+    #[test]
+    fn ground_move_walks_up_a_ramp() {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        push_quad(
+            &mut vertices,
+            &mut indices,
+            [
+                [-200.0, -64.0, 0.0],
+                [0.0, -64.0, 0.0],
+                [0.0, 64.0, 0.0],
+                [-200.0, 64.0, 0.0],
+            ],
+        );
+        // 30 degree ramp with a low kerb along each side.
+        push_quad(
+            &mut vertices,
+            &mut indices,
+            [
+                [0.0, -64.0, 0.0],
+                [160.0, -64.0, 92.4],
+                [160.0, 64.0, 92.4],
+                [0.0, 64.0, 0.0],
+            ],
+        );
+        for y in [-64.0, 64.0] {
+            push_quad(
+                &mut vertices,
+                &mut indices,
+                [
+                    [0.0, y, 0.0],
+                    [160.0, y, 92.4],
+                    [160.0, y, 100.4],
+                    [0.0, y, 8.0],
+                ],
+            );
+        }
+        push_quad(
+            &mut vertices,
+            &mut indices,
+            [
+                [160.0, -64.0, 92.4],
+                [360.0, -64.0, 92.4],
+                [360.0, 64.0, 92.4],
+                [160.0, 64.0, 92.4],
+            ],
+        );
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &indices);
+
+        let top = walk_forward(&mesh, [-40.0, 0.0, 0.0], 260.0);
+        assert!((top[2] - 92.4).abs() < 0.01, "{top:?}");
+    }
+
     #[test]
     fn floor_hit_preserves_source_sector_index() {
         let vertices = vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
@@ -1431,7 +1588,7 @@ mod tests {
         ];
         let mesh =
             WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2, 3, 4, 5, 4, 6, 5]);
-        assert!(mesh.blocks_capsule_segment([-20.0, 0.0, 0.0], [20.0, 0.0, 0.0], 8.0, 72.0));
+        assert!(mesh.blocks_capsule_segment([-20.0, 0.0, 0.0], [20.0, 0.0, 0.0], 8.0, 72.0, 22.0));
         assert!(mesh.blocks_capsule_at([0.0, 0.0, 0.0], 8.0, 72.0));
         assert!(!mesh.blocks_capsule_at([80.0, 0.0, 0.0], 8.0, 72.0));
     }
