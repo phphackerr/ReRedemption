@@ -599,6 +599,7 @@ fn model_animation_drawable_uses_local_start_time_and_speed() {
         animation_start_time_ms: 1_000,
         animation_speed: 2.0,
         looping: true,
+        crossfade: None,
     };
 
     assert_eq!(drawable.local_animation_time_ms(900), 0);
@@ -620,6 +621,7 @@ fn non_looping_model_animation_saturates_before_first_wrap() {
         animation_start_time_ms: 1_000,
         animation_speed: 1.0,
         looping: false,
+        crossfade: None,
     };
 
     assert_eq!(drawable.local_animation_time_ms(1_500), 500);
@@ -723,6 +725,7 @@ fn attachment_skinning_uses_parent_pose_and_child_inverse_bind() {
         &parent,
         0,
         [1.0; 3],
+        None,
         None,
         &mut scratch,
     ));

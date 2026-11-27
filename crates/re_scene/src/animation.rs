@@ -185,6 +185,73 @@ fn normalized_motion_mode_key(value: &str) -> String {
 mod tests {
     use super::*;
 
+    fn rigid(angles: [f32; 3], translation: [f32; 3]) -> [f32; 12] {
+        let mut m = mat34_from_euler_degrees(angles);
+        m[9] = translation[0];
+        m[10] = translation[1];
+        m[11] = translation[2];
+        m
+    }
+
+    fn assert_close(a: [f32; 12], b: [f32; 12]) {
+        for (x, y) in a.iter().zip(b) {
+            assert!((x - y).abs() < 1e-4, "{a:?} != {b:?}");
+        }
+    }
+
+    #[test]
+    fn local_transform_blend_hits_both_ends_and_stays_rigid() {
+        let from = rigid([10.0, -35.0, 80.0], [1.0, 2.0, 3.0]);
+        let to = rigid([-60.0, 20.0, -150.0], [5.0, -2.0, 0.0]);
+        assert_close(blend_local_transform(from, to, 0.0), from);
+        assert_close(blend_local_transform(from, to, 1.0), to);
+
+        let mid = blend_local_transform(from, to, 0.5);
+        assert_eq!(&mid[9..], &[3.0, 0.0, 1.5]);
+        let basis = glam::Mat3::from_cols_array(&[
+            mid[0], mid[1], mid[2], mid[3], mid[4], mid[5], mid[6], mid[7], mid[8],
+        ]);
+        assert!((basis.determinant() - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn crossfade_weight_eases_from_zero_to_one() {
+        let crossfade = ModelPoseCrossfade {
+            from_locals: Vec::new(),
+            start_time_ms: 1_000,
+            duration_ms: 200,
+        };
+        assert_eq!(crossfade.weight(900), 0.0);
+        assert_eq!(crossfade.weight(1_000), 0.0);
+        assert!((crossfade.weight(1_100) - 0.5).abs() < 1e-6);
+        assert_eq!(crossfade.weight(1_200), 1.0);
+        assert!(!crossfade.finished(1_199));
+        assert!(crossfade.finished(1_200));
+    }
+
+    #[test]
+    fn crossfaded_pose_starts_at_the_captured_pose() {
+        let animation = ModelAnimationUpload {
+            duration_ms: 30.0,
+            bones: vec![crate::ModelAnimationBoneUpload {
+                rest_translate: [0.0, 0.0, 0.0],
+                rest_matrix_inverse: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+                parent_id: -1,
+            }],
+            ..ModelAnimationUpload::default()
+        };
+        let captured = rigid([0.0, 0.0, 90.0], [4.0, 0.0, 0.0]);
+        let mut scratch = AnimationScratch::default();
+
+        model_skin_matrices_blended(&animation, 0, None, Some((&[captured], 0.0)), &mut scratch)
+            .unwrap();
+        assert_close(scratch.poses[0], captured);
+
+        model_skin_matrices_blended(&animation, 0, None, Some((&[captured], 1.0)), &mut scratch)
+            .unwrap();
+        assert_close(scratch.poses[0], rigid([0.0; 3], [0.0; 3]));
+    }
+
     #[test]
     fn codex_motion_mode_names_follow_constants() {
         assert_eq!(codex_motion_mode_name(1).as_deref(), Some("walk"));
@@ -253,6 +320,48 @@ pub fn model_skin_matrices_for_time_with_lipsync(
     lipsync: Option<ModelLipsyncSample>,
     scratch: &mut AnimationScratch,
 ) -> Option<usize> {
+    model_skin_matrices_blended(animation, animation_time_ms, lipsync, None, scratch)
+}
+
+/// A pose captured from the clip that was playing when a new clip started. The new clip fades
+/// in over it so switching motions does not snap the skeleton.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelPoseCrossfade {
+    /// Bone-local transforms (rotation plus translation) of the outgoing pose.
+    pub from_locals: Vec<[f32; 12]>,
+    /// Animation clock value when the fade started.
+    pub start_time_ms: u64,
+    pub duration_ms: u64,
+}
+
+/// How long a newly started motion takes to fully replace the previous pose.
+pub const MODEL_MOTION_CROSSFADE_MS: u64 = 200;
+
+impl ModelPoseCrossfade {
+    /// Weight of the incoming clip at `animation_time_ms`, eased in and out.
+    pub fn weight(&self, animation_time_ms: u64) -> f32 {
+        if self.duration_ms == 0 {
+            return 1.0;
+        }
+        let elapsed = animation_time_ms.saturating_sub(self.start_time_ms) as f32;
+        let t = (elapsed / self.duration_ms as f32).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    pub fn finished(&self, animation_time_ms: u64) -> bool {
+        animation_time_ms >= self.start_time_ms.saturating_add(self.duration_ms)
+    }
+}
+
+/// Evaluates `animation` at `animation_time_ms` and, when `crossfade` is given with a weight
+/// below one, blends each bone from the captured pose towards the clip's pose.
+pub fn model_skin_matrices_blended(
+    animation: &ModelAnimationUpload,
+    animation_time_ms: u64,
+    lipsync: Option<ModelLipsyncSample>,
+    crossfade: Option<(&[[f32; 12]], f32)>,
+    scratch: &mut AnimationScratch,
+) -> Option<usize> {
     let bone_count = animation.bones.len();
     if bone_count == 0 {
         return None;
@@ -268,10 +377,15 @@ pub fn model_skin_matrices_for_time_with_lipsync(
     scratch.translations.clear();
     scratch.poses.clear();
     scratch.skin_matrices.clear();
+    scratch.locals.clear();
     scratch.rotations.resize(bone_count, [0.0; 3]);
     scratch.translations.resize(bone_count, [0.0; 3]);
     scratch.poses.resize(bone_count, [0.0; 12]);
     scratch.skin_matrices.resize(bone_count, [0.0; 12]);
+    scratch.locals.resize(bone_count, [0.0; 12]);
+    let crossfade = crossfade
+        .filter(|(from_locals, weight)| from_locals.len() == bone_count && *weight < 1.0)
+        .map(|(from_locals, weight)| (from_locals, weight.max(0.0)));
 
     for track in &animation.tracks {
         let bone_index = track.bone_index as usize;
@@ -313,6 +427,10 @@ pub fn model_skin_matrices_for_time_with_lipsync(
         local[9] = bone.rest_translate[0] + scratch.translations[index][0];
         local[10] = bone.rest_translate[1] + scratch.translations[index][1];
         local[11] = bone.rest_translate[2] + scratch.translations[index][2];
+        if let Some((from_locals, weight)) = crossfade {
+            local = blend_local_transform(from_locals[index], local, weight);
+        }
+        scratch.locals[index] = local;
 
         let pose = if bone.parent_id >= 0 {
             let parent = bone.parent_id as usize;
@@ -500,8 +618,42 @@ pub fn add_vec3(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
 pub struct AnimationScratch {
     pub rotations: Vec<[f32; 3]>,
     pub translations: Vec<[f32; 3]>,
+    /// Bone-local transforms of the last evaluated pose, after any crossfade.
+    pub locals: Vec<[f32; 12]>,
     pub poses: Vec<[f32; 12]>,
     pub skin_matrices: Vec<[f32; 12]>,
+}
+
+/// Blends two bone-local rigid transforms: spherical interpolation of the rotation and linear
+/// interpolation of the translation. `weight` 0 gives `from`, 1 gives `to`.
+pub fn blend_local_transform(from: [f32; 12], to: [f32; 12], weight: f32) -> [f32; 12] {
+    let rotation_of = |m: &[f32; 12]| {
+        let basis =
+            glam::Mat3::from_cols_array(&[m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]]);
+        glam::Quat::from_mat3(&basis).normalize()
+    };
+    let from_rotation = rotation_of(&from);
+    let to_rotation = rotation_of(&to);
+    if !from_rotation.is_finite() || !to_rotation.is_finite() {
+        return to;
+    }
+    let rotation = from_rotation.slerp(to_rotation, weight);
+    let basis = glam::Mat3::from_quat(rotation).to_cols_array();
+    let lerp = |a: f32, b: f32| a + (b - a) * weight;
+    [
+        basis[0],
+        basis[1],
+        basis[2],
+        basis[3],
+        basis[4],
+        basis[5],
+        basis[6],
+        basis[7],
+        basis[8],
+        lerp(from[9], to[9]),
+        lerp(from[10], to[10]),
+        lerp(from[11], to[11]),
+    ]
 }
 
 pub const NAD_ANIMATION_FRAMES_PER_SECOND: f32 = 30.0;

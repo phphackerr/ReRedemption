@@ -12,6 +12,8 @@ pub struct GpuModelAnimationDrawable {
     pub animation_start_time_ms: u64,
     pub animation_speed: f32,
     pub looping: bool,
+    /// Pose the current clip is fading in over, while the fade lasts.
+    pub crossfade: Option<ModelPoseCrossfade>,
 }
 
 pub(crate) fn model_animation_event_crossings(
@@ -89,6 +91,27 @@ pub(crate) fn preserve_active_model_animation_origin(
     }
 }
 
+/// Captures the pose `drawable` shows at `animation_time_ms` so the next clip can fade in over
+/// it. Returns `None` when the clip cannot be evaluated.
+pub(crate) fn capture_model_pose_crossfade(
+    drawable: &GpuModelAnimationDrawable,
+    animation_time_ms: u64,
+    scratch: &mut AnimationScratch,
+) -> Option<ModelPoseCrossfade> {
+    model_skin_matrices_blended(
+        &drawable.animation,
+        drawable.local_animation_time_ms(animation_time_ms),
+        None,
+        drawable.crossfade_at(animation_time_ms),
+        scratch,
+    )?;
+    Some(ModelPoseCrossfade {
+        from_locals: scratch.locals.clone(),
+        start_time_ms: animation_time_ms,
+        duration_ms: MODEL_MOTION_CROSSFADE_MS,
+    })
+}
+
 pub(crate) fn apply_model_animation(
     vertices: &mut [ModelUploadVertex],
     vertex_base: u32,
@@ -97,13 +120,14 @@ pub(crate) fn apply_model_animation(
     animation_time_ms: u64,
     scale: [f32; 3],
     lipsync: Option<ModelLipsyncSample>,
+    crossfade: Option<(&[[f32; 12]], f32)>,
     scratch: &mut AnimationScratch,
 ) -> bool {
     if animation.bones.is_empty() || animation.base_vertices.is_empty() {
         return false;
     }
     let Some(skin_matrix_count) =
-        model_skin_matrices_for_time_with_lipsync(animation, animation_time_ms, lipsync, scratch)
+        model_skin_matrices_blended(animation, animation_time_ms, lipsync, crossfade, scratch)
     else {
         return false;
     };
@@ -127,15 +151,17 @@ pub(crate) fn apply_model_animation_from_parent_pose(
     parent_animation_time_ms: u64,
     scale: [f32; 3],
     parent_lipsync: Option<ModelLipsyncSample>,
+    parent_crossfade: Option<(&[[f32; 12]], f32)>,
     scratch: &mut AnimationScratch,
 ) -> bool {
     if child_animation.bones.is_empty() || child_animation.base_vertices.is_empty() {
         return false;
     }
-    let Some(parent_pose_count) = model_skin_matrices_for_time_with_lipsync(
+    let Some(parent_pose_count) = model_skin_matrices_blended(
         parent_animation,
         parent_animation_time_ms,
         parent_lipsync,
+        parent_crossfade,
         scratch,
     ) else {
         return false;
@@ -323,9 +349,11 @@ impl GpuSceneStaticResources {
             .iter()
             .find(|animation| animation.drawable_index == Some(drawable_info.drawable_index))?
             .clone();
-        model_skin_matrices_for_time(
+        model_skin_matrices_blended(
             &animation.animation,
             animation.local_animation_time_ms(animation_time_ms),
+            None,
+            animation.crossfade_at(animation_time_ms),
             &mut self.model_animation_scratch,
         )?;
         let pose = *self.model_animation_scratch.poses.get(bone_index)?;
@@ -404,6 +432,7 @@ impl GpuSceneStaticResources {
                         parent.local_animation_time_ms(animation_time_ms),
                         scale,
                         parent_lipsync,
+                        parent.crossfade_at(animation_time_ms),
                         animation_scratch,
                     ))
                 })
@@ -417,6 +446,7 @@ impl GpuSceneStaticResources {
                         drawable.local_animation_time_ms(animation_time_ms),
                         scale,
                         lipsync,
+                        drawable.crossfade_at(animation_time_ms),
                         animation_scratch,
                     )
                 });
@@ -557,10 +587,39 @@ impl GpuSceneStaticResources {
             .find(|drawable| drawable.drawable_index == Some(drawable_info.drawable_index))
         {
             preserve_active_model_animation_origin(&mut animation, &drawable.animation);
-            drawable.animation = animation;
-            drawable.animation_start_time_ms = animation_time_ms;
-            drawable.animation_speed = animation_speed;
-            drawable.looping = looping;
+            let continues_same_loop = drawable.looping
+                && looping
+                && !animation.name.is_empty()
+                && drawable
+                    .animation
+                    .name
+                    .eq_ignore_ascii_case(&animation.name);
+            if continues_same_loop {
+                // Asking for the clip that is already looping keeps its phase; restarting it
+                // would visibly jump the pose back to the first frame.
+                let local_time_ms = drawable.local_animation_time_ms(animation_time_ms);
+                drawable.animation = animation;
+                drawable.animation_speed = animation_speed;
+                drawable.animation_start_time_ms = animation_time_ms
+                    .saturating_sub((local_time_ms as f32 / animation_speed) as u64);
+            } else {
+                // Skinned children follow the pose of their parent, so only top-level
+                // drawables need a pose of their own to fade from.
+                let crossfade = if drawable.parent_pose_drawable_index.is_none() {
+                    capture_model_pose_crossfade(
+                        drawable,
+                        animation_time_ms,
+                        &mut self.model_animation_scratch,
+                    )
+                } else {
+                    None
+                };
+                drawable.animation = animation;
+                drawable.animation_start_time_ms = animation_time_ms;
+                drawable.animation_speed = animation_speed;
+                drawable.looping = looping;
+                drawable.crossfade = crossfade;
+            }
         } else {
             self.model_animation_drawables
                 .push(GpuModelAnimationDrawable {
@@ -572,6 +631,7 @@ impl GpuSceneStaticResources {
                     animation_start_time_ms: animation_time_ms,
                     animation_speed,
                     looping,
+                    crossfade: None,
                 });
         }
         let active = self
@@ -602,6 +662,7 @@ impl GpuSceneStaticResources {
                 parent.local_animation_time_ms(animation_time_ms),
                 drawable_info.current_scale,
                 parent_lipsync,
+                parent.crossfade_at(animation_time_ms),
                 &mut self.model_animation_scratch,
             )
         } else {
@@ -610,9 +671,10 @@ impl GpuSceneStaticResources {
                 drawable_info.vertex_base,
                 drawable_info.vertex_count,
                 &active.animation,
-                0,
+                active.local_animation_time_ms(animation_time_ms),
                 drawable_info.current_scale,
                 None,
+                active.crossfade_at(animation_time_ms),
                 &mut self.model_animation_scratch,
             )
         };

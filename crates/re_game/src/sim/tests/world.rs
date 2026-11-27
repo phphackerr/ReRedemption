@@ -991,6 +991,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         dazed_locomotion: BTreeSet::new(),
         pedwander_locomotion: BTreeSet::new(),
         pedfly_locomotion: BTreeSet::new(),
+        send_to_pos_locomotion: BTreeSet::new(),
         game_random: re_core::rng::SharedRandom::default(),
         actor_move_animations: BTreeMap::from([(
             key,
@@ -1014,8 +1015,27 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         game_touch_frame_token: 0,
     };
 
+    let walk_updates = runtime.sync_send_to_pos_locomotion();
+    assert_eq!(
+        walk_updates,
+        vec![ActorMotionUpdate {
+            actor_guid: 5,
+            motion_mode: MOTION_WALK,
+            speed: 1.0,
+        }]
+    );
+    assert!(runtime.sync_send_to_pos_locomotion().is_empty());
+
     let (updates, arrivals) = runtime.advance_actor_move_animations(now);
 
+    assert_eq!(
+        runtime.sync_send_to_pos_locomotion(),
+        vec![ActorMotionUpdate {
+            actor_guid: 5,
+            motion_mode: MOTION_STAND,
+            speed: 1.0,
+        }]
+    );
     assert_eq!(
         updates,
         vec![ScriptRenderUpdate::Translate {

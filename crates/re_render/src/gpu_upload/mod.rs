@@ -96,6 +96,17 @@ impl BitmapTextureUpload {
 }
 
 impl GpuModelAnimationDrawable {
+    /// The pose being faded from and the weight of the current clip, while a fade is running.
+    pub fn crossfade_at(&self, animation_time_ms: u64) -> Option<(&[[f32; 12]], f32)> {
+        let crossfade = self.crossfade.as_ref()?;
+        (!crossfade.finished(animation_time_ms)).then(|| {
+            (
+                crossfade.from_locals.as_slice(),
+                crossfade.weight(animation_time_ms),
+            )
+        })
+    }
+
     pub fn local_animation_time_ms(&self, animation_time_ms: u64) -> u64 {
         let elapsed = animation_time_ms.saturating_sub(self.animation_start_time_ms);
         let speed = if self.animation_speed.is_finite() && self.animation_speed > 0.0 {

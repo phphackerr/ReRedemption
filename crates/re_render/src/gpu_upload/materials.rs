@@ -124,6 +124,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
                 animation_start_time_ms: 0,
                 animation_speed: 1.0,
                 looping: true,
+                crossfade: None,
             });
         }
         for animated in &sky.light_style_vertices {
@@ -190,6 +191,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
                 animation_start_time_ms: 0,
                 animation_speed: 1.0,
                 looping: true,
+                crossfade: None,
             });
         }
         for animated in &drawable.light_style_vertices {

@@ -391,6 +391,7 @@ impl GpuSceneStaticResources {
                     animation.local_animation_time_ms(animation_time_ms),
                     scale,
                     None,
+                    animation.crossfade_at(animation_time_ms),
                     &mut self.model_animation_scratch,
                 )
             } else if let Some(vertices) = self.model_vertices.get_mut(start..end) {

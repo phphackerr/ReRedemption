@@ -156,6 +156,7 @@ impl GameRuntime {
         };
         self.frame_animations.remove(&key);
         self.pivot_animations.remove(&key);
+        let facing = self.face_actor_towards_render_update(actor_guid, key, thing_index, from, to);
         self.actor_move_animations.insert(
             key,
             ScriptActorMoveAnimation {
@@ -169,6 +170,117 @@ impl GameRuntime {
                 last_progress: 0.0,
             },
         );
-        None
+        facing
+    }
+
+    /// Turns an actor to look along the line from `from` to `to`.
+    pub(crate) fn face_actor_towards_render_update(
+        &mut self,
+        actor_guid: i32,
+        key: (usize, u32),
+        thing_index: usize,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Option<ScriptRenderUpdate> {
+        let orientation = look_at_orientation_from_positions(from, to)?;
+        let (session_index, thing_handle) = key;
+        let from_orientation = self
+            .render_orientations
+            .get(&key)
+            .copied()
+            .or_else(|| {
+                self.sessions
+                    .get(session_index)
+                    .and_then(|session| session.frame_aux_vectors.get(&thing_handle))
+                    .and_then(|orientations| orientations.first().copied())
+            })
+            .unwrap_or([0.0; 3]);
+        let rotation_degrees = [
+            angle_delta_degrees(from_orientation[0], orientation[0]),
+            angle_delta_degrees(from_orientation[1], orientation[1]),
+            angle_delta_degrees(from_orientation[2], orientation[2]),
+        ];
+        self.render_orientations.insert(key, orientation);
+        self.seed_thing_orientation(actor_guid, orientation);
+        rotation_degrees
+            .iter()
+            .any(|value| value.abs() > 0.0001)
+            .then_some(ScriptRenderUpdate::RotatePivot {
+                thing_index,
+                thing_handle,
+                pivot: from,
+                rotation_degrees,
+            })
+    }
+
+    /// Plays the walk motion on actors a script sent somewhere and the stand motion once they
+    /// arrive. Runs after arrival callbacks, so an actor sent straight on to its next point
+    /// keeps walking instead of flickering through the stand motion.
+    pub(crate) fn sync_send_to_pos_locomotion(&mut self) -> Vec<ActorMotionUpdate> {
+        let moving = self
+            .actor_move_animations
+            .values()
+            .map(|animation| animation.actor_guid)
+            .collect::<BTreeSet<_>>();
+        let previous = std::mem::replace(&mut self.send_to_pos_locomotion, moving.clone());
+        let mut updates = Vec::new();
+        for &actor_guid in &moving {
+            if matches!(
+                self.actor_motion_set_mode(actor_guid),
+                Some(MOTION_WALK | MOTION_LIMP | MOTION_RUN)
+            ) {
+                continue;
+            }
+            let desired_mode = walk_motion_mode(self.actor_move_speed_multiplier(actor_guid));
+            if self.play_actor_motion_set_mode(actor_guid, desired_mode, true, 1.0) {
+                updates.push(ActorMotionUpdate {
+                    actor_guid,
+                    motion_mode: desired_mode,
+                    speed: 1.0,
+                });
+            }
+        }
+        for &actor_guid in previous.difference(&moving) {
+            if self.actor_has_ai_locomotion(actor_guid)
+                || !matches!(
+                    self.actor_motion_set_mode(actor_guid),
+                    Some(MOTION_WALK | MOTION_LIMP | MOTION_RUN)
+                )
+            {
+                continue;
+            }
+            if self.play_actor_motion_set_mode(actor_guid, MOTION_STAND, true, 1.0) {
+                updates.push(ActorMotionUpdate {
+                    actor_guid,
+                    motion_mode: MOTION_STAND,
+                    speed: 1.0,
+                });
+            }
+        }
+        updates
+    }
+
+    fn actor_motion_set_mode(&self, actor_guid: i32) -> Option<i32> {
+        self.world_state
+            .thing(actor_guid)
+            .and_then(|thing| thing.motion)
+            .map(|motion| motion.motion_set_mode)
+    }
+
+    /// Whether some AI behavior is currently moving the actor and owns its motion.
+    fn actor_has_ai_locomotion(&self, actor_guid: i32) -> bool {
+        [
+            &self.npc_chase_locomotion,
+            &self.party_chase_locomotion,
+            &self.party_follow_locomotion,
+            &self.pet_locomotion,
+            &self.afraid_locomotion,
+            &self.dazed_locomotion,
+            &self.pedwander_locomotion,
+            &self.pedfly_locomotion,
+            &self.mesmerized_locomotion,
+        ]
+        .iter()
+        .any(|set| set.contains(&actor_guid))
     }
 }

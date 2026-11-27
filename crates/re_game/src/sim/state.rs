@@ -556,6 +556,8 @@ pub struct GameRuntime {
     pub(crate) dazed_locomotion: BTreeSet<i32>,
     pub(crate) pedwander_locomotion: BTreeSet<i32>,
     pub(crate) pedfly_locomotion: BTreeSet<i32>,
+    /// Actors walking to a point a script sent them to.
+    pub(crate) send_to_pos_locomotion: BTreeSet<i32>,
     pub game_random: re_core::rng::SharedRandom,
     pub(crate) actor_effect_runtimes: BTreeMap<i32, ActorEffectRuntimeState>,
     pub(crate) actor_effect_script_instances: BTreeMap<i32, ActorEffectScriptInstanceRef>,
@@ -1833,6 +1835,7 @@ impl GameRuntime {
             dazed_locomotion: BTreeSet::new(),
             pedwander_locomotion: BTreeSet::new(),
             pedfly_locomotion: BTreeSet::new(),
+            send_to_pos_locomotion: BTreeSet::new(),
             game_random: re_core::rng::SharedRandom::default(),
             actor_effect_runtimes: BTreeMap::new(),
             actor_effect_script_instances: BTreeMap::new(),

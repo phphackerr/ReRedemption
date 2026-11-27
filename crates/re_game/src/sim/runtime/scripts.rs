@@ -537,6 +537,9 @@ impl GameRuntime {
             report.sequence_events.extend(effects.sequence_events);
         }
         report
+            .actor_motion_updates
+            .extend(self.sync_send_to_pos_locomotion());
+        report
     }
 
     pub(crate) fn advance_proximity_triggers(

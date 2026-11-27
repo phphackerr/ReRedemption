@@ -1083,6 +1083,7 @@ pub fn load_script_runtime(
         dazed_locomotion: BTreeSet::new(),
         pedwander_locomotion: BTreeSet::new(),
         pedfly_locomotion: BTreeSet::new(),
+        send_to_pos_locomotion: BTreeSet::new(),
         game_random: template_runtime.host().random_stream(),
         actor_effect_runtimes: BTreeMap::new(),
         actor_effect_script_instances: BTreeMap::new(),
