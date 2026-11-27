@@ -1066,7 +1066,7 @@ pub(crate) fn seed_render_positions_for_script_layer(
         else {
             continue;
         };
-        let Ok(thing_handle) = u32::try_from(local_thing_index.saturating_add(1)) else {
+        let Ok(thing_handle) = u32::try_from(global_thing_index.saturating_add(1)) else {
             continue;
         };
         render_positions

@@ -2,7 +2,6 @@ use crate::codex::host::{
     RuntimeCodexHost, RuntimeThingKind, RuntimeWorldCommand, THING_FLAG_REMOVE,
 };
 use crate::codex::scene::{CodexSceneConstructorArg, CodexSceneScriptPlan};
-use re_scene::templates::thing_handle_from_index;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod actors;

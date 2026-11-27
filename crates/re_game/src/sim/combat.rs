@@ -708,8 +708,9 @@ pub fn load_script_runtime(
         }
         persistent_rpg_state
             .seed_host_for_present_players(script_runtime.host_mut(), &effective_thing_types);
-        let plan = crate::build_codex_scene_script_plan(provider, &script_runtime, &scene_path)
+        let mut plan = crate::build_codex_scene_script_plan(provider, &script_runtime, &scene_path)
             .with_context(|| format!("building Codex scene script plan for {scene_path}"))?;
+        plan.rebase_thing_handles(u32::try_from(thing_index_offset).unwrap_or(u32::MAX));
         if plan.script_bindings.is_empty() {
             continue;
         }
@@ -1223,11 +1224,10 @@ pub(crate) fn render_thing_index_for_session(
     if !session.frame_positions.contains_key(&thing_handle) {
         return None;
     }
-    usize::try_from(thing_handle).ok().map(|index| {
-        index
-            .saturating_sub(1)
-            .saturating_add(session.thing_index_offset)
-    })
+    // Handles are global across scene layers: handle - 1 is the render thing index.
+    usize::try_from(thing_handle)
+        .ok()
+        .map(|handle| handle.saturating_sub(1))
 }
 
 pub(crate) fn hidden_render_update_for_world_command(
@@ -1687,7 +1687,7 @@ pub(crate) fn build_frame_positions_from_plan(
         .enumerate()
         .map(|(thing_index, frames)| {
             (
-                thing_handle_from_index(thing_index),
+                plan.thing_handle(thing_index),
                 frames
                     .iter()
                     .map(frame_position_from_bits)
@@ -1705,7 +1705,7 @@ pub(crate) fn build_frame_aux_vectors_from_plan(
         .enumerate()
         .map(|(thing_index, frames)| {
             (
-                thing_handle_from_index(thing_index),
+                plan.thing_handle(thing_index),
                 frames
                     .iter()
                     .map(frame_position_from_bits)

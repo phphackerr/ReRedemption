@@ -661,18 +661,14 @@ pub(crate) fn load_window_plan_pipeline(
         bitmap_report.rgba_bytes,
         if static_cache_hit { "hit" } else { "miss" }
     );
-    let particle_scene_paths = script_scene_layers
-        .iter()
-        .map(|layer| layer.scene_path.clone())
-        .collect::<Vec<_>>();
     let particles_start = Instant::now();
-    let particle_overlay = if !particle_scene_paths.is_empty()
+    let particle_overlay = if !script_scene_layers.is_empty()
         || !plan.weapon_fx.is_empty()
         || plan.drawables.iter().any(is_torch_weapon_drawable)
     {
         load_window_scene_particle_pipeline(
             provider,
-            &particle_scene_paths,
+            &script_scene_layers,
             &plan,
             renderer,
             particle_texture_cache,
@@ -868,7 +864,7 @@ pub(crate) fn resolve_window_teleporter_arrival_target(
 
 pub(crate) fn load_window_scene_particle_pipeline(
     provider: &re_assets::AssetProvider,
-    scene_paths: &[String],
+    scene_layers: &[ScriptSceneLayer],
     render_plan: &re_scene::RenderScenePlan,
     renderer: &re_render::SurfaceRenderer,
     particle_texture_cache: &mut ParticleTextureLoadCache,
@@ -884,8 +880,16 @@ pub(crate) fn load_window_scene_particle_pipeline(
     )>,
 > {
     let mut merged_scene_particle_plan = re_scene::SceneParticlePlan {
-        scene_path: scene_paths.join("+"),
-        scene_name: scene_paths.join("+"),
+        scene_path: scene_layers
+            .iter()
+            .map(|layer| layer.scene_path.as_str())
+            .collect::<Vec<_>>()
+            .join("+"),
+        scene_name: scene_layers
+            .iter()
+            .map(|layer| layer.scene_path.as_str())
+            .collect::<Vec<_>>()
+            .join("+"),
         ..re_scene::SceneParticlePlan::default()
     };
     let template_files = render_build_cache
@@ -915,10 +919,10 @@ pub(crate) fn load_window_scene_particle_pipeline(
     let particle_configs = particle_runtime_config_cache
         .as_ref()
         .expect("particle runtime config cache initialized");
-    let mut thing_offset = 0usize;
     let mut source_summaries = Vec::new();
 
-    for scene_path in scene_paths {
+    for layer in scene_layers {
+        let scene_path = &layer.scene_path;
         let mut scene_particle_plan = re_scene::build_scene_particle_plan_with_templates(
             provider,
             scene_path,
@@ -926,10 +930,12 @@ pub(crate) fn load_window_scene_particle_pipeline(
             particle_plan,
         )
         .with_context(|| format!("building scene particle plan for {scene_path}"))?;
+        // Same index/handle shift as the merged render plan for this layer.
         for instance in &mut scene_particle_plan.instances {
-            instance.thing_index += thing_offset;
+            instance.thing_index += layer.thing_index_offset;
+            instance.thing_guid =
+                re_scene::templates::thing_handle_from_index(instance.thing_index);
         }
-        thing_offset += scene_particle_plan.instances.len();
         source_summaries.push(format!(
             "{}:{}",
             scene_path,

@@ -21,6 +21,29 @@ pub use session::*;
 pub use timers::*;
 
 impl CodexSceneScriptPlan {
+    /// Handle of the scene's `thing_index`-th thing.
+    pub fn thing_handle(&self, thing_index: usize) -> u32 {
+        thing_handle_from_index(thing_index).saturating_add(self.thing_handle_base)
+    }
+
+    /// Moves every thing handle of the plan onto `base`, so the scene's things
+    /// do not collide with those of scenes loaded before it.
+    pub fn rebase_thing_handles(&mut self, base: u32) {
+        let delta = base.wrapping_sub(self.thing_handle_base);
+        self.thing_handle_base = base;
+        for binding in &mut self.cast_id_bindings {
+            binding.thing_handle = binding.thing_handle.wrapping_add(delta);
+        }
+        for binding in &mut self.script_bindings {
+            binding.thing_handle = binding.thing_handle.wrapping_add(delta);
+            for arg in &mut binding.constructor_args {
+                if let CodexSceneConstructorArg::SceneThing { thing_handle, .. } = arg {
+                    *thing_handle = thing_handle.wrapping_add(delta);
+                }
+            }
+        }
+    }
+
     pub fn callback_binding_count(&self) -> usize {
         self.script_bindings
             .iter()

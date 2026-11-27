@@ -654,9 +654,21 @@ pub(crate) fn merge_render_scene_layers(
     let overlay_embedded_static_instances = overlay.embedded_static_instances;
     let overlay_surface_value_instances = overlay.surface_value_instances;
 
+    // Things of the overlay scene follow the base scene's things: indices and
+    // handles are both shifted so they stay unique in the merged scene.
+    let handle_offset = u32::try_from(instance_offset).unwrap_or(u32::MAX);
+    let rebase_guid = |guid: u32| {
+        if guid == 0 {
+            0
+        } else {
+            guid.saturating_add(handle_offset)
+        }
+    };
+
     let mut overlay_instances = overlay.instances;
     for instance in &mut overlay_instances {
         instance.thing_index += instance_offset;
+        instance.thing_guid = rebase_guid(instance.thing_guid);
         if let Some(drawable_index) = instance.drawable_index {
             instance.drawable_index = Some(drawable_index + drawable_offset);
         }
@@ -665,18 +677,35 @@ pub(crate) fn merge_render_scene_layers(
     let mut overlay_drawables = overlay.drawables;
     for drawable in &mut overlay_drawables {
         drawable.thing_index += instance_offset;
+        drawable.thing_guid = rebase_guid(drawable.thing_guid);
     }
 
     let mut overlay_weapon_fx = overlay.weapon_fx;
     for fx in &mut overlay_weapon_fx {
         fx.thing_index += instance_offset;
+        fx.thing_guid = rebase_guid(fx.thing_guid);
     }
 
     let mut overlay_local_lights = overlay.local_lights;
     for light in &mut overlay_local_lights {
         if light.thing_index != usize::MAX {
             light.thing_index += instance_offset;
+            light.thing_guid = rebase_guid(light.thing_guid);
         }
+    }
+
+    let mut overlay_actor_ai = overlay.actor_ai;
+    for ai in &mut overlay_actor_ai {
+        ai.thing_index += instance_offset;
+        ai.thing_guid = rebase_guid(ai.thing_guid);
+    }
+    let mut overlay_twinkles = overlay.twinkles;
+    for twinkle in &mut overlay_twinkles {
+        twinkle.thing_guid = rebase_guid(twinkle.thing_guid);
+    }
+    let mut overlay_starting_items = overlay.starting_items;
+    for item in &mut overlay_starting_items {
+        item.actor_guid = rebase_guid(item.actor_guid);
     }
 
     base.dependencies.push(overlay_scene_path.clone());
@@ -685,6 +714,10 @@ pub(crate) fn merge_render_scene_layers(
     base.drawables.extend(overlay_drawables);
     base.weapon_fx.extend(overlay_weapon_fx);
     base.local_lights.extend(overlay_local_lights);
+    base.actor_ai.extend(overlay_actor_ai);
+    base.twinkles.extend(overlay_twinkles);
+    base.starting_items.extend(overlay_starting_items);
+    base.interest_points.extend(overlay.interest_points);
     base.materials.extend(overlay.materials);
     base.player_starts.extend(overlay_player_starts);
     base.alternate_starts.extend(overlay_alternate_starts);

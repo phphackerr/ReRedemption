@@ -248,8 +248,62 @@ pub(crate) fn render_position_seeding_uses_script_layer_offset() {
         &mut render_positions,
     );
 
+    // Handles are global across layers: render thing index + 1.
     assert_eq!(render_positions.get(&(2, 6)), Some(&[1.0, 2.0, 3.0]));
-    assert_eq!(render_positions.get(&(2, 7)), Some(&[40.0, 50.0, 60.0]));
+    assert_eq!(render_positions.get(&(2, 106)), Some(&[10.0, 20.0, 30.0]));
+    assert_eq!(render_positions.get(&(2, 107)), Some(&[40.0, 50.0, 60.0]));
+    assert_eq!(render_positions.get(&(2, 7)), None);
+}
+
+#[test]
+fn rebased_scene_plan_handles_follow_the_layer_offset() {
+    let mut plan = CodexSceneScriptPlan {
+        scene_name: "overlay".to_owned(),
+        thing_count: 3,
+        thing_handle_base: 0,
+        cast_id_bindings: vec![crate::CodexSceneCastIdBinding {
+            cast_id: "guard".to_owned(),
+            thing_index: 1,
+            thing_handle: 2,
+        }],
+        thing_frame_positions: Vec::new(),
+        thing_frame_aux_vectors: Vec::new(),
+        script_bindings: vec![CodexSceneScriptBinding {
+            scene_name: "overlay".to_owned(),
+            thing_index: 2,
+            thing_handle: 3,
+            class_name: "WalkCycle".to_owned(),
+            source: CodexSceneScriptSource::TemplateRecord,
+            constructor_descriptor: None,
+            constructor_args: vec![crate::CodexSceneConstructorArg::SceneThing {
+                thing_index: 0,
+                thing_handle: 1,
+                class_name: "WalkCycle".to_owned(),
+            }],
+            callbacks: Vec::new(),
+        }],
+        codex_param_candidate_count: 0,
+        template_record_candidate_count: 0,
+        unresolved_candidate_count: 0,
+    };
+
+    plan.rebase_thing_handles(40);
+
+    assert_eq!(plan.thing_handle(0), 41);
+    assert_eq!(plan.cast_id_bindings[0].thing_handle, 42);
+    assert_eq!(plan.script_bindings[0].thing_handle, 43);
+    assert_eq!(
+        plan.script_bindings[0].constructor_args[0],
+        crate::CodexSceneConstructorArg::SceneThing {
+            thing_index: 0,
+            thing_handle: 41,
+            class_name: "WalkCycle".to_owned(),
+        }
+    );
+    // Local indices are untouched; rebasing again is relative to the current base.
+    assert_eq!(plan.script_bindings[0].thing_index, 2);
+    plan.rebase_thing_handles(0);
+    assert_eq!(plan.script_bindings[0].thing_handle, 3);
 }
 
 #[test]

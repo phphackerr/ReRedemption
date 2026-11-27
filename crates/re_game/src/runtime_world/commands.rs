@@ -56,7 +56,7 @@ impl RuntimeWorldState {
 
     pub(crate) fn seed_scene_plan(&mut self, plan: &CodexSceneScriptPlan) {
         for thing_index in 0..plan.thing_count {
-            let Ok(thing_guid) = i32::try_from(thing_handle_from_index(thing_index)) else {
+            let Ok(thing_guid) = i32::try_from(plan.thing_handle(thing_index)) else {
                 continue;
             };
             let Some(thing) = self.thing_mut(thing_guid) else {

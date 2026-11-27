@@ -95,14 +95,14 @@ impl CodexSceneRuntime {
             }
         }
         for (thing_index, positions) in plan.thing_frame_positions.iter().enumerate() {
-            if let Ok(thing_guid) = i32::try_from(thing_handle_from_index(thing_index)) {
+            if let Ok(thing_guid) = i32::try_from(plan.thing_handle(thing_index)) {
                 runtime
                     .host_mut()
                     .set_thing_frame_positions(thing_guid, positions.clone());
             }
         }
         for (thing_index, aux_vectors) in plan.thing_frame_aux_vectors.iter().enumerate() {
-            if let Ok(thing_guid) = i32::try_from(thing_handle_from_index(thing_index)) {
+            if let Ok(thing_guid) = i32::try_from(plan.thing_handle(thing_index)) {
                 runtime
                     .host_mut()
                     .set_thing_frame_aux_vectors(thing_guid, aux_vectors.clone());
