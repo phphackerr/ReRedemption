@@ -1108,3 +1108,13 @@ pub(crate) fn window_interactables_use_render_position_fallback() {
     assert_eq!(interactables[0].thing_index, 105);
     assert_eq!(interactables[0].position, [11.0, 22.0, 33.0]);
 }
+
+#[test]
+pub(crate) fn actors_look_along_their_walk_like_the_player() {
+    for direction in [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.6, -0.8]] {
+        let to = [direction[0] * 50.0, direction[1] * 50.0, 0.0];
+        let orientation = look_at_orientation_from_positions([0.0; 3], to).unwrap();
+        let player_yaw = player_visual_yaw_degrees_from_forward([direction[0], direction[1], 0.0]);
+        assert!((orientation[2] - player_yaw).abs() < 1e-4, "{direction:?}");
+    }
+}

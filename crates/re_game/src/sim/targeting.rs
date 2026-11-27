@@ -335,7 +335,13 @@ pub(crate) fn look_at_orientation_from_positions(
     if !dx.is_finite() || !dy.is_finite() || dx * dx + dy * dy <= 0.0001 {
         return None;
     }
-    Some([0.0, 0.0, movement_yaw_from_direction([dx, dy]).to_degrees()])
+    // Models face along their own axis, which sits a quarter turn from the movement yaw; use
+    // the same conversion as the player so actors look where they walk.
+    Some([
+        0.0,
+        0.0,
+        player_controller_yaw_to_visual_yaw_degrees(movement_yaw_from_direction([dx, dy])),
+    ])
 }
 
 pub(crate) fn runtime_actor_alive_for_combat(actor: &crate::RuntimeActorState) -> bool {
