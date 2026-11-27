@@ -43,3 +43,10 @@ wgpu = { version = "30.0.1", default-features = false, features = [
 ] }
 winit = { version = "0.30", features = ["android-native-activity"] }
 zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
+
+# Debug builds stay playable: our crates get light optimisation, dependencies full.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
