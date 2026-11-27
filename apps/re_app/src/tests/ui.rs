@@ -1,0 +1,220 @@
+//! Tests: UI panes and overlays.
+
+use super::*;
+
+#[test]
+pub(crate) fn quest_change_detection_ignores_removal_but_detects_add_and_mutation() {
+    let base = re_game::RuntimeQuestState {
+        flags: 1,
+        ..Default::default()
+    };
+    let previous = vec![("questa".to_owned(), base.clone())];
+    assert!(!quest_snapshot_changed(&previous, &[]));
+    assert!(quest_snapshot_changed(
+        &previous,
+        &[
+            ("questa".to_owned(), base.clone()),
+            ("questb".to_owned(), re_game::RuntimeQuestState::default()),
+        ],
+    ));
+    let mut mutated = base.clone();
+    mutated.flags = 3;
+    assert!(quest_snapshot_changed(
+        &previous,
+        &[("questa".to_owned(), mutated)],
+    ));
+}
+
+#[test]
+pub(crate) fn quest_flash_phase_matches_half_second_toggle_and_duration() {
+    assert!(quest_flash_phase_visible(0));
+    assert!(quest_flash_phase_visible(499));
+    assert!(!quest_flash_phase_visible(500));
+    assert!(!quest_flash_phase_visible(999));
+    assert!(quest_flash_phase_visible(1_000));
+    assert!(!quest_flash_phase_visible(999_999));
+    assert!(!quest_flash_phase_visible(1_000_000));
+}
+
+#[test]
+pub(crate) fn sequence_advance_opens_advancement_modal_without_immediate_transition() {
+    let mut world = re_game::RuntimeWorldState::default();
+    world.seed_thing_kind(7, re_game::RuntimeThingKind::Player);
+    world.seed_actor_base_stat_bits(7, 0, 40.0f32.to_bits());
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.thing_game_types.insert(7, THING_TYPE_PLAYER);
+    let mut shell = WindowShell {
+        script_runtime: Some(runtime),
+        ..WindowShell::default()
+    };
+
+    shell.apply_script_sequence_events(&[ScriptSequenceEvent::Advance { player_guid: 7 }]);
+
+    let advancement = shell.advancement.as_ref().expect("advancement state");
+    assert_eq!(advancement.player_guid, 7);
+    assert_eq!(
+        advancement.original_base_stat_bits.get(&0),
+        Some(&40.0f32.to_bits())
+    );
+    assert!(shell.current_request.is_none());
+}
+
+#[test]
+pub(crate) fn status_party_command_modifiers_match_ctrl_shift_policy() {
+    let mut pressed = re_input::KeyboardState::default();
+    assert!(!status_party_current_only_modifier(&pressed));
+    assert!(status_party_regroup_active(&pressed));
+
+    pressed.press(KeyCode::ControlLeft);
+    assert!(status_party_current_only_modifier(&pressed));
+    assert!(status_party_regroup_active(&pressed));
+
+    pressed.clear();
+    pressed.press(KeyCode::ControlRight);
+    assert!(status_party_current_only_modifier(&pressed));
+    assert!(status_party_regroup_active(&pressed));
+
+    pressed.clear();
+    pressed.press(KeyCode::ShiftLeft);
+    assert!(status_party_current_only_modifier(&pressed));
+    assert!(!status_party_regroup_active(&pressed));
+
+    pressed.clear();
+    pressed.press(KeyCode::ShiftRight);
+    assert!(status_party_current_only_modifier(&pressed));
+    assert!(!status_party_regroup_active(&pressed));
+}
+
+#[test]
+pub(crate) fn initial_ai_mode_matches_behavior_class_mapping() {
+    assert_eq!(AI_MODE_RAW_ASLEEP, 5);
+    assert_eq!(AI_MODE_RAW_NEUTRAL, 6);
+    assert_eq!(AI_MODE_RAW_FRENZIED, 9);
+    assert_eq!(AI_MODE_RAW_MESMERIZED, 10);
+    assert_eq!(AI_MODE_RAW_DAZED, 11);
+    assert_eq!(AI_MODE_RAW_AFRAID, 12);
+    assert_eq!(AI_MODE_RAW_POSSESSING, 13);
+    assert_eq!(AI_MODE_RAW_MAJESTY, 14);
+    assert_eq!(AI_MODE_RAW_DONOTHING, 15);
+    assert_eq!(AI_MODE_RAW_STATIC, 15);
+    assert_eq!(AI_MODE_RAW_STATIC, AI_MODE_RAW_DONOTHING);
+    assert_eq!(initial_ai_mode(Some(7), 0), AI_MODE_RAW_PARTY);
+    assert_eq!(initial_ai_mode(Some(0), 0), AI_MODE_RAW_ENEMYSEARCH);
+    assert_eq!(initial_ai_mode(Some(0), 1), AI_MODE_RAW_PEDWANDER);
+    assert_eq!(initial_ai_mode(Some(0), 3), AI_MODE_RAW_PEDFLY);
+    assert_eq!(initial_ai_mode(Some(0), 4), AI_MODE_RAW_STATIC);
+}
+
+#[test]
+pub(crate) fn model_rollover_intensity_matches_three_per_second_ramp() {
+    assert!((model_rollover_intensity(0.0, true, 0.1) - 0.3).abs() < 0.0001);
+    assert_eq!(model_rollover_intensity(0.9, true, 0.1), 1.0);
+    assert!((model_rollover_intensity(1.0, false, 0.1) - 0.7).abs() < 0.0001);
+    assert_eq!(model_rollover_intensity(0.1, false, 0.1), 0.0);
+}
+
+#[test]
+pub(crate) fn actor_rollover_color_matches_health_gradient() {
+    assert_eq!(actor_rollover_argb(0.0, 100.0), 0xffff_0000);
+    assert_eq!(actor_rollover_argb(50.0, 100.0), 0xffff_7e7e);
+    assert_eq!(actor_rollover_argb(100.0, 100.0), 0xffff_fcfc);
+}
+
+#[test]
+pub(crate) fn weapon_rollover_speed_matches_recovery_conversion() {
+    assert_eq!(weapon_rollover_speed(500), 200);
+    assert_eq!(weapon_rollover_speed(1000), 100);
+    assert_eq!(weapon_rollover_speed(0), 0);
+}
+
+#[test]
+pub(crate) fn discipline_hotkeys_map_digits_one_through_six_to_slots_zero_through_five() {
+    assert_eq!(discipline_slot_for_key(KeyCode::Digit1), Some(0));
+    assert_eq!(discipline_slot_for_key(KeyCode::Digit2), Some(1));
+    assert_eq!(discipline_slot_for_key(KeyCode::Digit3), Some(2));
+    assert_eq!(discipline_slot_for_key(KeyCode::Digit4), Some(3));
+    assert_eq!(discipline_slot_for_key(KeyCode::Digit5), Some(4));
+    assert_eq!(discipline_slot_for_key(KeyCode::Digit6), Some(5));
+    assert_eq!(discipline_slot_for_key(KeyCode::Digit7), None);
+}
+
+#[test]
+pub(crate) fn quick_use_hotkeys_map_f1_through_f5_to_belt_slots() {
+    assert_eq!(quick_use_slot_for_key(KeyCode::F1), Some(0));
+    assert_eq!(quick_use_slot_for_key(KeyCode::F2), Some(1));
+    assert_eq!(quick_use_slot_for_key(KeyCode::F3), Some(2));
+    assert_eq!(quick_use_slot_for_key(KeyCode::F4), Some(3));
+    assert_eq!(quick_use_slot_for_key(KeyCode::F5), Some(4));
+    assert_eq!(quick_use_slot_for_key(KeyCode::F6), None);
+}
+
+#[test]
+pub(crate) fn keytag_animation_events_map_thirteen_through_fifteen_to_zero_through_two() {
+    assert_eq!(keytag_value_for_animation_event(12), None);
+    assert_eq!(keytag_value_for_animation_event(13), Some(0));
+    assert_eq!(keytag_value_for_animation_event(14), Some(1));
+    assert_eq!(keytag_value_for_animation_event(15), Some(2));
+    assert_eq!(keytag_value_for_animation_event(16), None);
+}
+
+#[test]
+pub(crate) fn current_player_runtime_guid_maps_to_synthetic_render_guid() {
+    let runtime_player_guid = 77;
+    let mut plan = re_scene::RenderScenePlan::default();
+    plan.drawables.push(re_scene::RenderSceneDrawable {
+        thing_index: WINDOW_PLAYER_VISUAL_THING_INDEX,
+        thing_guid: PLAYER_VISUAL_THING_GUID,
+        template_name: Some("player".to_owned()),
+        thing_type: Some(THING_TYPE_PLAYER),
+        thing_flags: None,
+        model_name: "christof.nod".to_owned(),
+        frame_position: Some([0.0; 3]),
+        frame_aux_vector: None,
+        model_bounds: None,
+        model_collision_planes: Vec::new(),
+        has_surface_values: false,
+        has_prelit_colors: false,
+        render_flags: None,
+        model_lighting: re_scene::RenderModelLighting::default(),
+        animation: None,
+        motion_set: None,
+        runtime: re_scene::RenderModelInstanceRuntime {
+            model_name: "christof.nod".to_owned(),
+            model_flags: 0,
+            allocation_size: 0,
+            duplicates_lod_face_indices: false,
+            has_saved_surface_table: false,
+            surface_color_count_matches_group_vertices: false,
+            expected_surface_color_count: 0,
+            saved_surface_color_count: 0,
+            surface_color_span_range_errors: 0,
+            saved_surface_colors: Vec::new(),
+            surfaces: Vec::new(),
+        },
+        geometry: re_scene::RenderModelGeometry::default(),
+        render_plan: re_scene::RenderModelRenderPlan::default(),
+    });
+
+    assert_eq!(
+        resolve_render_actor_thing_guid(
+            runtime_player_guid,
+            Some(runtime_player_guid),
+            Some(PLAYER_VISUAL_THING_GUID),
+            Some(&plan),
+        ),
+        Some(PLAYER_VISUAL_THING_GUID)
+    );
+    assert_eq!(
+        resolve_render_actor_thing_guid(
+            runtime_player_guid,
+            Some(runtime_player_guid),
+            None,
+            Some(&plan),
+        ),
+        Some(PLAYER_VISUAL_THING_GUID)
+    );
+    assert_eq!(
+        resolve_render_actor_thing_guid(88, Some(runtime_player_guid), None, Some(&plan)),
+        Some(88)
+    );
+}

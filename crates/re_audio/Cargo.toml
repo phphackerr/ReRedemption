@@ -1,0 +1,12 @@
+[package]
+name = "re_audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+glam.workspace = true
+re_assets = { path = "../re_assets" }
+re_formats = { path = "../re_formats" }
+rodio.workspace = true

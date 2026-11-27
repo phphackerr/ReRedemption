@@ -1,0 +1,594 @@
+//! Material parameters, bind groups and textures.
+
+use super::*;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BitmapMipLevelUpload {
+    pub width: u32,
+    pub height: u32,
+    pub rgba_pixels: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BitmapMipOptions {
+    pub max_mip_size: u32,
+    pub max_mips: u32,
+    pub skip_mips: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedBitmapTexture {
+    pub width: u16,
+    pub height: u16,
+    pub rgba_pixels: Vec<u8>,
+    pub mip_levels: Vec<BitmapMipLevelUpload>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BitmapTextureUpload {
+    pub name: String,
+    pub resolved_path: String,
+    pub width: u16,
+    pub height: u16,
+    pub rgba_pixels: Vec<u8>,
+    pub mip_levels: Vec<BitmapMipLevelUpload>,
+    pub no_mip: bool,
+    pub user_count: usize,
+}
+
+#[derive(Debug)]
+pub struct GpuBitmapTexture {
+    pub name: String,
+    pub resolved_path: String,
+    pub width: u32,
+    pub height: u32,
+    pub format: wgpu::TextureFormat,
+    pub rgba_byte_len: usize,
+    pub mip_level_count: u32,
+    pub no_mip: bool,
+    pub user_count: usize,
+    pub texture: wgpu::Texture,
+    pub view: wgpu::TextureView,
+}
+
+pub fn upload_scene_static_resources_with_bitmaps(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    upload: &RenderSceneUpload,
+    bitmap_textures: &[BitmapTextureUpload],
+) -> Result<GpuSceneStaticResources, GpuUploadError> {
+    validate_lightmap_payloads(upload)?;
+    validate_bitmap_payloads(bitmap_textures)?;
+    let blueprint = build_scene_resource_blueprint(upload);
+    let world_vertices = upload
+        .world
+        .as_ref()
+        .map(|world| world.vertices.clone())
+        .unwrap_or_default();
+    let world_light_style_vertices = upload
+        .world
+        .as_ref()
+        .map(|world| {
+            world
+                .light_style_vertices
+                .iter()
+                .map(|animated| GpuWorldLightStyleVertex {
+                    vertex_index: animated.vertex_index,
+                    base_color_rgba: animated.base_color_rgba,
+                    contributions: animated.contributions.clone(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let world_vertex = upload.world.as_ref().and_then(|_| {
+        create_buffer_init_if_not_empty(
+            device,
+            &format!("{} world vertex buffer", upload.scene_name),
+            bytemuck::cast_slice(&world_vertices),
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        )
+    });
+    let world_index = upload.world.as_ref().and_then(|world| {
+        create_buffer_init_if_not_empty(
+            device,
+            &format!("{} world index buffer", upload.scene_name),
+            bytemuck::cast_slice(&world.indices),
+            wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+        )
+    });
+
+    let model_vertices = upload
+        .sky
+        .iter()
+        .chain(upload.drawables.iter())
+        .flat_map(|drawable| drawable.vertices.iter().copied())
+        .collect::<Vec<ModelUploadVertex>>();
+    let mut model_light_style_vertices = Vec::new();
+    let mut model_drawables = Vec::new();
+    let mut model_lod_surfaces = Vec::new();
+    let mut model_animation_drawables = Vec::new();
+    let mut vertex_base = 0u32;
+    let mut index_base = upload
+        .sky
+        .as_ref()
+        .map_or(0u32, |sky| sky.indices.len() as u32);
+    if let Some(sky) = &upload.sky {
+        if let Some(animation) = &sky.animation {
+            model_animation_drawables.push(GpuModelAnimationDrawable {
+                vertex_base,
+                vertex_count: sky.vertices.len() as u32,
+                drawable_index: None,
+                parent_pose_drawable_index: None,
+                animation: animation.clone(),
+                animation_start_time_ms: 0,
+                animation_speed: 1.0,
+                looping: true,
+            });
+        }
+        for animated in &sky.light_style_vertices {
+            model_light_style_vertices.push(GpuModelLightStyleVertex {
+                vertex_index: vertex_base.saturating_add(animated.vertex_index),
+                drawable_index: None,
+                base_color_rgba: animated.base_color_rgba,
+                contributions: animated.contributions.clone(),
+            });
+        }
+        vertex_base = vertex_base.saturating_add(sky.vertices.len() as u32);
+    }
+    for (drawable_index, drawable) in upload.drawables.iter().enumerate() {
+        model_drawables.push(GpuModelDrawableInfo {
+            drawable_index,
+            thing_index: drawable.thing_index,
+            thing_guid: drawable.thing_guid,
+            thing_type: drawable.thing_type,
+            parent_pose_drawable_index: drawable.parent_pose_drawable_index,
+            frame_position: drawable.frame_position,
+            frame_aux_vector: drawable.frame_aux_vector,
+            current_scale: [1.0; 3],
+            has_prelit_colors: drawable.has_prelit_colors,
+            ambient_rgb: drawable.ambient_rgb,
+            global_light_rgb: drawable.global_light_rgb,
+            global_light_direction: drawable.global_light_direction,
+            global_light_intensity: drawable.global_light_intensity,
+            global_light_style_id: drawable.global_light_style_id,
+            vertex_base,
+            vertex_count: drawable.vertices.len() as u32,
+            lod_last_camera_depth: None,
+        });
+        for batch in &drawable.batches {
+            if batch.lod_collapse_indices.len() < batch.vertex_count as usize
+                || batch.min_vertex_count >= batch.vertex_count
+            {
+                continue;
+            }
+            let start = batch.first_index as usize;
+            let end = start.saturating_add(batch.index_count as usize);
+            let Some(original_indices) = drawable.indices.get(start..end) else {
+                continue;
+            };
+            model_lod_surfaces.push(GpuModelLodSurface {
+                drawable_index,
+                batch_index: batch.batch_index,
+                first_index: index_base.saturating_add(batch.first_index),
+                original_indices: original_indices.to_vec(),
+                first_vertex: batch.first_vertex,
+                vertex_count: batch.vertex_count,
+                min_vertex_count: batch.min_vertex_count,
+                collapse_indices: batch.lod_collapse_indices.clone(),
+                current_vertex_count: batch.vertex_count,
+                current_index_count: batch.index_count,
+            });
+        }
+        if let Some(animation) = &drawable.animation {
+            model_animation_drawables.push(GpuModelAnimationDrawable {
+                vertex_base,
+                vertex_count: drawable.vertices.len() as u32,
+                drawable_index: Some(drawable_index),
+                parent_pose_drawable_index: drawable.parent_pose_drawable_index,
+                animation: animation.clone(),
+                animation_start_time_ms: 0,
+                animation_speed: 1.0,
+                looping: true,
+            });
+        }
+        for animated in &drawable.light_style_vertices {
+            model_light_style_vertices.push(GpuModelLightStyleVertex {
+                vertex_index: vertex_base.saturating_add(animated.vertex_index),
+                drawable_index: Some(drawable_index),
+                base_color_rgba: animated.base_color_rgba,
+                contributions: animated.contributions.clone(),
+            });
+        }
+        vertex_base = vertex_base.saturating_add(drawable.vertices.len() as u32);
+        index_base = index_base.saturating_add(drawable.indices.len() as u32);
+    }
+    let model_indices = upload
+        .sky
+        .iter()
+        .chain(upload.drawables.iter())
+        .flat_map(|drawable| drawable.indices.iter().copied())
+        .collect::<Vec<u32>>();
+
+    let model_vertex = create_buffer_init_if_not_empty(
+        device,
+        &format!("{} model vertex buffer", upload.scene_name),
+        bytemuck::cast_slice(&model_vertices),
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+    );
+    let model_index = create_buffer_init_if_not_empty(
+        device,
+        &format!("{} model index buffer", upload.scene_name),
+        bytemuck::cast_slice(&model_indices),
+        wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+    );
+    let silhouette_shadow_vertex = create_buffer_init_if_not_empty(
+        device,
+        &format!("{} silhouette shadow vertex buffer", upload.scene_name),
+        bytemuck::cast_slice(&upload.silhouette_shadow_vertices),
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+    );
+    let silhouette_shadow_index = create_buffer_init_if_not_empty(
+        device,
+        &format!("{} silhouette shadow index buffer", upload.scene_name),
+        bytemuck::cast_slice(&upload.silhouette_shadow_indices),
+        wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+    );
+    let silhouette_shadow_masks = upload
+        .silhouette_shadows
+        .iter()
+        .enumerate()
+        .map(|(index, shadow)| {
+            let rgba = rasterize_silhouette_shadow_mask_from_model(
+                shadow,
+                &model_vertices,
+                &model_indices,
+            );
+            upload_silhouette_shadow_mask_texture(device, queue, &upload.scene_name, index, &rgba)
+        })
+        .collect::<Vec<_>>();
+
+    let mut lightmaps = Vec::new();
+    if let Some(world) = &upload.world {
+        for lightmap in &world.lightmaps {
+            let name = format!("{}:lightmap:{}", world.level_name, lightmap.lightmap_index);
+            let width = u32::from(lightmap.width);
+            let height = u32::from(lightmap.height);
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(&name),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &lightmap.rgba_pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+                size,
+            );
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            lightmaps.push(GpuLightmapTexture {
+                name,
+                lightmap_index: lightmap.lightmap_index,
+                width,
+                height,
+                rgba_byte_len: lightmap.rgba_pixels.len(),
+                texture,
+                view,
+            });
+        }
+    }
+
+    let bitmaps = bitmap_textures
+        .iter()
+        .map(|bitmap| upload_bitmap_texture(device, queue, bitmap))
+        .collect::<Result<Vec<_>, GpuUploadError>>()?;
+
+    let silhouette_shadow_receiver_ranges = upload
+        .silhouette_shadows
+        .iter()
+        .map(|shadow| {
+            silhouette_shadow_receiver_ranges(
+                shadow,
+                &blueprint.world_shadow_receivers,
+                blueprint.visual.shadow_height,
+            )
+        })
+        .collect::<Vec<_>>();
+
+    Ok(GpuSceneStaticResources {
+        blueprint,
+        buffers: GpuSceneBuffers {
+            world_vertex,
+            world_index,
+            model_vertex,
+            model_index,
+            silhouette_shadow_vertex,
+            silhouette_shadow_index,
+        },
+        lightmaps,
+        bitmaps,
+        world_index_count: upload
+            .world
+            .as_ref()
+            .map_or(0, |world| world.indices.len() as u32),
+        default_model_ambient_rgb: upload.default_model_ambient_rgb,
+        sector_model_ambient: upload.sector_model_ambient.clone(),
+        world_vertices,
+        world_light_style_vertices,
+        model_vertices,
+        model_indices,
+        silhouette_shadow_vertices: upload.silhouette_shadow_vertices.clone(),
+        silhouette_shadows: upload.silhouette_shadows.clone(),
+        silhouette_shadow_masks,
+        active_silhouette_shadow_indices: upload
+            .silhouette_shadows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, shadow)| (shadow.alpha > 0.0).then_some(index))
+            .take(MAX_ACTIVE_SILHOUETTE_SHADOW_DRAWS)
+            .collect(),
+        max_thing_shadows: upload.visual.max_thing_shadows as usize,
+        silhouette_shadow_receiver_ranges,
+        silhouette_shadow_last_update_ms: vec![None; upload.silhouette_shadows.len()],
+        silhouette_shadow_mask_scratch: vec![
+            0;
+            SILHOUETTE_SHADOW_MASK_SIZE
+                * SILHOUETTE_SHADOW_MASK_SIZE
+        ],
+        silhouette_shadow_rgba_scratch: vec![
+            0;
+            SILHOUETTE_SHADOW_MASK_SIZE
+                * SILHOUETTE_SHADOW_MASK_SIZE
+                * 4
+        ],
+        silhouette_shadow_projected_scratch: Vec::new(),
+        model_animation_scratch: AnimationScratch::default(),
+        model_light_style_vertices,
+        model_drawables,
+        model_lod_surfaces,
+        model_animation_drawables,
+        model_lipsync_samples: BTreeMap::new(),
+        active_shadow_sectors: BTreeSet::new(),
+    })
+}
+
+pub fn validate_bitmap_payloads(textures: &[BitmapTextureUpload]) -> Result<(), GpuUploadError> {
+    for texture in textures {
+        let expected_bytes = usize::from(texture.width) * usize::from(texture.height) * 4;
+        if texture.rgba_pixels.len() != expected_bytes {
+            return Err(GpuUploadError::BitmapPayloadSizeMismatch {
+                name: texture.name.clone(),
+                width: texture.width,
+                height: texture.height,
+                actual_bytes: texture.rgba_pixels.len(),
+                expected_bytes,
+            });
+        }
+        for (mip_index, mip) in texture.effective_mip_levels().iter().enumerate() {
+            let expected_bytes = mip.width as usize * mip.height as usize * 4;
+            if mip.rgba_pixels.len() != expected_bytes {
+                return Err(GpuUploadError::BitmapMipPayloadSizeMismatch {
+                    name: texture.name.clone(),
+                    mip_level: mip_index as u32 + 1,
+                    width: mip.width,
+                    height: mip.height,
+                    actual_bytes: mip.rgba_pixels.len(),
+                    expected_bytes,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn generate_bitmap_mip_levels(
+    width: u16,
+    height: u16,
+    rgba_pixels: &[u8],
+    options: BitmapMipOptions,
+) -> Vec<BitmapMipLevelUpload> {
+    prepare_bitmap_texture_mips(width, height, rgba_pixels, options).mip_levels
+}
+
+pub fn prepare_bitmap_texture_mips(
+    width: u16,
+    height: u16,
+    rgba_pixels: &[u8],
+    options: BitmapMipOptions,
+) -> PreparedBitmapTexture {
+    let base_width = u32::from(width).max(1);
+    let base_height = u32::from(height).max(1);
+    if rgba_pixels.len() != base_width as usize * base_height as usize * 4 {
+        return PreparedBitmapTexture {
+            width,
+            height,
+            rgba_pixels: rgba_pixels.to_vec(),
+            mip_levels: Vec::new(),
+        };
+    }
+
+    let mut current_width = base_width;
+    let mut current_height = base_height;
+    let mut current_pixels = rgba_pixels.to_vec();
+    let max_mip_size = options.max_mip_size.max(1);
+    let mut skipped_base_levels = 0u32;
+    while (current_width > 1 && current_height > 1)
+        && (current_width > max_mip_size
+            || current_height > max_mip_size
+            || skipped_base_levels < options.skip_mips)
+    {
+        let next_width = (current_width / 2).max(1);
+        let next_height = (current_height / 2).max(1);
+        current_pixels = downsample_rgba_box(
+            &current_pixels,
+            current_width,
+            current_height,
+            next_width,
+            next_height,
+        );
+        current_width = next_width;
+        current_height = next_height;
+        skipped_base_levels += 1;
+    }
+
+    let mip_levels = generate_bitmap_mip_levels_from_base(
+        current_width,
+        current_height,
+        &current_pixels,
+        options.max_mips,
+    );
+
+    PreparedBitmapTexture {
+        width: current_width as u16,
+        height: current_height as u16,
+        rgba_pixels: current_pixels,
+        mip_levels,
+    }
+}
+
+pub(crate) fn generate_bitmap_mip_levels_from_base(
+    base_width: u32,
+    base_height: u32,
+    rgba_pixels: &[u8],
+    max_mips: u32,
+) -> Vec<BitmapMipLevelUpload> {
+    if max_mips <= 1 || rgba_pixels.len() != base_width as usize * base_height as usize * 4 {
+        return Vec::new();
+    }
+
+    let mut current_width = base_width;
+    let mut current_height = base_height;
+    let mut current_pixels = rgba_pixels.to_vec();
+    let mut built_levels = 0u32;
+    let mut emitted_levels = Vec::new();
+    let max_generated_levels = max_mips.saturating_sub(1);
+
+    while (current_width > 1 || current_height > 1) && built_levels < max_generated_levels {
+        let next_width = (current_width / 2).max(1);
+        let next_height = (current_height / 2).max(1);
+        let next_pixels = downsample_rgba_box(
+            &current_pixels,
+            current_width,
+            current_height,
+            next_width,
+            next_height,
+        );
+        built_levels += 1;
+
+        emitted_levels.push(BitmapMipLevelUpload {
+            width: next_width,
+            height: next_height,
+            rgba_pixels: next_pixels.clone(),
+        });
+
+        current_width = next_width;
+        current_height = next_height;
+        current_pixels = next_pixels;
+    }
+
+    emitted_levels
+}
+
+pub(crate) fn upload_bitmap_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    bitmap: &BitmapTextureUpload,
+) -> Result<GpuBitmapTexture, GpuUploadError> {
+    let expected_bytes = usize::from(bitmap.width) * usize::from(bitmap.height) * 4;
+    if bitmap.rgba_pixels.len() != expected_bytes {
+        return Err(GpuUploadError::BitmapPayloadSizeMismatch {
+            name: bitmap.name.clone(),
+            width: bitmap.width,
+            height: bitmap.height,
+            actual_bytes: bitmap.rgba_pixels.len(),
+            expected_bytes,
+        });
+    }
+    let width = u32::from(bitmap.width);
+    let height = u32::from(bitmap.height);
+    let size = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let format = texture_format_for_request(crate::TextureSemantic::Bitmap, &bitmap.name);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(&bitmap.name),
+        size,
+        mip_level_count: bitmap.mip_level_count(),
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &bitmap.rgba_pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        },
+        size,
+    );
+    for (mip_index, mip) in bitmap.effective_mip_levels().iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: mip_index as u32 + 1,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &mip.rgba_pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(mip.width * 4),
+                rows_per_image: Some(mip.height),
+            },
+            wgpu::Extent3d {
+                width: mip.width,
+                height: mip.height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    Ok(GpuBitmapTexture {
+        name: bitmap.name.clone(),
+        resolved_path: bitmap.resolved_path.clone(),
+        width,
+        height,
+        format,
+        rgba_byte_len: bitmap.rgba_byte_len(),
+        mip_level_count: bitmap.mip_level_count(),
+        no_mip: bitmap.no_mip,
+        user_count: bitmap.user_count,
+        texture,
+        view,
+    })
+}

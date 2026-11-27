@@ -1,0 +1,8 @@
+[package]
+name = "re_ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+re_scene = { path = "../re_scene" }

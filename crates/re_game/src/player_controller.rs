@@ -1,0 +1,1438 @@
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BinaryHeap},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerController {
+    pub position: [f32; 3],
+    pub yaw_radians: f32,
+    pub move_speed: f32,
+    pub(crate) run_multiplier: f32,
+    pub radius: f32,
+    pub height: f32,
+    pub(crate) eye_height: f32,
+    pub(crate) step_height: f32,
+    pub(crate) snap_down: f32,
+    pub grounded: bool,
+    pub(crate) collision_enabled: bool,
+}
+
+impl PlayerController {
+    pub fn new(position: [f32; 3]) -> Self {
+        Self {
+            position,
+            yaw_radians: 0.0,
+            move_speed: 95.0,
+            run_multiplier: 1.8,
+            radius: 14.0,
+            height: 72.0,
+            eye_height: 58.0,
+            step_height: 22.0,
+            snap_down: 96.0,
+            grounded: false,
+            collision_enabled: true,
+        }
+    }
+
+    pub fn eye_position(&self) -> [f32; 3] {
+        [
+            self.position[0],
+            self.position[1],
+            self.position[2] + self.eye_height,
+        ]
+    }
+
+    pub fn snap_to_world(&mut self, world: &WorldCollisionMesh) -> Option<WorldFloorHit> {
+        let hit = world.floor_at_xy_near(
+            self.position[0],
+            self.position[1],
+            self.position[2],
+            self.height,
+            self.snap_down.max(512.0),
+        )?;
+        self.position[2] = hit.z;
+        self.grounded = true;
+        Some(hit)
+    }
+
+    pub fn step(
+        &mut self,
+        input: PlayerMoveInput,
+        dt_seconds: f32,
+        world: Option<&WorldCollisionMesh>,
+    ) -> PlayerMoveReport {
+        let dt = dt_seconds.clamp(0.0, 0.05);
+        if dt == 0.0 {
+            return PlayerMoveReport {
+                position: self.position,
+                moved: false,
+                blocked: false,
+                grounded: self.grounded,
+                sector_index: None,
+            };
+        }
+
+        self.yaw_radians = input.yaw_radians;
+        let speed = self.move_speed * if input.run { self.run_multiplier } else { 1.0 };
+        let forward = ground_forward_from_yaw(input.yaw_radians);
+        let right = [-forward[1], forward[0]];
+        let mut x = right[0] * input.local_right + forward[0] * input.local_forward;
+        let mut y = right[1] * input.local_right + forward[1] * input.local_forward;
+        let length = (x * x + y * y).sqrt();
+        if length > 1.0 {
+            x /= length;
+            y /= length;
+        }
+
+        let vertical = input.up.clamp(-1.0, 1.0) * speed * dt;
+        let delta = [x * speed * dt, y * speed * dt, vertical];
+        if !self.collision_enabled || input.noclip || world.is_none() {
+            self.position[0] += delta[0];
+            self.position[1] += delta[1];
+            self.position[2] += delta[2];
+            self.grounded = false;
+            return PlayerMoveReport {
+                position: self.position,
+                moved: delta.iter().any(|value| value.abs() > 0.0001),
+                blocked: false,
+                grounded: self.grounded,
+                sector_index: None,
+            };
+        }
+
+        let world = world.expect("checked above");
+        self.try_ground_move(world, [delta[0], delta[1]])
+    }
+
+    fn try_ground_move(
+        &mut self,
+        world: &WorldCollisionMesh,
+        delta_xy: [f32; 2],
+    ) -> PlayerMoveReport {
+        let resolved = world.resolve_ground_move(
+            self.position,
+            delta_xy,
+            self.radius,
+            self.height,
+            self.step_height,
+            self.snap_down,
+        );
+        self.position = resolved.position;
+        self.grounded = resolved.grounded;
+        PlayerMoveReport {
+            position: self.position,
+            moved: resolved.moved,
+            blocked: resolved.blocked,
+            grounded: resolved.grounded,
+            sector_index: resolved.sector_index,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PlayerMoveInput {
+    pub local_right: f32,
+    pub local_forward: f32,
+    pub up: f32,
+    pub run: bool,
+    pub noclip: bool,
+    pub yaw_radians: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerMoveReport {
+    pub position: [f32; 3],
+    pub moved: bool,
+    pub blocked: bool,
+    pub grounded: bool,
+    pub sector_index: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorldCollisionMesh {
+    triangles: Vec<CollisionTriangle>,
+    bounds_min: [f32; 3],
+    bounds_max: [f32; 3],
+    walkable_triangles: usize,
+    wall_triangles: usize,
+    walkable_neighbors: Vec<Vec<usize>>,
+    game_sector_topology: Vec<crate::RenderLevelSectorTopologyPlan>,
+}
+
+impl WorldCollisionMesh {
+    pub fn from_indexed_vertices(vertices: &[[f32; 3]], indices: &[u32]) -> Self {
+        Self::from_indexed_vertices_with_triangle_sectors(vertices, indices, &[])
+    }
+
+    pub fn from_indexed_vertices_with_triangle_sectors(
+        vertices: &[[f32; 3]],
+        indices: &[u32],
+        triangle_sectors: &[Option<u32>],
+    ) -> Self {
+        let mut triangles = Vec::with_capacity(indices.len() / 3);
+        let mut bounds_min = [f32::INFINITY; 3];
+        let mut bounds_max = [f32::NEG_INFINITY; 3];
+        let mut walkable_triangles = 0usize;
+        let mut wall_triangles = 0usize;
+        let mut triangle_nav_vertices = Vec::<[NavVertexKey; 3]>::with_capacity(indices.len() / 3);
+
+        for (triangle_source_index, chunk) in indices.chunks_exact(3).enumerate() {
+            let Some(&a) = vertices.get(chunk[0] as usize) else {
+                continue;
+            };
+            let Some(&b) = vertices.get(chunk[1] as usize) else {
+                continue;
+            };
+            let Some(&c) = vertices.get(chunk[2] as usize) else {
+                continue;
+            };
+            let Some(mut triangle) = CollisionTriangle::new(a, b, c) else {
+                continue;
+            };
+            triangle.sector_index = triangle_sectors
+                .get(triangle_source_index)
+                .copied()
+                .flatten();
+            for point in [a, b, c] {
+                for axis in 0..3 {
+                    bounds_min[axis] = bounds_min[axis].min(point[axis]);
+                    bounds_max[axis] = bounds_max[axis].max(point[axis]);
+                }
+            }
+            if triangle.is_walkable() {
+                walkable_triangles += 1;
+            } else if triangle.is_wall_like() {
+                wall_triangles += 1;
+            }
+            triangle_nav_vertices.push([
+                NavVertexKey::from_position(a),
+                NavVertexKey::from_position(b),
+                NavVertexKey::from_position(c),
+            ]);
+            triangles.push(triangle);
+        }
+
+        if triangles.is_empty() {
+            bounds_min = [0.0; 3];
+            bounds_max = [0.0; 3];
+        }
+
+        let walkable_neighbors = build_walkable_neighbors(&triangles, &triangle_nav_vertices);
+
+        Self {
+            triangles,
+            bounds_min,
+            bounds_max,
+            walkable_triangles,
+            wall_triangles,
+            walkable_neighbors,
+            game_sector_topology: Vec::new(),
+        }
+    }
+
+    pub fn set_sector_topology(&mut self, topology: &[crate::RenderLevelSectorTopologyPlan]) {
+        self.game_sector_topology = topology.to_vec();
+    }
+
+    pub(crate) fn has_sector_topology(&self) -> bool {
+        !self.game_sector_topology.is_empty()
+    }
+
+    pub(crate) fn find_containing_sector_with_hint(
+        &self,
+        point: [f32; 3],
+        hint: Option<u32>,
+    ) -> Option<u32> {
+        if let Some(index) = hint
+            && self
+                .game_sector_topology
+                .get(index as usize)
+                .is_some_and(|sector| point_inside_sector(point, sector))
+        {
+            return Some(index);
+        }
+        self.game_sector_topology
+            .iter()
+            .position(|sector| point_inside_sector(point, sector))
+            .map(|index| index as u32)
+            .or(hint)
+    }
+
+    pub(crate) fn sector_flags_at(&self, point: [f32; 3]) -> Option<u32> {
+        let sector_index = self.find_containing_sector_with_hint(point, None)?;
+        self.game_sector_topology
+            .get(sector_index as usize)
+            .map(|sector| sector.flags)
+    }
+
+    pub(crate) fn can_ray_pass_through_sector(
+        &self,
+        origin: [f32; 3],
+        start_sector: u32,
+        ray_vector: [f32; 3],
+        max_distance: f32,
+    ) -> bool {
+        if !origin
+            .iter()
+            .chain(ray_vector.iter())
+            .all(|value| value.is_finite())
+            || !max_distance.is_finite()
+            || max_distance < 0.0
+            || start_sector as usize >= self.game_sector_topology.len()
+        {
+            return false;
+        }
+        let mut visited = vec![false; self.game_sector_topology.len()];
+        self.can_ray_pass_through_sector_recursive(
+            origin,
+            start_sector as usize,
+            ray_vector,
+            max_distance,
+            &mut visited,
+        )
+    }
+
+    fn can_ray_pass_through_sector_recursive(
+        &self,
+        origin: [f32; 3],
+        sector_index: usize,
+        ray_vector: [f32; 3],
+        max_distance: f32,
+        visited: &mut [bool],
+    ) -> bool {
+        if visited[sector_index] {
+            return true;
+        }
+        visited[sector_index] = true;
+
+        if self.triangles.iter().any(|triangle| {
+            triangle.sector_index == Some(sector_index as u32)
+                && ray_triangle_distance(origin, ray_vector, triangle)
+                    .is_some_and(|distance| distance <= max_distance && distance > 0.00001)
+        }) {
+            return false;
+        }
+
+        let Some(sector) = self.game_sector_topology.get(sector_index) else {
+            return false;
+        };
+        for portal in &sector.portals {
+            let Some(linked_sector) = portal.linked_sector_index else {
+                continue;
+            };
+            let linked_sector = linked_sector as usize;
+            if linked_sector >= visited.len() || visited[linked_sector] {
+                continue;
+            }
+            if sweep_line_plane(
+                origin,
+                ray_vector,
+                max_distance,
+                portal.plane_normal,
+                portal.plane_point,
+            ) && !self.can_ray_pass_through_sector_recursive(
+                origin,
+                linked_sector,
+                ray_vector,
+                max_distance,
+                visited,
+            ) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn triangle_count(&self) -> usize {
+        self.triangles.len()
+    }
+
+    pub fn walkable_triangle_count(&self) -> usize {
+        self.walkable_triangles
+    }
+
+    pub fn wall_triangle_count(&self) -> usize {
+        self.wall_triangles
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.triangles.is_empty()
+    }
+
+    pub(crate) fn resolve_ground_move(
+        &self,
+        from: [f32; 3],
+        delta_xy: [f32; 2],
+        radius: f32,
+        height: f32,
+        step_up: f32,
+        snap_down: f32,
+    ) -> WorldGroundMoveReport {
+        let direct =
+            self.resolve_ground_move_once(from, delta_xy, radius, height, step_up, snap_down);
+        if !direct.blocked || delta_xy[0].abs() <= 0.0001 || delta_xy[1].abs() <= 0.0001 {
+            return direct;
+        }
+
+        let x_move = self.resolve_ground_move_once(
+            from,
+            [delta_xy[0], 0.0],
+            radius,
+            height,
+            step_up,
+            snap_down,
+        );
+        let y_move = self.resolve_ground_move_once(
+            x_move.position,
+            [0.0, delta_xy[1]],
+            radius,
+            height,
+            step_up,
+            snap_down,
+        );
+        if !x_move.moved && !y_move.moved {
+            return direct;
+        }
+        WorldGroundMoveReport {
+            position: y_move.position,
+            moved: x_move.moved || y_move.moved,
+            blocked: x_move.blocked || y_move.blocked,
+            grounded: y_move.grounded,
+            sector_index: y_move.sector_index.or(x_move.sector_index),
+        }
+    }
+
+    fn resolve_ground_move_once(
+        &self,
+        from: [f32; 3],
+        delta_xy: [f32; 2],
+        radius: f32,
+        height: f32,
+        step_up: f32,
+        snap_down: f32,
+    ) -> WorldGroundMoveReport {
+        if delta_xy[0].abs() <= 0.0001 && delta_xy[1].abs() <= 0.0001 {
+            let floor = self.floor_at_xy_near(from[0], from[1], from[2], step_up, snap_down);
+            return floor.map_or(
+                WorldGroundMoveReport {
+                    position: from,
+                    moved: false,
+                    blocked: false,
+                    grounded: false,
+                    sector_index: None,
+                },
+                |floor| WorldGroundMoveReport {
+                    position: [from[0], from[1], floor.z],
+                    moved: (floor.z - from[2]).abs() > 0.0001,
+                    blocked: false,
+                    grounded: true,
+                    sector_index: floor.sector_index,
+                },
+            );
+        }
+
+        let target = [from[0] + delta_xy[0], from[1] + delta_xy[1], from[2]];
+        if self.blocks_capsule_segment(from, target, radius, height) {
+            let floor = self.floor_at_xy_near(from[0], from[1], from[2], step_up, snap_down);
+            return WorldGroundMoveReport {
+                position: from,
+                moved: false,
+                blocked: true,
+                grounded: floor.is_some(),
+                sector_index: floor.and_then(|floor| floor.sector_index),
+            };
+        }
+
+        let Some(floor) = self.floor_at_xy_near(target[0], target[1], from[2], step_up, snap_down)
+        else {
+            return WorldGroundMoveReport {
+                position: from,
+                moved: false,
+                blocked: true,
+                grounded: false,
+                sector_index: None,
+            };
+        };
+        WorldGroundMoveReport {
+            position: [target[0], target[1], floor.z],
+            moved: true,
+            blocked: false,
+            grounded: true,
+            sector_index: floor.sector_index,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn floor_at_xy(&self, x: f32, y: f32) -> Option<WorldFloorHit> {
+        self.triangles
+            .iter()
+            .enumerate()
+            .filter(|(_, triangle)| triangle.is_walkable())
+            .filter_map(|(triangle_index, triangle)| {
+                triangle.plane_z_at_xy(x, y).map(|z| WorldFloorHit {
+                    z,
+                    normal: triangle.up_normal(),
+                    triangle_index,
+                    sector_index: triangle.sector_index,
+                })
+            })
+            .max_by(|a, b| a.z.total_cmp(&b.z))
+    }
+
+    pub fn floor_at_xy_near(
+        &self,
+        x: f32,
+        y: f32,
+        current_z: f32,
+        step_up: f32,
+        snap_down: f32,
+    ) -> Option<WorldFloorHit> {
+        let min_z = current_z - snap_down.max(0.0);
+        let max_z = current_z + step_up.max(0.0);
+        self.triangles
+            .iter()
+            .enumerate()
+            .filter(|(_, triangle)| triangle.is_walkable())
+            .filter_map(|(triangle_index, triangle)| {
+                let z = triangle.plane_z_at_xy(x, y)?;
+                (z >= min_z && z <= max_z).then_some(WorldFloorHit {
+                    z,
+                    normal: triangle.up_normal(),
+                    triangle_index,
+                    sector_index: triangle.sector_index,
+                })
+            })
+            .max_by(|a, b| a.z.total_cmp(&b.z))
+    }
+
+    pub(crate) fn find_ground_path(
+        &self,
+        from: [f32; 3],
+        to: [f32; 3],
+        radius: f32,
+        height: f32,
+        step_up: f32,
+        snap_down: f32,
+    ) -> Option<Vec<[f32; 3]>> {
+        let start = self.floor_at_xy_near(
+            from[0],
+            from[1],
+            from[2],
+            step_up.max(32.0),
+            snap_down.max(96.0),
+        )?;
+        let goal =
+            self.floor_at_xy_near(to[0], to[1], to[2], step_up.max(96.0), snap_down.max(128.0))?;
+        if start.triangle_index == goal.triangle_index {
+            return Some(vec![[to[0], to[1], goal.z]]);
+        }
+
+        let node_count = self.triangles.len();
+        let mut best_cost = vec![f32::INFINITY; node_count];
+        let mut came_from = vec![usize::MAX; node_count];
+        let mut open = BinaryHeap::new();
+        best_cost[start.triangle_index] = 0.0;
+        open.push(NavOpenNode {
+            triangle_index: start.triangle_index,
+            cost: 0.0,
+            estimate: self.nav_heuristic(start.triangle_index, goal.triangle_index),
+        });
+
+        while let Some(node) = open.pop() {
+            if node.triangle_index == goal.triangle_index {
+                break;
+            }
+            if node.cost > best_cost[node.triangle_index] + 0.001 {
+                continue;
+            }
+            let Some(neighbors) = self.walkable_neighbors.get(node.triangle_index) else {
+                continue;
+            };
+            for &neighbor in neighbors {
+                let from_center = self.triangles[node.triangle_index].center();
+                let to_center = self.triangles[neighbor].center();
+                if self.blocks_capsule_segment(from_center, to_center, radius, height) {
+                    continue;
+                }
+                let step_cost = self.nav_heuristic(node.triangle_index, neighbor).max(0.001);
+                let new_cost = node.cost + step_cost;
+                if new_cost + 0.001 >= best_cost[neighbor] {
+                    continue;
+                }
+                best_cost[neighbor] = new_cost;
+                came_from[neighbor] = node.triangle_index;
+                open.push(NavOpenNode {
+                    triangle_index: neighbor,
+                    cost: new_cost,
+                    estimate: new_cost + self.nav_heuristic(neighbor, goal.triangle_index),
+                });
+            }
+        }
+
+        if came_from[goal.triangle_index] == usize::MAX {
+            return None;
+        }
+        let mut triangle_path = Vec::new();
+        let mut current = goal.triangle_index;
+        triangle_path.push(current);
+        while current != start.triangle_index {
+            current = came_from[current];
+            if current == usize::MAX {
+                return None;
+            }
+            triangle_path.push(current);
+            if triangle_path.len() > node_count {
+                return None;
+            }
+        }
+        triangle_path.reverse();
+
+        let mut waypoints = triangle_path
+            .into_iter()
+            .skip(1)
+            .filter_map(|triangle_index| self.triangles.get(triangle_index))
+            .map(CollisionTriangle::center)
+            .collect::<Vec<_>>();
+        let target = [to[0], to[1], goal.z];
+        if waypoints.last().is_none_or(|last| {
+            let dx = target[0] - last[0];
+            let dy = target[1] - last[1];
+            dx * dx + dy * dy > 1.0
+        }) {
+            waypoints.push(target);
+        }
+        Some(waypoints)
+    }
+
+    fn nav_heuristic(&self, a: usize, b: usize) -> f32 {
+        let Some(a) = self.triangles.get(a) else {
+            return f32::INFINITY;
+        };
+        let Some(b) = self.triangles.get(b) else {
+            return f32::INFINITY;
+        };
+        let a = a.center();
+        let b = b.center();
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let dz = b[2] - a[2];
+        (dx * dx + dy * dy + dz * dz).sqrt()
+    }
+
+    pub(crate) fn blocks_capsule_segment(
+        &self,
+        from: [f32; 3],
+        to: [f32; 3],
+        radius: f32,
+        height: f32,
+    ) -> bool {
+        let movement = [to[0] - from[0], to[1] - from[1]];
+        let movement_len = (movement[0] * movement[0] + movement[1] * movement[1]).sqrt();
+        if movement_len <= 0.0001 {
+            return false;
+        }
+        let steps = ((movement_len / radius.max(1.0)) * 2.0)
+            .ceil()
+            .clamp(2.0, 10.0) as usize;
+        let z_min = from[2] + 2.0;
+        let z_max = from[2] + height.max(1.0);
+        let radius_sq = radius.max(0.0) * radius.max(0.0);
+
+        for triangle in self
+            .triangles
+            .iter()
+            .filter(|triangle| triangle.is_wall_like())
+        {
+            if triangle.max[2] < z_min || triangle.min[2] > z_max {
+                continue;
+            }
+            for step in 1..=steps {
+                let t = step as f32 / steps as f32;
+                let point = [from[0] + movement[0] * t, from[1] + movement[1] * t];
+                if triangle.min_distance_sq_xy(point) <= radius_sq {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(crate) fn blocks_capsule_at(&self, position: [f32; 3], radius: f32, height: f32) -> bool {
+        if !position.iter().all(|value| value.is_finite())
+            || !radius.is_finite()
+            || !height.is_finite()
+        {
+            return true;
+        }
+        let z_min = position[2] + 2.0;
+        let z_max = position[2] + height.max(1.0);
+        let radius_sq = radius.max(0.0) * radius.max(0.0);
+        self.triangles
+            .iter()
+            .filter(|triangle| triangle.is_wall_like())
+            .filter(|triangle| triangle.max[2] >= z_min && triangle.min[2] <= z_max)
+            .any(|triangle| triangle.min_distance_sq_xy([position[0], position[1]]) <= radius_sq)
+    }
+
+    pub fn raycast_walkable(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Option<WorldRayHit> {
+        if !(origin.iter().all(|value| value.is_finite())
+            && direction.iter().all(|value| value.is_finite())
+            && max_distance.is_finite()
+            && max_distance > 0.0)
+        {
+            return None;
+        }
+        let direction_len = dot3(direction, direction).sqrt();
+        if direction_len <= 0.0001 {
+            return None;
+        }
+        let direction = [
+            direction[0] / direction_len,
+            direction[1] / direction_len,
+            direction[2] / direction_len,
+        ];
+        self.triangles
+            .iter()
+            .enumerate()
+            .filter(|(_, triangle)| triangle.is_walkable())
+            .filter_map(|(triangle_index, triangle)| {
+                let distance = ray_triangle_distance(origin, direction, triangle)?;
+                (distance <= max_distance).then_some(WorldRayHit {
+                    position: [
+                        origin[0] + direction[0] * distance,
+                        origin[1] + direction[1] * distance,
+                        origin[2] + direction[2] * distance,
+                    ],
+                    normal: triangle.up_normal(),
+                    triangle_index,
+                    distance,
+                })
+            })
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+    }
+
+    pub fn raycast_solid(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Option<WorldRayHit> {
+        self.raycast_solid_excluding(origin, direction, max_distance, &[])
+    }
+
+    pub fn raycast_solid_excluding(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+        excluded_triangle_indices: &[usize],
+    ) -> Option<WorldRayHit> {
+        if !(origin.iter().all(|value| value.is_finite())
+            && direction.iter().all(|value| value.is_finite())
+            && max_distance.is_finite()
+            && max_distance > 0.0)
+        {
+            return None;
+        }
+        let direction_len = dot3(direction, direction).sqrt();
+        if direction_len <= 0.0001 {
+            return None;
+        }
+        let direction = [
+            direction[0] / direction_len,
+            direction[1] / direction_len,
+            direction[2] / direction_len,
+        ];
+        self.triangles
+            .iter()
+            .enumerate()
+            .filter(|(triangle_index, _)| !excluded_triangle_indices.contains(triangle_index))
+            .filter_map(|(triangle_index, triangle)| {
+                let distance = ray_triangle_distance(origin, direction, triangle)?;
+                (distance <= max_distance).then_some(WorldRayHit {
+                    position: [
+                        origin[0] + direction[0] * distance,
+                        origin[1] + direction[1] * distance,
+                        origin[2] + direction[2] * distance,
+                    ],
+                    // Solid collision uses the authored surface-plane normal.
+                    // Flipping it upward changes the one-sided SurfaceHit
+                    // acceptance test (velocity dot normal <= 1) for ceilings.
+                    normal: triangle.normal,
+                    triangle_index,
+                    distance,
+                })
+            })
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WorldFloorHit {
+    pub z: f32,
+    pub normal: [f32; 3],
+    pub triangle_index: usize,
+    pub sector_index: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WorldGroundMoveReport {
+    pub position: [f32; 3],
+    pub moved: bool,
+    pub blocked: bool,
+    pub grounded: bool,
+    pub sector_index: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WorldRayHit {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub triangle_index: usize,
+    pub distance: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CollisionTriangle {
+    a: [f32; 3],
+    b: [f32; 3],
+    c: [f32; 3],
+    normal: [f32; 3],
+    min: [f32; 3],
+    max: [f32; 3],
+    sector_index: Option<u32>,
+}
+
+impl CollisionTriangle {
+    fn new(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> Option<Self> {
+        if !a
+            .iter()
+            .chain(b.iter())
+            .chain(c.iter())
+            .all(|value| value.is_finite())
+        {
+            return None;
+        }
+        let ab = sub3(b, a);
+        let ac = sub3(c, a);
+        let normal = cross3(ab, ac);
+        let len = dot3(normal, normal).sqrt();
+        if len <= 0.0001 {
+            return None;
+        }
+        let normal = [normal[0] / len, normal[1] / len, normal[2] / len];
+        let mut min = [0.0; 3];
+        let mut max = [0.0; 3];
+        for axis in 0..3 {
+            min[axis] = a[axis].min(b[axis]).min(c[axis]);
+            max[axis] = a[axis].max(b[axis]).max(c[axis]);
+        }
+        Some(Self {
+            a,
+            b,
+            c,
+            normal,
+            min,
+            max,
+            sector_index: None,
+        })
+    }
+
+    fn is_walkable(&self) -> bool {
+        self.normal[2].abs() >= 0.42
+    }
+
+    fn is_wall_like(&self) -> bool {
+        self.normal[2].abs() < 0.42
+    }
+
+    fn up_normal(&self) -> [f32; 3] {
+        if self.normal[2] >= 0.0 {
+            self.normal
+        } else {
+            [-self.normal[0], -self.normal[1], -self.normal[2]]
+        }
+    }
+
+    fn plane_z_at_xy(&self, x: f32, y: f32) -> Option<f32> {
+        if x < self.min[0] - 0.01
+            || x > self.max[0] + 0.01
+            || y < self.min[1] - 0.01
+            || y > self.max[1] + 0.01
+            || self.normal[2].abs() <= 0.0001
+            || !point_in_triangle_xy([x, y], self.a, self.b, self.c)
+        {
+            return None;
+        }
+        Some(
+            self.a[2]
+                - (self.normal[0] * (x - self.a[0]) + self.normal[1] * (y - self.a[1]))
+                    / self.normal[2],
+        )
+    }
+
+    fn center(&self) -> [f32; 3] {
+        [
+            (self.a[0] + self.b[0] + self.c[0]) / 3.0,
+            (self.a[1] + self.b[1] + self.c[1]) / 3.0,
+            (self.a[2] + self.b[2] + self.c[2]) / 3.0,
+        ]
+    }
+
+    fn min_distance_sq_xy(&self, point: [f32; 2]) -> f32 {
+        [
+            distance_sq_point_segment_xy(point, self.a, self.b),
+            distance_sq_point_segment_xy(point, self.b, self.c),
+            distance_sq_point_segment_xy(point, self.c, self.a),
+        ]
+        .into_iter()
+        .fold(f32::INFINITY, f32::min)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct NavVertexKey(i64, i64, i64);
+
+impl NavVertexKey {
+    fn from_position(position: [f32; 3]) -> Self {
+        const SCALE: f32 = 100.0;
+        Self(
+            (position[0] * SCALE).round() as i64,
+            (position[1] * SCALE).round() as i64,
+            (position[2] * SCALE).round() as i64,
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct NavOpenNode {
+    triangle_index: usize,
+    cost: f32,
+    estimate: f32,
+}
+
+impl Eq for NavOpenNode {}
+
+impl Ord for NavOpenNode {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .estimate
+            .total_cmp(&self.estimate)
+            .then_with(|| other.cost.total_cmp(&self.cost))
+            .then_with(|| other.triangle_index.cmp(&self.triangle_index))
+    }
+}
+
+impl PartialOrd for NavOpenNode {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+fn build_walkable_neighbors(
+    triangles: &[CollisionTriangle],
+    vertices: &[[NavVertexKey; 3]],
+) -> Vec<Vec<usize>> {
+    let mut neighbors = vec![Vec::new(); triangles.len()];
+    let mut edge_owners = BTreeMap::<(NavVertexKey, NavVertexKey), usize>::new();
+    for (triangle_index, triangle) in triangles.iter().enumerate() {
+        if !triangle.is_walkable() {
+            continue;
+        }
+        let Some(vertices) = vertices.get(triangle_index) else {
+            continue;
+        };
+        for (a, b) in [
+            (vertices[0], vertices[1]),
+            (vertices[1], vertices[2]),
+            (vertices[2], vertices[0]),
+        ] {
+            let edge = if a <= b { (a, b) } else { (b, a) };
+            if let Some(other) = edge_owners.insert(edge, triangle_index) {
+                if triangles
+                    .get(other)
+                    .is_some_and(CollisionTriangle::is_walkable)
+                {
+                    neighbors[triangle_index].push(other);
+                    neighbors[other].push(triangle_index);
+                }
+            }
+        }
+    }
+    neighbors
+}
+
+fn point_in_triangle_xy(point: [f32; 2], a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> bool {
+    let v0 = [c[0] - a[0], c[1] - a[1]];
+    let v1 = [b[0] - a[0], b[1] - a[1]];
+    let v2 = [point[0] - a[0], point[1] - a[1]];
+    let dot00 = dot2(v0, v0);
+    let dot01 = dot2(v0, v1);
+    let dot02 = dot2(v0, v2);
+    let dot11 = dot2(v1, v1);
+    let dot12 = dot2(v1, v2);
+    let denom = dot00 * dot11 - dot01 * dot01;
+    if denom.abs() <= 0.000001 {
+        return false;
+    }
+    let inv_denom = 1.0 / denom;
+    let u = (dot11 * dot02 - dot01 * dot12) * inv_denom;
+    let v = (dot00 * dot12 - dot01 * dot02) * inv_denom;
+    u >= -0.0001 && v >= -0.0001 && u + v <= 1.0001
+}
+
+fn ray_triangle_distance(
+    origin: [f32; 3],
+    direction: [f32; 3],
+    triangle: &CollisionTriangle,
+) -> Option<f32> {
+    let edge1 = sub3(triangle.b, triangle.a);
+    let edge2 = sub3(triangle.c, triangle.a);
+    let h = cross3(direction, edge2);
+    let a = dot3(edge1, h);
+    if a.abs() <= 0.000001 {
+        return None;
+    }
+    let f = 1.0 / a;
+    let s = sub3(origin, triangle.a);
+    let u = f * dot3(s, h);
+    if !(-0.0001..=1.0001).contains(&u) {
+        return None;
+    }
+    let q = cross3(s, edge1);
+    let v = f * dot3(direction, q);
+    if v < -0.0001 || u + v > 1.0001 {
+        return None;
+    }
+    let t = f * dot3(edge2, q);
+    (t >= 0.0).then_some(t)
+}
+
+fn point_inside_sector(point: [f32; 3], sector: &crate::RenderLevelSectorTopologyPlan) -> bool {
+    sector
+        .containment_planes
+        .iter()
+        .all(|plane| dot3(plane.normal, point) - plane.distance >= 0.0)
+}
+
+fn sweep_line_plane(
+    origin: [f32; 3],
+    ray_vector: [f32; 3],
+    max_distance: f32,
+    plane_normal: [f32; 3],
+    plane_point: [f32; 3],
+) -> bool {
+    let mut offset = dot3(sub3(origin, plane_point), plane_normal);
+    if offset.abs() <= 0.00001 {
+        offset = 0.0;
+    } else if offset < 0.0 {
+        return false;
+    }
+    if max_distance < offset {
+        return false;
+    }
+    let denominator = -dot3(ray_vector, plane_normal);
+    if denominator <= 0.0 {
+        return false;
+    }
+    if offset <= 0.0 {
+        return true;
+    }
+    denominator * max_distance >= offset
+}
+
+fn distance_sq_point_segment_xy(point: [f32; 2], a: [f32; 3], b: [f32; 3]) -> f32 {
+    let ab = [b[0] - a[0], b[1] - a[1]];
+    let ap = [point[0] - a[0], point[1] - a[1]];
+    let denom = dot2(ab, ab);
+    if denom <= 0.000001 {
+        return dot2(ap, ap);
+    }
+    let t = (dot2(ap, ab) / denom).clamp(0.0, 1.0);
+    let closest = [a[0] + ab[0] * t, a[1] + ab[1] * t];
+    let delta = [point[0] - closest[0], point[1] - closest[1]];
+    dot2(delta, delta)
+}
+
+fn ground_forward_from_yaw(yaw_radians: f32) -> [f32; 2] {
+    [-yaw_radians.cos(), -yaw_radians.sin()]
+}
+
+fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn dot2(a: [f32; 2], b: [f32; 2]) -> f32 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn floor_hit_preserves_source_sector_index() {
+        let vertices = vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
+        let mesh = WorldCollisionMesh::from_indexed_vertices_with_triangle_sectors(
+            &vertices,
+            &[0, 1, 2],
+            &[Some(7)],
+        );
+        let hit = mesh.floor_at_xy(2.0, 2.0).expect("floor");
+        assert_eq!(hit.sector_index, Some(7));
+    }
+
+    #[test]
+    fn floor_query_returns_highest_walkable_triangle_under_point() {
+        let vertices = vec![
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [0.0, 10.0, 0.0],
+            [0.0, 0.0, 5.0],
+            [10.0, 0.0, 5.0],
+            [0.0, 10.0, 5.0],
+        ];
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2, 3, 4, 5]);
+        let hit = mesh.floor_at_xy(2.0, 2.0).expect("floor");
+        assert_eq!(hit.z, 5.0);
+    }
+
+    #[test]
+    fn raycast_walkable_returns_nearest_floor_triangle() {
+        let vertices = vec![
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [0.0, 10.0, 0.0],
+            [0.0, 0.0, 5.0],
+            [10.0, 0.0, 5.0],
+            [0.0, 10.0, 5.0],
+        ];
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2, 3, 4, 5]);
+        let hit = mesh
+            .raycast_walkable([2.0, 2.0, 20.0], [0.0, 0.0, -1.0], 100.0)
+            .expect("ray hit");
+        assert_eq!(hit.position, [2.0, 2.0, 5.0]);
+        assert_eq!(hit.triangle_index, 1);
+    }
+
+    #[test]
+    fn raycast_solid_hits_wall_like_triangle() {
+        let vertices = vec![[5.0, -5.0, -5.0], [5.0, 5.0, -5.0], [5.0, -5.0, 5.0]];
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2]);
+        assert_eq!(mesh.walkable_triangle_count(), 0);
+        assert_eq!(mesh.wall_triangle_count(), 1);
+
+        let hit = mesh
+            .raycast_solid([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 100.0)
+            .expect("ray hit");
+
+        assert_eq!(hit.position, [5.0, 0.0, 0.0]);
+        assert_eq!(hit.triangle_index, 0);
+    }
+
+    #[test]
+    fn raycast_solid_excluding_continues_to_next_triangle() {
+        let vertices = vec![
+            [5.0, -5.0, -5.0],
+            [5.0, 5.0, -5.0],
+            [5.0, -5.0, 5.0],
+            [10.0, -5.0, -5.0],
+            [10.0, 5.0, -5.0],
+            [10.0, -5.0, 5.0],
+        ];
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2, 3, 4, 5]);
+
+        let first = mesh
+            .raycast_solid([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 100.0)
+            .expect("first hit");
+        assert_eq!(first.triangle_index, 0);
+        assert_eq!(first.position, [5.0, 0.0, 0.0]);
+
+        let second = mesh
+            .raycast_solid_excluding(
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                100.0,
+                &[first.triangle_index],
+            )
+            .expect("second hit");
+        assert_eq!(second.triangle_index, 1);
+        assert_eq!(second.position, [10.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn raycast_solid_preserves_authored_downward_surface_normal() {
+        let vertices = vec![[-5.0, -5.0, 5.0], [-5.0, 5.0, 5.0], [5.0, -5.0, 5.0]];
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2]);
+        let hit = mesh
+            .raycast_solid([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 10.0)
+            .expect("ceiling hit");
+
+        assert_eq!(hit.position, [0.0, 0.0, 5.0]);
+        assert_eq!(hit.normal, [0.0, 0.0, -1.0]);
+    }
+
+    fn test_sector(
+        flags: u32,
+        containment_planes: Vec<crate::RenderLevelPlanePlan>,
+        portals: Vec<crate::RenderLevelPortalPlan>,
+    ) -> crate::RenderLevelSectorTopologyPlan {
+        crate::RenderLevelSectorTopologyPlan {
+            flags,
+            containment_planes,
+            portals,
+        }
+    }
+
+    fn test_plane(normal: [f32; 3], distance: f32) -> crate::RenderLevelPlanePlan {
+        crate::RenderLevelPlanePlan { normal, distance }
+    }
+
+    #[test]
+    fn sector_lookup_uses_hint_then_world_fallback_and_preserves_missed_hint() {
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices(&[], &[]);
+        mesh.set_sector_topology(&[
+            test_sector(
+                0,
+                vec![
+                    test_plane([1.0, 0.0, 0.0], 0.0),
+                    test_plane([-1.0, 0.0, 0.0], -10.0),
+                ],
+                Vec::new(),
+            ),
+            test_sector(
+                0,
+                vec![
+                    test_plane([1.0, 0.0, 0.0], 10.0),
+                    test_plane([-1.0, 0.0, 0.0], -20.0),
+                ],
+                Vec::new(),
+            ),
+        ]);
+
+        assert_eq!(
+            mesh.find_containing_sector_with_hint([5.0, 0.0, 0.0], Some(0)),
+            Some(0)
+        );
+        assert_eq!(
+            mesh.find_containing_sector_with_hint([15.0, 0.0, 0.0], Some(0)),
+            Some(1)
+        );
+        assert_eq!(
+            mesh.find_containing_sector_with_hint([30.0, 0.0, 0.0], Some(0)),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn sector_ray_recurses_through_portal_and_rejects_linked_sector_surface() {
+        let topology = [
+            test_sector(
+                0,
+                Vec::new(),
+                vec![crate::RenderLevelPortalPlan {
+                    linked_sector_index: Some(1),
+                    vertices: [[10.0, 0.0, 0.0]; 4],
+                    plane_point: [10.0, 0.0, 0.0],
+                    plane_normal: [-1.0, 0.0, 0.0],
+                }],
+            ),
+            test_sector(0, Vec::new(), Vec::new()),
+        ];
+
+        let mut clear = WorldCollisionMesh::from_indexed_vertices(&[], &[]);
+        clear.set_sector_topology(&topology);
+        assert!(clear.can_ray_pass_through_sector([5.0, 0.0, 0.0], 0, [15.0, 0.0, 0.0], 100.0,));
+
+        let mut blocked = WorldCollisionMesh::from_indexed_vertices_with_triangle_sectors(
+            &[[12.0, -5.0, -5.0], [12.0, 5.0, -5.0], [12.0, -5.0, 5.0]],
+            &[0, 1, 2],
+            &[Some(1)],
+        );
+        blocked.set_sector_topology(&topology);
+        assert!(!blocked.can_ray_pass_through_sector([5.0, 0.0, 0.0], 0, [15.0, 0.0, 0.0], 100.0,));
+    }
+
+    #[test]
+    fn sector_lookup_preserves_sector_flags() {
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices(&[], &[]);
+        mesh.set_sector_topology(&[
+            test_sector(
+                0x02,
+                vec![
+                    test_plane([1.0, 0.0, 0.0], 0.0),
+                    test_plane([-1.0, 0.0, 0.0], -10.0),
+                ],
+                Vec::new(),
+            ),
+            test_sector(
+                0x40,
+                vec![
+                    test_plane([1.0, 0.0, 0.0], 10.0),
+                    test_plane([-1.0, 0.0, 0.0], -20.0),
+                ],
+                Vec::new(),
+            ),
+        ]);
+
+        assert_eq!(mesh.sector_flags_at([5.0, 0.0, 0.0]), Some(0x02));
+        assert_eq!(mesh.sector_flags_at([15.0, 0.0, 0.0]), Some(0x40));
+    }
+
+    #[test]
+    fn player_snaps_to_floor_and_blocks_void() {
+        let vertices = vec![[0.0, 0.0, 0.0], [50.0, 0.0, 0.0], [0.0, 50.0, 0.0]];
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2]);
+        let mut player = PlayerController::new([48.0, 1.0, 8.0]);
+        assert!(player.snap_to_world(&mesh).is_some());
+        assert_eq!(player.position[2], 0.0);
+
+        let report = player.step(
+            PlayerMoveInput {
+                local_forward: 1.0,
+                yaw_radians: std::f32::consts::PI,
+                ..PlayerMoveInput::default()
+            },
+            10.0,
+            Some(&mesh),
+        );
+        assert!(report.blocked);
+        assert_eq!(player.position[2], 0.0);
+    }
+
+    #[test]
+    fn ground_path_routes_across_walkable_triangle_adjacency() {
+        let vertices = vec![
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [0.0, 10.0, 0.0],
+            [10.0, 10.0, 0.0],
+            [20.0, 0.0, 0.0],
+            [20.0, 10.0, 0.0],
+        ];
+        let mesh = WorldCollisionMesh::from_indexed_vertices(
+            &vertices,
+            &[0, 1, 2, 1, 3, 2, 1, 4, 3, 4, 5, 3],
+        );
+        let path = mesh
+            .find_ground_path([1.0, 1.0, 0.0], [19.0, 9.0, 0.0], 1.0, 72.0, 18.0, 64.0)
+            .expect("path");
+        assert!(!path.is_empty());
+        assert_eq!(path.last().copied(), Some([19.0, 9.0, 0.0]));
+        assert!(path.len() >= 2);
+    }
+
+    #[test]
+    fn ground_path_routes_around_wall_when_gap_exists() {
+        let mut vertices = Vec::new();
+        for y in [0.0, 10.0, 20.0] {
+            for x in [0.0, 10.0, 20.0, 30.0] {
+                vertices.push([x, y, 0.0]);
+            }
+        }
+        let mut indices = Vec::new();
+        for row in 0..2u32 {
+            for col in 0..3u32 {
+                let a = row * 4 + col;
+                let b = a + 1;
+                let c = a + 4;
+                let d = c + 1;
+                indices.extend_from_slice(&[a, b, c, b, d, c]);
+            }
+        }
+        let wall_base = vertices.len() as u32;
+        vertices.extend_from_slice(&[
+            [15.0, 0.0, 0.0],
+            [15.0, 12.0, 0.0],
+            [15.0, 12.0, 100.0],
+            [15.0, 0.0, 100.0],
+        ]);
+        indices.extend_from_slice(&[
+            wall_base,
+            wall_base + 1,
+            wall_base + 2,
+            wall_base,
+            wall_base + 2,
+            wall_base + 3,
+        ]);
+        let mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &indices);
+        let path = mesh
+            .find_ground_path([2.0, 5.0, 0.0], [28.0, 5.0, 0.0], 1.0, 72.0, 18.0, 64.0)
+            .expect("route around wall");
+        assert_eq!(path.last().copied(), Some([28.0, 5.0, 0.0]));
+        assert!(path.iter().any(|waypoint| waypoint[1] > 12.0));
+    }
+
+    #[test]
+    fn shared_ground_move_blocks_wall_and_preserves_floor_sector() {
+        let vertices = vec![
+            [-50.0, -50.0, 0.0],
+            [50.0, -50.0, 0.0],
+            [-50.0, 50.0, 0.0],
+            [50.0, -50.0, 0.0],
+            [50.0, 50.0, 0.0],
+            [-50.0, 50.0, 0.0],
+            [5.0, -50.0, 0.0],
+            [5.0, 50.0, 0.0],
+            [5.0, -50.0, 100.0],
+        ];
+        let mesh = WorldCollisionMesh::from_indexed_vertices_with_triangle_sectors(
+            &vertices,
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+            &[Some(12), Some(12), None],
+        );
+        let report = mesh.resolve_ground_move([0.0, 0.0, 0.0], [10.0, 0.0], 2.0, 72.0, 18.0, 64.0);
+        assert!(report.blocked);
+        assert!(!report.moved);
+        assert_eq!(report.position, [0.0, 0.0, 0.0]);
+        assert_eq!(report.sector_index, Some(12));
+
+        let mut controller = PlayerController::new([0.0, 0.0, 0.0]);
+        let report = controller.step(
+            PlayerMoveInput {
+                local_forward: 1.0,
+                yaw_radians: 0.0,
+                ..PlayerMoveInput::default()
+            },
+            0.016,
+            Some(&mesh),
+        );
+        assert_eq!(report.sector_index, Some(12));
+    }
+
+    #[test]
+    fn wall_like_triangle_blocks_capsule_motion() {
+        let vertices = vec![
+            [0.0, -50.0, 0.0],
+            [0.0, 50.0, 0.0],
+            [0.0, 50.0, 80.0],
+            [-50.0, -50.0, 0.0],
+            [50.0, -50.0, 0.0],
+            [-50.0, 50.0, 0.0],
+            [50.0, 50.0, 0.0],
+        ];
+        let mesh =
+            WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2, 3, 4, 5, 4, 6, 5]);
+        assert!(mesh.blocks_capsule_segment([-20.0, 0.0, 0.0], [20.0, 0.0, 0.0], 8.0, 72.0));
+        assert!(mesh.blocks_capsule_at([0.0, 0.0, 0.0], 8.0, 72.0));
+        assert!(!mesh.blocks_capsule_at([80.0, 0.0, 0.0], 8.0, 72.0));
+    }
+}

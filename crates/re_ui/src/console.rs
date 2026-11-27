@@ -1,0 +1,160 @@
+//! Developer console overlay: lines, layout and text fitting.
+
+use crate::*;
+
+pub const FONT_COLUMNS: usize = 5;
+
+pub const FONT_ROWS: usize = 7;
+
+pub const GLYPH_ADVANCE: f32 = 6.0;
+
+pub const CONSOLE_FONT_SCALE: f32 = 2.0;
+
+pub const CONSOLE_MARGIN: f32 = 12.0;
+
+pub const CONSOLE_LINE_HEIGHT: f32 = 18.0;
+
+pub const CONSOLE_INPUT_EXTRA_HEIGHT: f32 = 7.0;
+
+pub const MAX_VISIBLE_OUTPUT_LINES: usize = 12;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConsoleOverlayLineKind {
+    Normal,
+    Debug,
+    Error,
+    Exception,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsoleOverlayLine {
+    pub kind: ConsoleOverlayLineKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ConsoleOverlayFrame {
+    pub active: bool,
+    pub input: String,
+    pub output: Vec<ConsoleOverlayLine>,
+    pub touch: TouchOverlayFrame,
+    pub rollover: Option<RolloverOverlayFrame>,
+    pub rollover_large: Option<RolloverLargeOverlayFrame>,
+    pub advancement: Option<AdvancementOverlayFrame>,
+    pub character: Option<CharacterOverlayFrame>,
+    pub discipline: Option<DisciplineOverlayFrame>,
+    pub read_text: Option<ReadTextOverlayFrame>,
+    pub buy_sell: Option<BuySellOverlayFrame>,
+    pub conversation: Option<ConversationOverlayFrame>,
+    pub quest: Option<QuestOverlayFrame>,
+    pub inventory: Option<InventoryOverlayFrame>,
+    pub held_inventory_item: Option<InventoryHeldOverlayItem>,
+    pub map: Option<MapOverlayFrame>,
+    pub status_bar: Option<StatusBarOverlayFrame>,
+    pub frontend_menu: Option<FrontendMenuOverlayFrame>,
+    pub ui_scale: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ConsoleOverlayLayout {
+    pub margin: f32,
+    pub font_scale: f32,
+    pub line_height: f32,
+    pub input_rect: [f32; 4],
+    pub panel_height: f32,
+    pub visible_lines: usize,
+    pub max_chars: usize,
+}
+
+pub fn wrap_overlay_line(line: &str, max_chars: usize) -> Vec<String> {
+    if line.is_empty() {
+        return vec![String::new()];
+    }
+    let max_chars = max_chars.max(1);
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for word in line.split_whitespace() {
+        let extra = usize::from(!current.is_empty());
+        if !current.is_empty() && current.chars().count() + extra + word.chars().count() > max_chars
+        {
+            out.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        if word.chars().count() <= max_chars {
+            current.push_str(word);
+            continue;
+        }
+        for ch in word.chars() {
+            if current.chars().count() >= max_chars {
+                out.push(std::mem::take(&mut current));
+            }
+            current.push(ch);
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+pub fn console_overlay_input_rect(
+    width: u32,
+    height: u32,
+    output_len: usize,
+    ui_scale: Option<f32>,
+) -> [f32; 4] {
+    let width = width.max(1) as f32;
+    let height = height.max(1) as f32;
+    console_overlay_layout(width, height, output_len, ui_scale).input_rect
+}
+
+pub fn console_overlay_layout(
+    width: f32,
+    height: f32,
+    output_len: usize,
+    ui_scale: Option<f32>,
+) -> ConsoleOverlayLayout {
+    let scale = ui_scale.unwrap_or(1.0).clamp(1.0, 3.0);
+    let margin = CONSOLE_MARGIN * scale;
+    let font_scale = CONSOLE_FONT_SCALE * scale;
+    let line_height = CONSOLE_LINE_HEIGHT * scale;
+    let input_height = (CONSOLE_LINE_HEIGHT + CONSOLE_INPUT_EXTRA_HEIGHT) * scale;
+    let max_panel_ratio = if scale > 1.05 { 0.62 } else { 0.48 };
+    let max_panel_height = (height * max_panel_ratio).max(input_height + line_height);
+    let max_visible_lines = ((max_panel_height - margin - input_height) / line_height)
+        .floor()
+        .clamp(2.0, MAX_VISIBLE_OUTPUT_LINES as f32) as usize;
+    let visible_lines = output_len.min(max_visible_lines);
+    let panel_height = (margin + line_height * visible_lines as f32 + input_height)
+        .min(max_panel_height)
+        .max(input_height + line_height);
+    let input_rect = [0.0, panel_height - input_height, width, input_height];
+    ConsoleOverlayLayout {
+        margin,
+        font_scale,
+        line_height,
+        input_rect,
+        panel_height,
+        visible_lines,
+        max_chars: max_console_chars(width, margin, font_scale),
+    }
+}
+
+pub fn max_console_chars(width: f32, margin: f32, font_scale: f32) -> usize {
+    ((width - margin * 2.0) / (GLYPH_ADVANCE * font_scale))
+        .floor()
+        .max(8.0) as usize
+}
+
+pub fn truncate_console_line(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_owned();
+    }
+    text.chars()
+        .take(max_chars.saturating_sub(3))
+        .chain("...".chars())
+        .collect()
+}

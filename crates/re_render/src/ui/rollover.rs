@@ -1,0 +1,586 @@
+//! Rollover description drawing.
+
+use super::*;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct RolloverTextureVertex {
+    pub(crate) position: [f32; 2],
+    pub(crate) uv: [f32; 2],
+}
+
+#[derive(Debug)]
+pub(crate) struct RolloverGpuTexture {
+    pub(crate) _texture: wgpu::Texture,
+    pub(crate) bind_group: wgpu::BindGroup,
+}
+
+pub(crate) fn upload_rollover_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    label: &str,
+    asset: &RolloverTextureAsset,
+) -> Option<RolloverGpuTexture> {
+    if asset.width == 0
+        || asset.height == 0
+        || asset.rgba_pixels.len() != asset.width as usize * asset.height as usize * 4
+    {
+        return None;
+    }
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: asset.width,
+            height: asset.height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &asset.rgba_pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(asset.width * 4),
+            rows_per_image: Some(asset.height),
+        },
+        wgpu::Extent3d {
+            width: asset.width,
+            height: asset.height,
+            depth_or_array_layers: 1,
+        },
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(label),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    });
+    Some(RolloverGpuTexture {
+        _texture: texture,
+        bind_group,
+    })
+}
+
+pub(crate) fn build_rollover_background_vertices(
+    width: u32,
+    height: u32,
+) -> Vec<RolloverTextureVertex> {
+    let width = width as f32;
+    let height = height as f32;
+    let sx = width / 640.0;
+    let sy = height / 480.0;
+    let x = 160.0 * sx;
+    let y = 93.0 * sy;
+    let mut vertices = Vec::with_capacity(12);
+    push_textured_rect_px(
+        &mut vertices,
+        width,
+        height,
+        [x, y, 256.0 * sx, 42.0 * sy],
+        [0.0, 0.0, 1.0, 42.0 / 64.0],
+    );
+    push_textured_rect_px(
+        &mut vertices,
+        width,
+        height,
+        [x + 256.0 * sx, y, 57.0 * sx, 42.0 * sy],
+        [0.0, 0.0, 57.0 / 64.0, 42.0 / 64.0],
+    );
+    vertices
+}
+
+pub(crate) fn build_rollover_large_background_vertices(
+    width: u32,
+    height: u32,
+) -> Vec<RolloverTextureVertex> {
+    let width = width as f32;
+    let height = height as f32;
+    let sx = width / 640.0;
+    let sy = height / 480.0;
+    let x = 160.0 * sx;
+    let y = 2.0 * sy;
+    let mut vertices = Vec::with_capacity(12);
+    push_textured_rect_px(
+        &mut vertices,
+        width,
+        height,
+        [x, y, 256.0 * sx, 88.0 * sy],
+        [0.0, 0.0, 1.0, 88.0 / 128.0],
+    );
+    push_textured_rect_px(
+        &mut vertices,
+        width,
+        height,
+        [x + 256.0 * sx, y, 64.0 * sx, 88.0 * sy],
+        [0.0, 0.0, 1.0, 88.0 / 128.0],
+    );
+    vertices
+}
+
+pub(crate) fn build_console_overlay_vertices_with_rollover_font(
+    width: u32,
+    height: u32,
+    frame: &ConsoleOverlayFrame,
+    rollover_font: Option<&RolloverBitmapFont>,
+    rollover_large_font: Option<&RolloverBitmapFont>,
+    advancement_skinned: bool,
+) -> Vec<ConsoleOverlayVertex> {
+    let width = width as f32;
+    let height = height as f32;
+    let mut vertices = Vec::new();
+
+    if let Some(advancement) = frame.advancement.as_ref() {
+        push_advancement_overlay_vertices(
+            &mut vertices,
+            width,
+            height,
+            advancement,
+            frame.ui_scale,
+            advancement_skinned,
+            advancement_skinned.then_some(rollover_large_font).flatten(),
+        );
+        if let Some(rollover) = frame.rollover.as_ref() {
+            push_rollover_overlay_vertices(&mut vertices, width, height, rollover, rollover_font);
+        }
+        return vertices;
+    }
+    if let Some(character) = frame.character.as_ref() {
+        push_advancement_overlay_vertices(
+            &mut vertices,
+            width,
+            height,
+            &character.data,
+            frame.ui_scale,
+            advancement_skinned,
+            advancement_skinned.then_some(rollover_large_font).flatten(),
+        );
+    }
+    if let Some(discipline) = frame.discipline.as_ref() {
+        push_discipline_overlay_vertices(
+            &mut vertices,
+            width,
+            height,
+            discipline,
+            frame.ui_scale,
+            advancement_skinned.then_some(rollover_large_font).flatten(),
+        );
+    }
+
+    let mut side_pane_visible = false;
+    if let Some(quest) = frame.quest.as_ref() {
+        push_quest_overlay_vertices(
+            &mut vertices,
+            width,
+            height,
+            quest,
+            frame.ui_scale,
+            rollover_large_font,
+        );
+        side_pane_visible = true;
+    }
+
+    if let Some(inventory) = frame.inventory.as_ref() {
+        push_inventory_overlay_vertices(
+            &mut vertices,
+            width,
+            height,
+            inventory,
+            frame.ui_scale,
+            rollover_large_font,
+        );
+        side_pane_visible = true;
+    }
+    if side_pane_visible {
+        return vertices;
+    }
+
+    if let Some(read_text) = frame.read_text.as_ref() {
+        push_read_text_overlay_vertices(&mut vertices, width, height, read_text, frame.ui_scale);
+        return vertices;
+    }
+
+    if let Some(buy_sell) = frame.buy_sell.as_ref() {
+        push_buy_sell_overlay_vertices(&mut vertices, width, height, buy_sell, frame.ui_scale);
+        return vertices;
+    }
+
+    if let Some(conversation) = frame.conversation.as_ref() {
+        push_conversation_overlay_vertices(
+            &mut vertices,
+            width,
+            height,
+            conversation,
+            frame.ui_scale,
+        );
+        return vertices;
+    }
+
+    if let Some(map) = frame.map.as_ref() {
+        if let (Some(text), Some(rect)) = (map.hover_text.as_deref(), map.plan.locations_text_rect)
+        {
+            push_advancement_textbox(
+                &mut vertices,
+                width,
+                height,
+                [
+                    rect[0] as f32,
+                    rect[1] as f32,
+                    rect[2] as f32,
+                    rect[3] as f32,
+                ],
+                text,
+                [1.0, 1.0, 1.0, 1.0],
+                rollover_font,
+                (CONSOLE_FONT_SCALE * height / 480.0).max(1.0),
+            );
+        }
+        return vertices;
+    }
+
+    if !frame.active {
+        if let Some(rollover_large) = frame.rollover_large.as_ref() {
+            push_rollover_large_overlay_vertices(
+                &mut vertices,
+                width,
+                height,
+                rollover_large,
+                rollover_large_font,
+            );
+        }
+        if let Some(rollover) = frame.rollover.as_ref() {
+            push_rollover_overlay_vertices(&mut vertices, width, height, rollover, rollover_font);
+        }
+        push_touch_overlay_vertices(&mut vertices, width, height, &frame.touch);
+        return vertices;
+    }
+
+    let layout = console_overlay_layout(width, height, frame.output.len(), frame.ui_scale);
+    push_rect_px(
+        &mut vertices,
+        width,
+        height,
+        0.0,
+        0.0,
+        width,
+        layout.panel_height,
+        [0.0, 0.0, 0.0, 0.74],
+    );
+    let [input_x, input_y, input_w, input_h] = layout.input_rect;
+    push_rect_px(
+        &mut vertices,
+        width,
+        height,
+        input_x,
+        input_y,
+        input_w,
+        input_h,
+        [0.04, 0.055, 0.06, 0.88],
+    );
+
+    let first_line = frame.output.len().saturating_sub(layout.visible_lines);
+    let mut y = layout.margin;
+    for line in &frame.output[first_line..] {
+        let text = truncate_console_line(&line.text, layout.max_chars);
+        push_text_px(
+            &mut vertices,
+            width,
+            height,
+            layout.margin,
+            y,
+            &text,
+            console_line_color(line.kind),
+            layout.font_scale,
+        );
+        y += layout.line_height;
+    }
+
+    let prompt = truncate_console_line(&format!("> {}", frame.input), layout.max_chars);
+    push_text_px(
+        &mut vertices,
+        width,
+        height,
+        layout.margin,
+        input_y + (input_h - FONT_ROWS as f32 * layout.font_scale) * 0.5,
+        &prompt,
+        [0.72, 1.0, 0.78, 1.0],
+        layout.font_scale,
+    );
+    push_touch_overlay_vertices(&mut vertices, width, height, &frame.touch);
+    vertices
+}
+
+pub(crate) fn push_rollover_overlay_vertices(
+    vertices: &mut Vec<ConsoleOverlayVertex>,
+    width: f32,
+    height: f32,
+    frame: &RolloverOverlayFrame,
+    font: Option<&RolloverBitmapFont>,
+) {
+    // Ui/descSmall.nui is authored on a 640x480 canvas at (160,93) with a
+    // 313x42 textbox. The real background textures and morpheus15 font are
+    // drawn by the UI renderer path; this overlay only wires the correct
+    // authored placement and runtime text/color state in the meantime.
+    let sx = width / 640.0;
+    let sy = height / 480.0;
+    let x = 160.0 * sx;
+    let y = 93.0 * sy;
+    let box_w = 313.0 * sx;
+    let box_h = 42.0 * sy;
+    if let Some(font) = font {
+        push_rollover_text(
+            vertices, width, height, x, y, box_w, box_h, frame, font, sx, sy,
+        );
+    } else {
+        let font_scale = (2.0 * sx.min(sy)).max(1.0);
+        let text_width = frame.text.chars().count() as f32 * GLYPH_ADVANCE * font_scale;
+        push_text_px(
+            vertices,
+            width,
+            height,
+            x + ((box_w - text_width) * 0.5).max(0.0),
+            y + (box_h - FONT_ROWS as f32 * font_scale) * 0.5,
+            &frame.text,
+            frame.color,
+            font_scale,
+        );
+    }
+}
+
+pub(crate) fn push_rollover_large_overlay_vertices(
+    vertices: &mut Vec<ConsoleOverlayVertex>,
+    width: f32,
+    height: f32,
+    frame: &RolloverLargeOverlayFrame,
+    font: Option<&RolloverBitmapFont>,
+) {
+    if frame.lines.is_empty() {
+        return;
+    }
+    let sx = width / 640.0;
+    let sy = height / 480.0;
+    let x = 160.0 * sx;
+    let y = 2.0 * sy;
+    let box_w = 320.0 * sx;
+    let box_h = 88.0 * sy;
+    if let Some(font) = font {
+        let line_h = font.nominal_height as f32 * sy;
+        let spacing = 2.0 * sy;
+        let count = frame.lines.len().min(8) as f32;
+        let total_h = count * line_h + (count - 1.0).max(0.0) * spacing;
+        let mut line_y = y + (box_h - total_h).max(0.0);
+        for text in frame.lines.iter().take(8) {
+            let line = RolloverOverlayFrame {
+                text: text.clone(),
+                color: [1.0, 1.0, 1.0, 1.0],
+            };
+            push_rollover_text(
+                vertices, width, height, x, line_y, box_w, line_h, &line, font, sx, sy,
+            );
+            line_y += line_h + spacing;
+        }
+    } else {
+        let font_scale = sx.min(sy).max(1.0);
+        let line_h = FONT_ROWS as f32 * font_scale;
+        let spacing = 2.0 * sy;
+        let count = frame.lines.len().min(8) as f32;
+        let total_h = count * line_h + (count - 1.0).max(0.0) * spacing;
+        let mut line_y = y + (box_h - total_h).max(0.0);
+        for text in frame.lines.iter().take(8) {
+            let text_width = text.chars().count() as f32 * GLYPH_ADVANCE * font_scale;
+            push_text_px(
+                vertices,
+                width,
+                height,
+                x + ((box_w - text_width) * 0.5).max(0.0),
+                line_y,
+                text,
+                [1.0, 1.0, 1.0, 1.0],
+                font_scale,
+            );
+            line_y += line_h + spacing;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn push_rollover_text(
+    vertices: &mut Vec<ConsoleOverlayVertex>,
+    surface_width: f32,
+    surface_height: f32,
+    box_x: f32,
+    box_y: f32,
+    box_w: f32,
+    box_h: f32,
+    frame: &RolloverOverlayFrame,
+    font: &RolloverBitmapFont,
+    sx: f32,
+    sy: f32,
+) {
+    if font.bitmap_width == 0 || font.bitmap_height == 0 {
+        return;
+    }
+    let lines = frame.text.split('\n').collect::<Vec<_>>();
+    if lines.len() > 1 {
+        let line_height = font.nominal_height.max(1) as f32 * sy;
+        let total_height = line_height * lines.len() as f32;
+        let first_y = box_y + ((box_h - total_height) * 0.5).max(0.0);
+        for (index, text) in lines.into_iter().enumerate() {
+            let line = RolloverOverlayFrame {
+                text: text.to_owned(),
+                color: frame.color,
+            };
+            push_rollover_text(
+                vertices,
+                surface_width,
+                surface_height,
+                box_x,
+                first_y + index as f32 * line_height,
+                box_w,
+                line_height,
+                &line,
+                font,
+                sx,
+                sy,
+            );
+        }
+        return;
+    }
+    let codes = frame
+        .text
+        .chars()
+        .map(|ch| u32::from(ch).try_into().unwrap_or(b'?'))
+        .collect::<Vec<u8>>();
+    let authored_width = codes
+        .iter()
+        .map(|code| font.glyphs[*code as usize].advance.max(0))
+        .sum::<i32>() as f32;
+    let mut cursor_x = box_x + ((box_w - authored_width * sx) * 0.5).max(0.0);
+    let line_y = box_y + (box_h - font.nominal_height as f32 * sy) * 0.5;
+    let stride = font.bitmap_width as usize;
+
+    for code in codes {
+        let glyph = font.glyphs[code as usize];
+        if glyph.bitmap_offset >= 0 && glyph.width > 0 && glyph.height > 0 {
+            let glyph_width = glyph.width as usize;
+            let glyph_height = glyph.height as usize;
+            let bitmap_offset = glyph.bitmap_offset as usize;
+            for row in 0..glyph_height {
+                let row_offset = bitmap_offset.saturating_add(row.saturating_mul(stride));
+                for column in 0..glyph_width {
+                    let Some(&coverage) = font.bitmap.get(row_offset + column) else {
+                        continue;
+                    };
+                    if coverage == 0 {
+                        continue;
+                    }
+                    let coverage = coverage as f32 / 255.0;
+                    let color = [
+                        frame.color[0] * coverage,
+                        frame.color[1] * coverage,
+                        frame.color[2] * coverage,
+                        frame.color[3],
+                    ];
+                    push_rect_px(
+                        vertices,
+                        surface_width,
+                        surface_height,
+                        cursor_x + (glyph.bearing_x as f32 + column as f32) * sx,
+                        line_y + (glyph.bearing_y as f32 + row as f32) * sy,
+                        sx.max(0.5),
+                        sy.max(0.5),
+                        color,
+                    );
+                }
+            }
+        }
+        cursor_x += glyph.advance.max(0) as f32 * sx;
+    }
+}
+
+impl UiOverlayPipeline {
+    pub fn set_rollover_font(&mut self, font: Option<RolloverBitmapFont>) {
+        self.rollover_font = font;
+    }
+
+    pub fn set_rollover_large_font(&mut self, font: Option<RolloverBitmapFont>) {
+        self.rollover_large_font = font;
+    }
+
+    pub fn set_rollover_backgrounds(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        assets: Option<&RolloverBackgroundAssets>,
+    ) {
+        self.rollover_backgrounds = assets.and_then(|assets| {
+            Some([
+                upload_rollover_texture(
+                    device,
+                    queue,
+                    &self.rollover_texture_bind_group_layout,
+                    &self.rollover_sampler,
+                    "ReRedemption descSmall01",
+                    &assets.left,
+                )?,
+                upload_rollover_texture(
+                    device,
+                    queue,
+                    &self.rollover_texture_bind_group_layout,
+                    &self.rollover_sampler,
+                    "ReRedemption descSmall02",
+                    &assets.right,
+                )?,
+            ])
+        });
+    }
+
+    pub fn set_rollover_large_backgrounds(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        assets: Option<&RolloverBackgroundAssets>,
+    ) {
+        self.rollover_large_backgrounds = assets.and_then(|assets| {
+            Some([
+                upload_rollover_texture(
+                    device,
+                    queue,
+                    &self.rollover_texture_bind_group_layout,
+                    &self.rollover_sampler,
+                    "ReRedemption descLargeSP01",
+                    &assets.left,
+                )?,
+                upload_rollover_texture(
+                    device,
+                    queue,
+                    &self.rollover_texture_bind_group_layout,
+                    &self.rollover_sampler,
+                    "ReRedemption descLargeSP02",
+                    &assets.right,
+                )?,
+            ])
+        });
+    }
+}

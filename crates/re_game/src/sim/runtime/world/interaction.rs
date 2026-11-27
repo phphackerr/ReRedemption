@@ -1,0 +1,860 @@
+//! Picking, interaction and targeting.
+
+use super::*;
+
+pub(crate) fn proximity_scan_due(thing_guid: i32, frame_token: u32) -> bool {
+    ((thing_guid as u32).wrapping_add(frame_token) & 0x0f) == 0
+}
+
+pub(crate) fn actor_awaken_target_transition(
+    actor_has_ai_state: bool,
+    target_guid: i32,
+    already_awakened: bool,
+) -> bool {
+    actor_has_ai_state && target_guid != 0 && !already_awakened
+}
+
+pub(crate) fn rollover_limited_screen_ray(mut ray: ScreenRay) -> ScreenRay {
+    ray.max_distance = ray.max_distance.min(ROLLOVER_RAY_LIMIT);
+    ray
+}
+
+pub(crate) fn status_bar_selected_head_target_allowed(
+    held_item_category: Option<u32>,
+    selected_flags: Option<u32>,
+) -> bool {
+    held_item_category != Some(ITEM_CATEGORY_DISCIPLINE_CARRIER)
+        && selected_flags.is_some_and(|flags| flags & DISCIPLINE_TARGET_HEAD != 0)
+}
+
+impl GameRuntime {
+    pub fn interactables(&self) -> impl Iterator<Item = &Interactable> {
+        self.sessions
+            .iter()
+            .flat_map(|session| session.interactables.iter())
+    }
+
+    pub fn interactable_by_key(&self, key: PendingInteract) -> Option<Interactable> {
+        self.sessions
+            .get(key.session_index)?
+            .interactables
+            .iter()
+            .find(|interactable| interactable.thing_handle == key.thing_handle)
+            .cloned()
+    }
+
+    pub fn has_active_actor_targets(&self) -> bool {
+        self.world_state
+            .actors
+            .values()
+            .any(|actor| self.actor_can_attack_from_script_target(actor))
+    }
+
+    pub(crate) fn rollover_default_action_allowed(
+        &self,
+        player_guid: i32,
+        target_guid: i32,
+        game_type: u32,
+    ) -> bool {
+        match game_type {
+            THING_TYPE_ITEM | THING_TYPE_WEAPON | THING_TYPE_ARMOR | THING_TYPE_PROP => true,
+            THING_TYPE_ACTOR | THING_TYPE_PLAYER => {
+                let Some(target) = self.world_state.actor(target_guid) else {
+                    return false;
+                };
+                if target.flags & THING_AF_DEAD != 0 {
+                    return false;
+                }
+                if target.flags & THING_AF_TALKTO != 0 {
+                    return true;
+                }
+                if game_type != THING_TYPE_PLAYER && target.flags & THING_AF_PICKUP != 0 {
+                    return true;
+                }
+                if target.flags & (THING_AF_TALKTO | THING_AF_NEUTRAL) != 0 {
+                    return false;
+                }
+                let player_team = self
+                    .actor_ai_profiles
+                    .get(&player_guid)
+                    .and_then(|profile| profile.team);
+                let target_team = self
+                    .actor_ai_profiles
+                    .get(&target_guid)
+                    .and_then(|profile| profile.team);
+                let target_team_override = self
+                    .actor_additive_effect_type_value(target_guid, EFFECT_TYPE_TEAMFRIENDLY, 0)
+                    .and_then(|value| {
+                        if !value.is_finite() {
+                            return None;
+                        }
+                        let team = value as i32;
+                        (value == team as f32).then_some(team)
+                    });
+                let allied = player_guid == target_guid
+                    || actor_teams_allied(player_team, target_team, target_team_override);
+                (!allied) || (target.flags & THING_AF_STAKED != 0)
+            }
+            THING_TYPE_CONTAINER => self
+                .world_state
+                .thing(target_guid)
+                .is_some_and(|thing| thing.container_flags & 1 == 0),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn rollover_candidate_allowed(
+        &self,
+        player_guid: i32,
+        target_guid: i32,
+        game_type: u32,
+        discipline_flags: u32,
+        max_distance: f32,
+        swinging_actors: &BTreeSet<i32>,
+        discipline_casting_actors: &BTreeSet<i32>,
+    ) -> bool {
+        if target_guid == 0 || target_guid == player_guid {
+            return false;
+        }
+        if self
+            .world_state
+            .thing(target_guid)
+            .is_some_and(|thing| thing.render_flags & THING_RENDERFLAG_DONTRENDER != 0)
+        {
+            return false;
+        }
+        let thing_flags = self
+            .world_state
+            .thing(target_guid)
+            .map(|thing| thing.flags)
+            .unwrap_or(0);
+        if thing_flags & (THING_FLAG_REMOVE | THING_FLAG_NOHIGHLIGHT) != 0 {
+            return false;
+        }
+        let sense = self
+            .actor_additive_effect_type_value(player_guid, EFFECT_TYPE_SENSE, 0)
+            .unwrap_or(0.0);
+        let sense_byte = actor_effect_byte(sense);
+        if thing_flags & THING_FLAG_SECRET != 0 && sense_byte == 0 {
+            return false;
+        }
+        if thing_flags & THING_FLAG_TOPSECRET != 0 && sense_byte < 4 {
+            return false;
+        }
+        if matches!(game_type, THING_TYPE_ACTOR | THING_TYPE_PLAYER) {
+            let Some(target) = self.world_state.actor(target_guid) else {
+                return false;
+            };
+            if target.flags & THING_AF_STARTHIDDEN != 0 {
+                return false;
+            }
+            let visibility = actor_effective_visibility(
+                self.actor_additive_effect_type_value(target_guid, EFFECT_TYPE_HIDE, 0)
+                    .unwrap_or(0.0),
+                swinging_actors.contains(&target_guid),
+                discipline_casting_actors.contains(&target_guid),
+                self.actor_has_active_movement(target_guid),
+            );
+            if actor_perception_blocks_target(sense, visibility as f32) {
+                return false;
+            }
+        }
+        if self.rollover_default_action_allowed(player_guid, target_guid, game_type) {
+            return true;
+        }
+        let kind = runtime_kind_for_thing_type(game_type);
+        self.discipline_object_target_allowed(
+            player_guid,
+            target_guid,
+            kind,
+            discipline_flags & !DISCIPLINE_TARGET_AREA,
+            max_distance,
+        )
+    }
+
+    pub fn actor_can_perceive_target(
+        &self,
+        actor_guid: i32,
+        target_guid: i32,
+        swinging: bool,
+        discipline_casting: bool,
+    ) -> bool {
+        let game_type = self
+            .thing_game_types
+            .get(&target_guid)
+            .copied()
+            .unwrap_or_else(|| {
+                if self.world_state.actors.contains_key(&target_guid) {
+                    THING_TYPE_ACTOR
+                } else {
+                    u32::MAX
+                }
+            });
+        if !matches!(game_type, THING_TYPE_ACTOR | THING_TYPE_PLAYER) {
+            return true;
+        }
+        let Some(target) = self.world_state.actor(target_guid) else {
+            return false;
+        };
+        if target.flags & THING_AF_STARTHIDDEN != 0 {
+            return false;
+        }
+        let visibility = actor_effective_visibility(
+            self.actor_additive_effect_type_value(target_guid, EFFECT_TYPE_HIDE, 0)
+                .unwrap_or(0.0),
+            swinging,
+            discipline_casting,
+            self.actor_has_active_movement(target_guid),
+        );
+        let sense = self
+            .actor_additive_effect_type_value(actor_guid, EFFECT_TYPE_SENSE, 0)
+            .unwrap_or(0.0);
+        !actor_perception_blocks_target(sense, visibility as f32)
+    }
+
+    pub fn screen_rollover_world_target(
+        &self,
+        camera: &re_scene::SceneDebugCamera,
+        collision: &crate::WorldCollisionMesh,
+        cursor: [f64; 2],
+        width: u32,
+        height: u32,
+        swinging_actors: &BTreeSet<i32>,
+        discipline_casting_actors: &BTreeSet<i32>,
+    ) -> Option<i32> {
+        let screen_ray =
+            rollover_limited_screen_ray(screen_ray_from_camera(camera, cursor, width, height)?);
+        let player_guid = self.current_player_guid();
+        let selected_discipline_targeting = self.selected_discipline_targeting(player_guid);
+        let (discipline_flags, discipline_max_distance) =
+            selected_discipline_targeting.unwrap_or((DISCIPLINE_TARGET_AREA, 0.0));
+        let mut candidates = Vec::new();
+        for (&target_guid, &game_type) in &self.thing_game_types {
+            if target_guid == 0 || target_guid == player_guid {
+                continue;
+            }
+            let Some(position) = self.thing_position(target_guid) else {
+                continue;
+            };
+            let Some(ray_distance) =
+                self.ray_distance_to_runtime_thing(screen_ray, target_guid, position)
+            else {
+                continue;
+            };
+            candidates.push((ray_distance, target_guid, game_type));
+        }
+        candidates.sort_by(|(a, _, _), (b, _, _)| a.total_cmp(b));
+        for (ray_distance, target_guid, game_type) in candidates {
+            let thing_flags = self
+                .world_state
+                .thing(target_guid)
+                .map(|thing| thing.flags)
+                .unwrap_or(0);
+            if !self.rollover_candidate_allowed(
+                player_guid,
+                target_guid,
+                game_type,
+                discipline_flags,
+                discipline_max_distance,
+                swinging_actors,
+                discipline_casting_actors,
+            ) {
+                if thing_flags & THING_FLAG_BLOCKSELECT != 0 {
+                    return None;
+                }
+                continue;
+            }
+            if !rollover_world_occlusion_clear(
+                collision,
+                screen_ray.origin,
+                screen_ray.direction,
+                ray_distance,
+            ) {
+                continue;
+            }
+            return Some(target_guid);
+        }
+        None
+    }
+
+    pub fn game_screen_click_target(
+        &self,
+        camera: &re_scene::SceneDebugCamera,
+        collision: &crate::WorldCollisionMesh,
+        cursor: [f64; 2],
+        width: u32,
+        height: u32,
+        player_position: [f32; 3],
+    ) -> Option<ClickTarget> {
+        let view_projection =
+            glam::Mat4::from_cols_array_2d(&camera.view_projection_matrix(width, height));
+        let screen_ray = screen_ray_from_camera(camera, cursor, width, height);
+        let radius_scale = screen_pick_radius_scale(width, height);
+        let mut candidates = Vec::new();
+
+        for interactable in self
+            .interactables()
+            .filter(|interactable| interactable.callbacks.contains("clicked"))
+        {
+            let pick_position = interactable
+                .trigger_bounds
+                .map(TriggerBounds::center)
+                .unwrap_or(interactable.position);
+            let Some((screen_distance, sample_position)) = screen_pick_distance_for_z_offsets(
+                view_projection,
+                cursor,
+                width,
+                height,
+                pick_position,
+                &[0.0, 40.0, 80.0],
+            ) else {
+                continue;
+            };
+            if screen_distance > SCREEN_INTERACTION_RADIUS_PX * radius_scale {
+                continue;
+            }
+            if !world_position_visible_from_camera(camera, collision, sample_position) {
+                continue;
+            }
+            candidates.push((
+                screen_distance,
+                ClickTarget::Interactable(InteractionHit {
+                    interactable: interactable.clone(),
+                    distance: interaction_distance(player_position, interactable.position),
+                }),
+            ));
+        }
+
+        for target in self.teleporter_targets(player_position) {
+            let Some((screen_distance, sample_position)) = screen_pick_distance_for_z_offsets(
+                view_projection,
+                cursor,
+                width,
+                height,
+                target.position,
+                &[0.0, 60.0, 120.0],
+            ) else {
+                continue;
+            };
+            if screen_distance > SCREEN_INTERACTION_RADIUS_PX * radius_scale {
+                continue;
+            }
+            if !world_position_visible_from_camera(camera, collision, sample_position) {
+                continue;
+            }
+            candidates.push((screen_distance, ClickTarget::Teleporter(target)));
+        }
+
+        for target in self.item_targets(player_position) {
+            let Some((screen_distance, sample_position)) = screen_pick_distance_for_z_offsets(
+                view_projection,
+                cursor,
+                width,
+                height,
+                target.position,
+                &[0.0, 12.0, 24.0],
+            ) else {
+                continue;
+            };
+            if screen_distance <= SCREEN_ITEM_RADIUS_PX * radius_scale {
+                if !world_position_visible_from_camera(camera, collision, sample_position) {
+                    continue;
+                }
+                candidates.push((screen_distance, ClickTarget::Item(target)));
+            }
+        }
+
+        let player_guid = self.current_player_guid();
+        for target in self
+            .combat_targets(player_position)
+            .into_iter()
+            .filter(|target| target.actor_guid != player_guid)
+            .filter(|target| {
+                self.world_state
+                    .actor(target.actor_guid)
+                    .is_some_and(|actor| actor.flags & THING_AF_STAKED != 0)
+            })
+        {
+            let Some(screen_ray) = screen_ray else {
+                continue;
+            };
+            let bounds = self.actor_render_bounds.get(&target.actor_guid).copied();
+            let shape = actor_pick_shape_from_render_bounds(target.position, bounds);
+            let Some(ray_distance) = ray_hits_vertical_cylinder(
+                screen_ray.origin,
+                screen_ray.direction,
+                screen_ray.max_distance.min(ACTOR_PICK_RAY_MAX_DISTANCE),
+                shape.base,
+                shape.radius,
+                shape.height,
+            ) else {
+                continue;
+            };
+            let hit_position = (screen_ray.origin + screen_ray.direction * ray_distance).to_array();
+            if !world_segment_visible_with_padding(
+                collision,
+                screen_ray.origin,
+                glam::Vec3::from_array(hit_position),
+                8.0,
+            ) {
+                continue;
+            }
+            candidates.push((
+                ray_distance / ACTOR_PICK_RAY_MAX_DISTANCE,
+                ClickTarget::Unstake(target),
+            ));
+        }
+
+        for target in self
+            .combat_targets(player_position)
+            .into_iter()
+            .filter(|target| {
+                target.actor_guid != player_guid
+                    && !self.world_state.players.contains_key(&target.actor_guid)
+            })
+            .filter(|target| self.actor_is_attack_target(target.actor_guid))
+        {
+            let Some(screen_ray) = screen_ray else {
+                continue;
+            };
+            let bounds = self.actor_render_bounds.get(&target.actor_guid).copied();
+            let shape = actor_pick_shape_from_render_bounds(target.position, bounds);
+            let Some(ray_distance) = ray_hits_vertical_cylinder(
+                screen_ray.origin,
+                screen_ray.direction,
+                screen_ray.max_distance.min(ACTOR_PICK_RAY_MAX_DISTANCE),
+                shape.base,
+                shape.radius,
+                shape.height,
+            ) else {
+                continue;
+            };
+            let hit_position = (screen_ray.origin + screen_ray.direction * ray_distance).to_array();
+            if !world_segment_visible_with_padding(
+                collision,
+                screen_ray.origin,
+                glam::Vec3::from_array(hit_position),
+                8.0,
+            ) {
+                continue;
+            }
+            candidates.push((
+                ray_distance / ACTOR_PICK_RAY_MAX_DISTANCE,
+                ClickTarget::Attack(target),
+            ));
+        }
+
+        candidates
+            .into_iter()
+            .min_by(|(a_distance, a_target), (b_distance, b_target)| {
+                a_distance
+                    .total_cmp(b_distance)
+                    .then_with(|| a_target.priority().cmp(&b_target.priority()))
+            })
+            .map(|(_, target)| target)
+    }
+
+    pub fn actor_target_for_guid(
+        &self,
+        actor_guid: i32,
+        reference_position: [f32; 3],
+    ) -> Option<CombatTarget> {
+        let actor = self.world_state.actor(actor_guid)?;
+        self.combat_target_for_actor(actor, reference_position)
+    }
+
+    pub(crate) fn proximity_query_overlaps_thing(
+        &self,
+        trigger_guid: i32,
+        trigger_position: [f32; 3],
+        candidate_guid: i32,
+        candidate_position: [f32; 3],
+    ) -> bool {
+        let Some(trigger) = self.world_state.thing(trigger_guid) else {
+            return false;
+        };
+        let Some(candidate) = self.world_state.thing(candidate_guid) else {
+            return false;
+        };
+        if !candidate.in_world
+            || candidate.flags & THING_FLAG_DISABLECOLLIDE != 0
+            || !(THING_COLLIDE_SPHERE..=THING_COLLIDE_BBOX).contains(&candidate.collide_type)
+        {
+            return false;
+        }
+
+        let query_radius = self
+            .thing_proximity_radius_bits
+            .get(&trigger_guid)
+            .copied()
+            .map(f32::from_bits)
+            .unwrap_or(0.0);
+        let candidate_radius = f32::from_bits(candidate.collide_radius_bits);
+        let candidate_height = f32::from_bits(candidate.collide_height_bits);
+        if !query_radius.is_finite()
+            || query_radius < 0.0
+            || !candidate_radius.is_finite()
+            || candidate_radius < 0.0
+            || !candidate_height.is_finite()
+            || candidate_height < 0.0
+        {
+            return false;
+        }
+
+        let planar_overlaps =
+            |left: [f32; 3], left_radius: f32, right: [f32; 3], right_radius: f32| {
+                let dx = left[0] - right[0];
+                let dy = left[1] - right[1];
+                let radius = left_radius + right_radius;
+                dx * dx + dy * dy <= radius * radius
+            };
+        let sphere_overlaps_bbox = |center: [f32; 3], radius: f32| {
+            let Some(bounds) = self.thing_render_bounds.get(&candidate_guid).copied() else {
+                return false;
+            };
+            let orientation = self.thing_orientation(candidate_guid).unwrap_or([0.0; 3]);
+            let relative = [
+                center[0] - candidate_position[0],
+                center[1] - candidate_position[1],
+                center[2] - candidate_position[2],
+            ];
+            let Some(local) =
+                re_scene::thing_inverse_transform_vector_for_orientation(orientation, relative)
+            else {
+                return false;
+            };
+            (0..3).all(|axis| {
+                local[axis] - radius <= bounds.max[axis] && local[axis] + radius >= bounds.min[axis]
+            })
+        };
+
+        if trigger.collide_type != THING_COLLIDE_CYL {
+            return match candidate.collide_type {
+                THING_COLLIDE_SPHERE => {
+                    let dx = trigger_position[0] - candidate_position[0];
+                    let dy = trigger_position[1] - candidate_position[1];
+                    let dz = trigger_position[2] - candidate_position[2];
+                    let radius = query_radius + candidate_radius;
+                    dx * dx + dy * dy + dz * dz <= radius * radius
+                }
+                THING_COLLIDE_CYL => {
+                    candidate_position[2] + candidate_height + query_radius >= trigger_position[2]
+                        && trigger_position[2] + query_radius >= candidate_position[2]
+                        && planar_overlaps(
+                            trigger_position,
+                            query_radius,
+                            candidate_position,
+                            candidate_radius,
+                        )
+                }
+                THING_COLLIDE_BBOX => sphere_overlaps_bbox(trigger_position, query_radius),
+                _ => false,
+            };
+        }
+
+        let query_height = f32::from_bits(trigger.collide_height_bits);
+        if !query_height.is_finite() || query_height < 0.0 {
+            return false;
+        }
+        match candidate.collide_type {
+            THING_COLLIDE_SPHERE => {
+                candidate_position[2] + candidate_radius >= trigger_position[2]
+                    && trigger_position[2] + query_height + candidate_radius
+                        >= candidate_position[2]
+                    && planar_overlaps(
+                        trigger_position,
+                        query_radius,
+                        candidate_position,
+                        candidate_radius,
+                    )
+            }
+            THING_COLLIDE_CYL => {
+                trigger_position[2] + query_height >= candidate_position[2]
+                    && candidate_position[2] + candidate_height >= trigger_position[2]
+                    && planar_overlaps(
+                        trigger_position,
+                        query_radius,
+                        candidate_position,
+                        candidate_radius,
+                    )
+            }
+            THING_COLLIDE_BBOX => {
+                let Some(bounds) = self.thing_render_bounds.get(&candidate_guid).copied() else {
+                    return false;
+                };
+                let orientation = self.thing_orientation(candidate_guid).unwrap_or([0.0; 3]);
+                let endpoint_a = [
+                    trigger_position[0] - candidate_position[0],
+                    trigger_position[1] - candidate_position[1],
+                    trigger_position[2] + query_radius - candidate_position[2],
+                ];
+                let endpoint_b = [
+                    trigger_position[0] - candidate_position[0],
+                    trigger_position[1] - candidate_position[1],
+                    trigger_position[2] + query_height - query_radius - candidate_position[2],
+                ];
+                let Some(local_a) = re_scene::thing_inverse_transform_vector_for_orientation(
+                    orientation,
+                    endpoint_a,
+                ) else {
+                    return false;
+                };
+                let Some(local_b) = re_scene::thing_inverse_transform_vector_for_orientation(
+                    orientation,
+                    endpoint_b,
+                ) else {
+                    return false;
+                };
+                (0..3).all(|axis| {
+                    local_a[axis].min(local_b[axis]) - query_radius <= bounds.max[axis]
+                        && local_a[axis].max(local_b[axis]) + query_radius >= bounds.min[axis]
+                })
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn proximity_query_result_distance(
+        &self,
+        trigger_guid: i32,
+        trigger_position: [f32; 3],
+        candidate_guid: i32,
+        candidate_position: [f32; 3],
+    ) -> Option<f32> {
+        if !self.proximity_query_overlaps_thing(
+            trigger_guid,
+            trigger_position,
+            candidate_guid,
+            candidate_position,
+        ) {
+            return None;
+        }
+        let trigger = self.world_state.thing(trigger_guid)?;
+        let candidate = self.world_state.thing(candidate_guid)?;
+        if candidate.collide_type == THING_COLLIDE_BBOX {
+            return Some(0.0);
+        }
+        let dx = trigger_position[0] - candidate_position[0];
+        let dy = trigger_position[1] - candidate_position[1];
+        if trigger.collide_type != THING_COLLIDE_CYL
+            && candidate.collide_type == THING_COLLIDE_SPHERE
+        {
+            let dz = trigger_position[2] - candidate_position[2];
+            Some((dx * dx + dy * dy + dz * dz).sqrt())
+        } else {
+            Some((dx * dx + dy * dy).sqrt())
+        }
+    }
+
+    pub fn clear_actor_targeters(
+        &mut self,
+        target_guid: i32,
+        reason: &'static str,
+    ) -> Vec<ActorTargetClearReport> {
+        if target_guid == 0 {
+            return Vec::new();
+        }
+        let reports = self
+            .world_state
+            .actors
+            .values()
+            .filter(|actor| {
+                actor.target_guid == Some(target_guid)
+                    || actor
+                        .action_attack
+                        .is_some_and(|action| action.target_guid == target_guid)
+            })
+            .map(|actor| ActorTargetClearReport {
+                actor_guid: actor.guid,
+                target_guid,
+                reason,
+                distance: None,
+                break_distance: None,
+            })
+            .collect::<Vec<_>>();
+        for report in &reports {
+            self.clear_actor_combat_target(report.actor_guid);
+        }
+        reports
+    }
+
+    pub(crate) fn seed_actor_target(&mut self, actor_guid: i32, target_guid: i32) {
+        let target_state_known = !self.sessions.is_empty();
+        let previous_target = self.sessions.first().and_then(|session| {
+            session
+                .session
+                .script_runtime
+                .host()
+                .actor_target_guid(actor_guid)
+        });
+        let next_target = (target_guid != 0).then_some(target_guid);
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_actor_target(actor_guid, target_guid);
+        }
+        if target_state_known && previous_target != next_target {
+            self.mark_ai_update_due(actor_guid, Instant::now());
+        }
+    }
+
+    pub(crate) fn nearest_interaction(
+        &self,
+        position: [f32; 3],
+        radius: f32,
+    ) -> Option<InteractionHit> {
+        self.nearest_interactions(position, radius)
+            .into_iter()
+            .next()
+    }
+
+    pub fn nearest_clicked_interaction(
+        &self,
+        position: [f32; 3],
+        radius: f32,
+    ) -> Option<InteractionHit> {
+        self.nearest_interactions(position, radius)
+            .into_iter()
+            .find(|hit| hit.interactable.callbacks.contains("clicked"))
+    }
+
+    pub fn best_interaction(&self, query: InteractionQuery, radius: f32) -> Option<InteractionHit> {
+        self.nearest_interaction(query.player_position, radius)
+            .or_else(|| self.targeted_interaction(query, radius))
+            .or_else(|| self.nearest_exit_interaction(query.player_position, radius.max(1024.0)))
+            .or_else(|| self.nearest_interaction(query.player_position, radius.max(768.0)))
+    }
+
+    pub fn nearest_interactions(&self, position: [f32; 3], radius: f32) -> Vec<InteractionHit> {
+        let radius = radius.max(0.0);
+        let mut hits = self
+            .interactables()
+            .filter_map(|interactable| {
+                let distance = interaction_distance(position, interactable.position);
+                (distance <= radius).then_some(InteractionHit {
+                    interactable: interactable.clone(),
+                    distance,
+                })
+            })
+            .collect::<Vec<_>>();
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        hits
+    }
+
+    pub(crate) fn targeted_interaction(
+        &self,
+        query: InteractionQuery,
+        radius: f32,
+    ) -> Option<InteractionHit> {
+        let forward = normalize_interaction_vector([
+            query.camera_forward[0],
+            query.camera_forward[1],
+            query.camera_forward[2] * 0.55,
+        ])?;
+        let max_forward = radius.max(4096.0);
+        let max_lateral = radius.max(512.0);
+        let mut hits = self
+            .interactables()
+            .filter_map(|interactable| {
+                let to = [
+                    interactable.position[0] - query.camera_eye[0],
+                    interactable.position[1] - query.camera_eye[1],
+                    (interactable.position[2] - query.camera_eye[2]) * 0.55,
+                ];
+                let forward_distance = interaction_dot(to, forward);
+                if !(0.0..=max_forward).contains(&forward_distance) {
+                    return None;
+                }
+                let lateral = interaction_lateral_distance(to, forward, forward_distance);
+                if lateral > max_lateral {
+                    return None;
+                }
+                let player_distance =
+                    interaction_distance(query.player_position, interactable.position);
+                let exit_bonus = if interactable.is_exit_like() {
+                    -48.0
+                } else {
+                    0.0
+                };
+                let score = lateral + forward_distance * 0.025 + exit_bonus;
+                Some((
+                    score,
+                    InteractionHit {
+                        interactable: interactable.clone(),
+                        distance: player_distance,
+                    },
+                ))
+            })
+            .collect::<Vec<_>>();
+        hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        hits.into_iter().map(|(_, hit)| hit).next()
+    }
+
+    pub fn interaction_diagnostic(&self, query: InteractionQuery, radius: f32) -> String {
+        let interactable_count = self.interactables().count();
+        let nearest = self.nearest_interaction(query.player_position, f32::INFINITY);
+        let nearest_exit = self
+            .nearest_interactions(query.player_position, f32::INFINITY)
+            .into_iter()
+            .find(|hit| hit.interactable.is_exit_like());
+        format!(
+            "interact radius={:.1} none interactables={} nearest={} nearest_exit={} player={:.1},{:.1},{:.1} eye={:.1},{:.1},{:.1} forward={:.2},{:.2},{:.2}",
+            radius,
+            interactable_count,
+            format_interaction_hit(nearest.as_ref()),
+            format_interaction_hit(nearest_exit.as_ref()),
+            query.player_position[0],
+            query.player_position[1],
+            query.player_position[2],
+            query.camera_eye[0],
+            query.camera_eye[1],
+            query.camera_eye[2],
+            query.camera_forward[0],
+            query.camera_forward[1],
+            query.camera_forward[2],
+        )
+    }
+
+    pub fn activate_interactable(&mut self, interactable: &Interactable) -> InteractionReport {
+        let session_index = interactable.session_index;
+        let callback_name = if interactable.callbacks.contains("clicked") {
+            "clicked"
+        } else {
+            "entered"
+        };
+        let invocations = {
+            let Some(session) = self.sessions.get_mut(session_index) else {
+                return InteractionReport {
+                    callback_name: callback_name.to_owned(),
+                    invocations: 0,
+                    new_world_commands: 0,
+                    render_updates: Vec::new(),
+                    sequence_events: Vec::new(),
+                };
+            };
+            let player_guid = session.session.script_runtime.host().current_player_guid();
+            let triggerer_guid = if player_guid != 0 { player_guid } else { 0 };
+            match callback_name {
+                "clicked" => session
+                    .session
+                    .clicked(interactable.thing_handle, triggerer_guid)
+                    .len(),
+                "entered" => session
+                    .session
+                    .entered(interactable.thing_handle, triggerer_guid)
+                    .len(),
+                _ => 0,
+            }
+        };
+        let effects = self.collect_post_callback_effects(session_index);
+        InteractionReport {
+            callback_name: callback_name.to_owned(),
+            invocations,
+            new_world_commands: effects.new_world_commands,
+            render_updates: effects.render_updates,
+            sequence_events: effects.sequence_events,
+        }
+    }
+}

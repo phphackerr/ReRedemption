@@ -1,0 +1,390 @@
+//! Window resize and per-frame update/render.
+
+use crate::*;
+
+impl WindowShell {
+    pub(crate) fn on_resized(&mut self, size: PhysicalSize<u32>) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.resize(size);
+        }
+        self.sync_console_text_input();
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
+        let frame_start = Instant::now();
+        let simulation_dt = self
+            .last_simulation_frame
+            .replace(frame_start)
+            .map_or(0.0, |last| (frame_start - last).as_secs_f32().min(0.05));
+        let camera_start = Instant::now();
+        self.advance_camera_path(simulation_dt);
+        self.apply_keyboard_camera_motion();
+        self.sync_spatial_audio();
+        let camera_ms = elapsed_ms(camera_start);
+
+        let scene_update_start = Instant::now();
+        let animation_time_ms = self
+            .animation_start
+            .get_or_insert_with(Instant::now)
+            .elapsed()
+            .as_millis() as u64;
+        let screen_effect_time_ms = self
+            .script_runtime
+            .as_ref()
+            .map(|runtime| runtime.current_game_time_ms(frame_start));
+        let frozen_model_thing_guids = self
+            .script_runtime
+            .as_ref()
+            .map(frozen_model_animation_thing_guids)
+            .filter(|guids| !guids.is_empty());
+        let conversation_lipsync_update = self.conversation_lipsync.as_ref().map(|state| {
+            let sample = self
+                .audio
+                .as_ref()
+                .and_then(AudioRuntime::conversation_voice_position)
+                .and_then(|position| conversation_lipsync_sample(position, &state.shape_timeline));
+            (state.speaker_guid, sample)
+        });
+        let crossed_animation_events = if let (Some(renderer), Some(scene_renderer)) =
+            (&self.renderer, &mut self.scene_renderer)
+        {
+            if let Some((speaker_guid, sample)) = conversation_lipsync_update
+                && speaker_guid > 0
+            {
+                scene_renderer.set_model_lipsync_for_thing_guid(speaker_guid as u32, sample);
+            }
+            let crossed_animation_events = scene_renderer.set_animation_time_ms(
+                renderer.queue(),
+                animation_time_ms,
+                frozen_model_thing_guids.as_ref(),
+            );
+            if let Some(screen_effect_time_ms) = screen_effect_time_ms {
+                scene_renderer.set_screen_effect_time_ms(renderer.queue(), screen_effect_time_ms);
+            }
+            crossed_animation_events
+        } else {
+            Vec::new()
+        };
+        self.sync_runtime_model_scale(frame_start);
+        self.sync_runtime_model_attachments();
+        self.sync_runtime_model_alpha(frame_start);
+        self.sync_runtime_model_shells(frame_start);
+        self.consume_footstep_animation_events(&crossed_animation_events);
+        self.consume_combat_animation_events(&crossed_animation_events);
+        self.consume_keytag_animation_events(&crossed_animation_events);
+        let scene_update_ms = elapsed_ms(scene_update_start);
+
+        let particle_update_start = Instant::now();
+        self.sync_runtime_particle_positions();
+        let twinkle_camera_eye = self.camera.as_ref().map(|camera| camera.eye_position());
+        let twinkle_collision = self.player.as_ref().map(|player| &player.collision);
+        let twinkle_runtime_collision = self.script_runtime.as_ref();
+        if let (Some(renderer), Some(particle_runtime)) =
+            (&self.renderer, &mut self.particle_runtime)
+        {
+            let mut billboards = particle_runtime.advance_and_snapshot(animation_time_ms);
+            if let (Some(script_runtime), Some(game_time_ms), Some(particle_plan)) = (
+                self.script_runtime.as_ref(),
+                screen_effect_time_ms,
+                self.particle_fx_plan_cache.as_ref(),
+            ) && let Some(flare_texture_index) = particle_plan
+                .textures
+                .iter()
+                .position(|texture| texture.name.eq_ignore_ascii_case("LensFlare_object.tga"))
+            {
+                billboards.extend(
+                    script_runtime.lens_flare_billboards(game_time_ms, flare_texture_index),
+                );
+            } else if let (None, Some(particle_plan)) = (
+                self.script_runtime.as_ref(),
+                self.particle_fx_plan_cache.as_ref(),
+            ) && let Some(flare_texture_index) = particle_plan
+                .textures
+                .iter()
+                .position(|texture| texture.name.eq_ignore_ascii_case("LensFlare_object.tga"))
+            {
+                billboards.extend(particle_runtime.authored_lens_flare_billboards(
+                    animation_time_ms.min(u32::MAX as u64) as u32,
+                    flare_texture_index,
+                ));
+            }
+            if let Some(particle_plan) = self.particle_fx_plan_cache.as_ref()
+                && let Some(walk_target_texture_index) = particle_plan
+                    .textures
+                    .iter()
+                    .position(|texture| texture.name.eq_ignore_ascii_case("WalkTarget.tga"))
+            {
+                billboards.extend(
+                    particle_runtime.walk_target_billboards(frame_start, walk_target_texture_index),
+                );
+            }
+            billboards.extend(particle_runtime.twinkle_billboards(
+                frame_start,
+                twinkle_camera_eye,
+                twinkle_collision,
+                twinkle_runtime_collision,
+            ));
+            let upload = re_render::build_particle_billboard_upload(&billboards);
+            if let Some(particle_renderer) = &mut self.particle_renderer {
+                particle_renderer.replace_upload(renderer.device(), upload);
+            } else if !billboards.is_empty()
+                && let Some(particle_plan) = self.particle_fx_plan_cache.as_ref()
+            {
+                let texture_report = load_particle_texture_uploads_for_billboards(
+                    &self.provider,
+                    particle_plan,
+                    &billboards,
+                    &mut self.particle_texture_cache,
+                );
+                match re_render::ParticleRenderPipeline::new(
+                    renderer.device(),
+                    renderer.queue(),
+                    renderer.scene_format(),
+                    upload,
+                    &texture_report.textures,
+                ) {
+                    Ok(pipeline) => self.particle_renderer = Some(pipeline),
+                    Err(error) => self
+                        .console
+                        .runtime
+                        .print(format!("particle_runtime_pipeline_error {error}")),
+                }
+            }
+        }
+        let object_spawns = self
+            .particle_runtime
+            .as_mut()
+            .map(WindowSceneParticleRuntime::drain_object_spawns)
+            .unwrap_or_default();
+        if !object_spawns.is_empty() {
+            let now = Instant::now();
+            let mut render_updates = Vec::new();
+            if let Some(script_runtime) = &mut self.script_runtime {
+                for object_spawn in &object_spawns {
+                    let report = script_runtime.spawn_particle_object(
+                        object_spawn.owner_guid,
+                        &object_spawn.spawn,
+                        now,
+                    );
+                    render_updates.extend(report.render_updates);
+                }
+            }
+            if !render_updates.is_empty() {
+                self.apply_script_render_updates(&render_updates);
+            }
+        }
+        let script_advance_report = if let Some(script_runtime) = &mut self.script_runtime {
+            Some(script_runtime.advance_timers())
+        } else {
+            None
+        };
+        let world_move_stopped = script_advance_report
+            .as_ref()
+            .is_some_and(|report| report.world_move_stopped);
+        if let Some(report) = script_advance_report {
+            if report.new_world_commands != 0
+                && let Some(script_runtime) = &self.script_runtime
+            {
+                self.sequence_exit_state
+                    .apply_script_runtime(script_runtime);
+            }
+            self.apply_script_render_updates(&report.render_updates);
+            self.apply_actor_motion_updates(&report.actor_motion_updates);
+            if report.world_move_stopped {
+                self.game_control.move_target = None;
+            }
+            self.console_print_script_sequence_events(&report.sequence_events);
+            self.apply_script_sequence_events(&report.sequence_events);
+            if !report.sequence_events.is_empty() {
+                self.emit_pending_console_output();
+            }
+        }
+        self.advance_actor_discipline_casts();
+        self.advance_majesty_state();
+        self.advance_actor_combat_targets();
+        self.advance_pending_combat_attacks();
+        self.advance_active_projectiles(simulation_dt);
+        let explosion_update_now = Instant::now();
+        self.advance_active_explosions(explosion_update_now);
+        self.advance_active_nex_things(explosion_update_now);
+        self.advance_pending_motion_restores();
+        if !world_move_stopped {
+            self.advance_dazed_locomotion(simulation_dt);
+            self.advance_mesmerized_locomotion(simulation_dt);
+            self.advance_afraid_locomotion(simulation_dt);
+        }
+        self.advance_possessing_state();
+        if !world_move_stopped {
+            self.advance_pedwander_locomotion(simulation_dt);
+            self.advance_pedfly_locomotion(simulation_dt);
+            self.advance_pet_locomotion(simulation_dt);
+            self.advance_npc_chase(simulation_dt);
+            self.advance_party_chase(simulation_dt);
+            self.advance_party_follow_locomotion(simulation_dt);
+        }
+        self.advance_entered_triggers();
+        self.advance_player_combat();
+        self.advance_npc_combat();
+        self.advance_actor_effects();
+        self.sync_runtime_model_rollover(simulation_dt);
+        self.sync_runtime_model_viewer_visibility();
+        self.sync_runtime_model_surface_visibility();
+        self.sync_player_health_from_script_runtime();
+        self.sync_quest_change_notification(frame_start);
+        let particle_update_ms = elapsed_ms(particle_update_start);
+
+        let console_update_start = Instant::now();
+        let console_size = self
+            .renderer
+            .as_ref()
+            .map(|renderer| (renderer.config().width, renderer.config().height));
+        let console_frame =
+            console_size.map(|(width, height)| self.console_overlay_frame(width, height));
+        if let Some(window) = &self.window {
+            let custom_cursor_visible = console_frame.as_ref().is_some_and(|frame| {
+                frame.held_inventory_item.is_some()
+                    || frame
+                        .discipline
+                        .as_ref()
+                        .is_some_and(|pane| pane.drag_cursor.is_some())
+            });
+            window.set_cursor_visible(!custom_cursor_visible);
+        }
+        if let (Some(renderer), Some(console_overlay)) = (&self.renderer, &mut self.console_overlay)
+        {
+            console_overlay.update_frame(
+                renderer.device(),
+                renderer.queue(),
+                renderer.config().width,
+                renderer.config().height,
+                console_frame
+                    .as_ref()
+                    .expect("console frame was built from renderer"),
+            );
+        }
+        let console_update_ms = elapsed_ms(console_update_start);
+
+        let render_start = Instant::now();
+        let result = match (
+            &mut self.renderer,
+            &mut self.scene_renderer,
+            self.camera.as_ref(),
+        ) {
+            (Some(renderer), Some(scene_renderer), Some(camera)) => {
+                match (&mut self.particle_renderer, self.console_overlay.as_ref()) {
+                    (Some(particle_renderer), Some(console_overlay)) => renderer
+                        .render_scene_with_particles_and_console_with_camera(
+                            scene_renderer,
+                            particle_renderer,
+                            console_overlay,
+                            camera,
+                        ),
+                    (Some(particle_renderer), None) => renderer
+                        .render_scene_with_particles_with_camera(
+                            scene_renderer,
+                            particle_renderer,
+                            camera,
+                        ),
+                    (None, Some(console_overlay)) => renderer
+                        .render_scene_with_console_with_camera(
+                            scene_renderer,
+                            console_overlay,
+                            camera,
+                        ),
+                    (None, None) => renderer.render_scene_with_camera(scene_renderer, camera),
+                }
+            }
+            (Some(renderer), Some(scene_renderer), None) => renderer.render_scene(scene_renderer),
+            (Some(renderer), None, _) => match self.console_overlay.as_ref() {
+                Some(console_overlay) => renderer.render_clear_with_console(console_overlay),
+                None => renderer.render_clear(),
+            },
+            (None, _, _) => return,
+        };
+        let render_ms = elapsed_ms(render_start);
+        let surface_timing = self
+            .renderer
+            .as_ref()
+            .map(re_render::SurfaceRenderer::last_frame_timing)
+            .unwrap_or_default();
+        let scene_stats = self.scene_renderer.as_ref().map(|scene| scene.stats());
+        let scene_animation_timing = self
+            .scene_renderer
+            .as_ref()
+            .map(|scene| scene.last_animation_update_timing())
+            .unwrap_or_default();
+        let particle_stats = self
+            .particle_renderer
+            .as_ref()
+            .map(|particles| particles.stats());
+        let diagnostics = WindowFrameDiagnostics {
+            frame_ms: elapsed_ms(frame_start),
+            camera_ms,
+            scene_update_ms,
+            scene_anim_total_ms: scene_animation_timing.total_ms,
+            scene_anim_light_styles_ms: scene_animation_timing.light_styles_ms,
+            scene_anim_visible_ms: scene_animation_timing.visible_model_drawables_ms,
+            scene_anim_model_ms: scene_animation_timing.model_animation_ms,
+            scene_anim_model_light_ms: scene_animation_timing.model_light_styles_ms,
+            scene_anim_material_ms: scene_animation_timing.material_animation_ms,
+            particle_update_ms,
+            console_update_ms,
+            render_ms,
+            surface_acquire_ms: surface_timing.acquire_ms,
+            surface_encode_ms: surface_timing.encode_ms,
+            surface_submit_present_ms: surface_timing.submit_present_ms,
+            draw_items: scene_stats.as_ref().map_or(0, |stats| stats.draw_items),
+            visible_draw_items: scene_stats
+                .as_ref()
+                .map_or(0, |stats| stats.visible_draw_items),
+            culled_draw_items: scene_stats
+                .as_ref()
+                .map_or(0, |stats| stats.culled_draw_items),
+            world_dynamic_lights: scene_stats
+                .as_ref()
+                .map_or(0, |stats| stats.world_dynamic_lights),
+            world_shadowblobs: scene_stats
+                .as_ref()
+                .map_or(0, |stats| stats.world_shadowblobs),
+            silhouette_shadows: scene_stats
+                .as_ref()
+                .map_or(0, |stats| stats.silhouette_shadows),
+            model_animation_drawables: scene_stats
+                .as_ref()
+                .map_or(0, |stats| stats.model_animation_drawables),
+            visible_model_drawables: scene_stats
+                .as_ref()
+                .map_or(0, |stats| stats.visible_model_drawables),
+            model_light_style_vertices: scene_stats
+                .as_ref()
+                .map_or(0, |stats| stats.model_light_style_vertices),
+            particle_billboards: particle_stats.as_ref().map_or(0, |stats| stats.billboards),
+            particle_draw_items: particle_stats.as_ref().map_or(0, |stats| stats.draw_items),
+            status: result.as_ref().ok().copied(),
+        };
+        if let Some(line) = self.perf.record(diagnostics) {
+            println!("{line}");
+            self.console.runtime.print(line);
+        }
+        match result {
+            Ok(re_render::SurfaceFrameStatus::Presented)
+            | Ok(re_render::SurfaceFrameStatus::PresentedSuboptimal) => {
+                self.process_one_static_scene_preload();
+            }
+            Ok(re_render::SurfaceFrameStatus::Reconfigured)
+            | Ok(re_render::SurfaceFrameStatus::SkippedTimeout)
+            | Ok(re_render::SurfaceFrameStatus::SkippedOccluded) => {
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+            Err(error) => {
+                eprintln!("render frame failed: {error}");
+                event_loop.exit();
+            }
+        }
+    }
+}

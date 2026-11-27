@@ -1,0 +1,196 @@
+//! Status bar frames and party controls.
+
+use super::*;
+
+pub(crate) fn status_bar_party_rollover_stats(
+    template: &str,
+    health: i32,
+    resource: i32,
+    secondary: i32,
+) -> String {
+    template
+        .replacen("%h", &health.to_string(), 1)
+        .replacen("%b", &resource.to_string(), 1)
+        .replacen("%f", &secondary.to_string(), 1)
+}
+
+#[cfg(test)]
+#[test]
+pub(crate) fn status_party_rollover_substitutes_health_resource_secondary_tokens() {
+    assert_eq!(
+        status_bar_party_rollover_stats("Health: %h Mana: %b Faith: %f", 73, 41, 22,),
+        "Health: 73 Mana: 41 Faith: 22"
+    );
+    assert_eq!(
+        status_bar_party_rollover_stats("Health: %h Blood: %b Frenzy: %f", 88, 15, 7,),
+        "Health: 88 Blood: 15 Frenzy: 7"
+    );
+}
+
+impl WindowShell {
+    pub(crate) fn status_bar_party_rows(&self) -> Vec<re_ui::StatusBarPartyOverlayRow> {
+        let Some(runtime) = self.script_runtime.as_ref() else {
+            return Vec::new();
+        };
+        let current_player_guid = runtime.current_player_guid();
+        let mut guids = runtime.world_state.party_player_guids.clone();
+        if current_player_guid != 0 && !guids.contains(&current_player_guid) {
+            guids.insert(0, current_player_guid);
+        }
+        guids.truncate(4);
+        guids
+            .into_iter()
+            .filter_map(|player_guid| {
+                let actor = runtime.world_state.actor(player_guid)?;
+                let stat = |stat: i32| {
+                    actor
+                        .stat_bits
+                        .get(&stat)
+                        .copied()
+                        .map(f32::from_bits)
+                        .filter(|value| value.is_finite())
+                        .unwrap_or(0.0) as i32
+                };
+                let archetype = runtime.actor_archetype_value(player_guid);
+                let (resource, max_resource, secondary) = if archetype == 2 {
+                    (stat(17), stat(18), stat(10))
+                } else {
+                    (stat(6), stat(16), stat(8))
+                };
+                Some(re_ui::StatusBarPartyOverlayRow {
+                    selected: player_guid == current_player_guid,
+                    party_active: runtime
+                        .world_state
+                        .party_player_guids
+                        .contains(&player_guid)
+                        && actor.flags2 & THING_AF2_PARTY_ACTIVE != 0,
+                    uses_mana_and_faith: archetype == 2,
+                    health: f32::from_bits(actor.health_bits) as i32,
+                    max_health: f32::from_bits(actor.max_health_bits) as i32,
+                    resource,
+                    max_resource,
+                    secondary,
+                    max_secondary: 100,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn status_bar_party_guids(&self) -> Vec<i32> {
+        let Some(runtime) = self.script_runtime.as_ref() else {
+            return Vec::new();
+        };
+        let current_player_guid = runtime.current_player_guid();
+        let mut guids = runtime.world_state.party_player_guids.clone();
+        if current_player_guid != 0 && !guids.contains(&current_player_guid) {
+            guids.insert(0, current_player_guid);
+        }
+        guids.truncate(4);
+        guids
+    }
+
+    pub(crate) fn status_bar_party_rollover(
+        &mut self,
+        player_guid: i32,
+    ) -> Option<WindowRolloverDescription> {
+        let name = self.game_advancement_player_name(player_guid);
+        let (health, resource, secondary, key) = {
+            let runtime = self.script_runtime.as_ref()?;
+            let actor = runtime.world_state.actor(player_guid)?;
+            let stat = |stat: i32| {
+                actor
+                    .stat_bits
+                    .get(&stat)
+                    .copied()
+                    .map(f32::from_bits)
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0) as i32
+            };
+            let health = f32::from_bits(actor.health_bits) as i32;
+            if runtime.actor_archetype_value(player_guid) == 2 {
+                (health, stat(17), stat(10), "UI_STATUSIND_ROLLOVERHUMAN")
+            } else {
+                (health, stat(6), stat(8), "UI_STATUSIND_ROLLOVERKINDRED")
+            }
+        };
+        let stats = status_bar_party_rollover_stats(
+            &self.localized_rollover_string(key),
+            health,
+            resource,
+            secondary,
+        );
+        Some(WindowRolloverDescription {
+            text: format!("{name}\n{stats}"),
+            argb: 0xffff_ffff,
+            large_lines: Vec::new(),
+        })
+    }
+
+    pub(crate) fn status_bar_discipline_rollover(
+        &mut self,
+        player_guid: i32,
+        discipline_name: &str,
+        level: i32,
+    ) -> Option<WindowRolloverDescription> {
+        let (definition, requirements_met, human) = {
+            let runtime = self.script_runtime.as_ref()?;
+            let definition = runtime.advancement_discipline_definition(discipline_name)?;
+            let actor = runtime.world_state.actor(player_guid)?;
+            let requirements_met = definition.stat_checks.iter().flatten().all(|check| {
+                let value = actor
+                    .stat_bits
+                    .get(&check.stat)
+                    .copied()
+                    .map(f32::from_bits)
+                    .unwrap_or(0.0);
+                if advancement_requirement_is_minimum(check.value) {
+                    value >= check.value as f32
+                } else {
+                    value <= check.value.saturating_abs() as f32
+                }
+            });
+            (
+                definition,
+                requirements_met,
+                runtime.actor_archetype_value(player_guid) == 2,
+            )
+        };
+
+        let target_list = self.discipline_target_list(definition.flags);
+        let level_line =
+            self.discipline_level_line(level, human, &definition.blood_costs, &target_list);
+        let requirements = definition
+            .stat_checks
+            .iter()
+            .flatten()
+            .filter_map(|check| {
+                let stat_key = advancement_discipline_restriction_stat_key(check.stat)?;
+                let template_key = if advancement_requirement_is_minimum(check.value) {
+                    "RPG_RESTRICT_MINSTAT"
+                } else {
+                    "RPG_RESTRICT_MAXSTAT"
+                };
+                let mut template = self.localized_rollover_string(template_key);
+                template = template.replacen("%V", &check.value.saturating_abs().to_string(), 1);
+                template = template.replacen("%S", &self.localized_rollover_string(stat_key), 1);
+                Some(template)
+            })
+            .collect::<Vec<_>>()
+            .join("  ");
+
+        Some(WindowRolloverDescription {
+            text: self.localized_rollover_string(discipline_name),
+            argb: if requirements_met {
+                0xffff_ffff
+            } else {
+                0xffff_0000
+            },
+            large_lines: vec![
+                self.localized_rollover_string(&format!("{discipline_name}_L")),
+                String::new(),
+                level_line,
+                requirements,
+            ],
+        })
+    }
+}

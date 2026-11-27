@@ -1,0 +1,592 @@
+//! Thing and actor bookkeeping.
+
+use super::*;
+
+impl GameRuntime {
+    pub(crate) fn push_actor_shield_variant_update_if_changed(
+        &self,
+        actor_guid: i32,
+        previous_secondary_armor_guid: Option<i32>,
+        effects: &mut ScriptEffects,
+    ) {
+        let current_secondary_armor_guid = self
+            .world_state
+            .actor(actor_guid)
+            .and_then(|actor| actor.secondary_armor_guid);
+        if current_secondary_armor_guid == previous_secondary_armor_guid {
+            return;
+        }
+        effects
+            .render_updates
+            .push(ScriptRenderUpdate::ActorShieldVariantSet { actor_guid });
+    }
+
+    pub(crate) fn push_actor_armor_variant_update_if_changed(
+        &self,
+        actor_guid: i32,
+        previous_visible_armor_guid: Option<i32>,
+        effects: &mut ScriptEffects,
+    ) {
+        let current_visible_armor_guid = self
+            .world_state
+            .actor(actor_guid)
+            .and_then(|actor| actor.visible_armor_guid);
+        if current_visible_armor_guid == previous_visible_armor_guid {
+            return;
+        }
+        let armor_name =
+            Self::fixed_runtime_name(&self.actor_render_armor_variant_name(actor_guid));
+        effects
+            .render_updates
+            .push(ScriptRenderUpdate::ActorArmorVariantSet {
+                actor_guid,
+                armor_name,
+            });
+    }
+
+    pub fn thing_belongs_to_current_location(&self, thing_guid: i32) -> bool {
+        let Some(&paired_guid) = self
+            .world_state
+            .sequence
+            .teleporter_destinations
+            .get(&thing_guid)
+        else {
+            return true;
+        };
+        let Some(&own_location) = self
+            .world_state
+            .sequence
+            .teleporter_destination_locations
+            .get(&paired_guid)
+        else {
+            return true;
+        };
+        self.current_sequence_location_index()
+            .is_none_or(|current_location| current_location == own_location)
+    }
+
+    pub(crate) fn thing_planar_forward(&self, thing_guid: i32) -> Option<glam::Vec2> {
+        let yaw_degrees = self
+            .thing_render_position(thing_guid)
+            .and_then(|(session_index, thing_handle, _, _)| {
+                self.render_orientations
+                    .get(&(session_index, thing_handle))
+                    .copied()
+                    .or_else(|| {
+                        self.sessions
+                            .get(session_index)?
+                            .frame_aux_vectors
+                            .get(&thing_handle)
+                            .and_then(|orientations| orientations.first().copied())
+                    })
+            })
+            .or_else(|| {
+                self.world_state
+                    .thing(thing_guid)
+                    .and_then(|thing| thing.orientation_bits)
+                    .map(|orientation| orientation.map(f32::from_bits))
+            })?[2];
+        let yaw = yaw_degrees.to_radians();
+        let forward = glam::Vec2::new(-yaw.cos(), -yaw.sin());
+        forward.is_finite().then_some(forward)
+    }
+
+    pub fn actor_body_planar_clearance(
+        &self,
+        actor_guid: i32,
+        actor_position: [f32; 3],
+        target_guid: i32,
+        target_position: [f32; 3],
+    ) -> Option<f32> {
+        let actor_shape = actor_pick_shape_from_render_bounds(
+            actor_position,
+            self.actor_render_bounds.get(&actor_guid).copied(),
+        );
+        let target_shape = actor_pick_shape_from_render_bounds(
+            target_position,
+            self.actor_render_bounds.get(&target_guid).copied(),
+        );
+        let actor_min_z = actor_shape.base.z;
+        let actor_max_z = actor_min_z + actor_shape.height.max(0.0);
+        let target_min_z = target_shape.base.z;
+        let target_max_z = target_min_z + target_shape.height.max(0.0);
+        if target_min_z > actor_max_z || actor_min_z > target_max_z {
+            return None;
+        }
+        let dx = target_shape.base.x - actor_shape.base.x;
+        let dy = target_shape.base.y - actor_shape.base.y;
+        let planar_distance = (dx * dx + dy * dy).sqrt();
+        planar_distance
+            .is_finite()
+            .then_some(planar_distance - actor_shape.radius.max(0.0) - target_shape.radius.max(0.0))
+    }
+
+    pub fn actor_current_stat_value(&self, actor_guid: i32, stat: i32) -> f32 {
+        self.sessions
+            .iter()
+            .find_map(|session| {
+                session
+                    .session
+                    .script_runtime
+                    .host()
+                    .actor_stat_bits_if_known(actor_guid, stat)
+            })
+            .map(f32::from_bits)
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0)
+    }
+
+    pub fn actor_planar_forward(&self, actor_guid: i32) -> Option<glam::Vec2> {
+        let (session_index, thing_handle, _, _) = self.actor_render_position(actor_guid)?;
+        let yaw_degrees = self
+            .render_orientations
+            .get(&(session_index, thing_handle))
+            .copied()
+            .or_else(|| {
+                self.sessions
+                    .get(session_index)?
+                    .frame_aux_vectors
+                    .get(&thing_handle)
+                    .and_then(|orientations| orientations.first().copied())
+            })?[2];
+        let yaw = yaw_degrees.to_radians();
+        let forward = glam::Vec2::new(-yaw.cos(), -yaw.sin());
+        forward.is_finite().then_some(forward)
+    }
+
+    pub fn actor_archetype_value(&self, actor_guid: i32) -> u8 {
+        self.sessions
+            .iter()
+            .find_map(|session| {
+                session
+                    .session
+                    .script_runtime
+                    .host()
+                    .actor_archetype(actor_guid)
+            })
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn apply_actor_base_stat_delta(
+        &mut self,
+        actor_guid: i32,
+        stat: i32,
+        delta: f32,
+    ) -> bool {
+        let mut applied = false;
+        for session in &mut self.sessions {
+            applied |= session
+                .session
+                .script_runtime
+                .host_mut()
+                .apply_actor_base_stat_delta(actor_guid, stat, delta)
+                .is_some();
+        }
+        applied
+    }
+
+    pub(crate) fn actor_resource_state(&self, actor_guid: i32) -> Option<(u8, i32, f32, f32)> {
+        self.sessions.iter().find_map(|session| {
+            let host = session.session.script_runtime.host();
+            let archetype = host.actor_archetype(actor_guid).unwrap_or(0);
+            let resource_stat = if archetype == 2 { 0x11 } else { 6 };
+            let max_stat = if resource_stat == 6 { 16 } else { 18 };
+            let current = f32::from_bits(host.actor_stat_bits_if_known(actor_guid, resource_stat)?);
+            let max_value = f32::from_bits(host.actor_stat_bits_if_known(actor_guid, max_stat)?);
+            (current.is_finite() && max_value.is_finite() && max_value > 0.0).then_some((
+                archetype,
+                resource_stat,
+                current,
+                max_value,
+            ))
+        })
+    }
+
+    pub(crate) fn actor_can_perform_action(&self, actor: &crate::RuntimeActorState) -> bool {
+        self.actor_action_permission(actor.guid) == ActorActionPermission::Allowed
+    }
+
+    pub fn actor_action_permission(&self, actor_guid: i32) -> ActorActionPermission {
+        if actor_guid == 0 {
+            return ActorActionPermission::Allowed;
+        }
+        let Some(actor) = self.world_state.actor(actor_guid) else {
+            return ActorActionPermission::Allowed;
+        };
+        if actor.restrained
+            || actor.stopped_action
+            || actor.send_to_pos.is_some()
+            || actor.flags & THING_AF_STAKED != 0
+            || actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 != 0
+            || self.actor_effect_action_disabled.contains(&actor_guid)
+            || self
+                .actor_action_recovery_deadlines
+                .contains_key(&actor_guid)
+        {
+            return ActorActionPermission::Blocked;
+        }
+        let health = f32::from_bits(actor.health_bits);
+        if !health.is_finite()
+            || health <= 0.0
+            || actor.flags & (THING_AF_AIPAUSED | THING_AF_NEUTRAL | THING_AF_DEAD) != 0
+        {
+            return ActorActionPermission::Blocked;
+        }
+        if self
+            .world_state
+            .thing(actor.guid)
+            .is_some_and(|thing| thing.stopped_action || thing.animations_frozen)
+        {
+            return ActorActionPermission::Blocked;
+        }
+        if actor.still {
+            ActorActionPermission::Unstill
+        } else {
+            ActorActionPermission::Allowed
+        }
+    }
+
+    pub fn spawn_unowned_nex_thing(
+        &mut self,
+        anchor_guid: i32,
+        template_name: &str,
+        position: [f32; 3],
+        orientation: [f32; 3],
+    ) -> ProjectileFireReport {
+        let template_name = template_name.trim();
+        if anchor_guid == 0 || template_name.is_empty() {
+            return ProjectileFireReport::default();
+        }
+        let Some(session_index) = self
+            .sessions
+            .iter()
+            .position(|_| self.world_state.thing(anchor_guid).is_some())
+        else {
+            return ProjectileFireReport::default();
+        };
+        let Some(thing_guid) = self.sessions[session_index]
+            .session
+            .script_runtime
+            .host_mut()
+            .spawn_unowned_thing_from_template(template_name)
+        else {
+            return ProjectileFireReport::default();
+        };
+        let (new_commands, render_updates) =
+            self.apply_new_world_commands_for_session(session_index);
+        self.seed_thing_position(thing_guid, position);
+        self.seed_thing_orientation(thing_guid, orientation);
+        ProjectileFireReport {
+            projectile_guid: Some(thing_guid),
+            new_world_commands: new_commands.len(),
+            render_updates,
+        }
+    }
+
+    pub fn thing_foley_name(&self, thing_guid: i32) -> Option<String> {
+        let handle = self.world_state.thing(thing_guid)?.foley_name?;
+        self.resolve_optional_string_handle(Some(handle))
+    }
+
+    pub fn thing_template_name(&self, thing_guid: i32) -> Option<String> {
+        let handle = self.world_state.thing(thing_guid)?.template_name?;
+        self.resolve_optional_string_handle(Some(handle))
+    }
+
+    pub(crate) fn seed_actor_flags(&mut self, actor_guid: i32, flags: i32, flags2: bool) {
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_actor_flags(actor_guid, flags, flags2);
+        }
+    }
+
+    pub(crate) fn seed_actor_still(&mut self, actor_guid: i32, still: bool) {
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_actor_still(actor_guid, still);
+        }
+    }
+
+    pub fn seed_thing_velocity(&mut self, thing_guid: i32, velocity: [f32; 3]) {
+        let velocity_bits = velocity.map(f32::to_bits);
+        if let Some(thing) = self.world_state.things.get_mut(&thing_guid) {
+            thing.velocity_bits = Some(velocity_bits);
+        }
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_velocity_bits(thing_guid, velocity_bits, false);
+        }
+    }
+
+    pub fn seed_thing_rot_velocity_bits(&mut self, thing_guid: i32, velocity_bits: [u32; 3]) {
+        if let Some(thing) = self.world_state.things.get_mut(&thing_guid) {
+            thing.rot_velocity_bits = Some(velocity_bits);
+        }
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_velocity_bits(thing_guid, velocity_bits, true);
+        }
+    }
+
+    pub fn seed_thing_physics_flags(&mut self, thing_guid: i32, flags: i32) {
+        if let Some(thing) = self.world_state.things.get_mut(&thing_guid) {
+            thing.physics_flags = flags;
+        }
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_physics_flags(thing_guid, flags);
+        }
+    }
+
+    pub fn seed_thing_expire_time(&mut self, thing_guid: i32, expire_time_ms: i32) {
+        self.world_state
+            .seed_thing_expire_time(thing_guid, expire_time_ms);
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_expire_time(thing_guid, expire_time_ms);
+        }
+    }
+
+    pub fn integrate_thing_rotational_velocity(
+        &mut self,
+        thing_guid: i32,
+        simulation_dt: f32,
+    ) -> Vec<ScriptRenderUpdate> {
+        let Some(thing) = self.world_state.thing(thing_guid) else {
+            return Vec::new();
+        };
+        let orientation = thing
+            .orientation_bits
+            .map(|bits| bits.map(f32::from_bits))
+            .unwrap_or([0.0; 3]);
+        let Some(rotational_velocity) = thing
+            .rot_velocity_bits
+            .map(|bits| bits.map(f32::from_bits))
+            .filter(|velocity| velocity.iter().all(|value| value.is_finite()))
+        else {
+            return Vec::new();
+        };
+        let next_orientation = re_scene::integrate_game_thing_rotational_velocity(
+            orientation,
+            rotational_velocity,
+            simulation_dt,
+        );
+        if next_orientation == orientation {
+            return Vec::new();
+        }
+        let Ok(thing_handle) = u32::try_from(thing_guid) else {
+            return Vec::new();
+        };
+        let mut updates = Vec::new();
+        for (session_index, session) in self.sessions.iter().enumerate() {
+            if let Some(update) = set_orientation_render_update_for_session(
+                session_index,
+                session,
+                &self.render_positions,
+                &mut self.render_orientations,
+                thing_handle,
+                next_orientation,
+            ) {
+                updates.push(update);
+            }
+        }
+        self.seed_thing_orientation(thing_guid, next_orientation);
+        updates
+    }
+
+    pub fn seed_thing_template_metadata(
+        &mut self,
+        thing_guid: i32,
+        metadata: re_scene::ThingTemplateMetadata,
+    ) {
+        if let Some(game_type) = metadata.thing_type {
+            self.thing_game_types.insert(thing_guid, game_type);
+            let kind = runtime_kind_for_thing_type(game_type);
+            self.world_state.seed_thing_kind(thing_guid, kind);
+            for session in &mut self.sessions {
+                session
+                    .session
+                    .script_runtime
+                    .host_mut()
+                    .register_thing_kind(thing_guid, kind);
+            }
+        }
+        if matches!(metadata.thing_type, Some(1 | 5 | 6)) {
+            for session in &mut self.sessions {
+                let host = session.session.script_runtime.host_mut();
+                host.seed_item_template_profile(
+                    thing_guid,
+                    metadata.item_equip_slot_mask,
+                    metadata.item_icon_size_code,
+                    metadata.item_category,
+                    metadata.item_subtype,
+                    metadata.item_flags,
+                    metadata.item_charges,
+                    metadata.weapon_attack_flags,
+                );
+                host.seed_item_value(thing_guid, metadata.item_value);
+                host.seed_item_sell_mask(thing_guid, metadata.item_sell_mask);
+                host.seed_item_template_effects_from_metadata(thing_guid, metadata);
+                host.seed_item_use_effect_name(thing_guid, metadata.item_use_effect_name);
+                host.seed_item_use_effect_level(thing_guid, metadata.item_use_effect_level);
+                host.seed_item_requirements(
+                    thing_guid,
+                    metadata.item_requirements,
+                    metadata.item_requirement_count,
+                );
+            }
+        }
+        let flags = metadata.thing_flags.unwrap_or(0) as i32;
+        self.world_state.seed_thing_flags(thing_guid, flags);
+        self.seed_thing_flags(thing_guid, flags);
+        self.seed_thing_move_type(thing_guid, metadata.move_type);
+        self.world_state.seed_thing_collision_profile(
+            thing_guid,
+            metadata.collide_type,
+            metadata.collide_radius_bits,
+            metadata.collide_height_bits,
+        );
+        self.thing_proximity_radius_bits
+            .insert(thing_guid, metadata.proximity_radius_bits);
+        self.seed_thing_collision_profile(
+            thing_guid,
+            metadata.collide_type,
+            metadata.collide_radius_bits,
+            metadata.collide_height_bits,
+        );
+        self.world_state.seed_container_profile(
+            thing_guid,
+            metadata.container_flags,
+            metadata.container_health_bits,
+        );
+        self.world_state
+            .seed_thing_hit_sound_class(thing_guid, metadata.hit_sound_class);
+        self.seed_thing_velocity(
+            thing_guid,
+            metadata.linear_velocity_bits.map(f32::from_bits),
+        );
+        self.seed_thing_rot_velocity_bits(thing_guid, metadata.rotational_velocity_bits);
+        if metadata.thing_type == Some(4) {
+            let flags = i32::try_from(metadata.projectile_flags).unwrap_or(i32::MAX);
+            self.world_state.seed_projectile_profile(
+                thing_guid,
+                flags,
+                metadata.projectile_damage,
+                metadata.projectile_damage_type,
+            );
+            for session in &mut self.sessions {
+                session
+                    .session
+                    .script_runtime
+                    .host_mut()
+                    .seed_projectile_profile(
+                        thing_guid,
+                        flags,
+                        metadata.projectile_damage,
+                        metadata.projectile_damage_type,
+                    );
+            }
+        }
+    }
+
+    pub fn add_thing_flags(&mut self, thing_guid: i32, flags_to_add: i32) {
+        let flags = match self.world_state.things.get_mut(&thing_guid) {
+            Some(thing) => {
+                thing.flags |= flags_to_add;
+                thing.flags
+            }
+            None => return,
+        };
+        self.seed_thing_flags(thing_guid, flags);
+    }
+
+    pub fn seed_thing_flags(&mut self, thing_guid: i32, flags: i32) {
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_flags(thing_guid, flags);
+        }
+    }
+
+    pub(crate) fn seed_thing_template_name(&mut self, thing_guid: i32, template_name: Option<u32>) {
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_template_name(thing_guid, template_name);
+        }
+    }
+
+    pub(crate) fn seed_actor_shape_shift(&mut self, actor_guid: i32, template_name: Option<u32>) {
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_actor_shape_shift(actor_guid, template_name);
+        }
+    }
+
+    pub(crate) fn seed_actor_shape_shift_ended(&mut self, actor_guid: i32) {
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_actor_shape_shift_ended(actor_guid);
+        }
+    }
+
+    pub(crate) fn advance_expired_things(
+        &mut self,
+        now: Instant,
+        report: &mut ScriptAdvanceReport,
+    ) {
+        if self.sessions.is_empty() {
+            return;
+        }
+        let game_time_ms = self.game_time_ms_at(now);
+        let expired = self
+            .world_state
+            .things
+            .values()
+            .filter(|thing| runtime_thing_expire_deadline_passed(thing, game_time_ms))
+            .map(|thing| thing.guid)
+            .collect::<Vec<_>>();
+        for thing_guid in expired {
+            if !self.sessions[0]
+                .session
+                .script_runtime
+                .host_mut()
+                .queue_thing_remove(thing_guid)
+            {
+                continue;
+            }
+            let effects = self.collect_post_callback_effects(0);
+            report.new_world_commands += effects.new_world_commands;
+            report.render_updates.extend(effects.render_updates);
+            report.sequence_events.extend(effects.sequence_events);
+        }
+    }
+}

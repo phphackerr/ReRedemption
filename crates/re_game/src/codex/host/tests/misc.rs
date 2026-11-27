@@ -1,0 +1,72 @@
+//! Tests: remaining host helpers.
+
+use super::*;
+
+#[test]
+pub(crate) fn type_one_resource_delta_clamps_to_pool_size() {
+    let mut host = RuntimeCodexHost::new(actor_effect_test_catalog());
+    host.seed_effect_definitions(re_formats::parse_ned(
+        b"ef_blood_instant none 0 none 1 6 5 0x40 0 0 0 25 25 25 25 25 25\n",
+    ));
+    host.register_string(150, "ef_blood_instant");
+    host.seed_actor_base_stat_bits(22, 6, 50.0f32.to_bits());
+    host.seed_actor_base_stat_bits(22, 16, 60.0f32.to_bits());
+
+    host.seed_actor_effect(22, 1, Some(150), 1, 0, 0, 0);
+    assert_eq!(f32::from_bits(host.actor_base_stat_bits(22, 6)), 60.0);
+    assert_eq!(f32::from_bits(host.actor_stat_bits(22, 6)), 60.0);
+    host.seed_actor_effect_removed(22, 1, None);
+    assert_eq!(f32::from_bits(host.actor_base_stat_bits(22, 6)), 60.0);
+    assert_eq!(f32::from_bits(host.actor_stat_bits(22, 6)), 60.0);
+}
+
+#[test]
+pub(crate) fn sequence_portal_location_matches_location_validation_and_getter() {
+    let mut host = RuntimeCodexHost::new(test_catalog(vec![
+        test_native_method(0, "CodexSequence", "GetPortalLocation", "()I", true),
+        test_native_method(1, "CodexSequence", "SetPortalLocation", "(II)Z", true),
+    ]));
+    host.set_sequence_location_name(0, "Haven");
+    host.set_sequence_location_name(1, "Dungeon");
+
+    assert_eq!(
+        host.call_native(CodexNativeCall {
+            class_name: "CodexSequence",
+            method_name: "SetPortalLocation",
+            descriptor: "(II)Z",
+            static_method: true,
+            args: &[CodexHostValue::Int(7), CodexHostValue::Int(3)],
+        }),
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(false))
+    );
+    assert!(host.portal_location.is_none());
+
+    assert_eq!(
+        host.call_native(CodexNativeCall {
+            class_name: "CodexSequence",
+            method_name: "SetPortalLocation",
+            descriptor: "(II)Z",
+            static_method: true,
+            args: &[CodexHostValue::Int(1), CodexHostValue::Int(7)],
+        }),
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
+    );
+    assert_eq!(host.portal_location, Some((1, 7)));
+    assert_eq!(
+        host.call_native(CodexNativeCall {
+            class_name: "CodexSequence",
+            method_name: "GetPortalLocation",
+            descriptor: "()I",
+            static_method: true,
+            args: &[],
+        }),
+        CodexNativeOutcome::Returned(CodexHostValue::Int(1))
+    );
+    assert!(matches!(
+        host.world_commands().last(),
+        Some(RuntimeWorldCommand::SequenceSetPortalLocation {
+            location: 1,
+            entrance: 7,
+        })
+    ));
+}

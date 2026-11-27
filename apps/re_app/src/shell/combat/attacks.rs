@@ -1,0 +1,1746 @@
+//! Attack execution and hit resolution.
+
+use super::*;
+
+impl WindowShell {
+    pub(crate) fn advance_actor_combat_targets(&mut self) {
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        let now = Instant::now();
+        let actor_action_recovery_deadlines = self
+            .combat
+            .action_recovery_until
+            .iter()
+            .filter_map(|(&actor_guid, &until)| (now < until).then_some((actor_guid, until)))
+            .collect::<BTreeMap<_, _>>();
+        let collision = self.player.as_ref().map(|player| &player.collision);
+        let swinging_actors = self
+            .combat
+            .pending_attacks
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let discipline_casting_actors = self
+            .active_discipline_casts
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let Some(script_runtime) = &mut self.script_runtime else {
+            return;
+        };
+        script_runtime.sync_actor_action_recovery_deadlines(actor_action_recovery_deadlines);
+        let player_guid = script_runtime.current_player_guid();
+        let pet_discipline_requests =
+            script_runtime.advance_pet_self_preservation(now, &discipline_casting_actors);
+        let party_self_preservation_tick = script_runtime.advance_party_self_preservation(
+            now,
+            &swinging_actors,
+            &discipline_casting_actors,
+            collision,
+        );
+        let frenzied_tick = script_runtime.advance_frenzied_targets(
+            collision,
+            &swinging_actors,
+            &discipline_casting_actors,
+        );
+        let (acquired, search_effects) = script_runtime.acquire_idle_enemy_targets(
+            player_guid,
+            player_position,
+            collision,
+            &swinging_actors,
+            &discipline_casting_actors,
+            Instant::now(),
+        );
+        let mut reports = script_runtime.prune_invalid_actor_combat_targets(
+            player_guid,
+            player_position,
+            collision,
+        );
+        reports.extend(script_runtime.prune_invalid_player_combat_targets(
+            player_guid,
+            player_position,
+            collision,
+        ));
+        let FrenziedTick {
+            effects: mut frenzied_effects,
+            discipline_requests: frenzied_discipline_requests,
+        } = frenzied_tick;
+        let PartySelfPreservationTick {
+            effects: party_self_preservation_effects,
+            discipline_requests: party_discipline_requests,
+        } = party_self_preservation_tick;
+        for request in pet_discipline_requests {
+            let metadata = request.metadata;
+            let started = self.start_actor_discipline_cast(
+                request.source_session_index,
+                0,
+                request.actor_guid,
+                request.actor_guid,
+                None,
+                Some(metadata.discipline_name),
+                metadata.level,
+                metadata.flags,
+                metadata.motion_mode,
+                metadata.max_distance_bits,
+                metadata.resource_stat,
+                metadata.resource_cost_bits,
+                metadata.resource_sufficient,
+                metadata.recast_time_ms,
+            );
+            if let Some(script_runtime) = &mut self.script_runtime {
+                let now = Instant::now();
+                if started {
+                    script_runtime.mark_ai_support_discipline_started(request.actor_guid, now);
+                } else {
+                    script_runtime.mark_pet_support_discipline_failed(request.actor_guid, now);
+                }
+            }
+        }
+        for request in party_discipline_requests {
+            let metadata = request.metadata;
+            let started = self.start_actor_discipline_cast(
+                request.source_session_index,
+                0,
+                request.actor_guid,
+                request.actor_guid,
+                None,
+                Some(metadata.discipline_name),
+                metadata.level,
+                metadata.flags,
+                metadata.motion_mode,
+                metadata.max_distance_bits,
+                metadata.resource_stat,
+                metadata.resource_cost_bits,
+                metadata.resource_sufficient,
+                metadata.recast_time_ms,
+            );
+            if started {
+                if let Some(script_runtime) = &mut self.script_runtime {
+                    script_runtime
+                        .mark_ai_support_discipline_started(request.actor_guid, Instant::now());
+                }
+            } else if let Some(script_runtime) = &mut self.script_runtime {
+                let effects = script_runtime
+                    .try_party_blood_item_fallback(request.actor_guid, Instant::now());
+                self.apply_window_script_effects("ai_party_blood_fallback", effects);
+            }
+        }
+        for request in frenzied_discipline_requests {
+            let metadata = request.metadata;
+            let started = self.start_actor_discipline_cast(
+                request.source_session_index,
+                0,
+                request.actor_guid,
+                request.target_guid,
+                None,
+                Some(metadata.discipline_name),
+                metadata.level,
+                metadata.flags,
+                metadata.motion_mode,
+                metadata.max_distance_bits,
+                metadata.resource_stat,
+                metadata.resource_cost_bits,
+                metadata.resource_sufficient,
+                metadata.recast_time_ms,
+            );
+            if !started && let Some(script_runtime) = &mut self.script_runtime {
+                let attack_mode = script_runtime.ai_attack_mode(request.actor_guid);
+                script_runtime.set_actor_attack_target(
+                    request.actor_guid,
+                    request.target_guid,
+                    attack_mode,
+                    &mut frenzied_effects,
+                    0,
+                );
+            }
+        }
+        self.apply_window_script_effects("ai_party_self_preserve", party_self_preservation_effects);
+        self.apply_window_script_effects("ai_frenzied", frenzied_effects);
+        for report in acquired {
+            self.console.runtime.print(format!(
+                "combat_target_acquire actor={} target={} distance={:.1} search={:.1} style={}",
+                report.actor_guid,
+                report.target_guid,
+                report.distance,
+                report.search_distance,
+                report.search_style,
+            ));
+        }
+        self.apply_window_script_effects("ai_search", search_effects);
+        if reports.is_empty() {
+            return;
+        }
+        for report in reports {
+            self.combat.clear_pending_attack(report.actor_guid);
+            let distance = report
+                .distance
+                .map(|distance| format!("{distance:.1}"))
+                .unwrap_or_else(|| "none".to_owned());
+            let break_distance = report
+                .break_distance
+                .map(|distance| format!("{distance:.1}"))
+                .unwrap_or_else(|| "none".to_owned());
+            self.console.runtime.print(format!(
+                "combat_target_clear actor={} target={} reason={} distance={} break={}",
+                report.actor_guid, report.target_guid, report.reason, distance, break_distance,
+            ));
+        }
+        self.emit_pending_console_output();
+    }
+
+    pub(crate) fn advance_pending_combat_attacks(&mut self) {
+        let now = Instant::now();
+        let ready_actors = self
+            .combat
+            .pending_attacks
+            .iter()
+            .filter_map(|(&actor_guid, attack)| (now >= attack.release_at).then_some(actor_guid))
+            .collect::<Vec<_>>();
+        for actor_guid in ready_actors {
+            let Some(attack) = self.combat.pending_attacks.remove(&actor_guid) else {
+                continue;
+            };
+            let attacker_guid = attack.source.attacker_guid();
+            let recovery = match &attack.source {
+                WindowPendingCombatSource::Player(source) => source.cooldown,
+                WindowPendingCombatSource::Npc(source) => source.cooldown,
+            };
+            if !recovery.is_zero() {
+                self.combat
+                    .action_recovery_until
+                    .insert(attacker_guid, now + recovery);
+            } else {
+                self.combat.action_recovery_until.remove(&attacker_guid);
+            }
+            match attack.source {
+                WindowPendingCombatSource::Player(source) => {
+                    self.resolve_pending_player_attack(source, attack.started_at, now);
+                }
+                WindowPendingCombatSource::Npc(source) => {
+                    self.resolve_pending_npc_attack(source, attack.started_at, now);
+                }
+            }
+            let has_scheduled_motion = self
+                .combat
+                .pending_motion_restores
+                .iter()
+                .any(|restore| restore.actor_guid == attacker_guid && now < restore.restore_at);
+            if !has_scheduled_motion {
+                self.restore_actor_default_animation(attacker_guid, COMBAT_MOTION_SPEED);
+            }
+        }
+    }
+
+    pub(crate) fn advance_player_combat(&mut self) {
+        let now = Instant::now();
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        if self
+            .player
+            .as_ref()
+            .is_none_or(|player| !player.can_accept_control())
+        {
+            return;
+        }
+        if self
+            .script_runtime
+            .as_ref()
+            .is_some_and(|script_runtime| !script_runtime.party_combat_enabled())
+        {
+            return;
+        }
+        let sources = self
+            .script_runtime
+            .as_ref()
+            .map(|script_runtime| {
+                let player_guid = script_runtime.current_player_guid();
+                script_runtime.active_player_combat_sources(player_guid, player_position)
+            })
+            .unwrap_or_default();
+        if sources.is_empty() {
+            return;
+        }
+        for source in sources {
+            if self
+                .combat
+                .action_recovery_until
+                .get(&source.player_guid)
+                .is_some_and(|expires_at| now < *expires_at)
+            {
+                continue;
+            }
+            if self
+                .combat
+                .pending_attacks
+                .contains_key(&source.player_guid)
+            {
+                continue;
+            }
+            if self
+                .combat
+                .last_actor_attacks
+                .get(&source.player_guid)
+                .is_some_and(|last| now.duration_since(*last) < source.cooldown)
+            {
+                continue;
+            }
+            self.combat
+                .last_actor_attacks
+                .insert(source.player_guid, now);
+            self.start_pending_player_attack(source, now);
+        }
+    }
+
+    pub(crate) fn start_pending_player_attack(&mut self, source: PlayerCombatSource, now: Instant) {
+        self.cancel_actor_discipline_cast(source.player_guid, "attack_started");
+        let (turn_updates, turned_drawables) =
+            self.face_actor_towards_position(source.player_guid, source.target.position);
+        let motion_mode = combat_attack_motion_mode(source.attack_mode);
+        let motion_resolution = self.resolve_actor_motion_mode(source.player_guid, motion_mode);
+        let attack_animation =
+            self.load_actor_motion_animation(source.player_guid, &motion_resolution);
+        let release_delay = attack_animation
+            .as_ref()
+            .and_then(|animation| attack_contact_delay(animation, COMBAT_MOTION_SPEED))
+            .unwrap_or_else(|| attack_release_delay(source.cooldown));
+        let release_at = now + release_delay;
+        let motion_clip_started = self.apply_actor_motion_animation(
+            source.player_guid,
+            &motion_resolution,
+            COMBAT_MOTION_SPEED,
+        );
+        let motion_started = self.script_runtime.as_mut().is_some_and(|script_runtime| {
+            script_runtime.play_actor_motion_set_mode(
+                source.player_guid,
+                motion_mode,
+                true,
+                COMBAT_MOTION_SPEED,
+            )
+        });
+        let swing_effects = if motion_clip_started {
+            attack_animation
+                .as_ref()
+                .and_then(|animation| attack_swing_duration_ms(animation, COMBAT_MOTION_SPEED))
+                .and_then(|swing_duration_ms| {
+                    self.script_runtime.as_mut().map(|script_runtime| {
+                        script_runtime.dispatch_actor_beginswing(
+                            source.player_guid,
+                            source.target.actor_guid,
+                            swing_duration_ms,
+                        )
+                    })
+                })
+        } else {
+            None
+        };
+        if let Some(effects) = swing_effects {
+            self.apply_script_render_updates(&effects.render_updates);
+            self.apply_script_sequence_events(&effects.sequence_events);
+            if effects.new_world_commands != 0
+                && let Some(script_runtime) = &self.script_runtime
+            {
+                self.sequence_exit_state
+                    .apply_script_runtime(script_runtime);
+            }
+        }
+        self.console.runtime.print(format!(
+            "combat_attack_start actor={} target={} kind=player distance={:.1} range={:.1} release_ms={} cooldown_ms={} mode={} motion_mode={} motion_name={} motion_set={} motion_entry={} motion_anim={} motion_clip_started={} motion_started={} control={} weapon={} projectile={} turn_updates={} turned_drawables={}",
+            source.player_guid,
+            source.target.actor_guid,
+            source.distance,
+            source.range,
+            release_delay.as_millis(),
+            source.cooldown.as_millis(),
+            source.attack_mode,
+            motion_mode,
+            motion_resolution.mode_name,
+            motion_resolution.motion_set_name,
+            motion_resolution.entry_mode,
+            motion_resolution.animation_name,
+            motion_clip_started,
+            motion_started,
+            source.control_mod,
+            source.weapon_template_name.as_deref().unwrap_or("none"),
+            source.projectile_template_name.as_deref().unwrap_or("none"),
+            turn_updates,
+            turned_drawables,
+        ));
+        self.combat.pending_attacks.insert(
+            source.player_guid,
+            WindowPendingCombatAttack {
+                started_at: now,
+                release_at,
+                source: WindowPendingCombatSource::Player(source),
+            },
+        );
+        self.combat.attack_sequence = self.combat.attack_sequence.wrapping_add(1);
+    }
+
+    pub(crate) fn resolve_pending_player_attack(
+        &mut self,
+        source: PlayerCombatSource,
+        started_at: Instant,
+        now: Instant,
+    ) {
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        let Some(attacker_position) =
+            self.player_side_actor_position(source.player_guid, player_position)
+        else {
+            self.print_combat_attack_whiff(
+                source.player_guid,
+                source.target.actor_guid,
+                "player",
+                "missing_actor_position",
+                None,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        };
+        if !self.script_runtime.as_ref().is_some_and(|script_runtime| {
+            script_runtime
+                .actor_current_attack_target_matches(source.player_guid, source.target.actor_guid)
+        }) {
+            self.print_combat_attack_whiff(
+                source.player_guid,
+                source.target.actor_guid,
+                "player",
+                "target_changed",
+                None,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        }
+        let Some(target) = self.script_runtime.as_ref().and_then(|script_runtime| {
+            script_runtime.actor_target_for_guid(source.target.actor_guid, attacker_position)
+        }) else {
+            self.console.runtime.print(format!(
+                "combat_attack_whiff actor={} target={} kind=player reason=missing elapsed_ms={}",
+                source.player_guid,
+                source.target.actor_guid,
+                now.duration_since(started_at).as_millis(),
+            ));
+            return;
+        };
+        if source.weapon_attack_flags & 4 != 0 && source.weapon_attack_flags & 1 == 0 {
+            let release_range = source.range_far.unwrap_or(source.range);
+            let release_distance = self
+                .script_runtime
+                .as_ref()
+                .and_then(|runtime| {
+                    runtime.actor_body_planar_clearance(
+                        source.player_guid,
+                        attacker_position,
+                        target.actor_guid,
+                        target.position,
+                    )
+                })
+                .unwrap_or(target.distance);
+            if let Some(reason) =
+                attack_range_failure_reason(release_distance, source.min_range, release_range)
+            {
+                self.console.runtime.print(format!(
+                    "combat_attack_whiff actor={} target={} kind=player reason={} distance={:.1} range={:.1} elapsed_ms={}",
+                    source.player_guid,
+                    target.actor_guid,
+                    reason,
+                    release_distance,
+                    source.range,
+                    now.duration_since(started_at).as_millis(),
+                ));
+                return;
+            }
+        }
+        if source.weapon_attack_flags & 4 != 0 {
+            let weapon_attack_mode =
+                player_requested_weapon_attack_mode(source.attack_mode).unwrap_or(0);
+            let (ammo_ready, reloaded_ammo_guid) = self
+                .script_runtime
+                .as_mut()
+                .map(|runtime| {
+                    runtime.weapon_projectile_ammo_ready(source.player_guid, weapon_attack_mode)
+                })
+                .unwrap_or((false, None));
+            if let Some(ammo_guid) = reloaded_ammo_guid {
+                let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
+            }
+            if !ammo_ready {
+                let weapon_guid = self
+                    .script_runtime
+                    .as_ref()
+                    .and_then(|runtime| runtime.actor_active_weapon_item(source.player_guid))
+                    .map(|(guid, _)| guid);
+                if let Some(weapon_guid) = weapon_guid {
+                    let _ =
+                        self.consume_thing_foley_rng(weapon_guid, WEAPON_OUT_OF_AMMO_FOLEY_MODE);
+                }
+                self.print_combat_attack_whiff(
+                    source.player_guid,
+                    target.actor_guid,
+                    "player",
+                    "out_of_ammo",
+                    Some(target.distance),
+                    source.range,
+                    started_at,
+                    now,
+                );
+                return;
+            }
+            if source.weapon_attack_flags & 1 == 0 {
+                let outcome = self.resolve_direct_weapon_hit(
+                    source.player_guid,
+                    target.clone(),
+                    source.damage,
+                    source.weapon_attack_flags,
+                    source.damage_type,
+                    source.weapon_script_class_name.as_deref(),
+                );
+                if source.weapon_attack_flags & 0x20 != 0
+                    && let Some(runtime) = &mut self.script_runtime
+                {
+                    let _ = runtime.consume_active_weapon_item_charge(source.player_guid, 1);
+                }
+                match outcome {
+                    WindowDirectWeaponHitOutcome::Miss(hit_margin) => {
+                        self.print_combat_attack_whiff(
+                            source.player_guid,
+                            target.actor_guid,
+                            "player",
+                            "direct_miss",
+                            Some(target.distance),
+                            source.range,
+                            started_at,
+                            now,
+                        );
+                        self.console.runtime.print(format!(
+                            "combat_direct_weapon actor={} target={} kind=player hit_margin={} result=miss",
+                            source.player_guid, target.actor_guid, hit_margin
+                        ));
+                    }
+                    WindowDirectWeaponHitOutcome::Staked(hit_margin) => {
+                        self.console.runtime.print(format!(
+                            "combat_direct_weapon actor={} target={} kind=player hit_margin={} result=stake",
+                            source.player_guid, target.actor_guid, hit_margin
+                        ));
+                    }
+                    WindowDirectWeaponHitOutcome::Hit { hit_margin, report } => {
+                        self.console.runtime.print(format!(
+                            "combat_direct_weapon actor={} target={} kind=player hit_margin={} damage={:.1} health={:.1}->{:.1} killed={}",
+                            source.player_guid,
+                            report.target.actor_guid,
+                            hit_margin,
+                            report.damage,
+                            report.old_health,
+                            report.new_health,
+                            report.killed,
+                        ));
+                    }
+                }
+                self.emit_pending_console_output();
+                return;
+            }
+            let projectile_target_position = self
+                .script_runtime
+                .as_ref()
+                .map(|runtime| {
+                    runtime.projectile_target_aim_position(target.actor_guid, target.position)
+                })
+                .unwrap_or(target.position);
+            let (launch_position, world_velocity, shot_direction) = self.projectile_launch_state(
+                source.player_guid,
+                source.attack_mode,
+                projectile_target_position,
+                attacker_position,
+                source.projectile_velocity,
+                source.projectile_speed,
+                source.weapon_accuracy,
+            );
+            let projectile_report = {
+                let Some(script_runtime) = &mut self.script_runtime else {
+                    return;
+                };
+                script_runtime.fire_projectile_at_target(
+                    source.player_guid,
+                    source.projectile_template_name.as_deref(),
+                    target.actor_guid,
+                )
+            };
+            if let Some(projectile_guid) = projectile_report.projectile_guid {
+                self.launch_active_projectile(
+                    WindowProjectileSource::Player(WindowPlayerProjectileSource::from(&source)),
+                    projectile_guid,
+                    target.actor_guid,
+                    target.distance,
+                    projectile_report,
+                    launch_position,
+                    world_velocity,
+                    shot_direction,
+                    now,
+                );
+                if source.weapon_attack_flags & 0x20 != 0
+                    && let Some(script_runtime) = &mut self.script_runtime
+                {
+                    let _ = script_runtime.consume_active_weapon_item_charge(source.player_guid, 1);
+                }
+                return;
+            }
+            if source.weapon_attack_flags & 0x20 != 0
+                && let Some(script_runtime) = &mut self.script_runtime
+            {
+                let _ = script_runtime.consume_active_weapon_item_charge(source.player_guid, 1);
+            }
+            // Projectile attack contact does not fall back to the melee resolver
+            // when the projectile fails to spawn.
+            return;
+        }
+        let special_action_selected = self
+            .script_runtime
+            .as_mut()
+            .and_then(|script_runtime| {
+                script_runtime.consume_melee_special_action_roll(
+                    target.actor_guid,
+                    source.weapon_attack_flags,
+                    source.weapon_special_action_probability,
+                )
+            })
+            .unwrap_or(false);
+        if special_action_selected
+            && self.try_start_melee_special_action(
+                source.player_guid,
+                target.actor_guid,
+                source.weapon_special_action_type,
+                source.weapon_special_action_value,
+                now,
+            )
+        {
+            return;
+        }
+        let melee_hit_margin = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.melee_attack_margin(
+                source.player_guid,
+                target.actor_guid,
+                source.weapon_accuracy,
+            )
+        };
+        if melee_hit_margin <= 0 {
+            let weapon_attack_mode =
+                player_requested_weapon_attack_mode(source.attack_mode).unwrap_or(0);
+            self.consume_melee_finish_foley_rng(source.player_guid, weapon_attack_mode);
+            self.print_combat_attack_whiff(
+                source.player_guid,
+                target.actor_guid,
+                "player",
+                "melee_miss",
+                Some(target.distance),
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        }
+        let (melee_damage, staked, stake_effects) = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            let damage = script_runtime.melee_weapon_damage(
+                source.player_guid,
+                source.damage,
+                source.weapon_attack_flags,
+            );
+            let damage = script_runtime.melee_damage_with_criticals(
+                target.actor_guid,
+                source.weapon_attack_flags,
+                melee_hit_margin,
+                damage,
+            );
+            let (staked, mut effects) = script_runtime.try_stake_actor(
+                target.actor_guid,
+                source.weapon_attack_flags,
+                melee_hit_margin,
+            );
+            let damage = if staked {
+                0.0
+            } else {
+                {
+                    let (damage, soak_effects) = script_runtime.melee_damage_after_soak(
+                        target.actor_guid,
+                        source.player_guid,
+                        source.damage_type,
+                        damage,
+                    );
+                    GameRuntime::merge_script_effects(&mut effects, soak_effects);
+                    damage
+                }
+            };
+            (damage, staked, effects)
+        };
+        self.apply_window_script_effects("combat_stake", stake_effects);
+        if staked {
+            return;
+        }
+        let (projectile_report, report) = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            let target_guid = target.actor_guid;
+            (
+                script_runtime.fire_projectile_at_target(
+                    source.player_guid,
+                    source.projectile_template_name.as_deref(),
+                    target_guid,
+                ),
+                script_runtime.damage_actor_after_filter(
+                    target,
+                    melee_damage,
+                    source.damage_type,
+                    source.player_guid,
+                    source.weapon_script_class_name.as_deref(),
+                    ScriptEffects::default(),
+                ),
+            )
+        };
+        let weapon_attack_mode =
+            player_requested_weapon_attack_mode(source.attack_mode).unwrap_or(0);
+        self.consume_melee_finish_foley_rng(source.player_guid, weapon_attack_mode);
+        if report.killed
+            && let Some(script_runtime) = &mut self.script_runtime
+        {
+            script_runtime.clear_actor_combat_target(source.player_guid);
+        }
+        if report.damage > 0.0 {
+            self.play_actor_reaction_motion(report.target.actor_guid, report.killed);
+        }
+        let moved_drawables = self.apply_script_render_updates(&projectile_report.render_updates)
+            + self.apply_script_render_updates(&report.render_updates);
+        let new_world_commands = projectile_report.new_world_commands + report.new_world_commands;
+        let render_update_count =
+            projectile_report.render_updates.len() + report.render_updates.len();
+        self.console.runtime.print(format!(
+            "combat_player_attack actor={} target={} distance={:.1} range={:.1} cooldown_ms={} mode={} control={} weapon={} projectile={} projectile_guid={} damage={:.1} damage_type={} health={:.1}->{:.1} killed={} new_commands={} render_updates={} moved_drawables={}",
+            source.player_guid,
+            report.target.actor_guid,
+            source.distance,
+            source.range,
+            source.cooldown.as_millis(),
+            source.attack_mode,
+            source.control_mod,
+            source.weapon_template_name.as_deref().unwrap_or("none"),
+            source.projectile_template_name.as_deref().unwrap_or("none"),
+            projectile_report.projectile_guid.unwrap_or(0),
+            report.damage,
+            source.damage_type,
+            report.old_health,
+            report.new_health,
+            report.killed,
+            new_world_commands,
+            render_update_count,
+            moved_drawables,
+        ));
+        if new_world_commands != 0
+            && let Some(script_runtime) = &self.script_runtime
+        {
+            self.sequence_exit_state
+                .apply_script_runtime(script_runtime);
+        }
+        self.console_print_script_sequence_events(&report.sequence_events);
+        self.apply_script_sequence_events(&report.sequence_events);
+        self.emit_pending_console_output();
+    }
+
+    pub(crate) fn advance_npc_combat(&mut self) {
+        let now = Instant::now();
+        if !self
+            .player
+            .as_ref()
+            .is_some_and(WindowPlayerState::can_accept_control)
+        {
+            return;
+        }
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        let Some(script_runtime) = &self.script_runtime else {
+            return;
+        };
+        if !script_runtime.enemy_combat_enabled() {
+            return;
+        }
+        let player_guid = script_runtime.current_player_guid();
+        let Some(source) = script_runtime
+            .active_npc_combat_sources(player_guid, player_position, self.combat.attack_sequence)
+            .into_iter()
+            .find(|source| {
+                !self
+                    .combat
+                    .action_recovery_until
+                    .get(&source.actor_guid)
+                    .is_some_and(|expires_at| now < *expires_at)
+                    && !self.combat.pending_attacks.contains_key(&source.actor_guid)
+                    && !self
+                        .combat
+                        .last_actor_attacks
+                        .get(&source.actor_guid)
+                        .is_some_and(|last| now.duration_since(*last) < source.decision_cooldown)
+            })
+        else {
+            return;
+        };
+        self.combat
+            .last_actor_attacks
+            .insert(source.actor_guid, now);
+        self.start_pending_npc_attack(source, now);
+    }
+
+    pub(crate) fn start_pending_npc_attack(&mut self, source: NpcCombatSource, now: Instant) {
+        self.cancel_actor_discipline_cast(source.actor_guid, "attack_started");
+        let target_position = if source.player_target {
+            self.player_position_for_interaction()
+        } else {
+            self.script_runtime
+                .as_ref()
+                .and_then(|script_runtime| script_runtime.actor_position(source.target_guid))
+        };
+        let (turn_updates, turned_drawables) = target_position
+            .map(|target_position| {
+                self.face_actor_towards_position(source.actor_guid, target_position)
+            })
+            .unwrap_or((0, 0));
+        let motion_mode = combat_attack_motion_mode(source.attack_mode as i32);
+        let motion_resolution = self.resolve_actor_motion_mode(source.actor_guid, motion_mode);
+        let attack_animation =
+            self.load_actor_motion_animation(source.actor_guid, &motion_resolution);
+        let release_delay = attack_animation
+            .as_ref()
+            .and_then(|animation| attack_contact_delay(animation, COMBAT_MOTION_SPEED))
+            .unwrap_or_else(|| attack_release_delay(source.cooldown));
+        let release_at = now + release_delay;
+        let motion_clip_started = self.apply_actor_motion_animation(
+            source.actor_guid,
+            &motion_resolution,
+            COMBAT_MOTION_SPEED,
+        );
+        let motion_started = self.script_runtime.as_mut().is_some_and(|script_runtime| {
+            script_runtime.play_actor_motion_set_mode(
+                source.actor_guid,
+                motion_mode,
+                true,
+                COMBAT_MOTION_SPEED,
+            )
+        });
+        let swing_effects = if motion_clip_started {
+            attack_animation
+                .as_ref()
+                .and_then(|animation| attack_swing_duration_ms(animation, COMBAT_MOTION_SPEED))
+                .and_then(|swing_duration_ms| {
+                    self.script_runtime.as_mut().map(|script_runtime| {
+                        script_runtime.dispatch_actor_beginswing(
+                            source.actor_guid,
+                            source.target_guid,
+                            swing_duration_ms,
+                        )
+                    })
+                })
+        } else {
+            None
+        };
+        if let Some(effects) = swing_effects {
+            self.apply_script_render_updates(&effects.render_updates);
+            self.apply_script_sequence_events(&effects.sequence_events);
+            if effects.new_world_commands != 0
+                && let Some(script_runtime) = &self.script_runtime
+            {
+                self.sequence_exit_state
+                    .apply_script_runtime(script_runtime);
+            }
+        }
+        self.console.runtime.print(format!(
+            "combat_attack_start actor={} target={} kind=ai attack_mode={} motion_mode={} motion_name={} motion_set={} motion_entry={} motion_anim={} motion_clip_started={} motion_started={} distance={:.1} range={:.1} release_ms={} cooldown_ms={} decision_ms={} ai={} ai_attack_type={} ai_attack_flags=0x{:x} weapon={} projectile={} turn_updates={} turned_drawables={}",
+            source.actor_guid,
+            source.target_guid,
+            source.attack_mode,
+            motion_mode,
+            motion_resolution.mode_name,
+            motion_resolution.motion_set_name,
+            motion_resolution.entry_mode,
+            motion_resolution.animation_name,
+            motion_clip_started,
+            motion_started,
+            source.distance,
+            source.range,
+            release_delay.as_millis(),
+            source.cooldown.as_millis(),
+            source.decision_cooldown.as_millis(),
+            source.ai_class_name.as_deref().unwrap_or("none"),
+            source.ai_attack_type.unwrap_or(0),
+            source.ai_attack_flags.unwrap_or(0),
+            source.weapon_template_name.as_deref().unwrap_or("none"),
+            source.projectile_template_name.as_deref().unwrap_or("none"),
+            turn_updates,
+            turned_drawables,
+        ));
+        self.combat.pending_attacks.insert(
+            source.actor_guid,
+            WindowPendingCombatAttack {
+                started_at: now,
+                release_at,
+                source: WindowPendingCombatSource::Npc(source),
+            },
+        );
+        self.combat.attack_sequence = self.combat.attack_sequence.wrapping_add(1);
+    }
+
+    pub(crate) fn resolve_pending_npc_attack(
+        &mut self,
+        source: NpcCombatSource,
+        started_at: Instant,
+        now: Instant,
+    ) {
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        let Some(script_runtime) = &self.script_runtime else {
+            return;
+        };
+        let Some(actor) = script_runtime.world_state.actor(source.actor_guid) else {
+            self.print_combat_attack_whiff(
+                source.actor_guid,
+                source.target_guid,
+                "ai",
+                "missing_actor",
+                None,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        };
+        if !script_runtime.actor_can_attack_from_script_target(actor) {
+            self.print_combat_attack_whiff(
+                source.actor_guid,
+                source.target_guid,
+                "ai",
+                "blocked_actor",
+                None,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        }
+        if !script_runtime
+            .actor_current_attack_target_matches(source.actor_guid, source.target_guid)
+        {
+            self.print_combat_attack_whiff(
+                source.actor_guid,
+                source.target_guid,
+                "ai",
+                "target_changed",
+                None,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        }
+        let Some(actor_position) = script_runtime.actor_position(source.actor_guid) else {
+            self.print_combat_attack_whiff(
+                source.actor_guid,
+                source.target_guid,
+                "ai",
+                "missing_position",
+                None,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        };
+        let player_guid = script_runtime.current_player_guid();
+        if source.player_target {
+            let center_distance = interaction_distance(actor_position, player_position);
+            let distance = script_runtime
+                .actor_body_planar_clearance(
+                    source.actor_guid,
+                    actor_position,
+                    source.target_guid,
+                    player_position,
+                )
+                .unwrap_or(center_distance);
+            if source.weapon_attack_flags & 4 != 0 && source.weapon_attack_flags & 1 == 0 {
+                let release_range = source.range_far.unwrap_or(source.range);
+                if let Some(reason) =
+                    attack_range_failure_reason(distance, source.min_range, release_range)
+                {
+                    self.print_combat_attack_whiff(
+                        source.actor_guid,
+                        source.target_guid,
+                        "ai",
+                        reason,
+                        Some(distance),
+                        source.range,
+                        started_at,
+                        now,
+                    );
+                    return;
+                }
+            }
+            let Some((old_player_health, player_max_health)) = self
+                .player
+                .as_ref()
+                .map(|player| (player.health, player.max_health))
+            else {
+                return;
+            };
+            if player_guid != 0 && source.weapon_attack_flags & 4 != 0 {
+                let (ammo_ready, reloaded_ammo_guid) = self
+                    .script_runtime
+                    .as_mut()
+                    .map(|runtime| {
+                        runtime.weapon_projectile_ammo_ready(source.actor_guid, source.attack_mode)
+                    })
+                    .unwrap_or((false, None));
+                if let Some(ammo_guid) = reloaded_ammo_guid {
+                    let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
+                }
+                if !ammo_ready {
+                    let weapon_guid = self
+                        .script_runtime
+                        .as_ref()
+                        .and_then(|runtime| runtime.actor_active_weapon_item(source.actor_guid))
+                        .map(|(guid, _)| guid);
+                    if let Some(weapon_guid) = weapon_guid {
+                        let _ = self
+                            .consume_thing_foley_rng(weapon_guid, WEAPON_OUT_OF_AMMO_FOLEY_MODE);
+                    }
+                    self.print_combat_attack_whiff(
+                        source.actor_guid,
+                        source.target_guid,
+                        "ai",
+                        "out_of_ammo",
+                        Some(distance),
+                        source.range,
+                        started_at,
+                        now,
+                    );
+                    return;
+                }
+                if source.weapon_attack_flags & 1 == 0 {
+                    let target = CombatTarget {
+                        actor_guid: player_guid,
+                        thing_handle: u32::try_from(player_guid).unwrap_or(0),
+                        thing_index: 0,
+                        position: player_position,
+                        distance,
+                        health: old_player_health,
+                        flags: self
+                            .script_runtime
+                            .as_ref()
+                            .and_then(|runtime| runtime.world_state.actor(player_guid))
+                            .map_or(0, |actor| actor.flags),
+                    };
+                    let outcome = self.resolve_direct_weapon_hit(
+                        source.actor_guid,
+                        target,
+                        source.damage,
+                        source.weapon_attack_flags,
+                        source.damage_type,
+                        source.weapon_script_class_name.as_deref(),
+                    );
+                    if source.weapon_attack_flags & 0x20 != 0
+                        && let Some(runtime) = &mut self.script_runtime
+                    {
+                        let _ = runtime.consume_active_weapon_item_charge(source.actor_guid, 1);
+                    }
+                    match outcome {
+                        WindowDirectWeaponHitOutcome::Miss(hit_margin) => {
+                            self.print_combat_attack_whiff(
+                                source.actor_guid,
+                                source.target_guid,
+                                "ai",
+                                "direct_miss",
+                                Some(distance),
+                                source.range,
+                                started_at,
+                                now,
+                            );
+                            self.console.runtime.print(format!(
+                                "combat_direct_weapon actor={} target=player:{} kind=ai hit_margin={} result=miss",
+                                source.actor_guid, player_guid, hit_margin
+                            ));
+                        }
+                        WindowDirectWeaponHitOutcome::Staked(hit_margin) => {
+                            self.console.runtime.print(format!(
+                                "combat_direct_weapon actor={} target=player:{} kind=ai hit_margin={} result=stake",
+                                source.actor_guid, player_guid, hit_margin
+                            ));
+                        }
+                        WindowDirectWeaponHitOutcome::Hit { hit_margin, report } => {
+                            self.console.runtime.print(format!(
+                                "combat_direct_weapon actor={} target=player:{} kind=ai hit_margin={} damage={:.1} health={:.1}->{:.1} killed={}",
+                                source.actor_guid,
+                                player_guid,
+                                hit_margin,
+                                report.damage,
+                                report.old_health,
+                                report.new_health,
+                                report.killed,
+                            ));
+                        }
+                    }
+                    self.emit_pending_console_output();
+                    return;
+                }
+                let projectile_target_position = self
+                    .script_runtime
+                    .as_ref()
+                    .map(|runtime| {
+                        runtime.projectile_target_aim_position(player_guid, player_position)
+                    })
+                    .unwrap_or(player_position);
+                let (launch_position, world_velocity, shot_direction) = self
+                    .projectile_launch_state(
+                        source.actor_guid,
+                        source.attack_mode as i32,
+                        projectile_target_position,
+                        actor_position,
+                        source.projectile_velocity,
+                        source.projectile_speed,
+                        source.weapon_accuracy,
+                    );
+                let projectile_report = {
+                    let Some(script_runtime) = &mut self.script_runtime else {
+                        return;
+                    };
+                    script_runtime.fire_projectile_at_target(
+                        source.actor_guid,
+                        source.projectile_template_name.as_deref(),
+                        player_guid,
+                    )
+                };
+                if let Some(projectile_guid) = projectile_report.projectile_guid {
+                    self.launch_active_projectile(
+                        WindowProjectileSource::Npc(WindowNpcProjectileSource::from(&source)),
+                        projectile_guid,
+                        player_guid,
+                        center_distance,
+                        projectile_report,
+                        launch_position,
+                        world_velocity,
+                        shot_direction,
+                        now,
+                    );
+                    if source.weapon_attack_flags & 0x20 != 0
+                        && let Some(script_runtime) = &mut self.script_runtime
+                    {
+                        let _ =
+                            script_runtime.consume_active_weapon_item_charge(source.actor_guid, 1);
+                    }
+                    return;
+                }
+                if source.weapon_attack_flags & 0x20 != 0
+                    && let Some(script_runtime) = &mut self.script_runtime
+                {
+                    let _ = script_runtime.consume_active_weapon_item_charge(source.actor_guid, 1);
+                }
+                return;
+            }
+            let special_action_selected = if player_guid != 0 {
+                self.script_runtime
+                    .as_mut()
+                    .and_then(|runtime| {
+                        runtime.consume_melee_special_action_roll(
+                            player_guid,
+                            source.weapon_attack_flags,
+                            source.weapon_special_action_probability,
+                        )
+                    })
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            if special_action_selected
+                && self.try_start_melee_special_action(
+                    source.actor_guid,
+                    player_guid,
+                    source.weapon_special_action_type,
+                    source.weapon_special_action_value,
+                    now,
+                )
+            {
+                return;
+            }
+            let melee_hit_margin = if player_guid != 0 {
+                let melee_hit_margin = {
+                    let Some(script_runtime) = &mut self.script_runtime else {
+                        return;
+                    };
+                    script_runtime.melee_attack_margin(
+                        source.actor_guid,
+                        player_guid,
+                        source.weapon_accuracy,
+                    )
+                };
+                if melee_hit_margin <= 0 {
+                    self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+                    self.print_combat_attack_whiff(
+                        source.actor_guid,
+                        source.target_guid,
+                        "ai",
+                        "melee_miss",
+                        Some(distance),
+                        source.range,
+                        started_at,
+                        now,
+                    );
+                    return;
+                }
+                melee_hit_margin
+            } else {
+                0
+            };
+            let (melee_damage, staked, stake_effects) = if player_guid != 0 {
+                let Some(script_runtime) = &mut self.script_runtime else {
+                    return;
+                };
+                let damage = script_runtime.melee_weapon_damage(
+                    source.actor_guid,
+                    source.damage,
+                    source.weapon_attack_flags,
+                );
+                let damage = script_runtime.melee_damage_with_criticals(
+                    player_guid,
+                    source.weapon_attack_flags,
+                    melee_hit_margin,
+                    damage,
+                );
+                let (staked, mut effects) = script_runtime.try_stake_actor(
+                    player_guid,
+                    source.weapon_attack_flags,
+                    melee_hit_margin,
+                );
+                let damage = if staked {
+                    0.0
+                } else {
+                    {
+                        let (damage, soak_effects) = script_runtime.melee_damage_after_soak(
+                            player_guid,
+                            source.actor_guid,
+                            source.damage_type,
+                            damage,
+                        );
+                        GameRuntime::merge_script_effects(&mut effects, soak_effects);
+                        damage
+                    }
+                };
+                (damage, staked, effects)
+            } else {
+                (source.damage, false, ScriptEffects::default())
+            };
+            self.apply_window_script_effects("combat_stake", stake_effects);
+            if staked {
+                return;
+            }
+            let (projectile_report, report) = if player_guid != 0 {
+                let Some(script_runtime) = &mut self.script_runtime else {
+                    return;
+                };
+                let flags = script_runtime
+                    .world_state
+                    .actor(player_guid)
+                    .map_or(0, |actor| actor.flags);
+                let target = CombatTarget {
+                    actor_guid: player_guid,
+                    thing_handle: u32::try_from(player_guid).unwrap_or(0),
+                    thing_index: 0,
+                    position: player_position,
+                    distance,
+                    health: old_player_health,
+                    flags,
+                };
+                (
+                    script_runtime.fire_projectile_at_target(
+                        source.actor_guid,
+                        source.projectile_template_name.as_deref(),
+                        player_guid,
+                    ),
+                    Some(script_runtime.damage_actor_after_filter(
+                        target,
+                        melee_damage,
+                        source.damage_type,
+                        source.actor_guid,
+                        source.weapon_script_class_name.as_deref(),
+                        ScriptEffects::default(),
+                    )),
+                )
+            } else {
+                (ProjectileFireReport::default(), None)
+            };
+            if player_guid != 0 {
+                self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+            }
+
+            let (
+                new_player_health,
+                actual_damage,
+                killed,
+                new_world_commands,
+                render_updates,
+                sequence_events,
+            ) = if let Some(report) = report {
+                (
+                    report.new_health.clamp(0.0, player_max_health),
+                    report.damage,
+                    report.killed,
+                    projectile_report.new_world_commands + report.new_world_commands,
+                    report.render_updates,
+                    report.sequence_events,
+                )
+            } else {
+                let new_player_health = (old_player_health - source.damage).max(0.0);
+                (
+                    new_player_health,
+                    (old_player_health - new_player_health).max(0.0),
+                    old_player_health > 0.0 && new_player_health <= 0.0,
+                    projectile_report.new_world_commands,
+                    Vec::new(),
+                    Vec::new(),
+                )
+            };
+            if let Some(player) = &mut self.player {
+                player.health = new_player_health;
+            }
+            if actual_damage > 0.0 && player_guid != 0 {
+                self.play_actor_reaction_motion(player_guid, killed);
+            }
+            let moved_drawables = self
+                .apply_script_render_updates(&projectile_report.render_updates)
+                + self.apply_script_render_updates(&render_updates);
+            let render_update_count = projectile_report.render_updates.len() + render_updates.len();
+            self.console.runtime.print(format!(
+                "combat_ai_attack actor={} target=player:{} attack_mode={} distance={:.1} range={:.1} cooldown_ms={} ai={} ai_attack_type={} ai_attack_flags=0x{:x} ai_alt={:.2} ai_chase={:.1} ai_break={:.1} weapon={} projectile={} projectile_guid={} damage={:.1} damage_type={} player_health={:.1}->{:.1} killed={} new_commands={} render_updates={} moved_drawables={}",
+                source.actor_guid,
+                source.target_guid,
+                source.attack_mode,
+                distance,
+                source.range,
+                source.cooldown.as_millis(),
+                source.ai_class_name.as_deref().unwrap_or("none"),
+                source.ai_attack_type.unwrap_or(0),
+                source.ai_attack_flags.unwrap_or(0),
+                source.ai_attack_alt_probability.unwrap_or(0.0),
+                source.ai_chase_distance.unwrap_or(0.0),
+                source.ai_break_distance.unwrap_or(0.0),
+                source.weapon_template_name.as_deref().unwrap_or("none"),
+                source.projectile_template_name.as_deref().unwrap_or("none"),
+                projectile_report.projectile_guid.unwrap_or(0),
+                actual_damage,
+                source.damage_type,
+                old_player_health,
+                new_player_health,
+                killed,
+                new_world_commands,
+                render_update_count,
+                moved_drawables,
+            ));
+            if new_world_commands != 0
+                && let Some(script_runtime) = &self.script_runtime
+            {
+                self.sequence_exit_state
+                    .apply_script_runtime(script_runtime);
+            }
+            self.console_print_script_sequence_events(&sequence_events);
+            self.apply_script_sequence_events(&sequence_events);
+            if killed {
+                self.console.runtime.print("combat_player_down");
+            }
+            if actual_damage > 0.0 {
+                let effects =
+                    self.set_party_assist_attack_target(source.target_guid, source.actor_guid);
+                self.apply_window_script_effects("script_party_assist", effects);
+            }
+            self.emit_pending_console_output();
+            return;
+        }
+
+        let Some(target) = self.script_runtime.as_ref().and_then(|script_runtime| {
+            script_runtime.actor_target_for_guid(source.target_guid, actor_position)
+        }) else {
+            self.print_combat_attack_whiff(
+                source.actor_guid,
+                source.target_guid,
+                "ai",
+                "missing_target",
+                None,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        };
+        let target_distance = target.distance;
+        let target_clearance = script_runtime
+            .actor_body_planar_clearance(
+                source.actor_guid,
+                actor_position,
+                source.target_guid,
+                target.position,
+            )
+            .unwrap_or(target_distance);
+        if source.weapon_attack_flags & 4 != 0 && source.weapon_attack_flags & 1 == 0 {
+            let release_range = source.range_far.unwrap_or(source.range);
+            if let Some(reason) =
+                attack_range_failure_reason(target_clearance, source.min_range, release_range)
+            {
+                self.print_combat_attack_whiff(
+                    source.actor_guid,
+                    source.target_guid,
+                    "ai",
+                    reason,
+                    Some(target_clearance),
+                    source.range,
+                    started_at,
+                    now,
+                );
+                return;
+            }
+        }
+        if source.weapon_attack_flags & 4 != 0 {
+            let (ammo_ready, reloaded_ammo_guid) = self
+                .script_runtime
+                .as_mut()
+                .map(|runtime| {
+                    runtime.weapon_projectile_ammo_ready(source.actor_guid, source.attack_mode)
+                })
+                .unwrap_or((false, None));
+            if let Some(ammo_guid) = reloaded_ammo_guid {
+                let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
+            }
+            if !ammo_ready {
+                let weapon_guid = self
+                    .script_runtime
+                    .as_ref()
+                    .and_then(|runtime| runtime.actor_active_weapon_item(source.actor_guid))
+                    .map(|(guid, _)| guid);
+                if let Some(weapon_guid) = weapon_guid {
+                    let _ =
+                        self.consume_thing_foley_rng(weapon_guid, WEAPON_OUT_OF_AMMO_FOLEY_MODE);
+                }
+                self.print_combat_attack_whiff(
+                    source.actor_guid,
+                    source.target_guid,
+                    "ai",
+                    "out_of_ammo",
+                    Some(target_distance),
+                    source.range,
+                    started_at,
+                    now,
+                );
+                return;
+            }
+            if source.weapon_attack_flags & 1 == 0 {
+                let outcome = self.resolve_direct_weapon_hit(
+                    source.actor_guid,
+                    target.clone(),
+                    source.damage,
+                    source.weapon_attack_flags,
+                    source.damage_type,
+                    source.weapon_script_class_name.as_deref(),
+                );
+                if source.weapon_attack_flags & 0x20 != 0
+                    && let Some(runtime) = &mut self.script_runtime
+                {
+                    let _ = runtime.consume_active_weapon_item_charge(source.actor_guid, 1);
+                }
+                match outcome {
+                    WindowDirectWeaponHitOutcome::Miss(hit_margin) => {
+                        self.print_combat_attack_whiff(
+                            source.actor_guid,
+                            target.actor_guid,
+                            "ai",
+                            "direct_miss",
+                            Some(target_distance),
+                            source.range,
+                            started_at,
+                            now,
+                        );
+                        self.console.runtime.print(format!(
+                            "combat_direct_weapon actor={} target={} kind=ai hit_margin={} result=miss",
+                            source.actor_guid, target.actor_guid, hit_margin
+                        ));
+                    }
+                    WindowDirectWeaponHitOutcome::Staked(hit_margin) => {
+                        self.console.runtime.print(format!(
+                            "combat_direct_weapon actor={} target={} kind=ai hit_margin={} result=stake",
+                            source.actor_guid, target.actor_guid, hit_margin
+                        ));
+                    }
+                    WindowDirectWeaponHitOutcome::Hit { hit_margin, report } => {
+                        self.console.runtime.print(format!(
+                            "combat_direct_weapon actor={} target={} kind=ai hit_margin={} damage={:.1} health={:.1}->{:.1} killed={}",
+                            source.actor_guid,
+                            report.target.actor_guid,
+                            hit_margin,
+                            report.damage,
+                            report.old_health,
+                            report.new_health,
+                            report.killed,
+                        ));
+                    }
+                }
+                self.emit_pending_console_output();
+                return;
+            }
+            let projectile_target_position = self
+                .script_runtime
+                .as_ref()
+                .map(|runtime| {
+                    runtime.projectile_target_aim_position(target.actor_guid, target.position)
+                })
+                .unwrap_or(target.position);
+            let (launch_position, world_velocity, shot_direction) = self.projectile_launch_state(
+                source.actor_guid,
+                source.attack_mode as i32,
+                projectile_target_position,
+                actor_position,
+                source.projectile_velocity,
+                source.projectile_speed,
+                source.weapon_accuracy,
+            );
+            let projectile_report = {
+                let Some(script_runtime) = &mut self.script_runtime else {
+                    return;
+                };
+                script_runtime.fire_projectile_at_target(
+                    source.actor_guid,
+                    source.projectile_template_name.as_deref(),
+                    target.actor_guid,
+                )
+            };
+            if let Some(projectile_guid) = projectile_report.projectile_guid {
+                self.launch_active_projectile(
+                    WindowProjectileSource::Npc(WindowNpcProjectileSource::from(&source)),
+                    projectile_guid,
+                    target.actor_guid,
+                    target_distance,
+                    projectile_report,
+                    launch_position,
+                    world_velocity,
+                    shot_direction,
+                    now,
+                );
+                if source.weapon_attack_flags & 0x20 != 0
+                    && let Some(script_runtime) = &mut self.script_runtime
+                {
+                    let _ = script_runtime.consume_active_weapon_item_charge(source.actor_guid, 1);
+                }
+                return;
+            }
+            if source.weapon_attack_flags & 0x20 != 0
+                && let Some(script_runtime) = &mut self.script_runtime
+            {
+                let _ = script_runtime.consume_active_weapon_item_charge(source.actor_guid, 1);
+            }
+            return;
+        }
+        let special_action_selected = self
+            .script_runtime
+            .as_mut()
+            .and_then(|script_runtime| {
+                script_runtime.consume_melee_special_action_roll(
+                    target.actor_guid,
+                    source.weapon_attack_flags,
+                    source.weapon_special_action_probability,
+                )
+            })
+            .unwrap_or(false);
+        if special_action_selected
+            && self.try_start_melee_special_action(
+                source.actor_guid,
+                target.actor_guid,
+                source.weapon_special_action_type,
+                source.weapon_special_action_value,
+                now,
+            )
+        {
+            return;
+        }
+        let melee_hit_margin = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.melee_attack_margin(
+                source.actor_guid,
+                target.actor_guid,
+                source.weapon_accuracy,
+            )
+        };
+        if melee_hit_margin <= 0 {
+            self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+            self.print_combat_attack_whiff(
+                source.actor_guid,
+                target.actor_guid,
+                "ai",
+                "melee_miss",
+                Some(target_distance),
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        }
+        let (melee_damage, staked, stake_effects) = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            let damage = script_runtime.melee_weapon_damage(
+                source.actor_guid,
+                source.damage,
+                source.weapon_attack_flags,
+            );
+            let damage = script_runtime.melee_damage_with_criticals(
+                target.actor_guid,
+                source.weapon_attack_flags,
+                melee_hit_margin,
+                damage,
+            );
+            let (staked, mut effects) = script_runtime.try_stake_actor(
+                target.actor_guid,
+                source.weapon_attack_flags,
+                melee_hit_margin,
+            );
+            let damage = if staked {
+                0.0
+            } else {
+                {
+                    let (damage, soak_effects) = script_runtime.melee_damage_after_soak(
+                        target.actor_guid,
+                        source.actor_guid,
+                        source.damage_type,
+                        damage,
+                    );
+                    GameRuntime::merge_script_effects(&mut effects, soak_effects);
+                    damage
+                }
+            };
+            (damage, staked, effects)
+        };
+        self.apply_window_script_effects("combat_stake", stake_effects);
+        if staked {
+            return;
+        }
+        let (projectile_report, report) = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            let target_guid = target.actor_guid;
+            (
+                script_runtime.fire_projectile_at_target(
+                    source.actor_guid,
+                    source.projectile_template_name.as_deref(),
+                    target_guid,
+                ),
+                script_runtime.damage_actor_after_filter(
+                    target,
+                    melee_damage,
+                    source.damage_type,
+                    source.actor_guid,
+                    source.weapon_script_class_name.as_deref(),
+                    ScriptEffects::default(),
+                ),
+            )
+        };
+        self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+        if report.damage > 0.0 {
+            self.play_actor_reaction_motion(report.target.actor_guid, report.killed);
+        }
+        let moved_drawables = self.apply_script_render_updates(&projectile_report.render_updates)
+            + self.apply_script_render_updates(&report.render_updates);
+        let new_world_commands = projectile_report.new_world_commands + report.new_world_commands;
+        let render_update_count =
+            projectile_report.render_updates.len() + report.render_updates.len();
+        self.console.runtime.print(format!(
+            "combat_ai_attack actor={} target={} attack_mode={} distance={:.1} range={:.1} cooldown_ms={} ai={} ai_attack_type={} ai_attack_flags=0x{:x} ai_alt={:.2} ai_chase={:.1} ai_break={:.1} weapon={} projectile={} projectile_guid={} damage={:.1} damage_type={} health={:.1}->{:.1} killed={} new_commands={} render_updates={} moved_drawables={}",
+            source.actor_guid,
+            report.target.actor_guid,
+            source.attack_mode,
+            target_distance,
+            source.range,
+            source.cooldown.as_millis(),
+            source.ai_class_name.as_deref().unwrap_or("none"),
+            source.ai_attack_type.unwrap_or(0),
+            source.ai_attack_flags.unwrap_or(0),
+            source.ai_attack_alt_probability.unwrap_or(0.0),
+            source.ai_chase_distance.unwrap_or(0.0),
+            source.ai_break_distance.unwrap_or(0.0),
+            source.weapon_template_name.as_deref().unwrap_or("none"),
+            source.projectile_template_name.as_deref().unwrap_or("none"),
+            projectile_report.projectile_guid.unwrap_or(0),
+            report.damage,
+            source.damage_type,
+            report.old_health,
+            report.new_health,
+            report.killed,
+            new_world_commands,
+            render_update_count,
+            moved_drawables,
+        ));
+        if new_world_commands != 0
+            && let Some(script_runtime) = &self.script_runtime
+        {
+            self.sequence_exit_state
+                .apply_script_runtime(script_runtime);
+        }
+        self.console_print_script_sequence_events(&report.sequence_events);
+        self.apply_script_sequence_events(&report.sequence_events);
+        if report.damage > 0.0 && self.is_player_side_actor_guid(report.target.actor_guid) {
+            let effects =
+                self.set_party_assist_attack_target(report.target.actor_guid, source.actor_guid);
+            self.apply_window_script_effects("script_party_assist", effects);
+        }
+        self.emit_pending_console_output();
+    }
+
+    pub(crate) fn print_combat_attack_whiff(
+        &mut self,
+        actor_guid: i32,
+        target_guid: i32,
+        kind: &str,
+        reason: &str,
+        distance: Option<f32>,
+        range: f32,
+        started_at: Instant,
+        now: Instant,
+    ) {
+        match distance {
+            Some(distance) => self.console.runtime.print(format!(
+                "combat_attack_whiff actor={} target={} kind={} reason={} distance={:.1} range={:.1} elapsed_ms={}",
+                actor_guid,
+                target_guid,
+                kind,
+                reason,
+                distance,
+                range,
+                now.duration_since(started_at).as_millis(),
+            )),
+            None => self.console.runtime.print(format!(
+                "combat_attack_whiff actor={} target={} kind={} reason={} range={:.1} elapsed_ms={}",
+                actor_guid,
+                target_guid,
+                kind,
+                reason,
+                range,
+                now.duration_since(started_at).as_millis(),
+            )),
+        }
+    }
+}

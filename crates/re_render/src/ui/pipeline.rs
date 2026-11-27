@@ -1,0 +1,990 @@
+//! UI overlay pipeline: resources and per-frame submission.
+
+use super::*;
+
+#[derive(Debug)]
+pub struct UiOverlayPipeline {
+    pub(crate) pipeline: wgpu::RenderPipeline,
+    pub(crate) rollover_texture_pipeline: wgpu::RenderPipeline,
+    pub(crate) rollover_texture_bind_group_layout: wgpu::BindGroupLayout,
+    pub(crate) rollover_sampler: wgpu::Sampler,
+    pub(crate) rollover_backgrounds: Option<[RolloverGpuTexture; 2]>,
+    pub(crate) rollover_large_backgrounds: Option<[RolloverGpuTexture; 2]>,
+    pub(crate) advancement_skin: Option<AdvancementGpuSkin>,
+    pub(crate) advancement_skin_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) advancement_skin_vertex_capacity: usize,
+    pub(crate) advancement_skin_vertex_count: u32,
+    pub(crate) advancement_control_textures: Vec<AdvancementControlTexture>,
+    pub(crate) advancement_character_only: bool,
+    pub(crate) advancement_discipline_only: bool,
+    pub(crate) advancement_side_panes_both: bool,
+    pub(crate) frontend_menu_skin: Option<FrontendMenuGpuSkin>,
+    pub(crate) frontend_menu_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) frontend_menu_vertex_capacity: usize,
+    pub(crate) frontend_menu_vertex_count: u32,
+    pub(crate) frontend_menu_texture_indices: Vec<(bool, usize, usize)>,
+    pub(crate) quest_skin: Option<QuestGpuSkin>,
+    pub(crate) quest_skin_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) quest_skin_vertex_capacity: usize,
+    pub(crate) quest_skin_vertex_count: u32,
+    pub(crate) quest_icon_texture_names: Vec<String>,
+    pub(crate) inventory_skin: Option<InventoryGpuSkin>,
+    pub(crate) inventory_skin_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) inventory_skin_vertex_capacity: usize,
+    pub(crate) inventory_skin_vertex_count: u32,
+    pub(crate) inventory_icon_texture_names: Vec<String>,
+    pub(crate) inventory_pane_visible: bool,
+    pub(crate) status_bar_skin: Option<StatusBarGpuSkin>,
+    pub(crate) status_bar_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) status_bar_vertex_capacity: usize,
+    pub(crate) status_bar_vertex_count: u32,
+    pub(crate) status_bar_quest_flash_visible: bool,
+    pub(crate) status_bar_quest_overlay_visible: bool,
+    pub(crate) status_bar_inventory_checked: bool,
+    pub(crate) status_bar_character_checked: bool,
+    pub(crate) status_bar_discipline_checked: bool,
+    pub(crate) status_bar_map_pressed: bool,
+    pub(crate) status_bar_party_mode: Option<i32>,
+    pub(crate) status_bar_regroup_pressed: bool,
+    pub(crate) status_bar_party_texture_names: Vec<String>,
+    pub(crate) status_bar_discipline_texture_names: Vec<String>,
+    pub(crate) status_bar_icon_texture_names: Vec<String>,
+    pub(crate) map_skin: Option<MapGpuSkin>,
+    pub(crate) map_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) map_vertex_capacity: usize,
+    pub(crate) map_vertex_count: u32,
+    pub(crate) map_texture_names: Vec<String>,
+    pub(crate) rollover_background_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) rollover_background_vertex_capacity: usize,
+    pub(crate) rollover_background_vertex_count: u32,
+    pub(crate) vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) vertex_capacity: usize,
+    pub(crate) vertex_count: u32,
+    pub(crate) rollover_font: Option<RolloverBitmapFont>,
+    pub(crate) rollover_large_font: Option<RolloverBitmapFont>,
+}
+
+#[cfg(test)]
+pub(crate) fn build_console_overlay_vertices(
+    width: u32,
+    height: u32,
+    frame: &ConsoleOverlayFrame,
+) -> Vec<ConsoleOverlayVertex> {
+    build_console_overlay_vertices_with_rollover_font(width, height, frame, None, None, false)
+}
+
+impl UiOverlayPipeline {
+    pub fn new(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ReRedemption console overlay shader"),
+            source: wgpu::ShaderSource::Wgsl(CONSOLE_SHADER.into()),
+        });
+        let rollover_texture_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ReRedemption rollover texture shader"),
+            source: wgpu::ShaderSource::Wgsl(ROLLOVER_TEXTURE_SHADER.into()),
+        });
+        let rollover_texture_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ReRedemption rollover texture bind group layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            });
+        let rollover_texture_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("ReRedemption rollover texture pipeline layout"),
+                bind_group_layouts: &[Some(&rollover_texture_bind_group_layout)],
+                immediate_size: 0,
+            });
+        let rollover_texture_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("ReRedemption rollover texture pipeline"),
+                layout: Some(&rollover_texture_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &rollover_texture_shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<RolloverTextureVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[
+                            wgpu::VertexAttribute {
+                                offset: std::mem::offset_of!(RolloverTextureVertex, position)
+                                    as u64,
+                                shader_location: 0,
+                                format: wgpu::VertexFormat::Float32x2,
+                            },
+                            wgpu::VertexAttribute {
+                                offset: std::mem::offset_of!(RolloverTextureVertex, uv) as u64,
+                                shader_location: 1,
+                                format: wgpu::VertexFormat::Float32x2,
+                            },
+                        ],
+                    }],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &rollover_texture_shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: surface_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+        let rollover_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ReRedemption rollover texture sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ReRedemption console overlay pipeline layout"),
+            bind_group_layouts: &[],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ReRedemption console overlay pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<ConsoleOverlayVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[
+                        wgpu::VertexAttribute {
+                            offset: std::mem::offset_of!(ConsoleOverlayVertex, position) as u64,
+                            shader_location: 0,
+                            format: wgpu::VertexFormat::Float32x2,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: std::mem::offset_of!(ConsoleOverlayVertex, color) as u64,
+                            shader_location: 1,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                    ],
+                }],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: surface_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        Self {
+            pipeline,
+            rollover_texture_pipeline,
+            rollover_texture_bind_group_layout,
+            rollover_sampler,
+            rollover_backgrounds: None,
+            rollover_large_backgrounds: None,
+            advancement_skin: None,
+            advancement_skin_vertex_buffer: None,
+            advancement_skin_vertex_capacity: 0,
+            advancement_skin_vertex_count: 0,
+            advancement_control_textures: Vec::new(),
+            advancement_character_only: false,
+            advancement_discipline_only: false,
+            advancement_side_panes_both: false,
+            frontend_menu_skin: None,
+            frontend_menu_vertex_buffer: None,
+            frontend_menu_vertex_capacity: 0,
+            frontend_menu_vertex_count: 0,
+            frontend_menu_texture_indices: Vec::new(),
+            quest_skin: None,
+            quest_skin_vertex_buffer: None,
+            quest_skin_vertex_capacity: 0,
+            quest_skin_vertex_count: 0,
+            quest_icon_texture_names: Vec::new(),
+            inventory_skin: None,
+            inventory_skin_vertex_buffer: None,
+            inventory_skin_vertex_capacity: 0,
+            inventory_skin_vertex_count: 0,
+            inventory_icon_texture_names: Vec::new(),
+            inventory_pane_visible: false,
+            status_bar_skin: None,
+            status_bar_vertex_buffer: None,
+            status_bar_vertex_capacity: 0,
+            status_bar_vertex_count: 0,
+            status_bar_quest_flash_visible: false,
+            status_bar_quest_overlay_visible: false,
+            status_bar_inventory_checked: false,
+            status_bar_character_checked: false,
+            status_bar_discipline_checked: false,
+            status_bar_map_pressed: false,
+            status_bar_party_mode: None,
+            status_bar_regroup_pressed: false,
+            status_bar_party_texture_names: Vec::new(),
+            status_bar_discipline_texture_names: Vec::new(),
+            status_bar_icon_texture_names: Vec::new(),
+            map_skin: None,
+            map_vertex_buffer: None,
+            map_vertex_capacity: 0,
+            map_vertex_count: 0,
+            map_texture_names: Vec::new(),
+            rollover_background_vertex_buffer: None,
+            rollover_background_vertex_capacity: 0,
+            rollover_background_vertex_count: 0,
+            vertex_buffer: None,
+            vertex_capacity: 0,
+            vertex_count: 0,
+            rollover_font: None,
+            rollover_large_font: None,
+        }
+    }
+
+    pub fn update_frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        frame: &ConsoleOverlayFrame,
+    ) {
+        let advancement_skinned = (frame.advancement.is_some()
+            || frame.character.is_some()
+            || frame.discipline.is_some())
+            && self.advancement_skin.is_some();
+        let frontend_menu_skinned =
+            frame.frontend_menu.is_some() && self.frontend_menu_skin.is_some();
+        let quest_skinned = frame.quest.is_some() && self.quest_skin.is_some();
+        let inventory_skinned = (frame.inventory.is_some() || frame.held_inventory_item.is_some())
+            && self.inventory_skin.is_some();
+        let status_bar_skinned = frame.status_bar.is_some() && self.status_bar_skin.is_some();
+        let map_skinned = frame.map.is_some() && self.map_skin.is_some();
+        let vertices = build_console_overlay_vertices_with_rollover_font(
+            width.max(1),
+            height.max(1),
+            frame,
+            self.rollover_font.as_ref(),
+            self.rollover_large_font.as_ref(),
+            advancement_skinned,
+        );
+        self.advancement_character_only =
+            frame.advancement.is_none() && frame.character.is_some() && frame.discipline.is_none();
+        self.advancement_discipline_only =
+            frame.advancement.is_none() && frame.character.is_none() && frame.discipline.is_some();
+        self.advancement_side_panes_both =
+            frame.advancement.is_none() && frame.character.is_some() && frame.discipline.is_some();
+        let (advancement_skin_vertices, advancement_control_textures) = if advancement_skinned {
+            if let Some(advancement) = frame.advancement.as_ref() {
+                let mut vertices = build_advancement_skin_vertices(width.max(1), height.max(1));
+                let (controls, textures) =
+                    build_advancement_control_vertices(width.max(1), height.max(1), advancement);
+                vertices.extend(controls);
+                (vertices, textures)
+            } else {
+                let mut vertices = Vec::new();
+                if frame.character.is_some() {
+                    vertices.extend(build_character_pane_skin_vertices(
+                        width.max(1),
+                        height.max(1),
+                    ));
+                }
+                if frame.discipline.is_some() {
+                    vertices.extend(build_discipline_pane_skin_vertices(
+                        width.max(1),
+                        height.max(1),
+                    ));
+                }
+                let mut controls = Vec::new();
+                let mut textures = Vec::new();
+                if let Some(character) = frame.character.as_ref() {
+                    let (pane_controls, pane_textures) = build_character_control_vertices(
+                        width.max(1),
+                        height.max(1),
+                        &character.data,
+                    );
+                    controls.extend(pane_controls);
+                    textures.extend(pane_textures);
+                }
+                if let Some(discipline) = frame.discipline.as_ref() {
+                    let (pane_controls, pane_textures) =
+                        build_discipline_control_vertices(width.max(1), height.max(1), discipline);
+                    controls.extend(pane_controls);
+                    textures.extend(pane_textures);
+                }
+                vertices.extend(controls);
+                (vertices, textures)
+            }
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        self.advancement_control_textures = advancement_control_textures;
+        self.advancement_skin_vertex_count = advancement_skin_vertices.len() as u32;
+        if !advancement_skin_vertices.is_empty() {
+            if advancement_skin_vertices.len() > self.advancement_skin_vertex_capacity {
+                let capacity = advancement_skin_vertices.len().next_power_of_two();
+                self.advancement_skin_vertex_buffer =
+                    Some(device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("ReRedemption advancement skin vertices"),
+                        size: (capacity * std::mem::size_of::<RolloverTextureVertex>()) as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }));
+                self.advancement_skin_vertex_capacity = capacity;
+            }
+            if let Some(buffer) = &self.advancement_skin_vertex_buffer {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&advancement_skin_vertices));
+            }
+        }
+        let (frontend_menu_vertices, frontend_menu_texture_indices) = if frontend_menu_skinned {
+            build_frontend_menu_vertices(
+                width.max(1),
+                height.max(1),
+                frame.frontend_menu.expect("frontend menu frame"),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        self.frontend_menu_texture_indices = frontend_menu_texture_indices;
+        self.frontend_menu_vertex_count = frontend_menu_vertices.len() as u32;
+        if !frontend_menu_vertices.is_empty() {
+            if frontend_menu_vertices.len() > self.frontend_menu_vertex_capacity {
+                let capacity = frontend_menu_vertices.len().next_power_of_two();
+                self.frontend_menu_vertex_buffer =
+                    Some(device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("ReRedemption frontend menu vertices"),
+                        size: (capacity * std::mem::size_of::<RolloverTextureVertex>()) as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }));
+                self.frontend_menu_vertex_capacity = capacity;
+            }
+            if let Some(buffer) = &self.frontend_menu_vertex_buffer {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&frontend_menu_vertices));
+            }
+        }
+        let (quest_skin_vertices, quest_icon_texture_names) = if quest_skinned {
+            build_quest_skin_vertices(
+                width.max(1),
+                height.max(1),
+                frame.quest.as_ref().expect("quest frame"),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        self.quest_icon_texture_names = quest_icon_texture_names;
+        self.quest_skin_vertex_count = quest_skin_vertices.len() as u32;
+        if !quest_skin_vertices.is_empty() {
+            if quest_skin_vertices.len() > self.quest_skin_vertex_capacity {
+                let capacity = quest_skin_vertices.len().next_power_of_two();
+                self.quest_skin_vertex_buffer =
+                    Some(device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("ReRedemption quest skin vertices"),
+                        size: (capacity * std::mem::size_of::<RolloverTextureVertex>()) as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }));
+                self.quest_skin_vertex_capacity = capacity;
+            }
+            if let Some(buffer) = &self.quest_skin_vertex_buffer {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&quest_skin_vertices));
+            }
+        }
+        let (inventory_skin_vertices, inventory_icon_texture_names) = if inventory_skinned {
+            build_inventory_skin_vertices(
+                width.max(1),
+                height.max(1),
+                frame.inventory.as_ref(),
+                frame.held_inventory_item.as_ref(),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        self.inventory_pane_visible = frame.inventory.is_some();
+        self.inventory_icon_texture_names = inventory_icon_texture_names;
+        self.inventory_skin_vertex_count = inventory_skin_vertices.len() as u32;
+        if !inventory_skin_vertices.is_empty() {
+            if inventory_skin_vertices.len() > self.inventory_skin_vertex_capacity {
+                let capacity = inventory_skin_vertices.len().next_power_of_two();
+                self.inventory_skin_vertex_buffer =
+                    Some(device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("ReRedemption inventory skin vertices"),
+                        size: (capacity * std::mem::size_of::<RolloverTextureVertex>()) as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }));
+                self.inventory_skin_vertex_capacity = capacity;
+            }
+            if let Some(buffer) = &self.inventory_skin_vertex_buffer {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&inventory_skin_vertices));
+            }
+        }
+        let (
+            status_bar_vertices,
+            status_bar_party_texture_names,
+            status_bar_discipline_texture_names,
+            status_bar_icon_texture_names,
+        ) = if status_bar_skinned {
+            build_status_bar_skin_vertices(
+                width.max(1),
+                height.max(1),
+                frame.status_bar.as_ref().expect("status bar frame"),
+            )
+        } else {
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+        };
+        self.status_bar_quest_flash_visible = frame
+            .status_bar
+            .as_ref()
+            .is_some_and(|status| status.quest_flash_visible && !status.quest_checked);
+        self.status_bar_quest_overlay_visible = frame
+            .status_bar
+            .as_ref()
+            .is_some_and(|status| status.quest_checked || status.quest_flash_visible);
+        self.status_bar_inventory_checked = frame
+            .status_bar
+            .as_ref()
+            .is_some_and(|status| status.inventory_checked);
+        self.status_bar_character_checked = frame
+            .status_bar
+            .as_ref()
+            .is_some_and(|status| status.character_checked);
+        self.status_bar_discipline_checked = frame
+            .status_bar
+            .as_ref()
+            .is_some_and(|status| status.discipline_checked);
+        self.status_bar_map_pressed = frame
+            .status_bar
+            .as_ref()
+            .is_some_and(|status| status.map_pressed);
+        self.status_bar_party_mode = frame
+            .status_bar
+            .as_ref()
+            .and_then(|status| status.party_mode);
+        self.status_bar_regroup_pressed = frame
+            .status_bar
+            .as_ref()
+            .is_some_and(|status| status.regroup_pressed);
+        self.status_bar_party_texture_names = status_bar_party_texture_names;
+        self.status_bar_discipline_texture_names = status_bar_discipline_texture_names;
+        self.status_bar_icon_texture_names = status_bar_icon_texture_names;
+        self.status_bar_vertex_count = status_bar_vertices.len() as u32;
+        if !status_bar_vertices.is_empty() {
+            if status_bar_vertices.len() > self.status_bar_vertex_capacity {
+                let capacity = status_bar_vertices.len().next_power_of_two();
+                self.status_bar_vertex_buffer =
+                    Some(device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("ReRedemption status bar vertices"),
+                        size: (capacity * std::mem::size_of::<RolloverTextureVertex>()) as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }));
+                self.status_bar_vertex_capacity = capacity;
+            }
+            if let Some(buffer) = &self.status_bar_vertex_buffer {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&status_bar_vertices));
+            }
+        }
+        let (map_vertices, map_texture_names) = if map_skinned {
+            build_map_skin_vertices(
+                width.max(1),
+                height.max(1),
+                frame.map.as_ref().expect("map frame"),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        self.map_texture_names = map_texture_names;
+        self.map_vertex_count = map_vertices.len() as u32;
+        if !map_vertices.is_empty() {
+            if map_vertices.len() > self.map_vertex_capacity {
+                let capacity = map_vertices.len().next_power_of_two();
+                self.map_vertex_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("ReRedemption map vertices"),
+                    size: (capacity * std::mem::size_of::<RolloverTextureVertex>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+                self.map_vertex_capacity = capacity;
+            }
+            if let Some(buffer) = &self.map_vertex_buffer {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&map_vertices));
+            }
+        }
+        let mut background_vertices = Vec::new();
+        if frame.rollover_large.is_some() && self.rollover_large_backgrounds.is_some() {
+            background_vertices.extend(build_rollover_large_background_vertices(
+                width.max(1),
+                height.max(1),
+            ));
+        }
+        if frame.rollover.is_some() && self.rollover_backgrounds.is_some() {
+            background_vertices.extend(build_rollover_background_vertices(
+                width.max(1),
+                height.max(1),
+            ));
+        }
+        self.rollover_background_vertex_count = background_vertices.len() as u32;
+        if !background_vertices.is_empty() {
+            if background_vertices.len() > self.rollover_background_vertex_capacity {
+                let capacity = background_vertices.len().next_power_of_two();
+                self.rollover_background_vertex_buffer =
+                    Some(device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("ReRedemption rollover background vertices"),
+                        size: (capacity * std::mem::size_of::<RolloverTextureVertex>()) as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }));
+                self.rollover_background_vertex_capacity = capacity;
+            }
+            if let Some(buffer) = &self.rollover_background_vertex_buffer {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&background_vertices));
+            }
+        }
+        self.vertex_count = vertices.len() as u32;
+        if vertices.is_empty() {
+            return;
+        }
+        if vertices.len() > self.vertex_capacity {
+            let capacity = vertices.len().next_power_of_two();
+            self.vertex_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("ReRedemption console overlay vertices"),
+                size: (capacity * std::mem::size_of::<ConsoleOverlayVertex>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            self.vertex_capacity = capacity;
+        }
+        if let Some(buffer) = &self.vertex_buffer {
+            queue.write_buffer(buffer, 0, bytemuck::cast_slice(&vertices));
+        }
+    }
+
+    pub fn encode_overlay_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+    ) {
+        if self.vertex_count == 0
+            && self.rollover_background_vertex_count == 0
+            && self.advancement_skin_vertex_count == 0
+            && self.frontend_menu_vertex_count == 0
+            && self.quest_skin_vertex_count == 0
+            && self.inventory_skin_vertex_count == 0
+            && self.status_bar_vertex_count == 0
+            && self.map_vertex_count == 0
+        {
+            return;
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ReRedemption console overlay pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if self.frontend_menu_vertex_count != 0
+            && let Some(buffer) = self.frontend_menu_vertex_buffer.as_ref()
+            && let Some(skin) = self.frontend_menu_skin.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0u32;
+            let page = self
+                .frontend_menu_texture_indices
+                .first()
+                .map(|entry| entry.0)
+                .unwrap_or(false);
+            let background = if page {
+                &skin.single_player_background
+            } else {
+                &skin.main_background
+            };
+            for texture in background {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            let buttons = if page {
+                &skin.single_player_buttons
+            } else {
+                &skin.main_buttons
+            };
+            for &(_, button, state) in &self.frontend_menu_texture_indices {
+                if let Some(texture) = buttons.get(button).and_then(|family| family.get(state)) {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+        }
+        if self.map_vertex_count != 0
+            && let Some(buffer) = self.map_vertex_buffer.as_ref()
+            && let Some(skin) = self.map_skin.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0u32;
+            for name in &self.map_texture_names {
+                if let Some((_, texture)) = skin
+                    .textures
+                    .iter()
+                    .find(|(candidate, _)| candidate == name)
+                {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+        }
+        if self.quest_skin_vertex_count != 0
+            && let Some(buffer) = self.quest_skin_vertex_buffer.as_ref()
+            && let Some(skin) = self.quest_skin.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0u32;
+            if self.inventory_pane_visible {
+                for texture in &skin.pane {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                    vertex_offset += 6;
+                }
+            }
+            for name in &self.quest_icon_texture_names {
+                if let Some((_, texture)) =
+                    skin.icons.iter().find(|(candidate, _)| candidate == name)
+                {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+        }
+        if self.inventory_skin_vertex_count != 0
+            && let Some(buffer) = self.inventory_skin_vertex_buffer.as_ref()
+            && let Some(skin) = self.inventory_skin.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0u32;
+            for texture in &skin.pane {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            for name in &self.inventory_icon_texture_names {
+                if let Some((_, texture)) =
+                    skin.icons.iter().find(|(candidate, _)| candidate == name)
+                {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+        }
+        if self.status_bar_vertex_count != 0
+            && let Some(buffer) = self.status_bar_vertex_buffer.as_ref()
+            && let Some(skin) = self.status_bar_skin.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0u32;
+            for texture in &skin.pane {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            if self.status_bar_inventory_checked
+                && let Some(texture) = skin.inventory_checked.as_ref()
+            {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            if self.status_bar_character_checked
+                && let Some(texture) = skin.character_checked.as_ref()
+            {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            if self.status_bar_discipline_checked
+                && let Some(texture) = skin.discipline_checked.as_ref()
+            {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            if self.status_bar_quest_overlay_visible {
+                let texture = if self.status_bar_quest_flash_visible {
+                    skin.quest_flash.as_ref()
+                } else {
+                    skin.quest_checked.as_ref()
+                };
+                if let Some(texture) = texture {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+            if self.status_bar_map_pressed
+                && let Some(texture) = skin.map_depressed.as_ref()
+            {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            if let Some(mode) = self.status_bar_party_mode
+                && (0..=2).contains(&mode)
+            {
+                let texture = match mode {
+                    0 => skin.attack_checked.as_ref(),
+                    1 => skin.neutral_checked.as_ref(),
+                    2 => skin.defense_checked.as_ref(),
+                    _ => None,
+                };
+                if let Some(texture) = texture {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+            if self.status_bar_regroup_pressed {
+                if let Some(texture) = skin.regroup_depressed.as_ref() {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+            for name in &self.status_bar_party_texture_names {
+                if let Some((_, texture)) = skin
+                    .party_textures
+                    .iter()
+                    .find(|(candidate, _)| candidate == name)
+                {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+            for name in &self.status_bar_discipline_texture_names {
+                if let Some((_, texture)) = skin
+                    .discipline_icons
+                    .iter()
+                    .find(|(candidate, _)| candidate == name)
+                {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+            if let Some(inventory_skin) = self.inventory_skin.as_ref() {
+                for name in &self.status_bar_icon_texture_names {
+                    if let Some((_, texture)) = inventory_skin
+                        .icons
+                        .iter()
+                        .find(|(candidate, _)| candidate == name)
+                    {
+                        pass.set_bind_group(0, &texture.bind_group, &[]);
+                        pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                    }
+                    vertex_offset += 6;
+                }
+            }
+        }
+        if self.advancement_skin_vertex_count != 0
+            && let Some(buffer) = self.advancement_skin_vertex_buffer.as_ref()
+            && let Some(skin) = self.advancement_skin.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0u32;
+            let background_texture_skip = if self.advancement_discipline_only {
+                7
+            } else {
+                0
+            };
+            let background_texture_count = if self.advancement_side_panes_both {
+                14
+            } else if self.advancement_character_only || self.advancement_discipline_only {
+                7
+            } else {
+                20
+            };
+            for texture in skin
+                .character_pane
+                .iter()
+                .chain(skin.discipline_pane.iter())
+                .chain(skin.status_bar.iter())
+                .skip(background_texture_skip)
+                .take(background_texture_count)
+            {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            for texture_key in &self.advancement_control_textures {
+                let texture = match texture_key {
+                    AdvancementControlTexture::AddStat => skin.add_stat.as_ref(),
+                    AdvancementControlTexture::AddStatGrey => skin.add_stat_grey.as_ref(),
+                    AdvancementControlTexture::AddStatDepressed => skin.add_stat_depressed.as_ref(),
+                    AdvancementControlTexture::Learn => skin.learn.as_ref(),
+                    AdvancementControlTexture::LearnGrey => skin.learn_grey.as_ref(),
+                    AdvancementControlTexture::LearnDepressed => skin.learn_depressed.as_ref(),
+                    AdvancementControlTexture::TabChecked => skin.tab_checked.as_ref(),
+                    AdvancementControlTexture::TabUnchecked => skin.tab_unchecked.as_ref(),
+                    AdvancementControlTexture::TabScrollLeftGrey => {
+                        skin.tab_scroll_left_grey.as_ref()
+                    }
+                    AdvancementControlTexture::TabScrollRightGrey => {
+                        skin.tab_scroll_right_grey.as_ref()
+                    }
+                    AdvancementControlTexture::DisciplineScrollUpGrey => {
+                        skin.discipline_scroll_up_grey.as_ref()
+                    }
+                    AdvancementControlTexture::DisciplineScrollDownGrey => {
+                        skin.discipline_scroll_down_grey.as_ref()
+                    }
+                    AdvancementControlTexture::TabScrollLeftDepressed => {
+                        skin.tab_scroll_left_depressed.as_ref()
+                    }
+                    AdvancementControlTexture::TabScrollRightDepressed => {
+                        skin.tab_scroll_right_depressed.as_ref()
+                    }
+                    AdvancementControlTexture::DisciplineScrollUpDepressed => {
+                        skin.discipline_scroll_up_depressed.as_ref()
+                    }
+                    AdvancementControlTexture::DisciplineScrollDownDepressed => {
+                        skin.discipline_scroll_down_depressed.as_ref()
+                    }
+                    AdvancementControlTexture::ResetDepressed => skin.reset_depressed.as_ref(),
+                    AdvancementControlTexture::OkDepressed => skin.ok_depressed.as_ref(),
+                    AdvancementControlTexture::DisciplineLevel(index) => {
+                        skin.discipline_levels.get(*index)
+                    }
+                    AdvancementControlTexture::ElementalSoakSlice(element, index) => skin
+                        .elemental_soak_slices
+                        .get(*element)
+                        .and_then(|family| family.get(*index)),
+                    AdvancementControlTexture::DamageIcon(index) => skin.damage_icons.get(*index),
+                    AdvancementControlTexture::ProgressBar(index) => skin.progress_bars.get(*index),
+                    AdvancementControlTexture::ResourceLabel(index) => {
+                        skin.resource_labels.get(*index)
+                    }
+                    AdvancementControlTexture::ClanIcon(name) => skin
+                        .clan_icons
+                        .iter()
+                        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+                        .map(|(_, texture)| texture),
+                    AdvancementControlTexture::DisciplineIcon(name) => skin
+                        .discipline_icons
+                        .iter()
+                        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+                        .map(|(_, texture)| texture),
+                    AdvancementControlTexture::DisciplineRolloverIcon(name) => skin
+                        .discipline_rollover_icons
+                        .iter()
+                        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+                        .map(|(_, texture)| texture),
+                    AdvancementControlTexture::GroupIcon(name) => skin
+                        .group_icons
+                        .iter()
+                        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+                        .map(|(_, texture)| texture),
+                };
+                if let Some(texture) = texture {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
+                vertex_offset += 6;
+            }
+        }
+        if self.rollover_background_vertex_count != 0
+            && let Some(buffer) = self.rollover_background_vertex_buffer.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0;
+            if let Some(backgrounds) = self.rollover_large_backgrounds.as_ref()
+                && self.rollover_background_vertex_count >= 12
+            {
+                pass.set_bind_group(0, &backgrounds[0].bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                pass.set_bind_group(0, &backgrounds[1].bind_group, &[]);
+                pass.draw(vertex_offset + 6..vertex_offset + 12, 0..1);
+                vertex_offset += 12;
+            }
+            if let Some(backgrounds) = self.rollover_backgrounds.as_ref()
+                && self.rollover_background_vertex_count >= vertex_offset + 12
+            {
+                pass.set_bind_group(0, &backgrounds[0].bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                pass.set_bind_group(0, &backgrounds[1].bind_group, &[]);
+                pass.draw(vertex_offset + 6..vertex_offset + 12, 0..1);
+            }
+        }
+        if self.vertex_count != 0
+            && let Some(vertex_buffer) = &self.vertex_buffer
+        {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+            pass.draw(0..self.vertex_count, 0..1);
+        }
+    }
+}

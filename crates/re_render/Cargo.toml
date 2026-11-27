@@ -1,0 +1,17 @@
+[package]
+name = "re_render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+re_core = { path = "../re_core" }
+re_scene = { path = "../re_scene" }
+re_ui = { path = "../re_ui" }
+bytemuck.workspace = true
+glam.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

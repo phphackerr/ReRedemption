@@ -1,0 +1,107 @@
+//! Dynamic lights, light styles, lens flares, twinkles and walk-target markers.
+
+use super::*;
+
+pub(crate) const MAX_WORLD_DYNALIGHTS: usize = 16;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct SceneWorldDynamicLightUniform {
+    pub(crate) position_radius: [f32; 4],
+    pub(crate) color_intensity: [f32; 4],
+    pub(crate) params: [f32; 4],
+}
+
+pub(crate) fn model_light_scale_for_draw_item(item: &SceneDrawItem) -> f32 {
+    if item.fully_lit && pipeline_uses_model_lighting(item.pipeline) {
+        0.0
+    } else {
+        1.0
+    }
+}
+
+pub(crate) fn pipeline_uses_model_lighting(pipeline: RenderPipelineKind) -> bool {
+    matches!(
+        pipeline,
+        RenderPipelineKind::Model
+            | RenderPipelineKind::ModelAdditive
+            | RenderPipelineKind::ModelSubtractive
+            | RenderPipelineKind::ModelModulate
+            | RenderPipelineKind::ModelModPlusDest
+            | RenderPipelineKind::ModelSaturateDecal
+    )
+}
+
+pub(crate) fn pipeline_samples_lightmap(pipeline: RenderPipelineKind) -> bool {
+    matches!(
+        pipeline,
+        RenderPipelineKind::WorldLightmapModulate | RenderPipelineKind::WorldLightmapAdditive
+    )
+}
+
+pub(crate) fn world_dynamic_light_uniforms(
+    lights: &[WorldDynamicLightUpload],
+    light_styles: &re_scene::LightStyleRuntime,
+) -> ([SceneWorldDynamicLightUniform; MAX_WORLD_DYNALIGHTS], usize) {
+    let mut uniforms = [SceneWorldDynamicLightUniform::default(); MAX_WORLD_DYNALIGHTS];
+    let mut count = 0usize;
+    for light in lights {
+        if count >= MAX_WORLD_DYNALIGHTS {
+            break;
+        }
+        let style_value = world_lightblob_style_value(light.style_id, light_styles);
+        let current_intensity = light.intensity * style_value;
+        let projected_radius = current_intensity - WORLD_DYNALIGHT_BLOB_THRESHOLD;
+        if !projected_radius.is_finite() || projected_radius <= 0.0 {
+            continue;
+        }
+        uniforms[count] = SceneWorldDynamicLightUniform {
+            position_radius: [
+                light.position[0],
+                light.position[1],
+                light.position[2],
+                projected_radius,
+            ],
+            color_intensity: [
+                light.color_rgb[0].clamp(0.0, 1.0),
+                light.color_rgb[1].clamp(0.0, 1.0),
+                light.color_rgb[2].clamp(0.0, 1.0),
+                current_intensity,
+            ],
+            params: [light.style_id as f32, light.light_type as f32, 0.0, 0.0],
+        };
+        count += 1;
+    }
+    (uniforms, count)
+}
+
+impl SceneRenderPipeline {
+    pub fn relight_model_drawables_by_thing_sectors(
+        &mut self,
+        queue: &wgpu::Queue,
+        updates: &[(usize, Option<u32>)],
+    ) -> usize {
+        let (relit, changed_rough_casters, changed_silhouette_slots) = self
+            .resources
+            .relight_model_drawables_by_thing_sectors(queue, updates, &self.light_styles);
+        if changed_rough_casters != 0 {
+            self.update_world_shadowblob_bind_groups(queue);
+        }
+        if !changed_silhouette_slots.is_empty() {
+            self.update_silhouette_shadow_receiver_bind_groups_for_indices(
+                queue,
+                &changed_silhouette_slots,
+            );
+        }
+        relit
+    }
+
+    pub(crate) fn world_dynamic_light_uniforms(
+        &self,
+    ) -> ([SceneWorldDynamicLightUniform; MAX_WORLD_DYNALIGHTS], usize) {
+        world_dynamic_light_uniforms(
+            &self.resources.blueprint.world_dynamic_lights,
+            &self.light_styles,
+        )
+    }
+}

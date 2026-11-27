@@ -1,0 +1,673 @@
+//! Animated model updates and skinning.
+
+use super::*;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GpuModelAnimationDrawable {
+    pub vertex_base: u32,
+    pub vertex_count: u32,
+    pub drawable_index: Option<usize>,
+    pub parent_pose_drawable_index: Option<usize>,
+    pub animation: ModelAnimationUpload,
+    pub animation_start_time_ms: u64,
+    pub animation_speed: f32,
+    pub looping: bool,
+}
+
+pub(crate) fn model_animation_event_crossings(
+    animation: &ModelAnimationUpload,
+    animation_start_time_ms: u64,
+    animation_speed: f32,
+    looping: bool,
+    previous_animation_time_ms: u64,
+    animation_time_ms: u64,
+) -> Vec<(f64, u32, usize)> {
+    if animation_time_ms <= previous_animation_time_ms
+        || animation_time_ms <= animation_start_time_ms
+    {
+        return Vec::new();
+    }
+    let duration_frames = animation.duration_ms as f64;
+    if !duration_frames.is_finite() || duration_frames <= 0.0 {
+        return Vec::new();
+    }
+    let speed = if animation_speed.is_finite() && animation_speed > 0.0 {
+        animation_speed as f64
+    } else {
+        1.0
+    };
+    let previous_ms = previous_animation_time_ms.max(animation_start_time_ms);
+    let previous_frame = previous_ms.saturating_sub(animation_start_time_ms) as f64
+        * speed
+        * NAD_ANIMATION_FRAMES_PER_SECOND as f64
+        / 1000.0;
+    let current_frame = animation_time_ms.saturating_sub(animation_start_time_ms) as f64
+        * speed
+        * NAD_ANIMATION_FRAMES_PER_SECOND as f64
+        / 1000.0;
+    if current_frame <= previous_frame {
+        return Vec::new();
+    }
+
+    let mut crossed = Vec::new();
+    for (tag_index, tag) in animation.event_tags.iter().enumerate() {
+        let tag_frame = tag.frame as f64;
+        if !tag_frame.is_finite() || tag_frame < 0.0 || tag_frame >= duration_frames {
+            continue;
+        }
+        let first_cycle = ((previous_frame - tag_frame) / duration_frames).floor() as i64 + 1;
+        let last_cycle = if looping {
+            ((current_frame - tag_frame) / duration_frames).floor() as i64
+        } else if previous_frame < duration_frames {
+            0
+        } else {
+            -1
+        };
+        for cycle in first_cycle.max(0)..=last_cycle {
+            let crossing_frame = tag_frame + cycle as f64 * duration_frames;
+            if crossing_frame <= previous_frame || crossing_frame > current_frame {
+                continue;
+            }
+            let crossing_time_ms = animation_start_time_ms as f64
+                + crossing_frame * 1000.0 / (speed * NAD_ANIMATION_FRAMES_PER_SECOND as f64);
+            crossed.push((crossing_time_ms, tag.tag_type, tag_index));
+        }
+    }
+    crossed.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    crossed
+}
+
+pub(crate) fn preserve_active_model_animation_origin(
+    next: &mut ModelAnimationUpload,
+    active: &ModelAnimationUpload,
+) {
+    if active.frame_position.is_some() {
+        next.frame_position = active.frame_position;
+    }
+    if active.frame_aux_vector.is_some() {
+        next.frame_aux_vector = active.frame_aux_vector;
+    }
+}
+
+pub(crate) fn apply_model_animation(
+    vertices: &mut [ModelUploadVertex],
+    vertex_base: u32,
+    vertex_count: u32,
+    animation: &ModelAnimationUpload,
+    animation_time_ms: u64,
+    scale: [f32; 3],
+    lipsync: Option<ModelLipsyncSample>,
+    scratch: &mut AnimationScratch,
+) -> bool {
+    if animation.bones.is_empty() || animation.base_vertices.is_empty() {
+        return false;
+    }
+    let Some(skin_matrix_count) =
+        model_skin_matrices_for_time_with_lipsync(animation, animation_time_ms, lipsync, scratch)
+    else {
+        return false;
+    };
+    apply_model_animation_with_skin_matrices(
+        vertices,
+        vertex_base,
+        vertex_count,
+        animation,
+        skin_matrix_count,
+        scale,
+        scratch,
+    )
+}
+
+pub(crate) fn apply_model_animation_from_parent_pose(
+    vertices: &mut [ModelUploadVertex],
+    vertex_base: u32,
+    vertex_count: u32,
+    child_animation: &ModelAnimationUpload,
+    parent_animation: &ModelAnimationUpload,
+    parent_animation_time_ms: u64,
+    scale: [f32; 3],
+    parent_lipsync: Option<ModelLipsyncSample>,
+    scratch: &mut AnimationScratch,
+) -> bool {
+    if child_animation.bones.is_empty() || child_animation.base_vertices.is_empty() {
+        return false;
+    }
+    let Some(parent_pose_count) = model_skin_matrices_for_time_with_lipsync(
+        parent_animation,
+        parent_animation_time_ms,
+        parent_lipsync,
+        scratch,
+    ) else {
+        return false;
+    };
+    let child_bone_count = child_animation.bones.len().min(parent_pose_count);
+    if child_bone_count == 0 {
+        return false;
+    }
+    // Attachment animation is not evaluated independently. Each child bone
+    // starts from the already evaluated parent pose, then uses the child
+    // model's own bind data. Mirror that here instead of relying on two
+    // animation clocks to remain coincidentally synchronized.
+    for index in 0..child_bone_count {
+        let inverse_bind = child_animation.bones[index].rest_matrix_inverse;
+        if !inverse_bind.iter().all(|value| value.is_finite()) {
+            return false;
+        }
+        scratch.skin_matrices[index] = mat34_multiply(scratch.poses[index], inverse_bind);
+    }
+    apply_model_animation_with_skin_matrices(
+        vertices,
+        vertex_base,
+        vertex_count,
+        child_animation,
+        child_bone_count,
+        scale,
+        scratch,
+    )
+}
+
+pub(crate) fn apply_model_animation_with_skin_matrices(
+    vertices: &mut [ModelUploadVertex],
+    vertex_base: u32,
+    vertex_count: u32,
+    animation: &ModelAnimationUpload,
+    skin_matrix_count: usize,
+    scale: [f32; 3],
+    scratch: &AnimationScratch,
+) -> bool {
+    let bone_count = animation.bones.len();
+    let skin_matrices = &scratch.skin_matrices[..skin_matrix_count];
+
+    let max_vertices = (vertex_count as usize).min(animation.base_vertices.len());
+    if max_vertices == 0 {
+        return false;
+    }
+    for (local_index, base_vertex) in animation
+        .base_vertices
+        .iter()
+        .take(max_vertices)
+        .enumerate()
+    {
+        let Some(vertex) = vertices.get_mut(vertex_base as usize + local_index) else {
+            continue;
+        };
+        let bone_index = base_vertex.bone_index as usize;
+        if bone_index >= bone_count || bone_index >= skin_matrices.len() {
+            continue;
+        }
+
+        let mut position = mat34_transform_point(skin_matrices[bone_index], base_vertex.position);
+        let mut normal = mat34_transform_vector(skin_matrices[bone_index], base_vertex.normal);
+        if base_vertex.can_blend_parent_bone
+            && base_vertex.weight < 0.999
+            && animation.bones[bone_index].parent_id >= 0
+        {
+            let parent = animation.bones[bone_index].parent_id as usize;
+            if parent < skin_matrices.len() {
+                let primary_weight = base_vertex.weight;
+                let parent_weight = 1.0 - primary_weight;
+                let parent_position =
+                    mat34_transform_point(skin_matrices[parent], base_vertex.position);
+                let parent_normal =
+                    mat34_transform_vector(skin_matrices[parent], base_vertex.normal);
+                position = add_vec3(
+                    scale_vec3(position, primary_weight),
+                    scale_vec3(parent_position, parent_weight),
+                );
+                normal = add_vec3(
+                    scale_vec3(normal, primary_weight),
+                    scale_vec3(parent_normal, parent_weight),
+                );
+            }
+        }
+
+        position = multiply_model_vec3(position, scale);
+        normal = scaled_model_normal(normal, scale);
+
+        vertex.position = transform_model_position(
+            position,
+            animation.frame_position,
+            animation.frame_aux_vector,
+        );
+        vertex.normal =
+            transform_model_normal(normalize_vec3_or_zero(normal), animation.frame_aux_vector);
+    }
+    true
+}
+
+impl GpuSceneStaticResources {
+    pub fn set_model_lipsync_for_thing_guid(
+        &mut self,
+        thing_guid: u32,
+        sample: Option<ModelLipsyncSample>,
+    ) {
+        if let Some(sample) = sample {
+            self.model_lipsync_samples.insert(thing_guid, sample);
+        } else {
+            self.model_lipsync_samples.remove(&thing_guid);
+        }
+    }
+
+    pub fn model_animation_events_crossed(
+        &self,
+        previous_animation_time_ms: u64,
+        animation_time_ms: u64,
+        frozen_model_thing_guids: Option<&std::collections::BTreeSet<u32>>,
+    ) -> Vec<(u32, u32)> {
+        if animation_time_ms <= previous_animation_time_ms {
+            return Vec::new();
+        }
+
+        let mut crossed = Vec::<(f64, u32, u32, usize)>::new();
+        for drawable in &self.model_animation_drawables {
+            let Some(drawable_index) = drawable.drawable_index else {
+                continue;
+            };
+            let Some(model_drawable) = self
+                .model_drawables
+                .iter()
+                .find(|model_drawable| model_drawable.drawable_index == drawable_index)
+            else {
+                continue;
+            };
+            if frozen_model_thing_guids
+                .is_some_and(|guids| guids.contains(&model_drawable.thing_guid))
+            {
+                continue;
+            }
+
+            crossed.extend(
+                model_animation_event_crossings(
+                    &drawable.animation,
+                    drawable.animation_start_time_ms,
+                    drawable.animation_speed,
+                    drawable.looping,
+                    previous_animation_time_ms,
+                    animation_time_ms,
+                )
+                .into_iter()
+                .map(|(crossing_time_ms, tag_type, tag_index)| {
+                    (
+                        crossing_time_ms,
+                        model_drawable.thing_guid,
+                        tag_type,
+                        tag_index,
+                    )
+                }),
+            );
+        }
+        crossed.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.3.cmp(&b.3))
+        });
+        crossed
+            .into_iter()
+            .map(|(_, thing_guid, tag_type, _)| (thing_guid, tag_type))
+            .collect()
+    }
+
+    pub fn model_bone_world_matrix_for_thing_guid(
+        &mut self,
+        thing_guid: u32,
+        bone_index: usize,
+        animation_time_ms: u64,
+    ) -> Option<[f32; 12]> {
+        let drawable_info = self
+            .model_drawables
+            .iter()
+            .find(|drawable| drawable.thing_guid == thing_guid)?
+            .clone();
+        let animation = self
+            .model_animation_drawables
+            .iter()
+            .find(|animation| animation.drawable_index == Some(drawable_info.drawable_index))?
+            .clone();
+        model_skin_matrices_for_time(
+            &animation.animation,
+            animation.local_animation_time_ms(animation_time_ms),
+            &mut self.model_animation_scratch,
+        )?;
+        let pose = *self.model_animation_scratch.poses.get(bone_index)?;
+        Some(model_pose_world_matrix(
+            pose,
+            drawable_info.current_scale,
+            animation.animation.frame_position,
+            animation.animation.frame_aux_vector,
+        ))
+    }
+
+    pub fn update_model_animations(
+        &mut self,
+        queue: &wgpu::Queue,
+        animation_time_ms: u64,
+        active_model_drawables: Option<&BTreeSet<usize>>,
+        frozen_model_thing_guids: Option<&BTreeSet<u32>>,
+    ) -> bool {
+        if self.model_animation_drawables.is_empty() {
+            return false;
+        }
+        let Some(model_vertex_buffer) = self.buffers.model_vertex.as_ref() else {
+            return false;
+        };
+
+        let mut ranges = Vec::new();
+        let animation_drawables = &self.model_animation_drawables;
+        let model_drawables = &self.model_drawables;
+        let lipsync_samples = &self.model_lipsync_samples;
+        let model_vertices = &mut self.model_vertices;
+        let animation_scratch = &mut self.model_animation_scratch;
+        for drawable in animation_drawables {
+            if let (Some(active), Some(drawable_index)) =
+                (active_model_drawables, drawable.drawable_index)
+                && !active.contains(&drawable_index)
+            {
+                continue;
+            }
+            if let (Some(frozen), Some(drawable_index)) =
+                (frozen_model_thing_guids, drawable.drawable_index)
+                && model_drawables
+                    .get(drawable_index)
+                    .is_some_and(|info| frozen.contains(&info.thing_guid))
+            {
+                continue;
+            }
+            let lipsync = drawable
+                .drawable_index
+                .and_then(|index| model_drawables.get(index))
+                .and_then(|info| lipsync_samples.get(&info.thing_guid))
+                .copied();
+            let scale = drawable
+                .drawable_index
+                .and_then(|index| model_drawables.get(index))
+                .map(|info| info.current_scale)
+                .unwrap_or([1.0; 3]);
+            let updated = drawable
+                .parent_pose_drawable_index
+                .and_then(|parent_index| {
+                    animation_drawables
+                        .iter()
+                        .find(|candidate| candidate.drawable_index == Some(parent_index))
+                })
+                .map(|parent| {
+                    let parent_lipsync = parent
+                        .drawable_index
+                        .and_then(|index| model_drawables.get(index))
+                        .and_then(|info| lipsync_samples.get(&info.thing_guid))
+                        .copied();
+                    Some(apply_model_animation_from_parent_pose(
+                        model_vertices,
+                        drawable.vertex_base,
+                        drawable.vertex_count,
+                        &drawable.animation,
+                        &parent.animation,
+                        parent.local_animation_time_ms(animation_time_ms),
+                        scale,
+                        parent_lipsync,
+                        animation_scratch,
+                    ))
+                })
+                .flatten()
+                .unwrap_or_else(|| {
+                    apply_model_animation(
+                        model_vertices,
+                        drawable.vertex_base,
+                        drawable.vertex_count,
+                        &drawable.animation,
+                        drawable.local_animation_time_ms(animation_time_ms),
+                        scale,
+                        lipsync,
+                        animation_scratch,
+                    )
+                });
+            if updated {
+                ranges.push((
+                    drawable.vertex_base as usize,
+                    drawable.vertex_base.saturating_add(drawable.vertex_count) as usize,
+                ));
+            }
+        }
+
+        if ranges.is_empty() {
+            return false;
+        }
+        write_model_vertex_ranges(
+            queue,
+            model_vertex_buffer,
+            &self.model_vertices,
+            &mut ranges,
+        );
+        self.update_active_silhouette_shadows(queue, animation_time_ms, false, Some(&ranges));
+        true
+    }
+
+    pub fn set_model_animation_for_thing_guid(
+        &mut self,
+        queue: &wgpu::Queue,
+        thing_guid: u32,
+        animation: ModelAnimationUpload,
+        animation_time_ms: u64,
+        speed: f32,
+    ) -> bool {
+        self.set_model_animation_for_thing_guid_with_looping(
+            queue,
+            thing_guid,
+            animation,
+            animation_time_ms,
+            speed,
+            true,
+        )
+    }
+
+    pub fn set_model_animation_for_thing_guid_with_looping(
+        &mut self,
+        queue: &wgpu::Queue,
+        thing_guid: u32,
+        animation: ModelAnimationUpload,
+        animation_time_ms: u64,
+        speed: f32,
+        looping: bool,
+    ) -> bool {
+        let Some(drawable_info) = self
+            .model_drawables
+            .iter()
+            .find(|drawable| drawable.thing_guid == thing_guid)
+            .cloned()
+        else {
+            return false;
+        };
+        self.set_model_animation_for_drawable_info(
+            queue,
+            drawable_info,
+            animation,
+            animation_time_ms,
+            speed,
+            looping,
+        )
+    }
+
+    pub fn set_model_animation_for_drawable_index(
+        &mut self,
+        queue: &wgpu::Queue,
+        drawable_index: usize,
+        animation: ModelAnimationUpload,
+        animation_time_ms: u64,
+        speed: f32,
+    ) -> bool {
+        self.set_model_animation_for_drawable_index_with_looping(
+            queue,
+            drawable_index,
+            animation,
+            animation_time_ms,
+            speed,
+            true,
+        )
+    }
+
+    pub fn set_model_animation_for_drawable_index_with_looping(
+        &mut self,
+        queue: &wgpu::Queue,
+        drawable_index: usize,
+        animation: ModelAnimationUpload,
+        animation_time_ms: u64,
+        speed: f32,
+        looping: bool,
+    ) -> bool {
+        let Some(drawable_info) = self
+            .model_drawables
+            .iter()
+            .find(|drawable| drawable.drawable_index == drawable_index)
+            .cloned()
+        else {
+            return false;
+        };
+        self.set_model_animation_for_drawable_info(
+            queue,
+            drawable_info,
+            animation,
+            animation_time_ms,
+            speed,
+            looping,
+        )
+    }
+
+    pub(crate) fn set_model_animation_for_drawable_info(
+        &mut self,
+        queue: &wgpu::Queue,
+        drawable_info: GpuModelDrawableInfo,
+        mut animation: ModelAnimationUpload,
+        animation_time_ms: u64,
+        speed: f32,
+        looping: bool,
+    ) -> bool {
+        let Some(model_vertex_buffer) = self.buffers.model_vertex.as_ref() else {
+            return false;
+        };
+        if drawable_info.vertex_count == 0 {
+            return false;
+        }
+        let animation_speed = if speed.is_finite() && speed > 0.0 {
+            speed
+        } else {
+            1.0
+        };
+        if let Some(drawable) = self
+            .model_animation_drawables
+            .iter_mut()
+            .find(|drawable| drawable.drawable_index == Some(drawable_info.drawable_index))
+        {
+            preserve_active_model_animation_origin(&mut animation, &drawable.animation);
+            drawable.animation = animation;
+            drawable.animation_start_time_ms = animation_time_ms;
+            drawable.animation_speed = animation_speed;
+            drawable.looping = looping;
+        } else {
+            self.model_animation_drawables
+                .push(GpuModelAnimationDrawable {
+                    vertex_base: drawable_info.vertex_base,
+                    vertex_count: drawable_info.vertex_count,
+                    drawable_index: Some(drawable_info.drawable_index),
+                    parent_pose_drawable_index: drawable_info.parent_pose_drawable_index,
+                    animation,
+                    animation_start_time_ms: animation_time_ms,
+                    animation_speed,
+                    looping,
+                });
+        }
+        let active = self
+            .model_animation_drawables
+            .iter()
+            .find(|drawable| drawable.drawable_index == Some(drawable_info.drawable_index))
+            .expect("animation drawable was inserted above")
+            .clone();
+        let parent = active.parent_pose_drawable_index.and_then(|parent_index| {
+            self.model_animation_drawables
+                .iter()
+                .find(|candidate| candidate.drawable_index == Some(parent_index))
+                .cloned()
+        });
+        let parent_lipsync = parent
+            .as_ref()
+            .and_then(|parent| parent.drawable_index)
+            .and_then(|index| self.model_drawables.get(index))
+            .and_then(|info| self.model_lipsync_samples.get(&info.thing_guid))
+            .copied();
+        let updated = if let Some(parent) = parent {
+            apply_model_animation_from_parent_pose(
+                &mut self.model_vertices,
+                drawable_info.vertex_base,
+                drawable_info.vertex_count,
+                &active.animation,
+                &parent.animation,
+                parent.local_animation_time_ms(animation_time_ms),
+                drawable_info.current_scale,
+                parent_lipsync,
+                &mut self.model_animation_scratch,
+            )
+        } else {
+            apply_model_animation(
+                &mut self.model_vertices,
+                drawable_info.vertex_base,
+                drawable_info.vertex_count,
+                &active.animation,
+                0,
+                drawable_info.current_scale,
+                None,
+                &mut self.model_animation_scratch,
+            )
+        };
+        if !updated {
+            return false;
+        }
+        let mut ranges = vec![(
+            drawable_info.vertex_base as usize,
+            drawable_info
+                .vertex_base
+                .saturating_add(drawable_info.vertex_count) as usize,
+        )];
+        write_model_vertex_ranges(
+            queue,
+            model_vertex_buffer,
+            &self.model_vertices,
+            &mut ranges,
+        );
+        self.update_active_silhouette_shadows(queue, animation_time_ms, false, Some(&ranges));
+        true
+    }
+
+    pub(crate) fn translate_model_animation_origin(
+        &mut self,
+        drawable_index: usize,
+        delta: glam::Vec3,
+    ) {
+        for animation in &mut self.model_animation_drawables {
+            if animation.drawable_index != Some(drawable_index) {
+                continue;
+            }
+            if let Some(position) = animation.animation.frame_position {
+                animation.animation.frame_position =
+                    Some((glam::Vec3::from_array(position) + delta).to_array());
+            }
+        }
+    }
+
+    pub(crate) fn rotate_model_animation_origin(
+        &mut self,
+        drawable_index: usize,
+        pivot: [f32; 3],
+        rotation_degrees: [f32; 3],
+    ) {
+        for animation in &mut self.model_animation_drawables {
+            if animation.drawable_index != Some(drawable_index) {
+                continue;
+            }
+            if let Some(position) = animation.animation.frame_position {
+                animation.animation.frame_position =
+                    Some(rotate_point_around_pivot(position, pivot, rotation_degrees));
+            }
+            if let Some(aux) = animation.animation.frame_aux_vector {
+                animation.animation.frame_aux_vector = Some(add_vec3(aux, rotation_degrees));
+            }
+        }
+    }
+}

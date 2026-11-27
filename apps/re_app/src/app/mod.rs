@@ -1,0 +1,323 @@
+use crate::*;
+
+mod clicks;
+mod frame;
+mod keyboard;
+mod mouse;
+mod pointer;
+mod touch;
+
+pub(crate) fn status_party_current_only_modifier(keys: &re_input::KeyboardState) -> bool {
+    keys.control() || keys.shift()
+}
+
+pub(crate) fn status_party_regroup_active(keys: &re_input::KeyboardState) -> bool {
+    !keys.shift()
+}
+
+impl ApplicationHandler for WindowShell {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+
+        let attrs = Window::default_attributes()
+            .with_title("ReRedemption")
+            .with_inner_size(PhysicalSize::new(1280, 720));
+        let window = event_loop
+            .create_window(attrs)
+            .expect("winit window creation failed");
+        window.set_ime_allowed(false);
+        let window = Arc::new(window);
+        let config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
+        let renderer =
+            match pollster::block_on(re_render::SurfaceRenderer::new(window.clone(), config)) {
+                Ok(renderer) => renderer,
+                Err(error) => {
+                    eprintln!("failed to create renderer: {error}");
+                    event_loop.exit();
+                    return;
+                }
+            };
+        info!(
+            ?config,
+            state = ?renderer.backend_state(),
+            surface = ?renderer.config(),
+            "created window renderer"
+        );
+        self.static_scene_preload_worker = Some(start_window_static_scene_preload_worker(
+            self.game_data.clone(),
+            renderer.device().clone(),
+            renderer.queue().clone(),
+            renderer.scene_format(),
+        ));
+        let mut loaded_scene_path = self.scene_path.clone();
+        let (
+            scene_renderer,
+            scene_plan,
+            scene_upload,
+            scene_bounds,
+            particle_renderer,
+            particle_runtime,
+            script_runtime,
+            player,
+            scene_music_name,
+            scene_ambient_sound_name,
+            scene_sector_sounds,
+            scene_point_sounds,
+        ) = match self.current_request.as_ref() {
+            Some(request) => {
+                let load_started = Instant::now();
+                match load_window_request_pipeline(
+                    &self.provider,
+                    request,
+                    &renderer,
+                    &mut self.static_scene_cache,
+                    &mut self.bitmap_cache,
+                    &mut self.particle_texture_cache,
+                    &mut self.render_build_cache,
+                    &mut self.particle_fx_plan_cache,
+                    &mut self.particle_runtime_config_cache,
+                    &mut self.codex_runtime_template,
+                    self.game_fast_random.clone(),
+                    &self.sequence_exit_state,
+                    &self.persistent_rpg_state,
+                    None,
+                ) {
+                    Ok(loaded) => {
+                        let load_ms = load_started.elapsed().as_secs_f64() * 1000.0;
+                        println!(
+                            "window_load request={} scene={} load_ms={load_ms:.1}",
+                            request.label(),
+                            loaded.scene_path
+                        );
+                        loaded_scene_path = Some(loaded.scene_path);
+                        self.current_request = Some(loaded.resolved_request);
+                        (
+                            loaded.scene_renderer,
+                            loaded.scene_plan,
+                            loaded.scene_upload,
+                            loaded.scene_bounds,
+                            loaded.particle_renderer,
+                            loaded.particle_runtime,
+                            loaded.script_runtime,
+                            loaded.player,
+                            loaded.music_name,
+                            loaded.ambient_sound_name,
+                            loaded.sector_sounds,
+                            loaded.point_sounds,
+                        )
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "failed to load window request {}: {error:#}",
+                            request.label()
+                        );
+                        event_loop.exit();
+                        return;
+                    }
+                }
+            }
+            None => (
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+            ),
+        };
+        let camera = scene_upload
+            .as_ref()
+            .map(|upload| default_window_camera(upload, scene_bounds));
+        self.window_id = Some(window.id());
+        let mut console_overlay =
+            re_render::UiOverlayPipeline::new(renderer.device(), renderer.surface_format());
+        console_overlay.set_rollover_font(self.rollover_font.clone());
+        console_overlay.set_rollover_backgrounds(
+            renderer.device(),
+            renderer.queue(),
+            self.rollover_backgrounds.as_ref(),
+        );
+        console_overlay.set_advancement_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.advancement_skin.as_ref(),
+        );
+        console_overlay.set_frontend_menu_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.frontend_menu_skin.as_ref(),
+        );
+        console_overlay.set_quest_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.quest_skin.as_ref(),
+        );
+        console_overlay.set_inventory_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.inventory_skin.as_ref(),
+        );
+        console_overlay.set_status_bar_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.status_bar_skin.as_ref(),
+        );
+        console_overlay.set_rollover_large_font(self.rollover_large_font.clone());
+        console_overlay.set_rollover_large_backgrounds(
+            renderer.device(),
+            renderer.queue(),
+            self.rollover_large_backgrounds.as_ref(),
+        );
+        self.console_overlay = Some(console_overlay);
+        self.renderer = Some(renderer);
+        if self.frontend_menu.is_some()
+            && let Some(audio) = &mut self.audio
+            && let Err(error) = audio.start_music(&self.provider, "RedemptionTheme", 1.0)
+        {
+            eprintln!("audio_main_menu_music failed: {error:#}");
+        }
+        self.scene_renderer = scene_renderer;
+        self.scene_plan = scene_plan;
+        self.removed_dynamic_model_guids.clear();
+        self.dynamic_model_attachments.clear();
+        self.model_surface_weapon_by_actor.clear();
+        self.scene_upload = scene_upload;
+        self.scene_bounds = scene_bounds;
+        self.particle_renderer = particle_renderer;
+        self.particle_runtime = particle_runtime;
+        self.script_runtime = script_runtime;
+        if let Some(audio) = &mut self.audio {
+            audio.stop_read_text();
+            audio.stop_music();
+            audio.stop_ambient();
+            audio.stop_scene_environment_sounds();
+            if let Some(name) = scene_music_name.as_deref()
+                && let Err(error) = audio.start_music(&self.provider, name, 1.0)
+            {
+                eprintln!("audio_scene_music failed sound={name}: {error:#}");
+            }
+            if let Some(name) = scene_ambient_sound_name.as_deref()
+                && let Err(error) = audio.start_ambient(&self.provider, name, 1.0)
+            {
+                eprintln!("audio_scene_ambient failed sound={name}: {error:#}");
+            }
+        }
+        self.clear_moving_foley();
+        self.read_text = None;
+        self.read_text_script_guid = 0;
+        self.read_text_owner_guid = 0;
+        self.buy_sell = None;
+        self.advancement = None;
+        self.scene_sector_sounds = scene_sector_sounds;
+        self.scene_point_sounds = scene_point_sounds;
+        self.player = player;
+        self.sync_initial_script_render_state();
+        self.sync_player_controller_to_initial_script_transform();
+        if let Some(script_runtime) = &self.script_runtime {
+            self.sequence_exit_state
+                .apply_script_runtime(script_runtime);
+        }
+        self.camera = camera;
+        if let Some(camera) = &mut self.camera {
+            sync_camera_to_player(camera, self.player.as_ref());
+        }
+        self.sync_initial_script_camera_path();
+        self.sync_and_apply_player_visual_to_controller();
+        self.seed_default_player_motion_if_unscripted();
+        self.scene_path = loaded_scene_path;
+        self.schedule_neighbor_static_preloads();
+        window.request_redraw();
+        self.window = Some(window);
+        self.update_window_title();
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        if Some(window_id) != self.window_id {
+            return;
+        }
+
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::KeyboardInput { event, .. } => self.on_keyboard_input(event_loop, event),
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Right,
+                ..
+            } => self.on_right_mouse_button(state),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => self.on_left_mouse_pressed(),
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => self.on_left_mouse_released(event_loop),
+            WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(position),
+            WindowEvent::MouseWheel { delta, .. } => self.on_mouse_wheel(delta),
+            WindowEvent::Touch(touch) => self.on_touch(touch),
+            WindowEvent::Ime(event) => self.on_ime(event_loop, event),
+            WindowEvent::Resized(size) => self.on_resized(size),
+            WindowEvent::RedrawRequested => self.on_redraw_requested(event_loop),
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.poll_stdin_console_commands(event_loop) {
+            return;
+        }
+        let has_material_animation = self
+            .scene_renderer
+            .as_ref()
+            .is_some_and(|scene| scene.has_material_animation());
+        let has_particle_animation = self.particle_runtime.is_some();
+        let has_script_timers = self
+            .script_runtime
+            .as_ref()
+            .is_some_and(GameRuntime::has_pending_timers);
+        let has_combat = self.combat.has_pending_work()
+            || !self.active_discipline_casts.is_empty()
+            || self
+                .script_runtime
+                .as_ref()
+                .is_some_and(GameRuntime::has_active_actor_targets);
+        if self.camera_path.is_some()
+            || self.has_active_camera_input()
+            || has_material_animation
+            || has_particle_animation
+            || has_script_timers
+            || has_combat
+        {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+    }
+}
+
+pub fn mouse_wheel_lines(delta: MouseScrollDelta) -> f32 {
+    match delta {
+        MouseScrollDelta::LineDelta(_, y) => y,
+        MouseScrollDelta::PixelDelta(position) => (position.y as f32) / 120.0,
+    }
+}
+
+pub(crate) fn run_window_shell(args: &Args) -> Result<()> {
+    let event_loop = EventLoop::new()?;
+    run_window_shell_with_event_loop(args, event_loop, WindowShellOptions::default())
+}

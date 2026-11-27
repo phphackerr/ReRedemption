@@ -1,0 +1,814 @@
+//! Remaining combat-time actions.
+
+use super::*;
+
+pub(crate) fn shift_instant_ms(value: Instant, milliseconds: i32) -> Option<Instant> {
+    if milliseconds >= 0 {
+        value.checked_add(Duration::from_millis(milliseconds as u64))
+    } else {
+        value.checked_sub(Duration::from_millis(milliseconds.unsigned_abs() as u64))
+    }
+}
+
+impl WindowShell {
+    pub(crate) fn advance_majesty_state(&mut self) {
+        let swinging_actors = self
+            .combat
+            .pending_attacks
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let discipline_casting_actors = self
+            .active_discipline_casts
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let effects = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_majesty_state(
+                Instant::now(),
+                self.player.as_ref().map(|player| &player.collision),
+                &swinging_actors,
+                &discipline_casting_actors,
+            )
+        };
+        self.apply_window_script_effects("ai_majesty", effects);
+    }
+
+    pub(crate) fn locomotion_motion_mode(motion_mode: i32) -> bool {
+        matches!(motion_mode, MOTION_WALK | MOTION_RUN | MOTION_LIMP)
+    }
+
+    pub(crate) fn advance_pending_motion_restores(&mut self) {
+        let now = Instant::now();
+        let mut ready = Vec::new();
+        let mut pending = Vec::new();
+        for restore in self.combat.pending_motion_restores.drain(..) {
+            if now >= restore.restore_at {
+                ready.push(restore.actor_guid);
+            } else {
+                pending.push(restore);
+            }
+        }
+        self.combat.pending_motion_restores = pending;
+        for actor_guid in ready {
+            self.restore_actor_default_animation(actor_guid, COMBAT_MOTION_SPEED);
+        }
+    }
+
+    pub(crate) fn resolve_actor_motion_mode(
+        &self,
+        actor_guid: i32,
+        motion_set_mode: i32,
+    ) -> WindowMotionModeResolution {
+        let Some(render_thing_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
+            return WindowMotionModeResolution::new(motion_set_mode);
+        };
+        self.resolve_render_thing_motion_mode(render_thing_guid, motion_set_mode)
+    }
+
+    pub(crate) fn resolve_render_thing_motion_mode(
+        &self,
+        render_thing_guid: u32,
+        motion_set_mode: i32,
+    ) -> WindowMotionModeResolution {
+        let Some(drawable_index) = self.scene_upload.as_ref().and_then(|upload| {
+            upload
+                .drawables
+                .iter()
+                .position(|drawable| drawable.thing_guid == render_thing_guid)
+        }) else {
+            return WindowMotionModeResolution::new(motion_set_mode);
+        };
+        self.resolve_render_drawable_motion_mode(drawable_index, motion_set_mode)
+    }
+
+    pub(crate) fn resolve_render_drawable_motion_mode(
+        &self,
+        drawable_index: usize,
+        motion_set_mode: i32,
+    ) -> WindowMotionModeResolution {
+        let mut resolution = WindowMotionModeResolution::new(motion_set_mode);
+        let Some(motion_set) = self
+            .scene_upload
+            .as_ref()
+            .and_then(|upload| upload.drawables.get(drawable_index))
+            .and_then(|drawable| drawable.motion_set.as_ref())
+        else {
+            return resolution;
+        };
+        resolution.motion_set_name = motion_set.name.clone();
+        if resolution.mode_name == "unknown" {
+            return resolution;
+        }
+        if let Some(motion) = motion_set
+            .motions
+            .iter()
+            .find(|motion| re_scene::motion_mode_matches(&motion.mode, &resolution.mode_name))
+        {
+            resolution.entry_mode = motion.mode.clone();
+            resolution.animation_name = motion.animation_name.clone();
+        } else if motion_set_mode == MOTION_LIMP
+            && let Some(motion) = motion_set
+                .motions
+                .iter()
+                .find(|motion| re_scene::motion_mode_matches(&motion.mode, "walk"))
+        {
+            // The actor limp lookup falls back through the normal walk mode
+            // when the current motion set has no dedicated limp entry.
+            resolution.entry_mode = motion.mode.clone();
+            resolution.animation_name = motion.animation_name.clone();
+        }
+        resolution
+    }
+
+    pub(crate) fn render_motion_thing_guid_for_actor(&self, actor_guid: i32) -> Option<u32> {
+        let upload = self.scene_upload.as_ref()?;
+        if self
+            .script_runtime
+            .as_ref()
+            .is_some_and(|script_runtime| script_runtime.current_player_guid() == actor_guid)
+        {
+            let visual_thing_guid = self
+                .player
+                .as_ref()
+                .and_then(|player| player.visual.as_ref())
+                .map(|visual| visual.thing_guid);
+            if let Some(visual_thing_guid) = visual_thing_guid
+                && upload
+                    .drawables
+                    .iter()
+                    .any(|drawable| drawable.thing_guid == visual_thing_guid)
+            {
+                return Some(visual_thing_guid);
+            }
+        }
+        if let Ok(actor_thing_guid) = u32::try_from(actor_guid)
+            && upload
+                .drawables
+                .iter()
+                .any(|drawable| drawable.thing_guid == actor_thing_guid)
+        {
+            return Some(actor_thing_guid);
+        }
+        None
+    }
+
+    pub(crate) fn apply_actor_motion_animation(
+        &mut self,
+        actor_guid: i32,
+        motion_resolution: &WindowMotionModeResolution,
+        speed: f32,
+    ) -> bool {
+        let Some(animation) = self.load_actor_motion_animation(actor_guid, motion_resolution)
+        else {
+            return false;
+        };
+        let Some(thing_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
+            return false;
+        };
+        self.apply_render_thing_motion_animation(thing_guid, animation, speed, true)
+    }
+
+    pub(crate) fn apply_render_thing_motion_animation(
+        &mut self,
+        thing_guid: u32,
+        animation: re_scene::ModelAnimationUpload,
+        speed: f32,
+        looping: bool,
+    ) -> bool {
+        let animation_time_ms = self.current_scene_animation_time_ms();
+        let (Some(renderer), Some(scene_renderer)) = (&self.renderer, &mut self.scene_renderer)
+        else {
+            return false;
+        };
+        scene_renderer.set_model_animation_for_thing_guid_with_looping(
+            renderer.queue(),
+            thing_guid,
+            animation,
+            animation_time_ms,
+            speed,
+            looping,
+        )
+    }
+
+    pub(crate) fn apply_render_drawable_motion_animation(
+        &mut self,
+        drawable_index: usize,
+        animation: re_scene::ModelAnimationUpload,
+        speed: f32,
+        looping: bool,
+    ) -> bool {
+        let animation_time_ms = self.current_scene_animation_time_ms();
+        let (Some(renderer), Some(scene_renderer)) = (&self.renderer, &mut self.scene_renderer)
+        else {
+            return false;
+        };
+        scene_renderer.set_model_animation_for_drawable_index_with_looping(
+            renderer.queue(),
+            drawable_index,
+            animation,
+            animation_time_ms,
+            speed,
+            looping,
+        )
+    }
+
+    pub(crate) fn apply_render_thing_motion_mode(
+        &mut self,
+        thing_guid: u32,
+        motion_resolution: &WindowMotionModeResolution,
+        speed: f32,
+        looping: bool,
+    ) -> bool {
+        let Some(animation) =
+            self.load_render_thing_motion_animation(thing_guid, motion_resolution)
+        else {
+            return false;
+        };
+        let body_started =
+            self.apply_render_thing_motion_animation(thing_guid, animation, speed, looping);
+        let head_started = self.apply_player_head_motion_mode(
+            thing_guid,
+            motion_resolution.motion_set_mode,
+            speed,
+            looping,
+        );
+        let weapon_started = self.apply_actor_weapon_motion_mode(
+            thing_guid,
+            motion_resolution.motion_set_mode,
+            speed,
+            looping,
+        );
+        body_started || head_started || weapon_started
+    }
+
+    pub(crate) fn apply_player_head_motion_mode(
+        &mut self,
+        thing_guid: u32,
+        motion_set_mode: i32,
+        speed: f32,
+        looping: bool,
+    ) -> bool {
+        let head_drawable_index = self.scene_plan.as_ref().and_then(|plan| {
+            plan.instances
+                .iter()
+                .find(|instance| instance.thing_guid == thing_guid)
+                .and_then(|instance| instance.head_drawable_index)
+                .and_then(|index| usize::try_from(index).ok())
+        });
+        let Some(head_drawable_index) = head_drawable_index else {
+            return false;
+        };
+        let resolution =
+            self.resolve_render_drawable_motion_mode(head_drawable_index, motion_set_mode);
+        let Some(animation) =
+            self.load_render_drawable_motion_animation(head_drawable_index, &resolution)
+        else {
+            return false;
+        };
+        self.apply_render_drawable_motion_animation(head_drawable_index, animation, speed, looping)
+    }
+
+    pub(crate) fn play_actor_reaction_motion(&mut self, actor_guid: i32, killed: bool) -> bool {
+        let motion_mode = if killed {
+            MOTION_DEATHQUICK
+        } else {
+            MOTION_DAMAGELIGHT
+        };
+        let motion_resolution = self.resolve_actor_motion_mode(actor_guid, motion_mode);
+        let motion_clip_started =
+            self.apply_actor_motion_animation(actor_guid, &motion_resolution, COMBAT_MOTION_SPEED);
+        let motion_started = self.script_runtime.as_mut().is_some_and(|script_runtime| {
+            script_runtime.play_actor_motion_set_mode(
+                actor_guid,
+                motion_mode,
+                true,
+                COMBAT_MOTION_SPEED,
+            )
+        });
+        if killed {
+            self.combat
+                .pending_motion_restores
+                .retain(|restore| restore.actor_guid != actor_guid);
+        } else if motion_clip_started {
+            self.schedule_actor_motion_restore(actor_guid, DAMAGE_REACTION_DURATION);
+        }
+        self.console.runtime.print(format!(
+            "combat_reaction actor={} killed={} motion_mode={} motion_name={} motion_set={} motion_entry={} motion_anim={} motion_clip_started={} motion_started={}",
+            actor_guid,
+            killed,
+            motion_mode,
+            motion_resolution.mode_name,
+            motion_resolution.motion_set_name,
+            motion_resolution.entry_mode,
+            motion_resolution.animation_name,
+            motion_clip_started,
+            motion_started
+        ));
+        motion_clip_started || motion_started
+    }
+
+    pub(crate) fn schedule_actor_motion_restore(&mut self, actor_guid: i32, delay: Duration) {
+        if actor_guid == 0 {
+            return;
+        }
+        let restore_at = Instant::now() + delay;
+        self.combat
+            .pending_motion_restores
+            .retain(|restore| restore.actor_guid != actor_guid);
+        self.combat
+            .pending_motion_restores
+            .push(WindowPendingMotionRestore {
+                actor_guid,
+                restore_at,
+            });
+    }
+
+    pub(crate) fn restore_actor_default_animation(&mut self, actor_guid: i32, speed: f32) -> bool {
+        let Some(thing_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
+            return false;
+        };
+        let Some(animation) = self
+            .scene_upload
+            .as_ref()
+            .and_then(|upload| {
+                upload
+                    .drawables
+                    .iter()
+                    .find(|drawable| drawable.thing_guid == thing_guid)
+            })
+            .and_then(|drawable| drawable.animation.clone())
+        else {
+            return false;
+        };
+        let animation_time_ms = self.current_scene_animation_time_ms();
+        let (Some(renderer), Some(scene_renderer)) = (&self.renderer, &mut self.scene_renderer)
+        else {
+            return false;
+        };
+        let clip_restored = scene_renderer.set_model_animation_for_thing_guid(
+            renderer.queue(),
+            thing_guid,
+            animation,
+            animation_time_ms,
+            speed,
+        );
+        if clip_restored && let Some(script_runtime) = &mut self.script_runtime {
+            script_runtime.play_actor_motion_set_mode(actor_guid, MOTION_STAND, true, speed);
+        }
+        clip_restored
+    }
+
+    pub(crate) fn load_actor_motion_animation(
+        &mut self,
+        actor_guid: i32,
+        motion_resolution: &WindowMotionModeResolution,
+    ) -> Option<re_scene::ModelAnimationUpload> {
+        let thing_guid = self.render_motion_thing_guid_for_actor(actor_guid)?;
+        self.load_render_thing_motion_animation(thing_guid, motion_resolution)
+    }
+
+    pub(crate) fn load_render_thing_motion_animation(
+        &mut self,
+        thing_guid: u32,
+        motion_resolution: &WindowMotionModeResolution,
+    ) -> Option<re_scene::ModelAnimationUpload> {
+        let drawable_index = self
+            .scene_upload
+            .as_ref()?
+            .drawables
+            .iter()
+            .position(|drawable| drawable.thing_guid == thing_guid)?;
+        self.load_render_drawable_motion_animation(drawable_index, motion_resolution)
+    }
+
+    pub(crate) fn load_render_drawable_motion_animation(
+        &mut self,
+        drawable_index: usize,
+        motion_resolution: &WindowMotionModeResolution,
+    ) -> Option<re_scene::ModelAnimationUpload> {
+        if motion_resolution.animation_name == "none" || motion_resolution.entry_mode == "none" {
+            return None;
+        }
+        let (base_animation, motion_set_name, entry_mode, animation_name) = {
+            let drawable = self.scene_upload.as_ref()?.drawables.get(drawable_index)?;
+            (
+                drawable.animation.as_ref()?.clone(),
+                motion_resolution.motion_set_name.clone(),
+                motion_resolution.entry_mode.clone(),
+                motion_resolution.animation_name.clone(),
+            )
+        };
+        let cache_key = format!(
+            "{}:{}:{}:{}:{}",
+            motion_set_name.to_ascii_lowercase(),
+            entry_mode.to_ascii_lowercase(),
+            animation_name.to_ascii_lowercase(),
+            base_animation.bones.len(),
+            base_animation.base_vertices.len()
+        );
+        if !self.motion_animation_cache.contains_key(&cache_key) {
+            let loaded = self
+                .provider
+                .open(
+                    with_asset_extension(&animation_name, ".nad"),
+                    re_assets::AssetClass::Anim,
+                )
+                .ok()
+                .and_then(|blob| re_formats::parse_nad(blob.resolved_path, &blob.bytes).ok())
+                .map(|animation| {
+                    model_animation_upload_from_nad(
+                        &base_animation,
+                        &motion_set_name,
+                        &entry_mode,
+                        &animation_name,
+                        animation,
+                    )
+                });
+            self.motion_animation_cache
+                .insert(cache_key.clone(), loaded);
+        }
+        self.motion_animation_cache
+            .get(&cache_key)
+            .cloned()
+            .flatten()
+    }
+
+    pub(crate) fn current_scene_animation_time_ms(&mut self) -> u64 {
+        self.animation_start
+            .get_or_insert_with(Instant::now)
+            .elapsed()
+            .as_millis() as u64
+    }
+
+    pub(crate) fn advance_npc_chase(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        if !self
+            .player
+            .as_ref()
+            .is_some_and(WindowPlayerState::can_accept_control)
+        {
+            return;
+        }
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        let Some(script_runtime) = &self.script_runtime else {
+            return;
+        };
+        if !script_runtime.enemy_combat_enabled() {
+            return;
+        }
+        let player_guid = script_runtime.current_player_guid();
+        let pending_attack_actors = self
+            .combat
+            .pending_attacks
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let discipline_casting_actors = self
+            .active_discipline_casts
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_npc_chase(
+                player_guid,
+                player_position,
+                dt,
+                &pending_attack_actors,
+                &discipline_casting_actors,
+                self.player.as_ref().map(|player| &player.collision),
+            )
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_pet_locomotion(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime
+                .advance_pet_locomotion(dt, self.player.as_ref().map(|player| &player.collision))
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_party_follow_locomotion(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        let current_player_guid = self
+            .script_runtime
+            .as_ref()
+            .map(|runtime| runtime.current_player_guid())
+            .unwrap_or(0);
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_party_follow_locomotion(
+                current_player_guid,
+                dt,
+                self.player.as_ref().map(|player| &player.collision),
+            )
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_dazed_locomotion(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime
+                .advance_dazed_locomotion(dt, self.player.as_ref().map(|player| &player.collision))
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_mesmerized_locomotion(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        let swinging_actors = self
+            .combat
+            .pending_attacks
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let discipline_casting_actors = self
+            .active_discipline_casts
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_mesmerized_locomotion(
+                dt,
+                self.player.as_ref().map(|player| &player.collision),
+                &swinging_actors,
+                &discipline_casting_actors,
+            )
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_afraid_locomotion(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        let afraid_actor_guids = self
+            .script_runtime
+            .as_ref()
+            .map(|runtime| runtime.afraid_actor_guids())
+            .unwrap_or_default();
+        let multi_variant_fear_foley = afraid_actor_guids
+            .into_iter()
+            .filter(|actor_guid| {
+                self.thing_foley_has_multiple_variants(*actor_guid, ACTOR_FEAR_VOX_FOLEY_MODE)
+            })
+            .collect::<BTreeSet<_>>();
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_afraid_locomotion(
+                dt,
+                self.player.as_ref().map(|player| &player.collision),
+                &multi_variant_fear_foley,
+            )
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_possessing_state(&mut self) {
+        let motion_updates = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_possessing_state(
+                Instant::now(),
+                self.player.as_ref().map(|player| &player.collision),
+            )
+        };
+        self.apply_actor_motion_updates(&motion_updates);
+    }
+
+    pub(crate) fn advance_pedwander_locomotion(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_pedwander_locomotion(
+                dt,
+                self.player.as_ref().map(|player| &player.collision),
+            )
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_pedfly_locomotion(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime
+                .advance_pedfly_locomotion(dt, self.player.as_ref().map(|player| &player.collision))
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_party_chase(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        if !self
+            .player
+            .as_ref()
+            .is_some_and(WindowPlayerState::can_accept_control)
+        {
+            return;
+        }
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        let Some(script_runtime) = &self.script_runtime else {
+            return;
+        };
+        if !script_runtime.party_combat_enabled() {
+            return;
+        }
+        let player_guid = script_runtime.current_player_guid();
+        let pending_attack_actors = self
+            .combat
+            .pending_attacks
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let tick = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_party_chase(
+                player_guid,
+                player_position,
+                dt,
+                &pending_attack_actors,
+                self.player.as_ref().map(|player| &player.collision),
+            )
+        };
+        self.apply_script_render_updates(&tick.render_updates);
+        self.apply_actor_motion_updates(&tick.motion_updates);
+    }
+
+    pub(crate) fn advance_actor_effects(&mut self) {
+        let stake_effects = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_stake_timeouts(Instant::now())
+        };
+        self.apply_window_script_effects("combat_unstake_timeout", stake_effects);
+        let report = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.advance_actor_effects(Instant::now())
+        };
+        if report.ticks.is_empty()
+            && report.script_effects.new_world_commands == 0
+            && report.script_effects.render_updates.is_empty()
+            && report.script_effects.sequence_events.is_empty()
+        {
+            return;
+        }
+
+        let mut had_world_commands = report.script_effects.new_world_commands != 0;
+        let effect_moved_drawables =
+            self.apply_script_render_updates(&report.script_effects.render_updates);
+        if effect_moved_drawables != 0 || report.script_effects.new_world_commands != 0 {
+            self.console.runtime.print(format!(
+                "actor_effect_scripts new_commands={} render_updates={} moved_drawables={}",
+                report.script_effects.new_world_commands,
+                report.script_effects.render_updates.len(),
+                effect_moved_drawables,
+            ));
+        }
+        self.console_print_script_sequence_events(&report.script_effects.sequence_events);
+        self.apply_script_sequence_events(&report.script_effects.sequence_events);
+
+        for tick in report.ticks {
+            let moved_drawables =
+                self.apply_script_render_updates(&tick.combat_report.render_updates);
+            if tick.combat_report.damage > 0.0 {
+                self.play_actor_reaction_motion(
+                    tick.combat_report.target.actor_guid,
+                    tick.combat_report.killed,
+                );
+            }
+            self.console.runtime.print(format!(
+                "actor_effect_tick actor={} effect_guid={} effect={} damage={:.1} health={:.1}->{:.1} killed={} new_commands={} render_updates={} moved_drawables={}",
+                tick.actor_guid,
+                tick.effect_guid,
+                tick.effect_name,
+                tick.damage,
+                tick.combat_report.old_health,
+                tick.combat_report.new_health,
+                tick.combat_report.killed,
+                tick.combat_report.new_world_commands,
+                tick.combat_report.render_updates.len(),
+                moved_drawables,
+            ));
+            had_world_commands |= tick.combat_report.new_world_commands != 0;
+            self.console_print_script_sequence_events(&tick.combat_report.sequence_events);
+            self.apply_script_sequence_events(&tick.combat_report.sequence_events);
+        }
+        if had_world_commands && let Some(script_runtime) = &self.script_runtime {
+            self.sequence_exit_state
+                .apply_script_runtime(script_runtime);
+        }
+        self.emit_pending_console_output();
+    }
+
+    pub(crate) fn advance_entered_triggers(&mut self) {
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        let Some(player) = self.player.as_ref() else {
+            return;
+        };
+        let collision = player.collision.clone();
+        let player_sector_index = player.current_sector_index;
+        let player_guid = self
+            .script_runtime
+            .as_ref()
+            .map_or(0, GameRuntime::current_player_guid);
+        let player_override = player_sector_index
+            .filter(|_| player_guid != 0)
+            .map(|sector_index| (player_guid, player_position, sector_index));
+        let reports = match self.script_runtime.as_mut() {
+            Some(script_runtime) => {
+                script_runtime.advance_region_triggers(&collision, player_override)
+            }
+            None => return,
+        };
+        for (hit, report) in reports {
+            self.apply_entered_trigger_report(hit, report);
+        }
+    }
+
+    pub(crate) fn sync_player_health_from_script_runtime(&mut self) {
+        let Some(script_runtime) = &self.script_runtime else {
+            return;
+        };
+        let player_guid = script_runtime.current_player_guid();
+        if player_guid == 0 {
+            return;
+        }
+        let Some(actor) = script_runtime.world_state.actor(player_guid).cloned() else {
+            return;
+        };
+        let Some(player) = &mut self.player else {
+            return;
+        };
+        sync_window_player_health_from_actor(player, &actor);
+        if !player.is_alive() {
+            if let Some(script_runtime) = &mut self.script_runtime {
+                script_runtime.clear_actor_combat_target(player_guid);
+            }
+            self.clear_actor_combat_state(player_guid);
+        }
+    }
+}

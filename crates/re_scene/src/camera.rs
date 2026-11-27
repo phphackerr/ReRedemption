@@ -1,0 +1,280 @@
+//! Scene bounds and the free/scripted debug camera.
+
+use crate::*;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SceneBounds {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+impl SceneBounds {
+    pub fn from_upload(upload: &crate::RenderSceneUpload) -> Option<Self> {
+        let mut out = SceneBoundsAccumulator::default();
+        if let Some(world) = &upload.world {
+            for vertex in &world.vertices {
+                out.include(vertex.position);
+            }
+        }
+        for drawable in &upload.drawables {
+            for vertex in &drawable.vertices {
+                out.include(vertex.position);
+            }
+        }
+        out.finish()
+    }
+
+    pub fn center(&self) -> [f32; 3] {
+        [
+            (self.min[0] + self.max[0]) * 0.5,
+            (self.min[1] + self.max[1]) * 0.5,
+            (self.min[2] + self.max[2]) * 0.5,
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SceneDebugCamera {
+    pub target: [f32; 3],
+    pub up_direction: Option<[f32; 3]>,
+    pub yaw_radians: f32,
+    pub pitch_radians: f32,
+    pub distance: f32,
+    pub min_distance: f32,
+    pub max_distance: f32,
+    pub move_speed: f32,
+}
+
+impl SceneDebugCamera {
+    pub fn from_bounds(bounds: Option<SceneBounds>) -> Self {
+        let Some(bounds) = bounds else {
+            return Self {
+                target: [0.0, 0.0, 0.0],
+                up_direction: None,
+                yaw_radians: -2.22,
+                pitch_radians: 0.5,
+                distance: 100.0,
+                min_distance: 1.0,
+                max_distance: 10_000.0,
+                move_speed: 25.0,
+            };
+        };
+        let min = glam::Vec3::from_array(bounds.min);
+        let max = glam::Vec3::from_array(bounds.max);
+        let center = (min + max) * 0.5;
+        let extent = (max - min).abs().max(glam::Vec3::splat(1.0));
+        let half_ground_diagonal = glam::Vec2::new(extent.x, extent.y).length() * 0.5;
+        let half_height = extent.z * 0.5;
+        let radius = half_ground_diagonal.max(half_height).max(1.0);
+        let distance = radius * 3.2;
+
+        Self {
+            target: (center + glam::Vec3::new(0.0, 0.0, half_height * 0.12)).to_array(),
+            up_direction: None,
+            yaw_radians: -2.22,
+            pitch_radians: 0.5,
+            distance,
+            min_distance: (radius * 0.05).max(0.25),
+            max_distance: (radius * 40.0).max(distance),
+            move_speed: (radius * 0.28).max(12.0),
+        }
+    }
+
+    pub fn from_scene_start(start: SceneCameraStartUpload, bounds: Option<SceneBounds>) -> Self {
+        let eye = glam::Vec3::from_array(start.position);
+        if !eye.is_finite() {
+            return Self::from_bounds(bounds);
+        }
+
+        let bounds_radius = bounds.map(scene_bounds_radius).unwrap_or(1.0);
+        let distance = (bounds_radius * 0.06).clamp(80.0, 260.0);
+        let forward = glam::Vec3::from_array(start.forward)
+            .try_normalize()
+            .unwrap_or_else(|| {
+                bounds
+                    .map(|bounds| {
+                        (glam::Vec3::from_array(bounds.center()) - eye)
+                            .try_normalize()
+                            .unwrap_or(glam::Vec3::Y)
+                    })
+                    .unwrap_or(glam::Vec3::Y)
+            });
+        let target = eye + forward * distance;
+        let offset = eye - target;
+        let horizontal = glam::Vec2::new(offset.x, offset.y).length().max(0.0001);
+        let yaw = offset.y.atan2(offset.x);
+        let pitch = offset.z.atan2(horizontal).clamp(-1.25, 1.25);
+
+        Self {
+            target: target.to_array(),
+            up_direction: None,
+            yaw_radians: yaw,
+            pitch_radians: pitch,
+            distance,
+            min_distance: 0.25,
+            max_distance: (bounds_radius * 40.0).max(distance * 4.0),
+            move_speed: (bounds_radius * 0.035).clamp(18.0, 120.0),
+        }
+    }
+
+    pub fn view_projection_matrix(&self, width: u32, height: u32) -> [[f32; 4]; 4] {
+        self.view_projection_matrix_with_far(width, height, None)
+    }
+
+    pub fn view_projection_matrix_with_far(
+        &self,
+        width: u32,
+        height: u32,
+        far_clip: Option<f32>,
+    ) -> [[f32; 4]; 4] {
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        let near = (self.distance * 0.0008).clamp(0.05, 10.0);
+        let default_far = (self.max_distance + self.distance * 2.0).max(near + 1.0);
+        let far = far_clip
+            .filter(|value| value.is_finite() && *value > near + 1.0)
+            .map_or(default_far, |value| default_far.max(value));
+        let target = glam::Vec3::from_array(self.target);
+        let eye = self.eye_position_vec3();
+        let up = self
+            .up_direction
+            .and_then(|up| glam::Vec3::from_array(up).try_normalize())
+            .unwrap_or(glam::Vec3::Z);
+        let view = glam::Mat4::look_at_rh(eye, target, up);
+        let projection = glam::Mat4::perspective_rh(58.0_f32.to_radians(), aspect, near, far);
+
+        (projection * view).to_cols_array_2d()
+    }
+
+    pub fn sky_view_projection_matrix(&self, width: u32, height: u32) -> [[f32; 4]; 4] {
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        let forward = self.forward_vector();
+        let up = self
+            .up_direction
+            .and_then(|up| glam::Vec3::from_array(up).try_normalize())
+            .unwrap_or(glam::Vec3::Z);
+        let view = glam::Mat4::look_at_rh(glam::Vec3::ZERO, forward, up);
+        let projection =
+            glam::Mat4::perspective_rh(58.0_f32.to_radians(), aspect, 0.05, 1_000_000.0);
+
+        (projection * view).to_cols_array_2d()
+    }
+
+    pub fn billboard_axes(&self) -> ([f32; 3], [f32; 3]) {
+        let forward = self.forward_vector();
+        let up_hint = self
+            .up_direction
+            .and_then(|up| glam::Vec3::from_array(up).try_normalize())
+            .unwrap_or(glam::Vec3::Z);
+        let right = forward
+            .cross(up_hint)
+            .try_normalize()
+            .unwrap_or(glam::Vec3::X);
+        let up = right
+            .cross(forward)
+            .try_normalize()
+            .unwrap_or(glam::Vec3::Z);
+        (right.to_array(), up.to_array())
+    }
+
+    pub fn eye_position(&self) -> [f32; 3] {
+        self.eye_position_vec3().to_array()
+    }
+
+    pub fn forward_direction(&self) -> [f32; 3] {
+        self.forward_vector().to_array()
+    }
+
+    pub fn orbit_pixels(&mut self, delta_x: f32, delta_y: f32) {
+        self.up_direction = None;
+        self.yaw_radians -= delta_x * 0.006;
+        self.pitch_radians = (self.pitch_radians + delta_y * 0.006).clamp(-1.25, 1.25);
+    }
+
+    pub fn look_pixels(&mut self, delta_x: f32, delta_y: f32) {
+        let eye = glam::Vec3::from_array(self.target) + self.eye_offset();
+        self.up_direction = None;
+        self.orbit_pixels(delta_x, delta_y);
+        self.target = (eye - self.eye_offset()).to_array();
+    }
+
+    pub fn zoom_lines(&mut self, lines: f32) {
+        let scale = (1.0 - lines * 0.07).clamp(0.35, 3.0);
+        self.distance = (self.distance * scale).clamp(self.min_distance, self.max_distance);
+    }
+
+    pub fn move_local(&mut self, right_units: f32, forward_units: f32, up_units: f32) {
+        let forward = self.forward_vector();
+        let ground_forward = glam::Vec3::new(forward.x, forward.y, 0.0)
+            .try_normalize()
+            .unwrap_or(glam::Vec3::Y);
+        let right = ground_forward
+            .cross(glam::Vec3::Z)
+            .try_normalize()
+            .unwrap_or(glam::Vec3::X);
+        let target = glam::Vec3::from_array(self.target)
+            + right * right_units
+            + ground_forward * forward_units
+            + glam::Vec3::Z * up_units;
+        self.target = target.to_array();
+    }
+
+    pub fn eye_offset(&self) -> glam::Vec3 {
+        let pitch_cos = self.pitch_radians.cos();
+        glam::Vec3::new(
+            self.yaw_radians.cos() * pitch_cos,
+            self.yaw_radians.sin() * pitch_cos,
+            self.pitch_radians.sin(),
+        ) * self.distance.max(0.001)
+    }
+
+    pub fn eye_position_vec3(&self) -> glam::Vec3 {
+        glam::Vec3::from_array(self.target) + self.eye_offset()
+    }
+
+    pub fn forward_vector(&self) -> glam::Vec3 {
+        (-self.eye_offset())
+            .try_normalize()
+            .unwrap_or(-glam::Vec3::Y)
+    }
+}
+
+fn scene_bounds_radius(bounds: SceneBounds) -> f32 {
+    let min = glam::Vec3::from_array(bounds.min);
+    let max = glam::Vec3::from_array(bounds.max);
+    let extent = (max - min).abs().max(glam::Vec3::splat(1.0));
+    let half_ground_diagonal = glam::Vec2::new(extent.x, extent.y).length() * 0.5;
+    let half_height = extent.z * 0.5;
+    half_ground_diagonal.max(half_height).max(1.0)
+}
+
+#[derive(Debug, Default)]
+struct SceneBoundsAccumulator {
+    min: [f32; 3],
+    max: [f32; 3],
+    initialized: bool,
+}
+
+impl SceneBoundsAccumulator {
+    fn include(&mut self, position: [f32; 3]) {
+        if !position.iter().all(|value| value.is_finite()) {
+            return;
+        }
+        if !self.initialized {
+            self.min = position;
+            self.max = position;
+            self.initialized = true;
+            return;
+        }
+        for (index, value) in position.into_iter().enumerate() {
+            self.min[index] = self.min[index].min(value);
+            self.max[index] = self.max[index].max(value);
+        }
+    }
+
+    fn finish(self) -> Option<SceneBounds> {
+        self.initialized.then_some(SceneBounds {
+            min: self.min,
+            max: self.max,
+        })
+    }
+}

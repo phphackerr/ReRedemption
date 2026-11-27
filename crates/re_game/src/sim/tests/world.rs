@@ -1,0 +1,1090 @@
+//! Tests: things and actors in the world: movement, motion, picking and interaction.
+
+use super::*;
+
+#[test]
+pub(crate) fn move_near_uses_owner_facing_and_falls_through_yaw_order() {
+    let mut world = crate::RuntimeWorldState::default();
+    for guid in [10, 20, 30] {
+        world.seed_thing_kind(guid, crate::RuntimeThingKind::Prop);
+        world.seed_thing_collision_profile(
+            guid,
+            THING_COLLIDE_CYL,
+            2.0f32.to_bits(),
+            8.0f32.to_bits(),
+        );
+    }
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.render_positions.insert((0, 10), [0.0, 0.0, 0.0]);
+    runtime.render_orientations.insert((0, 10), [0.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 30), [-10.0, 0.0, 0.0]);
+    runtime
+        .world_state
+        .things
+        .get_mut(&30)
+        .unwrap()
+        .position_bits = Some([(-10.0f32).to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
+
+    // Flat floor underneath every candidate. Thing 30 occupies the first
+    // yaw=0 candidate at (-10, 0), so the probe order must fall through to +45.
+    let collision = crate::WorldCollisionMesh::from_indexed_vertices(
+        &[
+            [-100.0, -100.0, 0.0],
+            [100.0, -100.0, 0.0],
+            [-100.0, 100.0, 0.0],
+            [100.0, 100.0, 0.0],
+        ],
+        &[0, 1, 2, 2, 1, 3],
+    );
+    let candidate = runtime
+        .move_near_candidate(20, 10, 10.0, 3, Some(&collision))
+        .expect("move-near candidate");
+    let expected = -(10.0 / 2.0f32.sqrt());
+    assert!((candidate[0] - expected).abs() < 0.001);
+    assert!((candidate[1] - expected).abs() < 0.001);
+    assert!(candidate[2].abs() < 0.001);
+}
+
+#[test]
+pub(crate) fn move_near_falls_back_to_exact_target_transform_after_failed_probes() {
+    let mut world = crate::RuntimeWorldState::default();
+    for guid in [10, 20] {
+        world.seed_thing_kind(guid, crate::RuntimeThingKind::Prop);
+        world.seed_thing_collision_profile(
+            guid,
+            THING_COLLIDE_CYL,
+            2.0f32.to_bits(),
+            8.0f32.to_bits(),
+        );
+    }
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.render_positions.insert((0, 10), [3.0, 4.0, 5.0]);
+
+    // No floor geometry means every 60-unit downward probe misses. MoveNear
+    // then copies the target's sector/matrix instead of failing.
+    let collision = crate::WorldCollisionMesh::from_indexed_vertices(&[], &[]);
+    assert_eq!(
+        runtime.move_near_candidate(20, 10, 12.0, 3, Some(&collision)),
+        Some([3.0, 4.0, 5.0])
+    );
+
+    runtime.world_state.things.get_mut(&10).unwrap().flags |= 0x8000;
+    assert_eq!(
+        runtime.move_near_candidate(20, 10, 12.0, 3, None),
+        Some([3.0, 4.0, 5.0])
+    );
+}
+
+#[test]
+pub(crate) fn dynamic_thing_transform_resolves_from_runtime_world_without_authored_render_binding()
+{
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(77, crate::RuntimeThingKind::Prop);
+    let mut runtime = GameRuntime::from_world_state(world);
+
+    runtime.seed_thing_position(77, [12.0, 34.0, 56.0]);
+    assert!(runtime.region_trigger_dirty_things.contains(&77));
+    runtime
+        .world_state
+        .things
+        .get_mut(&77)
+        .unwrap()
+        .orientation_bits = Some([0.0f32.to_bits(), 0.0f32.to_bits(), 90.0f32.to_bits()]);
+
+    assert_eq!(runtime.thing_position(77), Some([12.0, 34.0, 56.0]));
+    let forward = runtime.thing_planar_forward(77).expect("runtime forward");
+    assert!(forward.x.abs() < 0.001);
+    assert!((forward.y + 1.0).abs() < 0.001);
+}
+
+#[test]
+pub(crate) fn identified_flag_changes_refresh_rollover_generation() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    assert_eq!(runtime.item_rollover_refresh_generation(30), 0);
+
+    runtime.sync_actor_state_from_world_commands(&[crate::RuntimeWorldCommand::ItemSetFlags {
+        item_guid: 30,
+        old_flags: 0,
+        new_flags: 0x2,
+        changed_flags: 0x2,
+    }]);
+    assert_eq!(runtime.item_rollover_refresh_generation(30), 1);
+
+    runtime.sync_actor_state_from_world_commands(&[crate::RuntimeWorldCommand::ItemSetFlags {
+        item_guid: 30,
+        old_flags: 0x2,
+        new_flags: 0x2,
+        changed_flags: 0x2,
+    }]);
+    assert_eq!(runtime.item_rollover_refresh_generation(30), 2);
+
+    runtime.sync_actor_state_from_world_commands(&[crate::RuntimeWorldCommand::ItemSetFlags {
+        item_guid: 30,
+        old_flags: 0x2,
+        new_flags: 0x42,
+        changed_flags: 0x40,
+    }]);
+    assert_eq!(runtime.item_rollover_refresh_generation(30), 2);
+}
+
+#[test]
+pub(crate) fn lens_flare_billboard_uses_live_render_flags_and_scale() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.apply_command(&crate::RuntimeWorldCommand::ThingSpawn {
+        owner_guid: 0,
+        spawned_guid: 42,
+        template_name: None,
+        near_distance_bits: None,
+        near_flags: None,
+    });
+    world.seed_thing_render_flags(42, 0x20);
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.render_positions.insert((0, 42), [10.0, 20.0, 30.0]);
+
+    let billboards = runtime.lens_flare_billboards(5_250, 7);
+    assert_eq!(billboards.len(), 1);
+    let flare = &billboards[0];
+    assert_eq!(flare.center, [10.0, 20.0, 30.0]);
+    assert!((flare.size - 28.0).abs() < 0.0001);
+    assert_eq!(flare.texture_indices, vec![7]);
+    assert_eq!(
+        flare.material_blend,
+        re_scene::ParticleMaterialBlend::Additive
+    );
+    for channel in flare.color_rgba {
+        assert!((channel - 1.0).abs() < 0.0001);
+    }
+
+    runtime
+        .world_state
+        .seed_thing_render_flags(42, THING_RENDERFLAG_DONTRENDER | 0x20);
+    assert!(runtime.lens_flare_billboards(5_250, 7).is_empty());
+    runtime.world_state.seed_thing_render_flags(42, 0);
+    assert!(runtime.lens_flare_billboards(5_250, 7).is_empty());
+    runtime.world_state.seed_thing_render_flags(42, 0x20);
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ThingAttach {
+            thing_guid: 7,
+            attach_guid: 42,
+            attach_bone: 0,
+            offset_array: None,
+            offset_bits: None,
+            flags: 0,
+        });
+    assert!(runtime.lens_flare_billboards(5_250, 7).is_empty());
+}
+
+#[test]
+pub(crate) fn screen_projection_maps_ndc_center_to_viewport_center() {
+    let screen = project_world_position_to_screen(glam::Mat4::IDENTITY, 800, 600, [0.0, 0.0, 0.0])
+        .expect("screen");
+
+    assert_eq!(screen, [400.0, 300.0]);
+}
+
+#[test]
+pub(crate) fn screen_pick_distance_uses_best_vertical_sample() {
+    let view_projection = glam::Mat4::from_cols(
+        glam::Vec4::new(1.0, 0.0, 0.0, 0.0),
+        glam::Vec4::ZERO,
+        glam::Vec4::new(0.0, 1.0, 0.0, 0.0),
+        glam::Vec4::new(0.0, 0.0, 0.0, 1.0),
+    );
+    let (distance, sample) = screen_pick_distance_for_z_offsets(
+        view_projection,
+        [400.0, 240.0],
+        800,
+        600,
+        [0.0, 0.0, 0.0],
+        &[0.0, 0.2],
+    )
+    .expect("distance");
+
+    assert!(distance < 0.01);
+    assert_eq!(sample, [0.0, 0.0, 0.2]);
+}
+
+#[test]
+pub(crate) fn actor_ray_pick_rejects_off_axis_screen_overlap() {
+    let origin = glam::Vec3::new(0.0, 0.0, 48.0);
+    let direction = glam::Vec3::X;
+
+    let hit = ray_hits_vertical_cylinder(
+        origin,
+        direction,
+        1000.0,
+        glam::Vec3::new(100.0, 80.0, 0.0),
+        24.0,
+        128.0,
+    );
+
+    assert_eq!(hit, None);
+}
+
+#[test]
+pub(crate) fn remove_marks_runtime_thing_remove_flag() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ThingSpawn {
+            owner_guid: 0,
+            spawned_guid: 99,
+            template_name: None,
+            near_distance_bits: None,
+            near_flags: None,
+        });
+    runtime.world_state.seed_thing_flags(99, 0x40);
+
+    runtime.mark_thing_removed(99);
+
+    let thing = runtime.world_state.thing(99).expect("removed thing state");
+    assert!(thing.removed);
+    assert_eq!(thing.flags, 0x40 | THING_FLAG_REMOVE);
+    assert!(runtime.world_state.removed_thing_guids.contains(&99));
+}
+
+#[test]
+pub(crate) fn actor_pick_shape_uses_render_body_bounds() {
+    let shape = actor_pick_shape_from_render_bounds(
+        [100.0, 100.0, 0.0],
+        Some(TriggerBounds {
+            min: [80.0, 70.0, 0.0],
+            max: [120.0, 130.0, 140.0],
+        }),
+    );
+
+    assert_eq!(shape.base, glam::Vec3::new(100.0, 100.0, 0.0));
+    assert_eq!(shape.radius, 30.0);
+    assert_eq!(shape.height, 140.0);
+}
+
+#[test]
+pub(crate) fn screen_pick_visibility_rejects_world_occluder() {
+    let camera = re_scene::SceneDebugCamera {
+        target: [100.0, 0.0, 0.0],
+        up_direction: None,
+        yaw_radians: std::f32::consts::PI,
+        pitch_radians: 0.0,
+        distance: 100.0,
+        min_distance: 1.0,
+        max_distance: 1000.0,
+        move_speed: 25.0,
+    };
+    let wall = crate::WorldCollisionMesh::from_indexed_vertices(
+        &[
+            [50.0, -20.0, -20.0],
+            [50.0, 20.0, -20.0],
+            [50.0, -20.0, 20.0],
+        ],
+        &[0, 1, 2],
+    );
+    let empty = crate::WorldCollisionMesh::from_indexed_vertices(&[], &[]);
+
+    assert!(!world_position_visible_from_camera(
+        &camera,
+        &wall,
+        [100.0, 0.0, 0.0],
+    ));
+    assert!(world_position_visible_from_camera(
+        &camera,
+        &empty,
+        [100.0, 0.0, 0.0],
+    ));
+}
+
+#[test]
+pub(crate) fn rollover_default_action_matches_prop_and_actor_cases() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for guid in [5, 20] {
+        world_state.seed_actor_health_profile_bits(guid, 100.0f32.to_bits(), 100.0f32.to_bits());
+    }
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime.actor_ai_profiles.insert(
+        5,
+        ActorAiProfile {
+            team: Some(7),
+            ..test_actor_ai_profile()
+        },
+    );
+    runtime.actor_ai_profiles.insert(
+        20,
+        ActorAiProfile {
+            team: Some(7),
+            ..test_actor_ai_profile()
+        },
+    );
+
+    assert!(runtime.rollover_default_action_allowed(5, 30, THING_TYPE_PROP));
+    runtime
+        .world_state
+        .seed_container_profile(31, 2, 100.0f32.to_bits());
+    assert!(runtime.rollover_default_action_allowed(5, 31, THING_TYPE_CONTAINER));
+    runtime.world_state.mark_container_opened(31);
+    assert!(!runtime.rollover_default_action_allowed(5, 31, THING_TYPE_CONTAINER));
+    assert!(!runtime.rollover_default_action_allowed(5, 20, THING_TYPE_ACTOR));
+    runtime
+        .world_state
+        .actors
+        .get_mut(&20)
+        .expect("actor")
+        .flags |= THING_AF_TALKTO;
+    assert!(runtime.rollover_default_action_allowed(5, 20, THING_TYPE_ACTOR));
+    runtime
+        .world_state
+        .actors
+        .get_mut(&20)
+        .expect("actor")
+        .flags = THING_AF_STAKED;
+    assert!(runtime.rollover_default_action_allowed(5, 20, THING_TYPE_ACTOR));
+
+    runtime
+        .world_state
+        .actors
+        .get_mut(&20)
+        .expect("actor")
+        .flags = 0;
+    runtime
+        .world_state
+        .actors
+        .get_mut(&20)
+        .expect("actor")
+        .health_bits = 0.0f32.to_bits();
+    runtime
+        .actor_ai_profiles
+        .get_mut(&20)
+        .expect("profile")
+        .team = Some(8);
+    assert!(runtime.rollover_default_action_allowed(5, 20, THING_TYPE_ACTOR));
+    runtime
+        .world_state
+        .actors
+        .get_mut(&20)
+        .expect("actor")
+        .flags = THING_AF_DEAD;
+    assert!(!runtime.rollover_default_action_allowed(5, 20, THING_TYPE_ACTOR));
+}
+
+#[test]
+pub(crate) fn rollover_candidate_respects_highlight_secret_and_start_hidden_flags() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.seed_actor_health_profile_bits(20, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.apply_command(&crate::RuntimeWorldCommand::ThingSpawn {
+        owner_guid: 0,
+        spawned_guid: 30,
+        template_name: None,
+        near_distance_bits: None,
+        near_flags: None,
+    });
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    let empty = BTreeSet::new();
+
+    assert!(runtime.rollover_candidate_allowed(
+        5,
+        30,
+        THING_TYPE_PROP,
+        DISCIPLINE_TARGET_AREA,
+        0.0,
+        &empty,
+        &empty,
+    ));
+    runtime
+        .world_state
+        .seed_thing_render_flags(30, THING_RENDERFLAG_DONTRENDER);
+    assert!(!runtime.rollover_candidate_allowed(
+        5,
+        30,
+        THING_TYPE_PROP,
+        DISCIPLINE_TARGET_AREA,
+        0.0,
+        &empty,
+        &empty,
+    ));
+    runtime.world_state.seed_thing_render_flags(30, 0);
+    runtime
+        .world_state
+        .seed_thing_flags(30, THING_FLAG_NOHIGHLIGHT);
+    assert!(!runtime.rollover_candidate_allowed(
+        5,
+        30,
+        THING_TYPE_PROP,
+        DISCIPLINE_TARGET_AREA,
+        0.0,
+        &empty,
+        &empty,
+    ));
+    runtime.world_state.seed_thing_flags(30, THING_FLAG_SECRET);
+    assert!(!runtime.rollover_candidate_allowed(
+        5,
+        30,
+        THING_TYPE_PROP,
+        DISCIPLINE_TARGET_AREA,
+        0.0,
+        &empty,
+        &empty,
+    ));
+    runtime.world_state.seed_thing_flags(30, 0);
+    runtime
+        .world_state
+        .actors
+        .get_mut(&20)
+        .expect("actor")
+        .flags |= THING_AF_TALKTO | THING_AF_STARTHIDDEN;
+    assert!(!runtime.rollover_candidate_allowed(
+        5,
+        20,
+        THING_TYPE_ACTOR,
+        DISCIPLINE_TARGET_AREA,
+        0.0,
+        &empty,
+        &empty,
+    ));
+}
+
+#[test]
+pub(crate) fn thing_set_alpha_becomes_ordered_model_alpha_render_update() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    let update = runtime.render_update_for_world_command(
+        0,
+        &crate::RuntimeWorldCommand::ThingSetAlpha {
+            thing_guid: 22,
+            alpha_bits: 0.25f32.to_bits(),
+            ramp_time_bits: 2000.0f32.to_bits(),
+        },
+    );
+
+    assert_eq!(
+        update,
+        Some(ScriptRenderUpdate::ModelAlpha {
+            thing_guid: 22,
+            alpha_bits: 0.25f32.to_bits(),
+            ramp_time_bits: 2000.0f32.to_bits(),
+        })
+    );
+}
+
+#[test]
+pub(crate) fn thing_play_motion_set_mode_becomes_guid_model_motion_update() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    assert_eq!(
+        runtime.render_update_for_world_command(
+            0,
+            &crate::RuntimeWorldCommand::ThingPlayMotionSetMode {
+                thing_guid: 22,
+                motion_set_mode: 17,
+                motion: true,
+                speed_bits: 1.25f32.to_bits(),
+            },
+        ),
+        Some(ScriptRenderUpdate::ModelMotionSetMode {
+            thing_guid: 22,
+            motion_set_mode: 17,
+            motion: true,
+            speed_bits: 1.25f32.to_bits(),
+        })
+    );
+}
+
+#[test]
+pub(crate) fn thing_set_model_becomes_ordered_model_replace_update() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    assert_eq!(
+        runtime.render_update_for_world_command(
+            3,
+            &crate::RuntimeWorldCommand::ThingSetModel {
+                thing_guid: 22,
+                model_name: Some(77),
+            },
+        ),
+        Some(ScriptRenderUpdate::ModelSet {
+            source_session_index: 3,
+            thing_guid: 22,
+            model_name: Some(77),
+        })
+    );
+}
+
+#[test]
+pub(crate) fn actor_shape_shift_becomes_stateful_render_overlay_updates() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    assert_eq!(
+        runtime.render_update_for_world_command(
+            6,
+            &crate::RuntimeWorldCommand::ActorShapeShift {
+                actor_guid: 22,
+                template_name: Some(101),
+                flags: 0x0b,
+                original_template_name: Some(77),
+            },
+        ),
+        Some(ScriptRenderUpdate::ActorShapeShiftSet {
+            source_session_index: 6,
+            actor_guid: 22,
+            template_name: Some(101),
+            flags: 0x0b,
+        })
+    );
+    assert_eq!(
+        runtime.render_update_for_world_command(
+            6,
+            &crate::RuntimeWorldCommand::ActorEndShapeShift {
+                actor_guid: 22,
+                old_template_name: Some(101),
+                restored_template_name: Some(77),
+            },
+        ),
+        Some(ScriptRenderUpdate::ActorShapeShiftClear { actor_guid: 22 })
+    );
+}
+
+#[test]
+pub(crate) fn thing_attach_routes_child_to_receiver_parent() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    assert_eq!(
+        runtime.render_update_for_world_command(
+            0,
+            &crate::RuntimeWorldCommand::ThingAttach {
+                thing_guid: 10,
+                attach_guid: 20,
+                attach_bone: 7,
+                offset_array: None,
+                offset_bits: Some([1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]),
+                flags: 1,
+            },
+        ),
+        Some(ScriptRenderUpdate::ParticleAttached {
+            child_guid: 20,
+            parent_guid: 10,
+            attach_bone: 7,
+            offset_bits: Some([1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]),
+            flags: 1,
+        })
+    );
+}
+
+#[test]
+pub(crate) fn dynamic_move_to_frame_emits_guid_model_transform_without_authored_index() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    let key = (0, 22u32);
+    runtime.render_positions.insert(key, [0.0, 0.0, 0.0]);
+    runtime.render_orientations.insert(key, [0.0, 0.0, 0.0]);
+    runtime.frame_animations.insert(
+        key,
+        ScriptFrameAnimation {
+            thing_index: None,
+            thing_handle: 22,
+            frame_num: 1,
+            from: [0.0, 0.0, 0.0],
+            to: [10.0, 0.0, 0.0],
+            from_orientation: [0.0, 0.0, 0.0],
+            rotation_degrees: [0.0, 0.0, 90.0],
+            duration_ms: 1000.0,
+            started_at: Instant::now() - Duration::from_millis(500),
+            last_progress: 0.0,
+        },
+    );
+
+    let (updates, _) = runtime.advance_frame_animations(Instant::now());
+    assert!(updates.iter().any(|update| matches!(
+        update,
+        ScriptRenderUpdate::DynamicModelSetPosition { thing_guid: 22, to }
+            if to[0] > 4.0 && to[0] < 6.0
+    )));
+    assert!(updates.iter().any(|update| matches!(
+        update,
+        ScriptRenderUpdate::DynamicModelSetOrientation { thing_guid: 22, to }
+            if to[2] > 40.0 && to[2] < 50.0
+    )));
+}
+
+#[test]
+pub(crate) fn dynamic_look_at_thing_emits_guid_orientation_without_authored_index() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(22, crate::RuntimeThingKind::Prop);
+    world.seed_thing_kind(33, crate::RuntimeThingKind::Prop);
+    world.apply_command(&crate::RuntimeWorldCommand::ThingSetPosition {
+        thing_guid: 22,
+        position_array: None,
+        position_bits: Some([0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]),
+    });
+    world.apply_command(&crate::RuntimeWorldCommand::ThingSetPosition {
+        thing_guid: 33,
+        position_array: None,
+        position_bits: Some([10.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]),
+    });
+    let mut runtime = GameRuntime::from_world_state(world);
+
+    let update = runtime.look_at_thing_render_update(22, 33);
+    assert!(matches!(
+        update,
+        Some(ScriptRenderUpdate::DynamicModelSetOrientation { thing_guid: 22, to })
+            if to.iter().all(|value| value.is_finite())
+    ));
+}
+
+#[test]
+pub(crate) fn thing_set_scale_becomes_ordered_model_scale_render_update_for_scalar_and_vector() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    let scalar = runtime.render_update_for_world_command(
+        0,
+        &crate::RuntimeWorldCommand::ThingSetScale {
+            thing_guid: 22,
+            scale_bits: Some(2.5f32.to_bits()),
+            scale_array: None,
+            scale_vector_bits: None,
+            ramp_time_bits: 1.5f32.to_bits(),
+        },
+    );
+    assert_eq!(
+        scalar,
+        Some(ScriptRenderUpdate::ModelScale {
+            thing_guid: 22,
+            command: crate::RuntimeScaleState {
+                scale_bits: Some(2.5f32.to_bits()),
+                scale_array: None,
+                scale_vector_bits: None,
+                ramp_time_bits: 1.5f32.to_bits(),
+            },
+        })
+    );
+
+    let vector_bits = [0.5f32.to_bits(), 2.0f32.to_bits(), 4.0f32.to_bits()];
+    let vector = runtime.render_update_for_world_command(
+        0,
+        &crate::RuntimeWorldCommand::ThingSetScale {
+            thing_guid: 22,
+            scale_bits: None,
+            scale_array: Some(99),
+            scale_vector_bits: Some(vector_bits),
+            ramp_time_bits: 3.0f32.to_bits(),
+        },
+    );
+    assert_eq!(
+        vector,
+        Some(ScriptRenderUpdate::ModelScale {
+            thing_guid: 22,
+            command: crate::RuntimeScaleState {
+                scale_bits: None,
+                scale_array: Some(99),
+                scale_vector_bits: Some(vector_bits),
+                ramp_time_bits: 3.0f32.to_bits(),
+            },
+        })
+    );
+}
+
+#[test]
+pub(crate) fn viewer_visibility_matches_sense_hide_fade_steps() {
+    assert_eq!(viewer_visibility_scale(0, 0, false), Some(1.0));
+    assert_eq!(viewer_visibility_scale(0, 4, false), None);
+    assert_eq!(viewer_visibility_scale(4, 4, false), Some(0.3));
+    assert_eq!(viewer_visibility_scale(5, 4, false), Some(0.5));
+    assert_eq!(viewer_visibility_scale(6, 4, false), Some(1.0));
+    assert_eq!(viewer_visibility_scale(0, 4, true), Some(0.5));
+    assert_eq!(viewer_visibility_scale(0, 0, true), Some(1.0));
+}
+
+#[test]
+pub(crate) fn proximity_scan_uses_guid_stagger_and_authored_radius() {
+    assert!(proximity_scan_due(17, 15));
+    assert!(!proximity_scan_due(17, 14));
+
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(17, crate::RuntimeThingKind::Prop);
+    world.seed_thing_collision_profile(
+        17,
+        THING_COLLIDE_SPHERE,
+        1.0f32.to_bits(),
+        0.0f32.to_bits(),
+    );
+    world.seed_thing_kind(23, crate::RuntimeThingKind::Actor);
+    world.seed_thing_collision_profile(
+        23,
+        THING_COLLIDE_SPHERE,
+        5.0f32.to_bits(),
+        0.0f32.to_bits(),
+    );
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime
+        .thing_proximity_radius_bits
+        .insert(17, 10.0f32.to_bits());
+
+    assert!(runtime.proximity_query_overlaps_thing(17, [0.0, 0.0, 0.0], 23, [14.0, 0.0, 0.0],));
+    runtime
+        .world_state
+        .seed_thing_flags(23, THING_FLAG_DISABLECOLLIDE);
+    assert!(!runtime.proximity_query_overlaps_thing(17, [0.0, 0.0, 0.0], 23, [14.0, 0.0, 0.0],));
+}
+
+#[test]
+pub(crate) fn proximity_cylinder_query_uses_bbox_sat() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(32, crate::RuntimeThingKind::Prop);
+    world.seed_thing_collision_profile(32, THING_COLLIDE_CYL, 2.0f32.to_bits(), 10.0f32.to_bits());
+    world.seed_thing_kind(48, crate::RuntimeThingKind::Prop);
+    world.seed_thing_collision_profile(48, THING_COLLIDE_BBOX, 0, 0);
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime
+        .thing_proximity_radius_bits
+        .insert(32, 2.0f32.to_bits());
+    runtime.thing_render_bounds.insert(
+        48,
+        TriggerBounds {
+            min: [-1.0, -4.0, -2.0],
+            max: [1.0, 4.0, 2.0],
+        },
+    );
+
+    assert!(runtime.proximity_query_overlaps_thing(32, [0.0, 0.0, 0.0], 48, [2.5, 0.0, 5.0],));
+    assert!(!runtime.proximity_query_overlaps_thing(32, [0.0, 0.0, 0.0], 48, [5.5, 0.0, 5.0],));
+}
+
+#[test]
+pub(crate) fn actor_action_permission_blocks_secondary_action_lock_flag() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_actor_health_profile_bits(20, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world.apply_command(&crate::RuntimeWorldCommand::ActorSetFlags {
+        actor_guid: 20,
+        old_flags: 0,
+        new_flags: COMBAT_ACTOR_ACTION_LOCKED_FLAG2,
+        changed_flags: COMBAT_ACTOR_ACTION_LOCKED_FLAG2,
+        flags2: true,
+    });
+    let runtime = GameRuntime::from_world_state(world);
+
+    assert_eq!(
+        runtime.actor_action_permission(20),
+        ActorActionPermission::Blocked
+    );
+}
+
+#[test]
+pub(crate) fn actor_action_permission_blocks_active_action_recovery_snapshot() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_actor_health_profile_bits(20, 100.0f32.to_bits(), 100.0f32.to_bits());
+    let mut runtime = GameRuntime::from_world_state(world);
+
+    runtime.sync_actor_action_recovery_deadlines(BTreeMap::from([(
+        20,
+        Instant::now() + Duration::from_secs(1),
+    )]));
+    assert_eq!(
+        runtime.actor_action_permission(20),
+        ActorActionPermission::Blocked
+    );
+
+    runtime.sync_actor_action_recovery_deadlines(BTreeMap::new());
+    assert_eq!(
+        runtime.actor_action_permission(20),
+        ActorActionPermission::Allowed
+    );
+}
+
+#[test]
+pub(crate) fn active_movement_tracks_runtime_move_sources() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    assert!(!runtime.actor_has_active_movement(5));
+
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ActorSendToPos {
+            actor_guid: 5,
+            position_array: Some(10),
+            position_bits: Some([10.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]),
+            speed_bits: 100.0f32.to_bits(),
+        });
+    assert!(runtime.actor_has_active_movement(5));
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ActorStopAction { actor_guid: 5 });
+    assert!(!runtime.actor_has_active_movement(5));
+    assert_eq!(
+        runtime.actor_action_permission(5),
+        ActorActionPermission::Allowed
+    );
+
+    runtime.npc_chase_locomotion.insert(5);
+    assert!(runtime.actor_has_active_movement(5));
+    runtime.npc_chase_locomotion.clear();
+
+    for source in 0..6 {
+        match source {
+            0 => runtime.party_follow_locomotion.insert(5),
+            1 => runtime.pet_locomotion.insert(5),
+            2 => runtime.dazed_locomotion.insert(5),
+            3 => runtime.pedwander_locomotion.insert(5),
+            4 => runtime.pedfly_locomotion.insert(5),
+            _ => runtime.afraid_locomotion.insert(5),
+        };
+        assert!(runtime.actor_has_active_movement(5));
+        runtime.party_follow_locomotion.clear();
+        runtime.pet_locomotion.clear();
+        runtime.dazed_locomotion.clear();
+        runtime.pedwander_locomotion.clear();
+        runtime.pedfly_locomotion.clear();
+        runtime.afraid_locomotion.clear();
+    }
+
+    assert!(runtime.play_actor_motion_set_mode(5, MOTION_WALK, true, 1.0));
+    assert!(runtime.actor_has_active_movement(5));
+    assert!(runtime.play_actor_motion_set_mode(5, MOTION_SWORDSLASH, true, 1.0));
+    assert!(!runtime.actor_has_active_movement(5));
+}
+
+#[test]
+pub(crate) fn move_speed_threshold_selects_limp_motion() {
+    assert_eq!(walk_motion_mode(1.0), MOTION_WALK);
+    assert_eq!(walk_motion_mode(0.800_001), MOTION_WALK);
+    assert_eq!(walk_motion_mode(0.8), MOTION_LIMP);
+    assert_eq!(walk_motion_mode(0.5), MOTION_LIMP);
+    assert_eq!(walk_motion_mode(f32::NAN), MOTION_WALK);
+}
+
+#[test]
+pub(crate) fn limp_motion_counts_as_active_locomotion_and_returns_to_stand() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    assert!(runtime.play_actor_motion_set_mode(5, MOTION_LIMP, true, 1.0));
+    assert!(runtime.actor_has_active_movement(5));
+
+    let updates = runtime.sync_chase_locomotion(&BTreeSet::from([5]), &BTreeSet::new());
+    assert_eq!(
+        updates,
+        vec![ActorMotionUpdate {
+            actor_guid: 5,
+            motion_mode: MOTION_STAND,
+            speed: 1.0,
+        }]
+    );
+}
+
+#[test]
+pub(crate) fn variable_locomotion_sync_distinguishes_walk_and_run_orders() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for actor_guid in [5, 7] {
+        world_state.seed_actor_health_profile_bits(
+            actor_guid,
+            100.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+    }
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    let moving = BTreeSet::from([5, 7]);
+    let running = BTreeSet::from([7]);
+
+    let updates = runtime.sync_npc_chase_locomotion(&BTreeSet::new(), &moving, &running);
+
+    assert!(updates.contains(&ActorMotionUpdate {
+        actor_guid: 5,
+        motion_mode: MOTION_WALK,
+        speed: 1.0,
+    }));
+    assert!(updates.contains(&ActorMotionUpdate {
+        actor_guid: 7,
+        motion_mode: MOTION_RUN,
+        speed: 1.0,
+    }));
+}
+
+#[test]
+pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.apply_command(&crate::RuntimeWorldCommand::ActorSendToPos {
+        actor_guid: 5,
+        position_array: Some(10),
+        position_bits: Some([10.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]),
+        speed_bits: 100.0f32.to_bits(),
+    });
+    let key = (0, 5);
+    let now = Instant::now();
+    let mut runtime = GameRuntime {
+        sessions: Vec::new(),
+        world_state,
+        read_text_catalog: BTreeMap::new(),
+        conversation_catalog: BTreeMap::new(),
+        conversation_voice_duration_ms: BTreeMap::new(),
+        conversation_voice_subtitles: BTreeMap::new(),
+        conversation_actor_cast_names: BTreeMap::new(),
+        live_conversations: Vec::new(),
+        world_move_stop_pending: false,
+        started_at: now,
+        initial_render_updates: Vec::new(),
+        initial_camera_paths: Vec::new(),
+        render_positions: BTreeMap::from([(key, [0.0, 0.0, 0.0])]),
+        render_orientations: BTreeMap::new(),
+        pending_move_near: BTreeMap::new(),
+        actor_render_bounds: BTreeMap::new(),
+        thing_render_bounds: BTreeMap::new(),
+        thing_proximity_radius_bits: BTreeMap::new(),
+        thing_game_types: BTreeMap::new(),
+        player_clan_definitions: BTreeMap::new(),
+        discipline_group_order: Vec::new(),
+        discipline_group_definitions: BTreeMap::new(),
+        item_rollover_refresh_generation: BTreeMap::new(),
+        actor_weapon_templates: BTreeMap::new(),
+        actor_shape_shift_weapon_templates: BTreeMap::new(),
+        actor_ai_profiles: BTreeMap::new(),
+        actor_staked_at: BTreeMap::new(),
+        actor_action_recovery_deadlines: BTreeMap::new(),
+        actor_effect_action_disabled: BTreeSet::new(),
+        actor_awakened: BTreeSet::new(),
+        interest_points: Vec::new(),
+        weapon_combat_stats: BTreeMap::new(),
+        weapon_attack_ammo_current: BTreeMap::new(),
+        weapon_active_attack_modes: BTreeMap::new(),
+        pivot_animations: BTreeMap::new(),
+        frame_animations: BTreeMap::new(),
+        actor_nav_paths: BTreeMap::new(),
+        actor_next_search_at: BTreeMap::new(),
+        actor_next_frenzied_at: BTreeMap::new(),
+        actor_next_mesmerized_at: BTreeMap::new(),
+        actor_mesmerized_destinations: BTreeMap::new(),
+        mesmerized_locomotion: BTreeSet::new(),
+        actor_dazed_destinations: BTreeMap::new(),
+        actor_next_dazed_at: BTreeMap::new(),
+        actor_next_majesty_at: BTreeMap::new(),
+        actor_majesty_effects: BTreeMap::new(),
+        actor_possessing_effects: BTreeMap::new(),
+        actor_pet_effects: BTreeMap::new(),
+        actor_pet_master_guids: BTreeMap::new(),
+        actor_pet_master_slots: BTreeMap::new(),
+        actor_pet_linked_flags: BTreeSet::new(),
+        actor_pet_destinations: BTreeMap::new(),
+        actor_next_pet_at: BTreeMap::new(),
+        actor_party_follow_destinations: BTreeMap::new(),
+        actor_next_party_follow_at: BTreeMap::new(),
+        actor_party_avoid_guid: BTreeMap::new(),
+        actor_party_skip_follow_once: BTreeSet::new(),
+        actor_next_ai_support_at: BTreeMap::new(),
+        actor_next_item_blood_at: BTreeMap::new(),
+        actor_wanted_until: BTreeMap::new(),
+        actor_enemy_move_destinations: BTreeMap::new(),
+        actor_next_enemy_move_at: BTreeMap::new(),
+        actor_guard_return_mode: BTreeMap::new(),
+        actor_guard_until: BTreeMap::new(),
+        actor_next_guard_update_at: BTreeMap::new(),
+        actor_guard_move_destinations: BTreeMap::new(),
+        actor_next_guard_move_at: BTreeMap::new(),
+        actor_guard_move_running: BTreeSet::new(),
+        actor_afraid_previous_mode: BTreeMap::new(),
+        actor_afraid_destinations: BTreeMap::new(),
+        actor_next_afraid_at: BTreeMap::new(),
+        actor_next_afraid_alert_at: BTreeMap::new(),
+        actor_next_afraid_foley_at: BTreeMap::new(),
+        actor_next_possessing_at: BTreeMap::new(),
+        actor_pedwander_destinations: BTreeMap::new(),
+        actor_next_pedwander_at: BTreeMap::new(),
+        actor_pedfly_destinations: BTreeMap::new(),
+        actor_next_pedfly_at: BTreeMap::new(),
+        actor_corpse_target_until: BTreeMap::new(),
+        actor_attack_approach_running: BTreeMap::new(),
+        npc_chase_locomotion: BTreeSet::new(),
+        party_chase_locomotion: BTreeSet::new(),
+        party_follow_locomotion: BTreeSet::new(),
+        pet_locomotion: BTreeSet::new(),
+        afraid_locomotion: BTreeSet::new(),
+        dazed_locomotion: BTreeSet::new(),
+        pedwander_locomotion: BTreeSet::new(),
+        pedfly_locomotion: BTreeSet::new(),
+        game_random: re_core::rng::SharedRandom::default(),
+        actor_move_animations: BTreeMap::from([(
+            key,
+            ScriptActorMoveAnimation {
+                thing_index: 2,
+                thing_handle: 5,
+                actor_guid: 5,
+                from: [0.0, 0.0, 0.0],
+                to: [10.0, 0.0, 0.0],
+                duration_ms: 100.0,
+                started_at: now - Duration::from_millis(100),
+                last_progress: 0.0,
+            },
+        )]),
+        actor_effect_runtimes: BTreeMap::new(),
+        actor_effect_script_instances: BTreeMap::new(),
+        discipline_script_instances: BTreeMap::new(),
+        region_triggers_inside: BTreeMap::new(),
+        region_trigger_sectors: BTreeMap::new(),
+        region_trigger_dirty_things: BTreeSet::new(),
+        game_touch_frame_token: 0,
+    };
+
+    let (updates, arrivals) = runtime.advance_actor_move_animations(now);
+
+    assert_eq!(
+        updates,
+        vec![ScriptRenderUpdate::Translate {
+            thing_index: 2,
+            thing_handle: 5,
+            from: [0.0, 0.0, 0.0],
+            to: [10.0, 0.0, 0.0],
+        }]
+    );
+    assert_eq!(
+        arrivals,
+        vec![ScriptActorArrival {
+            session_index: 0,
+            thing_handle: 5,
+        }]
+    );
+    assert_eq!(runtime.render_positions.get(&key), Some(&[10.0, 0.0, 0.0]));
+    assert_eq!(
+        runtime
+            .world_state
+            .things
+            .get(&5)
+            .and_then(|thing| thing.position_bits),
+        Some([10.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()])
+    );
+    assert_eq!(
+        runtime
+            .world_state
+            .actor(5)
+            .and_then(|actor| actor.send_to_pos),
+        None
+    );
+}
+
+#[test]
+pub(crate) fn window_interactables_use_render_position_fallback() {
+    let plan = CodexSceneScriptPlan {
+        scene_name: "base_scene.nsd".to_owned(),
+        thing_count: 1,
+        script_bindings: vec![CodexSceneScriptBinding {
+            scene_name: "base_scene.nsd".to_owned(),
+            thing_index: 5,
+            thing_handle: 6,
+            class_name: "ClickExit".to_owned(),
+            source: CodexSceneScriptSource::TemplateRecord,
+            constructor_descriptor: None,
+            constructor_args: Vec::new(),
+            callbacks: vec![CodexSceneCallback {
+                name: "clicked".to_owned(),
+                descriptor: "(III)V".to_owned(),
+                table_offset: 4,
+            }],
+        }],
+        ..Default::default()
+    };
+    let mut fallback_positions = BTreeMap::new();
+    fallback_positions.insert(105, [11.0, 22.0, 33.0]);
+
+    let interactables = build_interactables_from_plan(
+        0,
+        "base_scene.nsd",
+        100,
+        &plan,
+        &fallback_positions,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    );
+
+    assert_eq!(interactables.len(), 1);
+    assert_eq!(interactables[0].thing_index, 105);
+    assert_eq!(interactables[0].position, [11.0, 22.0, 33.0]);
+}

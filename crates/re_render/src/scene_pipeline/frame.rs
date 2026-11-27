@@ -1,0 +1,1547 @@
+//! Per-frame orchestration.
+
+use super::*;
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ClipPlane {
+    WPositive,
+    Near,
+    Far,
+    Left(f32),
+    Right(f32),
+    Bottom(f32),
+    Top(f32),
+}
+
+pub(crate) fn clip_homogeneous_polygon(
+    vertices: &[glam::Vec4],
+    plane: ClipPlane,
+) -> Vec<glam::Vec4> {
+    let Some(mut previous) = vertices.last().copied() else {
+        return Vec::new();
+    };
+    let mut previous_distance = plane.distance(previous);
+    let mut output = Vec::with_capacity(vertices.len() + 2);
+    for &current in vertices {
+        let current_distance = plane.distance(current);
+        let previous_inside = previous_distance >= 0.0;
+        let current_inside = current_distance >= 0.0;
+        if previous_inside != current_inside {
+            let denominator = previous_distance - current_distance;
+            if denominator.abs() > f32::EPSILON {
+                let t = previous_distance / denominator;
+                output.push(previous.lerp(current, t));
+            }
+        }
+        if current_inside {
+            output.push(current);
+        }
+        previous = current;
+        previous_distance = current_distance;
+    }
+    output
+}
+
+pub(crate) fn trim_tga_extension(name: &str) -> &str {
+    name.rsplit_once('.')
+        .filter(|(_, extension)| extension.eq_ignore_ascii_case("tga"))
+        .map(|(stem, _)| stem)
+        .unwrap_or(name)
+}
+
+pub(crate) fn uv_scroll_fraction(value: f32) -> f32 {
+    if value.is_finite() {
+        value.rem_euclid(1.0)
+    } else {
+        0.0
+    }
+}
+
+pub(crate) fn finite_or_zero(value: f32) -> f32 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+pub(crate) fn elapsed_ms(start: Instant) -> f32 {
+    start.elapsed().as_secs_f32() * 1000.0
+}
+
+pub(crate) fn model_effective_alpha(script_alpha: f32, viewer_visibility: f32) -> f32 {
+    script_alpha.clamp(0.0, 1.0) * viewer_visibility.clamp(0.0, 1.0)
+}
+
+pub(crate) fn identity_matrix() -> [[f32; 4]; 4] {
+    [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+}
+
+pub(crate) fn globals_for_camera(
+    camera: &SceneDebugCamera,
+    width: u32,
+    height: u32,
+    sky_bones: [[[f32; 4]; 4]; MAX_SKY_BONES],
+    visual: SceneVisualUniformParams,
+    world_lights: [SceneWorldDynamicLightUniform; MAX_WORLD_DYNALIGHTS],
+    world_light_count: usize,
+    animation_time_ms: u64,
+) -> SceneGlobalsUniform {
+    let camera_position = camera.eye_position();
+    let camera_forward = camera.forward_direction();
+    SceneGlobalsUniform {
+        view_proj: camera.view_projection_matrix_with_far(
+            width,
+            height,
+            (visual.fog_far_clip > 0.0).then_some(visual.fog_far_clip),
+        ),
+        sky_view_proj: camera.sky_view_projection_matrix(width, height),
+        camera_position_gamma: [
+            camera_position[0],
+            camera_position[1],
+            camera_position[2],
+            visual.gamma,
+        ],
+        camera_forward: [camera_forward[0], camera_forward[1], camera_forward[2], 0.0],
+        fog_color_mode: [
+            visual.fog_color_rgb[0],
+            visual.fog_color_rgb[1],
+            visual.fog_color_rgb[2],
+            visual.fog_mode as f32,
+        ],
+        fog_params: [
+            visual.fog_start_or_density,
+            visual.fog_end,
+            if visual.fog_enabled { 1.0 } else { 0.0 },
+            visual.fog_far_clip,
+        ],
+        sky_bones,
+        world_light_count_time: [
+            world_light_count as f32,
+            animation_time_ms as f32 / 1000.0,
+            0.0,
+            0.0,
+        ],
+        world_lights,
+    }
+}
+
+pub(crate) fn mat34_to_mat4_cols(matrix: [f32; 12]) -> [[f32; 4]; 4] {
+    [
+        [matrix[0], matrix[1], matrix[2], 0.0],
+        [matrix[3], matrix[4], matrix[5], 0.0],
+        [matrix[6], matrix[7], matrix[8], 0.0],
+        [matrix[9], matrix[10], matrix[11], 1.0],
+    ]
+}
+
+#[cfg(test)]
+pub(crate) fn fit_bounds_matrix(bounds: SceneBounds, width: u32, height: u32) -> [[f32; 4]; 4] {
+    SceneDebugCamera::from_bounds(Some(bounds)).view_projection_matrix(width, height)
+}
+
+impl SceneRenderPipeline {
+    pub fn set_random_stream(&mut self, random: re_core::rng::SharedRandom) {
+        self.light_styles.set_random_stream(random);
+    }
+
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        surface_format: wgpu::TextureFormat,
+        resources: GpuSceneStaticResources,
+        bounds: Option<SceneBounds>,
+    ) -> Self {
+        let draw_plan = build_scene_draw_pass_plan(&resources.blueprint);
+        let visual = visual_uniform_params(&resources.blueprint.visual);
+        let light_styles = re_scene::LightStyleRuntime::default();
+        let (world_lights, world_light_count) =
+            world_dynamic_light_uniforms(&resources.blueprint.world_dynamic_lights, &light_styles);
+        let globals = SceneGlobalsUniform {
+            view_proj: identity_matrix(),
+            sky_view_proj: identity_matrix(),
+            camera_position_gamma: [0.0, 0.0, 0.0, visual.gamma],
+            camera_forward: [0.0, 1.0, 0.0, 0.0],
+            fog_color_mode: [
+                visual.fog_color_rgb[0],
+                visual.fog_color_rgb[1],
+                visual.fog_color_rgb[2],
+                visual.fog_mode as f32,
+            ],
+            fog_params: [
+                visual.fog_start_or_density,
+                visual.fog_end,
+                if visual.fog_enabled { 1.0 } else { 0.0 },
+                visual.fog_far_clip,
+            ],
+            sky_bones: identity_sky_bones(),
+            world_light_count_time: [world_light_count as f32, 0.0, 0.0, 0.0],
+            world_lights,
+        };
+        let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ReRedemption scene globals"),
+            contents: bytemuck::bytes_of(&globals),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let globals_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ReRedemption scene globals layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
+        let globals_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ReRedemption scene globals bind group"),
+            layout: &globals_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals_buffer.as_entire_binding(),
+            }],
+        });
+
+        let material_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ReRedemption material layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ReRedemption scene pipeline layout"),
+            bind_group_layouts: &[
+                Some(&globals_bind_group_layout),
+                Some(&material_bind_group_layout),
+            ],
+            immediate_size: 0,
+        });
+        let shell_alpha_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ReRedemption model shell alpha layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
+        let shell_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("ReRedemption model shell pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&globals_bind_group_layout),
+                    Some(&material_bind_group_layout),
+                    Some(&shell_alpha_bind_group_layout),
+                ],
+                immediate_size: 0,
+            });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ReRedemption scene shader"),
+            source: wgpu::ShaderSource::Wgsl(SCENE_SHADER.into()),
+        });
+        let world_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world pipeline",
+            "vs_world",
+            "fs_world",
+            world_vertex_buffer_layout(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            true,
+        );
+        let world_fully_lit_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world fully-lit pipeline",
+            "vs_world",
+            "fs_world_fully_lit",
+            world_vertex_buffer_layout(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            true,
+        );
+        let world_additive_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world additive pipeline",
+            "vs_world",
+            "fs_world_layer",
+            world_vertex_buffer_layout(),
+            Some(additive_blend_state()),
+            false,
+        );
+        let world_fully_lit_additive_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world fully-lit additive pipeline",
+            "vs_world",
+            "fs_world_fully_lit_layer",
+            world_vertex_buffer_layout(),
+            Some(additive_blend_state()),
+            false,
+        );
+        let world_subtractive_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world subtractive pipeline",
+            "vs_world",
+            "fs_world_layer",
+            world_vertex_buffer_layout(),
+            Some(subtractive_blend_state()),
+            false,
+        );
+        let world_fully_lit_subtractive_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world fully-lit subtractive pipeline",
+            "vs_world",
+            "fs_world_fully_lit_layer",
+            world_vertex_buffer_layout(),
+            Some(subtractive_blend_state()),
+            false,
+        );
+        let world_modulate_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world modulate pipeline",
+            "vs_world",
+            "fs_world_layer",
+            world_vertex_buffer_layout(),
+            Some(modulate_blend_state()),
+            false,
+        );
+        let world_fully_lit_modulate_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world fully-lit modulate pipeline",
+            "vs_world",
+            "fs_world_fully_lit_layer",
+            world_vertex_buffer_layout(),
+            Some(modulate_blend_state()),
+            false,
+        );
+        let world_mod_plus_dest_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world mod-plus-dest pipeline",
+            "vs_world",
+            "fs_world_layer",
+            world_vertex_buffer_layout(),
+            Some(mod_plus_dest_blend_state()),
+            false,
+        );
+        let world_fully_lit_mod_plus_dest_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world fully-lit mod-plus-dest pipeline",
+            "vs_world",
+            "fs_world_fully_lit_layer",
+            world_vertex_buffer_layout(),
+            Some(mod_plus_dest_blend_state()),
+            false,
+        );
+        let world_saturate_decal_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world saturate decal pipeline",
+            "vs_world",
+            "fs_world_layer",
+            world_vertex_buffer_layout(),
+            Some(saturate_decal_blend_state()),
+            false,
+        );
+        let world_fully_lit_saturate_decal_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world fully-lit saturate decal pipeline",
+            "vs_world",
+            "fs_world_fully_lit_layer",
+            world_vertex_buffer_layout(),
+            Some(saturate_decal_blend_state()),
+            false,
+        );
+        let world_lightmap_modulate_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world lightmap modulate pipeline",
+            "vs_world",
+            "fs_world_lightmap",
+            world_vertex_buffer_layout(),
+            Some(modulate_blend_state()),
+            false,
+        );
+        let world_lightmap_additive_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world lightmap additive pipeline",
+            "vs_world",
+            "fs_world_lightmap",
+            world_vertex_buffer_layout(),
+            Some(additive_blend_state()),
+            false,
+        );
+        let world_shadowblob_pipeline = create_scene_pipeline_with_depth_compare(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world shadowblob pipeline",
+            "vs_world",
+            "fs_world_shadowblob",
+            world_vertex_buffer_layout(),
+            Some(shadow_multiply_blend_state()),
+            false,
+            wgpu::CompareFunction::LessEqual,
+        );
+        let silhouette_shadow_receiver_pipeline = create_scene_pipeline_with_depth_compare(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption full shadow mask receiver pipeline",
+            "vs_world",
+            "fs_world_full_shadow",
+            world_vertex_buffer_layout(),
+            Some(shadow_multiply_blend_state()),
+            false,
+            wgpu::CompareFunction::LessEqual,
+        );
+        let world_lightblob_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world lightblob pipeline",
+            "vs_world",
+            "fs_world_lightblob",
+            world_vertex_buffer_layout(),
+            Some(one_one_additive_blend_state()),
+            false,
+        );
+        let sky_pipeline = create_scene_pipeline_with_depth_compare(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption sky pipeline",
+            "vs_sky",
+            "fs_model",
+            model_vertex_buffer_layout(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            false,
+            wgpu::CompareFunction::Always,
+        );
+        let model_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model pipeline",
+            "vs_model",
+            "fs_model",
+            model_vertex_buffer_layout(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            true,
+        );
+        let model_shell_pipeline = create_scene_pipeline(
+            device,
+            &shell_pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model shell pipeline",
+            "vs_model",
+            "fs_model_shell",
+            model_vertex_buffer_layout(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            false,
+        );
+        let model_shell_additive_pipeline = create_scene_pipeline(
+            device,
+            &shell_pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model shell additive pipeline",
+            "vs_model",
+            "fs_model_shell",
+            model_vertex_buffer_layout(),
+            Some(additive_blend_state()),
+            false,
+        );
+        let model_shell_subtractive_pipeline = create_scene_pipeline(
+            device,
+            &shell_pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model shell subtractive pipeline",
+            "vs_model",
+            "fs_model_shell",
+            model_vertex_buffer_layout(),
+            Some(subtractive_blend_state()),
+            false,
+        );
+        let model_shell_modulate_pipeline = create_scene_pipeline(
+            device,
+            &shell_pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model shell modulate pipeline",
+            "vs_model",
+            "fs_model_shell",
+            model_vertex_buffer_layout(),
+            Some(modulate_blend_state()),
+            false,
+        );
+        let model_shell_mod_plus_dest_pipeline = create_scene_pipeline(
+            device,
+            &shell_pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model shell mod-plus-dest pipeline",
+            "vs_model",
+            "fs_model_shell",
+            model_vertex_buffer_layout(),
+            Some(mod_plus_dest_blend_state()),
+            false,
+        );
+        let model_shell_saturate_decal_pipeline = create_scene_pipeline(
+            device,
+            &shell_pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model shell saturate decal pipeline",
+            "vs_model",
+            "fs_model_shell",
+            model_vertex_buffer_layout(),
+            Some(saturate_decal_blend_state()),
+            false,
+        );
+        let model_additive_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model additive pipeline",
+            "vs_model",
+            "fs_model",
+            model_vertex_buffer_layout(),
+            Some(additive_blend_state()),
+            false,
+        );
+        let model_subtractive_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model subtractive pipeline",
+            "vs_model",
+            "fs_model",
+            model_vertex_buffer_layout(),
+            Some(subtractive_blend_state()),
+            false,
+        );
+        let model_modulate_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model modulate pipeline",
+            "vs_model",
+            "fs_model",
+            model_vertex_buffer_layout(),
+            Some(modulate_blend_state()),
+            false,
+        );
+        let model_mod_plus_dest_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model mod-plus-dest pipeline",
+            "vs_model",
+            "fs_model",
+            model_vertex_buffer_layout(),
+            Some(mod_plus_dest_blend_state()),
+            false,
+        );
+        let model_saturate_decal_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption model saturate decal pipeline",
+            "vs_model",
+            "fs_model",
+            model_vertex_buffer_layout(),
+            Some(saturate_decal_blend_state()),
+            false,
+        );
+        let screen_effect_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ReRedemption screen effect layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
+        let screen_effect_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("ReRedemption screen effect pipeline layout"),
+                bind_group_layouts: &[Some(&screen_effect_bind_group_layout)],
+                immediate_size: 0,
+            });
+        let screen_effect_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ReRedemption screen effect shader"),
+            source: wgpu::ShaderSource::Wgsl(SCREEN_EFFECT_SHADER.into()),
+        });
+        let screen_flash_pipeline = create_screen_effect_pipeline(
+            device,
+            &screen_effect_pipeline_layout,
+            &screen_effect_shader,
+            surface_format,
+            "ReRedemption screen flash pipeline",
+            additive_blend_state(),
+        );
+        let screen_fade_pipeline = create_screen_effect_pipeline(
+            device,
+            &screen_effect_pipeline_layout,
+            &screen_effect_shader,
+            surface_format,
+            "ReRedemption screen fade pipeline",
+            subtractive_blend_state(),
+        );
+        let screen_flash_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ReRedemption screen flash uniform"),
+            contents: bytemuck::bytes_of(&ScreenEffectUniform { color: [0.0; 4] }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let screen_fade_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ReRedemption screen fade uniform"),
+            contents: bytemuck::bytes_of(&ScreenEffectUniform { color: [0.0; 4] }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let screen_flash_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ReRedemption screen flash bind group"),
+            layout: &screen_effect_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: screen_flash_buffer.as_entire_binding(),
+            }],
+        });
+        let screen_fade_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ReRedemption screen fade bind group"),
+            layout: &screen_effect_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: screen_fade_buffer.as_entire_binding(),
+            }],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ReRedemption linear sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: if visual.trilinear_filtering {
+                wgpu::MipmapFilterMode::Linear
+            } else {
+                wgpu::MipmapFilterMode::Nearest
+            },
+            ..wgpu::SamplerDescriptor::default()
+        });
+        let (fallback_texture, fallback_view) = create_fallback_texture(device, queue);
+        let (
+            draw_bind_groups,
+            fallback_bind_groups,
+            fallback_base_textures,
+            fallback_lightmap_textures,
+        ) = create_draw_bind_groups(
+            device,
+            &material_bind_group_layout,
+            &sampler,
+            &fallback_view,
+            &resources,
+            &draw_plan,
+        );
+        let shell_material_bind_groups = create_shell_material_bind_groups(
+            device,
+            &material_bind_group_layout,
+            &sampler,
+            &fallback_view,
+            &resources,
+        );
+        let shell_alpha_bind_groups =
+            create_shell_alpha_bind_groups(device, &shell_alpha_bind_group_layout, &resources);
+        let world_shadowblob_bind_groups = create_world_shadowblob_bind_groups(
+            device,
+            &material_bind_group_layout,
+            &sampler,
+            &fallback_view,
+            &resources,
+        );
+        let mut world_shadowblob_uniform_cache = vec![None; world_shadowblob_bind_groups.len()];
+        for (index, shadowblob) in resources.blueprint.world_shadowblobs.iter().enumerate() {
+            let Some(slot) = world_shadowblob_uniform_cache.get_mut(index) else {
+                break;
+            };
+            *slot = Some(world_shadowblob_params_uniform(shadowblob));
+        }
+        let silhouette_shadow_receiver_bind_groups = create_silhouette_shadow_receiver_bind_groups(
+            device,
+            &material_bind_group_layout,
+            &sampler,
+            &fallback_view,
+            &resources,
+        );
+        let world_lightblob_bind_groups = create_world_lightblob_bind_groups(
+            device,
+            &material_bind_group_layout,
+            &sampler,
+            &fallback_view,
+            &resources,
+        );
+        let animated_material_bind_group_indices = draw_bind_groups
+            .iter()
+            .enumerate()
+            .filter_map(|(index, set)| set.has_animation().then_some(index))
+            .collect::<Vec<_>>();
+
+        Self {
+            resources,
+            draw_plan,
+            bounds,
+            globals_buffer,
+            globals_bind_group,
+            _globals_bind_group_layout: globals_bind_group_layout,
+            _material_bind_group_layout: material_bind_group_layout,
+            _pipeline_layout: pipeline_layout,
+            world_pipeline,
+            world_fully_lit_pipeline,
+            world_additive_pipeline,
+            world_fully_lit_additive_pipeline,
+            world_subtractive_pipeline,
+            world_fully_lit_subtractive_pipeline,
+            world_modulate_pipeline,
+            world_fully_lit_modulate_pipeline,
+            world_mod_plus_dest_pipeline,
+            world_fully_lit_mod_plus_dest_pipeline,
+            world_saturate_decal_pipeline,
+            world_fully_lit_saturate_decal_pipeline,
+            world_lightmap_modulate_pipeline,
+            world_lightmap_additive_pipeline,
+            world_shadowblob_pipeline,
+            silhouette_shadow_receiver_pipeline,
+            world_lightblob_pipeline,
+            sky_pipeline,
+            model_pipeline,
+            model_additive_pipeline,
+            model_subtractive_pipeline,
+            model_modulate_pipeline,
+            model_mod_plus_dest_pipeline,
+            model_saturate_decal_pipeline,
+            model_shell_pipeline,
+            model_shell_additive_pipeline,
+            model_shell_subtractive_pipeline,
+            model_shell_modulate_pipeline,
+            model_shell_mod_plus_dest_pipeline,
+            model_shell_saturate_decal_pipeline,
+            screen_flash_pipeline,
+            screen_fade_pipeline,
+            screen_flash_buffer,
+            screen_fade_buffer,
+            screen_flash_bind_group,
+            screen_fade_bind_group,
+            screen_effects: CameraScreenEffectRuntime::default(),
+            _fallback_texture: fallback_texture,
+            _fallback_view: fallback_view,
+            _sampler: sampler,
+            draw_bind_groups,
+            shell_material_bind_groups,
+            shell_alpha_bind_groups,
+            model_shells_by_thing_guid: BTreeMap::new(),
+            animated_material_bind_group_indices,
+            world_shadowblob_bind_groups,
+            world_shadowblob_uniform_cache,
+            silhouette_shadow_receiver_bind_groups,
+            world_lightblob_bind_groups,
+            animation_time_ms: 0,
+            animation_last_time_ms: None,
+            last_animation_update_timing: SceneAnimationUpdateTiming::default(),
+            light_styles,
+            current_frustum: None,
+            current_camera_position: None,
+            current_active_sectors: BTreeSet::new(),
+            hidden_model_thing_indices: BTreeSet::new(),
+            hidden_model_drawable_indices: BTreeSet::new(),
+            viewer_hidden_model_thing_guids: BTreeSet::new(),
+            hidden_model_surface_tags: BTreeMap::new(),
+            model_alpha_by_thing_guid: BTreeMap::new(),
+            model_viewer_visibility_by_thing_guid: BTreeMap::new(),
+            model_rollover_intensity_by_thing_guid: BTreeMap::new(),
+            fallback_bind_groups,
+            fallback_base_textures,
+            fallback_lightmap_textures,
+        }
+    }
+
+    pub fn stats(&self) -> SceneRenderPipelineStats {
+        let visible_draw_items = self.visible_draw_item_count();
+        let visible_model_drawables = self
+            .visible_model_drawable_indices()
+            .map_or(0, |set| set.len());
+        SceneRenderPipelineStats {
+            draw_items: self.draw_plan.items.len(),
+            visible_draw_items,
+            culled_draw_items: self
+                .draw_plan
+                .items
+                .len()
+                .saturating_sub(visible_draw_items),
+            sky_items: self.draw_plan.sky_items,
+            world_items: self.draw_plan.world_items,
+            model_items: self.draw_plan.model_items,
+            world_dynamic_lights: self.resources.blueprint.world_dynamic_lights.len(),
+            world_shadowblobs: self.resources.blueprint.world_shadowblobs.len(),
+            silhouette_shadows: self.resources.active_silhouette_shadow_indices.len(),
+            world_light_style_vertices: self.resources.world_light_style_vertices.len(),
+            model_light_style_vertices: self.resources.model_light_style_vertices.len(),
+            model_animation_drawables: self.resources.model_animation_drawables.len(),
+            visible_model_drawables,
+            draw_bind_groups: self
+                .draw_bind_groups
+                .iter()
+                .map(|set| set.bind_groups.len())
+                .sum(),
+            fallback_bind_groups: self.fallback_bind_groups,
+            fallback_base_textures: self.fallback_base_textures,
+            fallback_lightmap_textures: self.fallback_lightmap_textures,
+        }
+    }
+
+    pub fn apply_camera_screen_effect_command(
+        &mut self,
+        queue: &wgpu::Queue,
+        now_ms: u32,
+        command: CameraScreenEffectCommand,
+    ) -> bool {
+        let accepted = self.screen_effects.apply_command(now_ms, command);
+        self.write_screen_effect_uniforms(queue);
+        accepted
+    }
+
+    pub fn set_screen_effect_time_ms(&mut self, queue: &wgpu::Queue, now_ms: u32) {
+        self.screen_effects.update(now_ms);
+        self.write_screen_effect_uniforms(queue);
+    }
+
+    pub fn screen_effect_output(&self) -> crate::CameraScreenEffectOutput {
+        self.screen_effects.output()
+    }
+
+    pub fn encode_screen_effect_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+    ) {
+        let output = self.screen_effects.output();
+        // The camera screen-effect pass has a Filter branch before Flash/Fade,
+        // but no filter material is ever initialized in the game and the only two
+        // shipped Codex AddFilter call sites are commented out. Keep Filter
+        // queue/evaluation semantics for API parity, but do not invent a render
+        // state for this dormant path.
+        let draw_flash = output.flash_intensity > 0.0;
+        let draw_fade = output.fade_intensity < 255.0;
+        if !draw_flash && !draw_fade {
+            return;
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ReRedemption camera screen effects"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if draw_flash {
+            pass.set_pipeline(&self.screen_flash_pipeline);
+            pass.set_bind_group(0, &self.screen_flash_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        if draw_fade {
+            pass.set_pipeline(&self.screen_fade_pipeline);
+            pass.set_bind_group(0, &self.screen_fade_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    pub fn set_model_scale_for_thing_guid(
+        &mut self,
+        queue: &wgpu::Queue,
+        thing_guid: u32,
+        scale: [f32; 3],
+    ) -> usize {
+        self.resources.set_model_scale_for_thing_guid(
+            queue,
+            thing_guid,
+            scale,
+            self.animation_time_ms,
+            &self.light_styles,
+        )
+    }
+
+    pub fn set_model_thing_hidden(&mut self, thing_index: usize, hidden: bool) -> bool {
+        if hidden {
+            self.hidden_model_thing_indices.insert(thing_index)
+        } else {
+            self.hidden_model_thing_indices.remove(&thing_index)
+        }
+    }
+
+    pub fn set_model_alpha_for_thing_guid(
+        &mut self,
+        queue: &wgpu::Queue,
+        thing_guid: u32,
+        alpha: f32,
+    ) -> usize {
+        let alpha = if alpha.is_finite() {
+            alpha.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        if self
+            .model_alpha_by_thing_guid
+            .get(&thing_guid)
+            .is_some_and(|current| (*current - alpha).abs() <= f32::EPSILON)
+        {
+            return 0;
+        }
+        self.model_alpha_by_thing_guid.insert(thing_guid, alpha);
+        let mut changed = 0usize;
+        for index in 0..self.draw_bind_groups.len() {
+            if self.model_thing_guid_for_draw_bind_group(index) != Some(thing_guid) {
+                continue;
+            }
+            if let Some(uniform) = self.material_params_uniform_for_draw_bind_group(index) {
+                let set = &self.draw_bind_groups[index];
+                queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+                changed = changed.saturating_add(1);
+            }
+        }
+        if self.update_shell_params_for_thing_guid(queue, thing_guid) {
+            changed = changed.saturating_add(1);
+        }
+        changed
+    }
+
+    pub fn set_model_viewer_visibility_for_thing_guid(
+        &mut self,
+        queue: &wgpu::Queue,
+        thing_guid: u32,
+        hidden: bool,
+        scale: f32,
+    ) -> usize {
+        let scale = if scale.is_finite() {
+            scale.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let hidden_changed = if hidden {
+            self.viewer_hidden_model_thing_guids.insert(thing_guid)
+        } else {
+            self.viewer_hidden_model_thing_guids.remove(&thing_guid)
+        };
+        let scale_changed = self
+            .model_viewer_visibility_by_thing_guid
+            .get(&thing_guid)
+            .is_none_or(|current| (*current - scale).abs() > f32::EPSILON);
+        if scale_changed {
+            self.model_viewer_visibility_by_thing_guid
+                .insert(thing_guid, scale);
+        }
+        if !scale_changed {
+            return usize::from(hidden_changed);
+        }
+        let mut changed = usize::from(hidden_changed);
+        for index in 0..self.draw_bind_groups.len() {
+            if self.model_thing_guid_for_draw_bind_group(index) != Some(thing_guid) {
+                continue;
+            }
+            if let Some(uniform) = self.material_params_uniform_for_draw_bind_group(index) {
+                let set = &self.draw_bind_groups[index];
+                queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+                changed = changed.saturating_add(1);
+            }
+        }
+        if self.update_shell_params_for_thing_guid(queue, thing_guid) {
+            changed = changed.saturating_add(1);
+        }
+        changed
+    }
+
+    pub fn set_model_rollover_intensity_for_thing_guid(
+        &mut self,
+        queue: &wgpu::Queue,
+        thing_guid: u32,
+        intensity: f32,
+    ) -> usize {
+        let intensity = if intensity.is_finite() {
+            intensity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let previous = self
+            .model_rollover_intensity_by_thing_guid
+            .get(&thing_guid)
+            .copied()
+            .unwrap_or(0.0);
+        if (previous - intensity).abs() <= f32::EPSILON {
+            return 0;
+        }
+        if intensity <= f32::EPSILON {
+            self.model_rollover_intensity_by_thing_guid
+                .remove(&thing_guid);
+        } else {
+            self.model_rollover_intensity_by_thing_guid
+                .insert(thing_guid, intensity);
+        }
+        let mut changed = 0usize;
+        for index in 0..self.draw_bind_groups.len() {
+            if self.model_thing_guid_for_draw_bind_group(index) != Some(thing_guid) {
+                continue;
+            }
+            if let Some(uniform) = self.material_params_uniform_for_draw_bind_group(index) {
+                let set = &self.draw_bind_groups[index];
+                queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+                changed = changed.saturating_add(1);
+            }
+        }
+        changed
+    }
+
+    pub fn set_model_surface_hidden_for_thing_guid(
+        &mut self,
+        thing_guid: u32,
+        surface_tag: &str,
+        hidden: bool,
+    ) -> bool {
+        if hidden {
+            self.hidden_model_surface_tags
+                .entry(thing_guid)
+                .or_default()
+                .insert(surface_tag.to_ascii_lowercase())
+        } else {
+            let Some(tags) = self.hidden_model_surface_tags.get_mut(&thing_guid) else {
+                return false;
+            };
+            let changed = tags.remove(&surface_tag.to_ascii_lowercase());
+            if tags.is_empty() {
+                self.hidden_model_surface_tags.remove(&thing_guid);
+            }
+            changed
+        }
+    }
+
+    pub fn clear_model_thing_hidden(&mut self) {
+        self.hidden_model_thing_indices.clear();
+        self.resources.active_silhouette_shadow_indices.clear();
+    }
+
+    pub fn hidden_model_thing_indices(&self) -> Vec<usize> {
+        self.hidden_model_thing_indices.iter().copied().collect()
+    }
+
+    pub(crate) fn draw_item_is_hidden_model(&self, item: &SceneDrawItem) -> bool {
+        self.model_drawable_index_for_draw_item(item)
+            .is_some_and(|drawable_index| {
+                self.hidden_model_drawable_indices.contains(&drawable_index)
+            })
+            || self
+                .model_thing_index_for_draw_item(item)
+                .is_some_and(|thing_index| self.model_thing_is_hidden(thing_index))
+            || self
+                .model_thing_guid_for_draw_item(item)
+                .is_some_and(|thing_guid| {
+                    self.viewer_hidden_model_thing_guids.contains(&thing_guid)
+                })
+            || self.model_draw_item_surface_is_hidden(item)
+    }
+
+    pub(crate) fn model_draw_item_surface_is_hidden(&self, item: &SceneDrawItem) -> bool {
+        let Some(draw) = self.resources.blueprint.draws.get(item.draw_index) else {
+            return false;
+        };
+        if draw.kind != crate::DrawResourceKind::Model {
+            return false;
+        }
+        let Some(drawable_index) = draw.drawable_index else {
+            return false;
+        };
+        let Some(thing_guid) = self.model_thing_guid_for_draw_item(item) else {
+            return false;
+        };
+        self.model_draw_surface_is_hidden(drawable_index, draw.batch_index, thing_guid)
+    }
+
+    pub(crate) fn model_draw_surface_is_hidden(
+        &self,
+        drawable_index: usize,
+        batch_index: u32,
+        thing_guid: u32,
+    ) -> bool {
+        let Some(mesh_name) = self
+            .resources
+            .blueprint
+            .model_mesh_names
+            .get(&(drawable_index, batch_index))
+        else {
+            return false;
+        };
+        self.hidden_model_surface_tags
+            .get(&thing_guid)
+            .is_some_and(|tags| tags.contains(mesh_name))
+    }
+
+    pub(crate) fn model_thing_guid_for_draw_item(&self, item: &SceneDrawItem) -> Option<u32> {
+        let draw = self.resources.blueprint.draws.get(item.draw_index)?;
+        if draw.kind != crate::DrawResourceKind::Model {
+            return None;
+        }
+        let drawable_index = draw.drawable_index?;
+        self.resources
+            .model_drawables
+            .get(drawable_index)
+            .map(|drawable| drawable.thing_guid)
+    }
+
+    pub(crate) fn model_thing_is_hidden(&self, thing_index: usize) -> bool {
+        self.hidden_model_thing_indices.contains(&thing_index)
+    }
+
+    pub fn update_view_for_surface(&mut self, queue: &wgpu::Queue, width: u32, height: u32) {
+        let camera = self.default_debug_camera();
+        let sky_bones = self.sky_bone_matrices();
+        let visual = visual_uniform_params(&self.resources.blueprint.visual);
+        let (world_lights, world_light_count) = self.world_dynamic_light_uniforms();
+        let globals = globals_for_camera(
+            &camera,
+            width,
+            height,
+            sky_bones,
+            visual,
+            world_lights,
+            world_light_count,
+            self.animation_time_ms,
+        );
+        queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+        self.current_frustum = SceneFrustum::from_view_projection(globals.view_proj);
+        self.current_camera_position = Some(camera.eye_position());
+        self.update_model_lod_for_camera(queue, &camera);
+        let active_sectors = portal_visible_sector_set(
+            &self.resources.blueprint.sector_topology,
+            camera.eye_position(),
+            globals.view_proj,
+        );
+        if !active_sectors.is_empty() && active_sectors != self.current_active_sectors {
+            let (changed_rough_casters, changed_silhouette_slots) = self
+                .resources
+                .update_rough_shadow_active_sectors(queue, &active_sectors, &self.light_styles);
+            self.current_active_sectors = active_sectors;
+            if changed_rough_casters != 0 {
+                self.update_world_shadowblob_bind_groups(queue);
+            }
+            if !changed_silhouette_slots.is_empty() {
+                self.update_silhouette_shadow_receiver_bind_groups_for_indices(
+                    queue,
+                    &changed_silhouette_slots,
+                );
+            }
+        }
+        self.update_silhouette_shadows_for_camera(
+            queue,
+            camera.eye_position(),
+            camera.target,
+            camera.forward_direction(),
+            self.animation_time_ms,
+        );
+    }
+
+    pub fn update_view_matrix(&mut self, queue: &wgpu::Queue, view_proj: [[f32; 4]; 4]) {
+        let visual = visual_uniform_params(&self.resources.blueprint.visual);
+        let (world_lights, world_light_count) = self.world_dynamic_light_uniforms();
+        let globals = SceneGlobalsUniform {
+            view_proj,
+            sky_view_proj: view_proj,
+            camera_position_gamma: [0.0, 0.0, 0.0, visual.gamma],
+            camera_forward: [0.0, 1.0, 0.0, 0.0],
+            fog_color_mode: [
+                visual.fog_color_rgb[0],
+                visual.fog_color_rgb[1],
+                visual.fog_color_rgb[2],
+                visual.fog_mode as f32,
+            ],
+            fog_params: [
+                visual.fog_start_or_density,
+                visual.fog_end,
+                if visual.fog_enabled { 1.0 } else { 0.0 },
+                visual.fog_far_clip,
+            ],
+            sky_bones: self.sky_bone_matrices(),
+            world_light_count_time: [
+                world_light_count as f32,
+                self.animation_time_ms as f32 / 1000.0,
+                0.0,
+                0.0,
+            ],
+            world_lights,
+        };
+        queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+        self.current_frustum = SceneFrustum::from_view_projection(view_proj);
+        self.current_camera_position = None;
+    }
+
+    pub fn update_camera_view(
+        &mut self,
+        queue: &wgpu::Queue,
+        camera: &SceneDebugCamera,
+        width: u32,
+        height: u32,
+    ) {
+        let visual = visual_uniform_params(&self.resources.blueprint.visual);
+        let (world_lights, world_light_count) = self.world_dynamic_light_uniforms();
+        let globals = globals_for_camera(
+            camera,
+            width,
+            height,
+            self.sky_bone_matrices(),
+            visual,
+            world_lights,
+            world_light_count,
+            self.animation_time_ms,
+        );
+        queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+        self.current_frustum = SceneFrustum::from_view_projection(globals.view_proj);
+        self.current_camera_position = Some(camera.eye_position());
+        self.update_model_lod_for_camera(queue, camera);
+        self.update_silhouette_shadows_for_camera(
+            queue,
+            camera.eye_position(),
+            camera.target,
+            camera.forward_direction(),
+            self.animation_time_ms,
+        );
+    }
+
+    pub(crate) fn update_model_lod_for_camera(
+        &mut self,
+        queue: &wgpu::Queue,
+        camera: &SceneDebugCamera,
+    ) {
+        let visual = self.resources.blueprint.visual.clone();
+        let changed = self.resources.update_model_lod_for_camera(
+            queue,
+            camera.eye_position(),
+            camera.forward_direction(),
+            &visual,
+        );
+        if changed.is_empty() {
+            return;
+        }
+        for (drawable_index, batch_index, index_count) in changed {
+            for item in &mut self.draw_plan.items {
+                let Some(draw) = self.resources.blueprint.draws.get(item.draw_index) else {
+                    continue;
+                };
+                if draw.kind == crate::DrawResourceKind::Model
+                    && draw.drawable_index == Some(drawable_index)
+                    && draw.batch_index == batch_index
+                {
+                    item.index_count = index_count;
+                }
+            }
+        }
+    }
+
+    pub fn default_debug_camera(&self) -> SceneDebugCamera {
+        self.resources
+            .blueprint
+            .debug_camera_start
+            .map(|start| SceneDebugCamera::from_scene_start(start, self.bounds))
+            .unwrap_or_else(|| SceneDebugCamera::from_bounds(self.bounds))
+    }
+
+    pub fn clear_color(&self) -> wgpu::Color {
+        let visual = visual_uniform_params(&self.resources.blueprint.visual);
+        let rgb = apply_gamma_to_legacy_code_rgb(visual.fog_color_rgb, visual.gamma);
+        wgpu::Color {
+            r: f64::from(rgb[0]),
+            g: f64::from(rgb[1]),
+            b: f64::from(rgb[2]),
+            a: 1.0,
+        }
+    }
+
+    pub fn encode_render_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        depth_view: Option<&wgpu::TextureView>,
+        clear_color: wgpu::Color,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ReRedemption scene pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(clear_color),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: depth_view.map(|view| {
+                wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.globals_bind_group, &[]);
+
+        let mut current_pipeline = None;
+        for (item_index, item) in self.draw_plan.items.iter().enumerate() {
+            if item.index_count == 0 || !self.draw_item_is_visible(item) {
+                continue;
+            }
+            if current_pipeline != Some(item.pipeline) {
+                match item.pipeline {
+                    RenderPipelineKind::World
+                    | RenderPipelineKind::WorldFullyLit
+                    | RenderPipelineKind::WorldAdditive
+                    | RenderPipelineKind::WorldFullyLitAdditive
+                    | RenderPipelineKind::WorldSubtractive
+                    | RenderPipelineKind::WorldFullyLitSubtractive
+                    | RenderPipelineKind::WorldModulate
+                    | RenderPipelineKind::WorldFullyLitModulate
+                    | RenderPipelineKind::WorldModPlusDest
+                    | RenderPipelineKind::WorldFullyLitModPlusDest
+                    | RenderPipelineKind::WorldSaturateDecal
+                    | RenderPipelineKind::WorldFullyLitSaturateDecal
+                    | RenderPipelineKind::WorldLightmapModulate
+                    | RenderPipelineKind::WorldLightmapAdditive => {
+                        let (Some(vertex), Some(index)) = (
+                            self.resources.buffers.world_vertex.as_ref(),
+                            self.resources.buffers.world_index.as_ref(),
+                        ) else {
+                            continue;
+                        };
+                        pass.set_pipeline(match item.pipeline {
+                            RenderPipelineKind::Sky => unreachable!("sky pipeline branch"),
+                            RenderPipelineKind::World => &self.world_pipeline,
+                            RenderPipelineKind::WorldFullyLit => &self.world_fully_lit_pipeline,
+                            RenderPipelineKind::WorldAdditive => &self.world_additive_pipeline,
+                            RenderPipelineKind::WorldFullyLitAdditive => {
+                                &self.world_fully_lit_additive_pipeline
+                            }
+                            RenderPipelineKind::WorldSubtractive => {
+                                &self.world_subtractive_pipeline
+                            }
+                            RenderPipelineKind::WorldFullyLitSubtractive => {
+                                &self.world_fully_lit_subtractive_pipeline
+                            }
+                            RenderPipelineKind::WorldModulate => &self.world_modulate_pipeline,
+                            RenderPipelineKind::WorldFullyLitModulate => {
+                                &self.world_fully_lit_modulate_pipeline
+                            }
+                            RenderPipelineKind::WorldModPlusDest => {
+                                &self.world_mod_plus_dest_pipeline
+                            }
+                            RenderPipelineKind::WorldFullyLitModPlusDest => {
+                                &self.world_fully_lit_mod_plus_dest_pipeline
+                            }
+                            RenderPipelineKind::WorldSaturateDecal => {
+                                &self.world_saturate_decal_pipeline
+                            }
+                            RenderPipelineKind::WorldFullyLitSaturateDecal => {
+                                &self.world_fully_lit_saturate_decal_pipeline
+                            }
+                            RenderPipelineKind::WorldLightmapModulate => {
+                                &self.world_lightmap_modulate_pipeline
+                            }
+                            RenderPipelineKind::WorldLightmapAdditive => {
+                                &self.world_lightmap_additive_pipeline
+                            }
+                            RenderPipelineKind::Model
+                            | RenderPipelineKind::ModelAdditive
+                            | RenderPipelineKind::ModelSubtractive
+                            | RenderPipelineKind::ModelModulate
+                            | RenderPipelineKind::ModelModPlusDest
+                            | RenderPipelineKind::ModelSaturateDecal => {
+                                unreachable!("world pipeline branch")
+                            }
+                        });
+                        pass.set_vertex_buffer(0, vertex.slice(..));
+                        pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
+                    }
+                    RenderPipelineKind::Sky
+                    | RenderPipelineKind::Model
+                    | RenderPipelineKind::ModelAdditive
+                    | RenderPipelineKind::ModelSubtractive
+                    | RenderPipelineKind::ModelModulate
+                    | RenderPipelineKind::ModelModPlusDest
+                    | RenderPipelineKind::ModelSaturateDecal => {
+                        let (Some(vertex), Some(index)) = (
+                            self.resources.buffers.model_vertex.as_ref(),
+                            self.resources.buffers.model_index.as_ref(),
+                        ) else {
+                            continue;
+                        };
+                        pass.set_pipeline(match item.pipeline {
+                            RenderPipelineKind::Sky => &self.sky_pipeline,
+                            RenderPipelineKind::Model => &self.model_pipeline,
+                            RenderPipelineKind::ModelAdditive => &self.model_additive_pipeline,
+                            RenderPipelineKind::ModelSubtractive => {
+                                &self.model_subtractive_pipeline
+                            }
+                            RenderPipelineKind::ModelModulate => &self.model_modulate_pipeline,
+                            RenderPipelineKind::ModelModPlusDest => {
+                                &self.model_mod_plus_dest_pipeline
+                            }
+                            RenderPipelineKind::ModelSaturateDecal => {
+                                &self.model_saturate_decal_pipeline
+                            }
+                            RenderPipelineKind::World
+                            | RenderPipelineKind::WorldFullyLit
+                            | RenderPipelineKind::WorldAdditive
+                            | RenderPipelineKind::WorldFullyLitAdditive
+                            | RenderPipelineKind::WorldSubtractive
+                            | RenderPipelineKind::WorldFullyLitSubtractive
+                            | RenderPipelineKind::WorldModulate
+                            | RenderPipelineKind::WorldFullyLitModulate
+                            | RenderPipelineKind::WorldModPlusDest
+                            | RenderPipelineKind::WorldFullyLitModPlusDest
+                            | RenderPipelineKind::WorldSaturateDecal
+                            | RenderPipelineKind::WorldFullyLitSaturateDecal
+                            | RenderPipelineKind::WorldLightmapModulate
+                            | RenderPipelineKind::WorldLightmapAdditive => {
+                                unreachable!("model pipeline branch")
+                            }
+                        });
+                        pass.set_vertex_buffer(0, vertex.slice(..));
+                        pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
+                    }
+                }
+                current_pipeline = Some(item.pipeline);
+            }
+            if let Some(bind_group) = self
+                .draw_bind_groups
+                .get(item_index)
+                .and_then(|set| set.selected_bind_group(self.animation_time_ms, &self.light_styles))
+            {
+                pass.set_bind_group(1, bind_group, &[]);
+            }
+            pass.draw_indexed(
+                item.first_index..item.first_index.saturating_add(item.index_count),
+                item.base_vertex,
+                0..1,
+            );
+        }
+
+        self.encode_model_shell_pass(&mut pass);
+
+        self.encode_world_lightblob_pass(&mut pass);
+        self.encode_projected_shadow_pass(&mut pass);
+    }
+}

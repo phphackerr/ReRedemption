@@ -1,0 +1,1153 @@
+//! Movement, navigation and transforms.
+
+use super::*;
+
+impl GameRuntime {
+    pub fn ray_distance_to_runtime_thing(
+        &self,
+        screen_ray: ScreenRay,
+        target_guid: i32,
+        position: [f32; 3],
+    ) -> Option<f32> {
+        let thing = self.world_state.thing(target_guid)?;
+        // Collision skips THING_FLAG_DISABLECOLLIDE before dispatching to
+        // sphere/cylinder/bbox intersection while preserving the base collide type.
+        if thing.flags & THING_FLAG_DISABLECOLLIDE != 0 {
+            return None;
+        }
+        let max_distance = screen_ray.max_distance;
+        let radius = f32::from_bits(thing.collide_radius_bits);
+        let height = f32::from_bits(thing.collide_height_bits);
+        match thing.collide_type {
+            THING_COLLIDE_NONE => None,
+            THING_COLLIDE_SPHERE if radius.is_finite() && radius >= 0.0 => ray_hits_sphere(
+                screen_ray.origin,
+                screen_ray.direction,
+                max_distance,
+                glam::Vec3::from_array(position),
+                radius,
+            ),
+            THING_COLLIDE_CYL
+                if radius.is_finite() && radius >= 0.0 && height.is_finite() && height >= 0.0 =>
+            {
+                ray_hits_vertical_cylinder(
+                    screen_ray.origin,
+                    screen_ray.direction,
+                    max_distance,
+                    glam::Vec3::from_array(position),
+                    radius,
+                    height,
+                )
+            }
+            THING_COLLIDE_BBOX => self
+                .thing_render_bounds
+                .get(&target_guid)
+                .copied()
+                .and_then(|local_bounds| {
+                    let orientation = thing
+                        .orientation_bits
+                        .map(|bits| frame_position_from_bits(&bits))
+                        .unwrap_or([0.0; 3]);
+                    ray_hits_oriented_local_aabb(
+                        screen_ray.origin,
+                        screen_ray.direction,
+                        max_distance,
+                        glam::Vec3::from_array(position),
+                        orientation,
+                        local_bounds,
+                    )
+                }),
+            _ => None,
+        }
+    }
+
+    pub fn twinkle_segment_has_dynamic_collision(
+        &self,
+        origin: [f32; 3],
+        target: [f32; 3],
+        ignored_thing_guid: i32,
+    ) -> bool {
+        let origin = glam::Vec3::from_array(origin);
+        let target = glam::Vec3::from_array(target);
+        if !origin.is_finite() || !target.is_finite() {
+            return true;
+        }
+        let delta = target - origin;
+        let distance = delta.length();
+        if !distance.is_finite() || distance <= 0.0 {
+            return false;
+        }
+        let Some(direction) = delta.try_normalize() else {
+            return false;
+        };
+        let ray = ScreenRay {
+            origin,
+            direction,
+            max_distance: distance,
+        };
+        self.world_state.things.values().any(|thing| {
+            if thing.guid == ignored_thing_guid || !thing.in_world || thing.removed {
+                return false;
+            }
+            let Some(position) = self.thing_position(thing.guid) else {
+                return false;
+            };
+            self.ray_distance_to_runtime_thing(ray, thing.guid, position)
+                .is_some()
+        })
+    }
+
+    pub(crate) fn thing_render_position(
+        &self,
+        thing_guid: i32,
+    ) -> Option<(usize, u32, usize, [f32; 3])> {
+        let thing_handle = u32::try_from(thing_guid).ok()?;
+        let resolve = |session_index: usize, session: &ScriptSession| {
+            let position = self
+                .render_positions
+                .get(&(session_index, thing_handle))
+                .copied()
+                .or_else(|| {
+                    session
+                        .frame_positions
+                        .get(&thing_handle)
+                        .and_then(|positions| positions.first().copied())
+                })?;
+            let thing_index = render_thing_index_for_session(session, thing_handle)?;
+            Some((session_index, thing_handle, thing_index, position))
+        };
+
+        self.sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, session)| {
+                script_session_explicitly_owns_thing_handle(session, thing_handle)
+            })
+            .find_map(|(session_index, session)| resolve(session_index, session))
+            .or_else(|| {
+                self.sessions
+                    .iter()
+                    .enumerate()
+                    .find_map(|(session_index, session)| resolve(session_index, session))
+            })
+    }
+
+    pub fn thing_position(&self, thing_guid: i32) -> Option<[f32; 3]> {
+        self.thing_render_position(thing_guid)
+            .map(|(_, _, _, position)| position)
+            .or_else(|| {
+                let thing_handle = u32::try_from(thing_guid).ok()?;
+                self.render_positions
+                    .iter()
+                    .find_map(|((_, handle), position)| {
+                        (*handle == thing_handle).then_some(*position)
+                    })
+            })
+            .or_else(|| {
+                self.world_state
+                    .thing(thing_guid)
+                    .and_then(|thing| thing.position_bits)
+                    .map(|position| position.map(f32::from_bits))
+            })
+    }
+
+    pub fn thing_orientation(&self, thing_guid: i32) -> Option<[f32; 3]> {
+        self.thing_render_position(thing_guid)
+            .and_then(|(session_index, thing_handle, _, _)| {
+                self.render_orientations
+                    .get(&(session_index, thing_handle))
+                    .copied()
+                    .or_else(|| {
+                        self.sessions
+                            .get(session_index)?
+                            .frame_aux_vectors
+                            .get(&thing_handle)
+                            .and_then(|orientations| orientations.first().copied())
+                    })
+            })
+            .or_else(|| {
+                self.world_state
+                    .thing(thing_guid)
+                    .and_then(|thing| thing.orientation_bits)
+                    .map(|orientation| orientation.map(f32::from_bits))
+            })
+    }
+
+    pub fn current_render_transforms(&self) -> Vec<(usize, [f32; 3], [f32; 3])> {
+        self.render_positions
+            .iter()
+            .filter_map(|(&(session_index, thing_handle), &position)| {
+                let session = self.sessions.get(session_index)?;
+                let thing_index = render_thing_index_for_session(session, thing_handle)?;
+                let orientation = self
+                    .render_orientations
+                    .get(&(session_index, thing_handle))
+                    .copied()
+                    .or_else(|| {
+                        session
+                            .frame_aux_vectors
+                            .get(&thing_handle)
+                            .and_then(|orientations| orientations.first().copied())
+                    })
+                    .unwrap_or([0.0; 3]);
+                Some((thing_index, position, orientation))
+            })
+            .collect()
+    }
+
+    pub(crate) fn move_near_candidate(
+        &self,
+        thing_guid: i32,
+        target_guid: i32,
+        requested_distance: f32,
+        flags: i32,
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> Option<[f32; 3]> {
+        let target_position = self.thing_position(target_guid)?;
+        let thing = self.world_state.thing(thing_guid)?;
+        let target = self.world_state.thing(target_guid)?;
+        let thing_radius = f32::from_bits(thing.collide_radius_bits).max(0.0);
+        let target_radius = f32::from_bits(target.collide_radius_bits).max(0.0);
+        let distance = if requested_distance.is_finite() && requested_distance > 0.0 {
+            requested_distance
+        } else {
+            (thing_radius + target_radius) * 1.1
+        };
+        if !distance.is_finite() {
+            return None;
+        }
+        let forward = self
+            .thing_planar_forward(target_guid)
+            .unwrap_or(glam::Vec2::new(-1.0, 0.0));
+        let height = f32::from_bits(thing.collide_height_bits).max(1.0);
+        const YAW_OFFSETS: [f32; 8] = [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0];
+
+        if target.flags & 0x8000 == 0 {
+            for yaw_offset in YAW_OFFSETS {
+                let rotation = glam::Mat2::from_angle(yaw_offset.to_radians());
+                let planar = rotation * forward;
+                let ray_origin = [
+                    target_position[0] + planar.x * distance,
+                    target_position[1] + planar.y * distance,
+                    target_position[2] + 60.0,
+                ];
+                let candidate = if let Some(collision) = collision {
+                    let Some(hit) = collision.raycast_walkable(ray_origin, [0.0, 0.0, -1.0], 60.0)
+                    else {
+                        continue;
+                    };
+                    hit.position
+                } else {
+                    [ray_origin[0], ray_origin[1], target_position[2]]
+                };
+
+                if flags & 8 == 0 {
+                    if collision.is_some_and(|collision| {
+                        collision.blocks_capsule_at(candidate, thing_radius, height)
+                    }) {
+                        continue;
+                    }
+                    let blocked_by_dynamic = self.world_state.things.values().any(|other| {
+                        if other.guid == thing_guid
+                            || other.guid == target_guid
+                            || other.removed
+                            || other.collide_type == THING_COLLIDE_NONE
+                            || other.flags & THING_FLAG_DISABLECOLLIDE != 0
+                        {
+                            return false;
+                        }
+                        let Some(other_position) = self.thing_position(other.guid) else {
+                            return false;
+                        };
+                        self.actor_collision_shapes_overlap_within_range(
+                            thing_guid,
+                            candidate,
+                            other.guid,
+                            other_position,
+                            0.0,
+                        )
+                    });
+                    if blocked_by_dynamic {
+                        continue;
+                    }
+                }
+                return Some(candidate);
+            }
+        }
+        // MoveNear falls back to the target's exact sector/matrix after all eight
+        // probes (and immediately for thing flag 0x8000).
+        Some(target_position)
+    }
+
+    pub fn resolve_pending_move_near(
+        &mut self,
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> usize {
+        let pending = std::mem::take(&mut self.pending_move_near);
+        let mut moved = 0;
+        for (thing_guid, request) in pending {
+            let Some(position) = self.move_near_candidate(
+                thing_guid,
+                request.target_guid,
+                request.distance,
+                request.flags,
+                collision,
+            ) else {
+                continue;
+            };
+            if request.flags & 1 != 0 {
+                self.seed_thing_position(thing_guid, position);
+                moved += 1;
+            }
+        }
+        moved
+    }
+
+    pub fn thing_frame_position(&self, thing_guid: i32, frame_index: usize) -> Option<[f32; 3]> {
+        let thing_handle = u32::try_from(thing_guid).ok()?;
+        self.sessions.iter().find_map(|session| {
+            session
+                .frame_positions
+                .get(&thing_handle)
+                .and_then(|positions| positions.get(frame_index).copied())
+        })
+    }
+
+    pub(crate) fn actor_render_position(
+        &self,
+        actor_guid: i32,
+    ) -> Option<(usize, u32, usize, [f32; 3])> {
+        self.thing_render_position(actor_guid)
+    }
+
+    pub fn actor_render_transform(&self, actor_guid: i32) -> Option<([f32; 3], [f32; 3])> {
+        let (session_index, thing_handle, _, position) = self.actor_render_position(actor_guid)?;
+        let orientation = self
+            .render_orientations
+            .get(&(session_index, thing_handle))
+            .copied()
+            .or_else(|| {
+                self.sessions
+                    .get(session_index)?
+                    .frame_aux_vectors
+                    .get(&thing_handle)
+                    .and_then(|orientations| orientations.first().copied())
+            })
+            .unwrap_or([0.0; 3]);
+        Some((position, orientation))
+    }
+
+    pub fn actor_position(&self, actor_guid: i32) -> Option<[f32; 3]> {
+        self.thing_position(actor_guid)
+    }
+
+    pub fn actor_collision_radius(&self, actor_guid: i32) -> f32 {
+        self.world_state
+            .thing(actor_guid)
+            .map(|thing| f32::from_bits(thing.collide_radius_bits))
+            .filter(|radius| radius.is_finite() && *radius >= 0.0)
+            .unwrap_or(0.0)
+    }
+
+    pub(crate) fn has_active_actor_move_animation(&self, actor_guid: i32) -> bool {
+        let Some(thing_handle) = u32::try_from(actor_guid).ok() else {
+            return false;
+        };
+        self.actor_move_animations
+            .keys()
+            .any(|(_, handle)| *handle == thing_handle)
+    }
+
+    pub(crate) fn actor_has_active_movement(&self, actor_guid: i32) -> bool {
+        self.has_active_actor_move_animation(actor_guid)
+            || self.npc_chase_locomotion.contains(&actor_guid)
+            || self.party_chase_locomotion.contains(&actor_guid)
+            || self.party_follow_locomotion.contains(&actor_guid)
+            || self.pet_locomotion.contains(&actor_guid)
+            || self.afraid_locomotion.contains(&actor_guid)
+            || self.dazed_locomotion.contains(&actor_guid)
+            || self.pedwander_locomotion.contains(&actor_guid)
+            || self.pedfly_locomotion.contains(&actor_guid)
+            || self
+                .world_state
+                .actor(actor_guid)
+                .is_some_and(|actor| actor.send_to_pos.is_some())
+            || self
+                .world_state
+                .thing(actor_guid)
+                .and_then(|thing| thing.motion)
+                .is_some_and(|motion| matches!(motion.motion_set_mode, MOTION_WALK | MOTION_LIMP))
+    }
+
+    pub(crate) fn cancel_actor_move_animation(&mut self, actor_guid: i32) {
+        let Some(thing_handle) = u32::try_from(actor_guid).ok() else {
+            return;
+        };
+        let keys = self
+            .actor_move_animations
+            .keys()
+            .filter(|(_, handle)| *handle == thing_handle)
+            .copied()
+            .collect::<Vec<_>>();
+        for key in keys {
+            self.actor_move_animations.remove(&key);
+        }
+        if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+            actor.send_to_pos = None;
+        }
+    }
+
+    pub(crate) fn consume_world_move_stop(&mut self) -> Option<Vec<ActorMotionUpdate>> {
+        if !std::mem::take(&mut self.world_move_stop_pending) {
+            return None;
+        }
+
+        let mut moving_actors = BTreeSet::new();
+        moving_actors.extend(
+            self.world_state
+                .actors
+                .values()
+                .filter(|actor| actor.send_to_pos.is_some())
+                .map(|actor| actor.guid),
+        );
+        moving_actors.extend(
+            self.actor_move_animations
+                .values()
+                .map(|animation| animation.actor_guid),
+        );
+        moving_actors.extend(self.mesmerized_locomotion.iter().copied());
+        moving_actors.extend(self.pet_locomotion.iter().copied());
+        moving_actors.extend(self.party_follow_locomotion.iter().copied());
+        moving_actors.extend(self.afraid_locomotion.iter().copied());
+        moving_actors.extend(self.dazed_locomotion.iter().copied());
+        moving_actors.extend(self.pedwander_locomotion.iter().copied());
+        moving_actors.extend(self.pedfly_locomotion.iter().copied());
+        moving_actors.extend(self.npc_chase_locomotion.iter().copied());
+        moving_actors.extend(self.party_chase_locomotion.iter().copied());
+        moving_actors.extend(self.actor_mesmerized_destinations.keys().copied());
+        moving_actors.extend(self.actor_dazed_destinations.keys().copied());
+        moving_actors.extend(self.actor_pet_destinations.keys().copied());
+        moving_actors.extend(self.actor_party_follow_destinations.keys().copied());
+        moving_actors.extend(self.actor_afraid_destinations.keys().copied());
+        moving_actors.extend(self.actor_pedwander_destinations.keys().copied());
+        moving_actors.extend(self.actor_pedfly_destinations.keys().copied());
+        moving_actors.extend(self.actor_enemy_move_destinations.keys().copied());
+        moving_actors.extend(self.actor_guard_move_destinations.keys().copied());
+
+        self.actor_move_animations.clear();
+        self.actor_nav_paths.clear();
+        for actor in self.world_state.actors.values_mut() {
+            actor.send_to_pos = None;
+        }
+        self.mesmerized_locomotion.clear();
+        self.pet_locomotion.clear();
+        self.party_follow_locomotion.clear();
+        self.afraid_locomotion.clear();
+        self.dazed_locomotion.clear();
+        self.pedwander_locomotion.clear();
+        self.pedfly_locomotion.clear();
+        self.npc_chase_locomotion.clear();
+        self.party_chase_locomotion.clear();
+        self.actor_mesmerized_destinations.clear();
+        self.actor_dazed_destinations.clear();
+        self.actor_pet_destinations.clear();
+        self.actor_party_follow_destinations.clear();
+        self.actor_afraid_destinations.clear();
+        self.actor_pedwander_destinations.clear();
+        self.actor_pedfly_destinations.clear();
+        self.actor_enemy_move_destinations.clear();
+        self.actor_guard_move_destinations.clear();
+        self.actor_guard_move_running.clear();
+
+        let mut motion_updates = Vec::new();
+        for actor_guid in moving_actors {
+            let current_mode = self
+                .world_state
+                .thing(actor_guid)
+                .and_then(|thing| thing.motion)
+                .map(|motion| motion.motion_set_mode);
+            if !matches!(current_mode, Some(MOTION_WALK | MOTION_LIMP | MOTION_RUN)) {
+                continue;
+            }
+            if self.play_actor_motion_set_mode(actor_guid, MOTION_STAND, true, 1.0) {
+                motion_updates.push(ActorMotionUpdate {
+                    actor_guid,
+                    motion_mode: MOTION_STAND,
+                    speed: 1.0,
+                });
+            }
+        }
+        Some(motion_updates)
+    }
+
+    pub(crate) fn actor_collision_shapes_overlap_within_range(
+        &self,
+        actor_guid: i32,
+        actor_position: [f32; 3],
+        target_guid: i32,
+        target_position: [f32; 3],
+        range: f32,
+    ) -> bool {
+        if !range.is_finite() {
+            return false;
+        }
+        let Some(actor_thing) = self.world_state.thing(actor_guid) else {
+            return false;
+        };
+        let Some(target_thing) = self.world_state.thing(target_guid) else {
+            return false;
+        };
+
+        let vertical_interval = |thing: &crate::RuntimeThingState,
+                                 position: [f32; 3],
+                                 bounds: Option<TriggerBounds>| {
+            let radius = f32::from_bits(thing.collide_radius_bits).max(0.0);
+            let height = f32::from_bits(thing.collide_height_bits).max(0.0);
+            match thing.collide_type {
+                THING_COLLIDE_CYL => (position[2], position[2] + height),
+                THING_COLLIDE_BBOX => bounds
+                    .map(|bounds| {
+                        let min_z = bounds.min[2].min(bounds.max[2]);
+                        let max_z = bounds.min[2].max(bounds.max[2]);
+                        (position[2] + min_z, position[2] + max_z)
+                    })
+                    .unwrap_or((position[2], position[2] + height)),
+                _ => (position[2] - radius, position[2] + radius),
+            }
+        };
+
+        let actor_radius = f32::from_bits(actor_thing.collide_radius_bits);
+        let target_radius = f32::from_bits(target_thing.collide_radius_bits);
+        if !actor_radius.is_finite()
+            || !target_radius.is_finite()
+            || actor_radius < 0.0
+            || target_radius < 0.0
+        {
+            return false;
+        }
+        let (actor_min_z, actor_max_z) = vertical_interval(
+            actor_thing,
+            actor_position,
+            self.thing_render_bounds.get(&actor_guid).copied(),
+        );
+        let (target_min_z, target_max_z) = vertical_interval(
+            target_thing,
+            target_position,
+            self.thing_render_bounds.get(&target_guid).copied(),
+        );
+        if ![actor_min_z, actor_max_z, target_min_z, target_max_z]
+            .iter()
+            .all(|value| value.is_finite())
+            || target_min_z > actor_max_z
+            || actor_min_z > target_max_z
+        {
+            return false;
+        }
+
+        let dx = actor_position[0] - target_position[0];
+        let dy = actor_position[1] - target_position[1];
+        let center_distance = (dx * dx + dy * dy).sqrt();
+        center_distance.is_finite() && center_distance - actor_radius - target_radius <= range
+    }
+
+    pub(crate) fn actor_move_speed_multiplier(&self, actor_guid: i32) -> f32 {
+        self.actor_effect_type_value(actor_guid, EFFECT_TYPE_MOVESPEED, 0)
+            .filter(|value| value.is_finite())
+            .unwrap_or(1.0)
+    }
+
+    pub fn face_actor_towards_position(
+        &mut self,
+        actor_guid: i32,
+        target_position: [f32; 3],
+    ) -> Option<ScriptRenderUpdate> {
+        self.look_at_position_render_update(actor_guid, target_position)
+    }
+
+    pub(crate) fn resolve_actor_ground_move(
+        &mut self,
+        actor_guid: i32,
+        from: [f32; 3],
+        desired_to: [f32; 3],
+        nav_target: [f32; 3],
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> [f32; 3] {
+        let Some(collision) = collision else {
+            return desired_to;
+        };
+        let shape = actor_pick_shape_from_render_bounds(
+            from,
+            self.actor_render_bounds.get(&actor_guid).copied(),
+        );
+        let radius = shape.radius.clamp(10.0, 24.0);
+        let height = shape.height.clamp(48.0, 128.0);
+        let direct_delta = [desired_to[0] - from[0], desired_to[1] - from[1]];
+        let direct = collision.resolve_ground_move(from, direct_delta, radius, height, 18.0, 64.0);
+        if direct.moved {
+            self.actor_nav_paths.remove(&actor_guid);
+            return direct.position;
+        }
+        if !direct.blocked {
+            return direct.position;
+        }
+
+        let needs_repath = self.actor_nav_paths.get(&actor_guid).is_none_or(|path| {
+            path.next_waypoint >= path.waypoints.len()
+                || interaction_distance(path.target, nav_target) > NPC_NAV_REPATH_DISTANCE
+        });
+        if needs_repath {
+            let Some(waypoints) =
+                collision.find_ground_path(from, nav_target, radius, height, 18.0, 64.0)
+            else {
+                self.actor_nav_paths.remove(&actor_guid);
+                return from;
+            };
+            self.actor_nav_paths.insert(
+                actor_guid,
+                ActorNavPath {
+                    target: nav_target,
+                    waypoints,
+                    next_waypoint: 0,
+                },
+            );
+        }
+
+        let step_length =
+            (direct_delta[0] * direct_delta[0] + direct_delta[1] * direct_delta[1]).sqrt();
+        if step_length <= 0.0001 {
+            return from;
+        }
+        let Some(path) = self.actor_nav_paths.get_mut(&actor_guid) else {
+            return from;
+        };
+        while let Some(waypoint) = path.waypoints.get(path.next_waypoint).copied() {
+            if interaction_distance(from, waypoint) > NPC_NAV_WAYPOINT_REACHED {
+                break;
+            }
+            path.next_waypoint += 1;
+        }
+        let Some(waypoint) = path.waypoints.get(path.next_waypoint).copied() else {
+            self.actor_nav_paths.remove(&actor_guid);
+            return from;
+        };
+        let dx = waypoint[0] - from[0];
+        let dy = waypoint[1] - from[1];
+        let distance = (dx * dx + dy * dy).sqrt();
+        if !distance.is_finite() || distance <= 0.0001 {
+            return from;
+        }
+        let scale = step_length.min(distance) / distance;
+        let routed = collision.resolve_ground_move(
+            from,
+            [dx * scale, dy * scale],
+            radius,
+            height,
+            18.0,
+            64.0,
+        );
+        if routed.moved {
+            routed.position
+        } else {
+            self.actor_nav_paths.remove(&actor_guid);
+            from
+        }
+    }
+
+    pub fn seed_thing_position(&mut self, thing_guid: i32, position: [f32; 3]) {
+        self.region_trigger_dirty_things.insert(thing_guid);
+        let position_bits = [
+            position[0].to_bits(),
+            position[1].to_bits(),
+            position[2].to_bits(),
+        ];
+        if let Some(thing) = self.world_state.things.get_mut(&thing_guid) {
+            thing.position_bits = Some(position_bits);
+        }
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_position_bits(thing_guid, position_bits);
+        }
+    }
+
+    pub fn seed_thing_move_type(&mut self, thing_guid: i32, move_type: i32) {
+        self.world_state.seed_thing_move_type(thing_guid, move_type);
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_move_type(thing_guid, move_type);
+        }
+    }
+
+    pub fn mark_thing_removed(&mut self, thing_guid: i32) {
+        self.world_state.removed_thing_guids.insert(thing_guid);
+        let mut flags = THING_FLAG_REMOVE;
+        if let Some(thing) = self.world_state.things.get_mut(&thing_guid) {
+            thing.in_world = false;
+            thing.removed = true;
+            thing.flags |= THING_FLAG_REMOVE;
+            flags = thing.flags;
+        }
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_flags(thing_guid, flags);
+        }
+    }
+
+    pub fn seed_thing_orientation(&mut self, thing_guid: i32, orientation: [f32; 3]) {
+        let orientation_bits = [
+            orientation[0].to_bits(),
+            orientation[1].to_bits(),
+            orientation[2].to_bits(),
+        ];
+        if let Some(thing) = self.world_state.things.get_mut(&thing_guid) {
+            thing.orientation_bits = Some(orientation_bits);
+        }
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_orientation_bits(thing_guid, orientation_bits);
+        }
+    }
+
+    pub fn seed_thing_collision_profile(
+        &mut self,
+        thing_guid: i32,
+        collide_type: i32,
+        radius_bits: u32,
+        height_bits: u32,
+    ) {
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_collision_profile(thing_guid, collide_type, radius_bits, height_bits);
+        }
+    }
+
+    pub fn complete_camera_path(
+        &mut self,
+        source_session_index: usize,
+        script_guid: i32,
+        client_guid: i32,
+    ) -> ScriptEffects {
+        let mut effects = ScriptEffects::default();
+        self.dispatch_camera_path_ended(
+            source_session_index,
+            script_guid,
+            client_guid,
+            &mut effects,
+            0,
+        );
+        effects
+    }
+
+    pub(crate) fn advance_pivot_animations(&mut self, now: Instant) -> Vec<ScriptRenderUpdate> {
+        if self.pivot_animations.is_empty() {
+            return Vec::new();
+        }
+        let mut updates = Vec::new();
+        let mut finished = Vec::new();
+        for (key, animation) in &mut self.pivot_animations {
+            let elapsed_ms = now.duration_since(animation.started_at).as_secs_f32() * 1000.0;
+            let progress = (elapsed_ms / animation.duration_ms).clamp(0.0, 1.0);
+            let delta_progress = progress - animation.last_progress;
+            if delta_progress > 0.0001 {
+                let rotation_degrees = [
+                    animation.rotation_degrees[0] * delta_progress,
+                    animation.rotation_degrees[1] * delta_progress,
+                    animation.rotation_degrees[2] * delta_progress,
+                ];
+                if let Some(position) = self.render_positions.get_mut(key) {
+                    *position = rotate_point_around_pivot_degrees(
+                        *position,
+                        animation.pivot,
+                        rotation_degrees,
+                    );
+                }
+                let orientation = self
+                    .render_orientations
+                    .entry(*key)
+                    .or_insert([0.0, 0.0, 0.0]);
+                *orientation = [
+                    orientation[0] + rotation_degrees[0],
+                    orientation[1] + rotation_degrees[1],
+                    orientation[2] + rotation_degrees[2],
+                ];
+                if let Some(thing_index) = animation.thing_index {
+                    updates.push(ScriptRenderUpdate::RotatePivot {
+                        thing_index,
+                        thing_handle: animation.thing_handle,
+                        pivot: animation.pivot,
+                        rotation_degrees,
+                    });
+                } else if let Ok(thing_guid) = i32::try_from(animation.thing_handle) {
+                    if let Some(position) = self.render_positions.get(key).copied() {
+                        updates.push(ScriptRenderUpdate::DynamicModelSetPosition {
+                            thing_guid,
+                            to: position,
+                        });
+                    }
+                    updates.push(ScriptRenderUpdate::DynamicModelSetOrientation {
+                        thing_guid,
+                        to: *orientation,
+                    });
+                }
+                animation.last_progress = progress;
+            }
+            if progress >= 1.0 {
+                finished.push(*key);
+            }
+        }
+        for key in finished {
+            self.pivot_animations.remove(&key);
+        }
+        updates
+    }
+
+    pub(crate) fn advance_frame_animations(
+        &mut self,
+        now: Instant,
+    ) -> (Vec<ScriptRenderUpdate>, Vec<ScriptFrameArrival>) {
+        if self.frame_animations.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let mut updates = Vec::new();
+        let mut arrivals = Vec::new();
+        let mut finished = Vec::new();
+        for (key, animation) in &mut self.frame_animations {
+            let elapsed_ms = now.duration_since(animation.started_at).as_secs_f32() * 1000.0;
+            let progress = (elapsed_ms / animation.duration_ms).clamp(0.0, 1.0);
+            let delta_progress = progress - animation.last_progress;
+            if delta_progress > 0.0001 {
+                let from = lerp_vec3(animation.from, animation.to, animation.last_progress);
+                let to = lerp_vec3(animation.from, animation.to, progress);
+                let rotation_degrees = [
+                    animation.rotation_degrees[0] * delta_progress,
+                    animation.rotation_degrees[1] * delta_progress,
+                    animation.rotation_degrees[2] * delta_progress,
+                ];
+                let moved = interaction_distance(from, to) > 0.001;
+                let rotated = rotation_degrees.iter().any(|value| value.abs() > 0.0001);
+                self.render_positions.insert(*key, to);
+                let orientation = [
+                    animation.from_orientation[0] + animation.rotation_degrees[0] * progress,
+                    animation.from_orientation[1] + animation.rotation_degrees[1] * progress,
+                    animation.from_orientation[2] + animation.rotation_degrees[2] * progress,
+                ];
+                self.render_orientations.insert(*key, orientation);
+                if let Some(thing_index) = animation.thing_index {
+                    if moved && rotated {
+                        updates.push(ScriptRenderUpdate::MoveToFrame {
+                            thing_index,
+                            thing_handle: animation.thing_handle,
+                            from,
+                            to,
+                            rotation_degrees,
+                        });
+                    } else if moved {
+                        updates.push(ScriptRenderUpdate::Translate {
+                            thing_index,
+                            thing_handle: animation.thing_handle,
+                            from,
+                            to,
+                        });
+                    } else if rotated {
+                        updates.push(ScriptRenderUpdate::RotatePivot {
+                            thing_index,
+                            thing_handle: animation.thing_handle,
+                            pivot: to,
+                            rotation_degrees,
+                        });
+                    }
+                } else if let Ok(thing_guid) = i32::try_from(animation.thing_handle) {
+                    if moved {
+                        updates
+                            .push(ScriptRenderUpdate::DynamicModelSetPosition { thing_guid, to });
+                    }
+                    if rotated {
+                        updates.push(ScriptRenderUpdate::DynamicModelSetOrientation {
+                            thing_guid,
+                            to: orientation,
+                        });
+                    }
+                }
+                animation.last_progress = progress;
+            }
+            if progress >= 1.0 {
+                finished.push(*key);
+                arrivals.push(ScriptFrameArrival {
+                    session_index: key.0,
+                    thing_handle: animation.thing_handle,
+                    frame_num: animation.frame_num,
+                });
+            }
+        }
+        for key in finished {
+            if let Some(animation) = self.frame_animations.remove(&key) {
+                self.render_positions.insert(key, animation.to);
+                self.render_orientations.insert(
+                    key,
+                    [
+                        animation.from_orientation[0] + animation.rotation_degrees[0],
+                        animation.from_orientation[1] + animation.rotation_degrees[1],
+                        animation.from_orientation[2] + animation.rotation_degrees[2],
+                    ],
+                );
+                if let Ok(thing_guid) = i32::try_from(animation.thing_handle)
+                    && let Some(thing) = self.world_state.things.get_mut(&thing_guid)
+                {
+                    thing.current_frame = animation.frame_num;
+                    thing.goal_frame = animation.frame_num;
+                    thing.move_to_frame = None;
+                }
+            }
+        }
+        (updates, arrivals)
+    }
+
+    pub(crate) fn advance_actor_move_animations(
+        &mut self,
+        now: Instant,
+    ) -> (Vec<ScriptRenderUpdate>, Vec<ScriptActorArrival>) {
+        if self.actor_move_animations.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+
+        let mut updates = Vec::new();
+        let mut arrivals = Vec::new();
+        let mut finished = Vec::new();
+        let mut position_seeds = Vec::new();
+        for (key, animation) in &mut self.actor_move_animations {
+            let elapsed_ms = now.duration_since(animation.started_at).as_secs_f32() * 1000.0;
+            let progress = (elapsed_ms / animation.duration_ms).clamp(0.0, 1.0);
+            let delta_progress = progress - animation.last_progress;
+            if delta_progress > 0.0001 {
+                let from = lerp_vec3(animation.from, animation.to, animation.last_progress);
+                let to = lerp_vec3(animation.from, animation.to, progress);
+                if interaction_distance(from, to) > 0.001 {
+                    updates.push(ScriptRenderUpdate::Translate {
+                        thing_index: animation.thing_index,
+                        thing_handle: animation.thing_handle,
+                        from,
+                        to,
+                    });
+                }
+                self.render_positions.insert(*key, to);
+                position_seeds.push((animation.actor_guid, to));
+                animation.last_progress = progress;
+            }
+            if progress >= 1.0 {
+                finished.push(*key);
+            }
+        }
+        for (actor_guid, position) in position_seeds {
+            self.seed_thing_position(actor_guid, position);
+        }
+        for key in finished {
+            if let Some(animation) = self.actor_move_animations.remove(&key) {
+                self.render_positions.insert(key, animation.to);
+                self.seed_thing_position(animation.actor_guid, animation.to);
+                if let Some(actor) = self.world_state.actors.get_mut(&animation.actor_guid) {
+                    actor.send_to_pos = None;
+                }
+                arrivals.push(ScriptActorArrival {
+                    session_index: key.0,
+                    thing_handle: animation.thing_handle,
+                });
+            }
+        }
+        (updates, arrivals)
+    }
+
+    pub(crate) fn set_position_render_update(
+        &mut self,
+        session_index: usize,
+        thing_guid: i32,
+        to: [f32; 3],
+    ) -> Option<ScriptRenderUpdate> {
+        let thing_handle = u32::try_from(thing_guid).ok()?;
+        let session = self.sessions.get(session_index)?;
+        set_position_render_update_for_session(
+            session_index,
+            session,
+            &mut self.render_positions,
+            thing_handle,
+            to,
+        )
+        .or(Some(ScriptRenderUpdate::DynamicModelSetPosition {
+            thing_guid,
+            to,
+        }))
+    }
+
+    pub(crate) fn set_orientation_render_update(
+        &mut self,
+        session_index: usize,
+        thing_guid: i32,
+        to: [f32; 3],
+    ) -> Option<ScriptRenderUpdate> {
+        let thing_handle = u32::try_from(thing_guid).ok()?;
+        let session = self.sessions.get(session_index)?;
+        let update = set_orientation_render_update_for_session(
+            session_index,
+            session,
+            &self.render_positions,
+            &mut self.render_orientations,
+            thing_handle,
+            to,
+        )
+        .or(Some(ScriptRenderUpdate::DynamicModelSetOrientation {
+            thing_guid,
+            to,
+        }));
+        self.seed_thing_orientation(thing_guid, to);
+        update
+    }
+
+    pub(crate) fn look_at_position_render_update(
+        &mut self,
+        thing_guid: i32,
+        target_position: [f32; 3],
+    ) -> Option<ScriptRenderUpdate> {
+        let from_position = self.thing_position(thing_guid)?;
+        let to_orientation = look_at_orientation_from_positions(from_position, target_position)?;
+        if let Some((session_index, _, _, _)) = self.thing_render_position(thing_guid) {
+            self.set_orientation_render_update(session_index, thing_guid, to_orientation)
+        } else {
+            self.seed_thing_orientation(thing_guid, to_orientation);
+            Some(ScriptRenderUpdate::DynamicModelSetOrientation {
+                thing_guid,
+                to: to_orientation,
+            })
+        }
+    }
+
+    pub(crate) fn move_to_frame_render_update(
+        &mut self,
+        session_index: usize,
+        thing_guid: i32,
+        frame_num: i32,
+        speed: f32,
+    ) -> Option<ScriptRenderUpdate> {
+        let thing_handle = u32::try_from(thing_guid).ok()?;
+        let frame_index = usize::try_from(frame_num).ok()?;
+        let session = self.sessions.get(session_index)?;
+        let positions = session.frame_positions.get(&thing_handle)?;
+        let to = *positions.get(frame_index)?;
+        let key = (session_index, thing_handle);
+        let from = self
+            .render_positions
+            .get(&key)
+            .copied()
+            .or_else(|| positions.first().copied())?;
+        let to_orientation = session
+            .frame_aux_vectors
+            .get(&thing_handle)
+            .and_then(|orientations| orientations.get(frame_index).copied());
+        let from_orientation = self
+            .render_orientations
+            .get(&key)
+            .copied()
+            .or_else(|| {
+                session
+                    .frame_aux_vectors
+                    .get(&thing_handle)
+                    .and_then(|orientations| orientations.first().copied())
+            })
+            .unwrap_or([0.0; 3]);
+        let rotation_degrees = to_orientation
+            .map(|to_orientation| {
+                [
+                    angle_delta_degrees(from_orientation[0], to_orientation[0]),
+                    angle_delta_degrees(from_orientation[1], to_orientation[1]),
+                    angle_delta_degrees(from_orientation[2], to_orientation[2]),
+                ]
+            })
+            .unwrap_or([0.0; 3]);
+        let moved = interaction_distance(from, to) > 0.001;
+        let rotated = rotation_degrees.iter().any(|value| value.abs() > 0.0001);
+        if !moved && !rotated {
+            return None;
+        }
+        let thing_index = render_thing_index_for_session(session, thing_handle);
+        let distance = interaction_distance(from, to);
+        let angular_distance = rotation_degrees
+            .iter()
+            .map(|value| value.abs())
+            .fold(0.0f32, f32::max);
+        let travel_units = distance.max(angular_distance);
+        let duration_ms = if speed.is_finite() && speed.abs() > 0.001 {
+            (travel_units / speed.abs() * 1000.0).clamp(1.0, 60_000.0)
+        } else {
+            1.0
+        };
+        self.pivot_animations.remove(&key);
+        self.frame_animations.insert(
+            key,
+            ScriptFrameAnimation {
+                thing_index,
+                thing_handle,
+                frame_num,
+                from,
+                to,
+                from_orientation,
+                rotation_degrees,
+                duration_ms,
+                started_at: Instant::now(),
+                last_progress: 0.0,
+            },
+        );
+        None
+    }
+
+    pub(crate) fn start_rotate_pivot_render_update(
+        &mut self,
+        session_index: usize,
+        thing_guid: i32,
+        frame_num: i32,
+        duration_seconds: f32,
+    ) -> Option<ScriptRenderUpdate> {
+        let thing_handle = u32::try_from(thing_guid).ok()?;
+        let frame_index = usize::try_from(frame_num).ok()?;
+        let session = self.sessions.get(session_index)?;
+        let positions = session.frame_positions.get(&thing_handle)?;
+        let aux_vectors = session.frame_aux_vectors.get(&thing_handle)?;
+        let pivot = *positions.get(frame_index)?;
+        let mut rotation_degrees = *aux_vectors.get(frame_index)?;
+        if duration_seconds < 0.0 {
+            rotation_degrees = [
+                -rotation_degrees[0],
+                -rotation_degrees[1],
+                -rotation_degrees[2],
+            ];
+        }
+        let duration_ms = duration_seconds.abs() * 1000.0;
+        if !duration_ms.is_finite() || duration_ms <= 0.001 {
+            return None;
+        }
+        let thing_index = render_thing_index_for_session(session, thing_handle);
+        let animation = ScriptPivotAnimation {
+            thing_index,
+            thing_handle,
+            pivot,
+            rotation_degrees,
+            duration_ms,
+            started_at: Instant::now(),
+            last_progress: 0.0,
+        };
+        self.pivot_animations
+            .insert((session_index, thing_handle), animation);
+        None
+    }
+}

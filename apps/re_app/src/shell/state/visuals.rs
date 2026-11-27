@@ -1,0 +1,424 @@
+//! Per-model visual state: shells, alpha/scale ramps, attachments and shape shifts.
+
+use super::*;
+
+#[derive(Default)]
+pub(crate) struct WindowShellOptions {
+    #[cfg(target_os = "android")]
+    pub(crate) android_app: Option<winit::platform::android::activity::AndroidApp>,
+}
+
+pub(crate) fn run_window_shell_with_event_loop(
+    args: &Args,
+    event_loop: EventLoop<()>,
+    _options: WindowShellOptions,
+) -> Result<()> {
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &args.game_data)
+        .with_context(|| format!("mounting game files at {}", args.game_data.display()))?;
+    let (voice_catalog, voice_subtitle_catalog, voice_lipsync_catalog) =
+        load_voice_catalog(&provider);
+    let localized_strings = load_window_nls_catalog(&provider);
+    let rollover_font = load_window_rollover_font(&provider);
+    let rollover_backgrounds = load_window_rollover_backgrounds(&provider);
+    let rollover_large_font = load_window_bitmap_font(&provider, r"ui\DefaultFont.nfd");
+    let rollover_large_backgrounds = load_window_rollover_large_backgrounds(&provider);
+    let advancement_skin = load_window_advancement_skin(&provider);
+    let frontend_menu_skin = load_window_frontend_menu_skin(&provider);
+    let quest_skin = load_window_quest_skin(&provider);
+    let inventory_skin = load_window_inventory_skin(&provider);
+    let status_bar_skin = load_window_status_bar_skin(&provider);
+    let audio = match AudioRuntime::open() {
+        Ok(audio) => Some(audio),
+        Err(error) => {
+            eprintln!("audio_output unavailable: {error:#}");
+            None
+        }
+    };
+    println!(
+        "window_console ready=true stdin=true toggle_key=Backquote interact_key=F commands=\"help map <scene.nsd> level <level.nil> chronicle <chronicle.nsc> [location] reload whereis exits scripts near [radius] interact [radius] inventory wear <item|first|worn> unwear <item|first|worn> useitem <item|first|worn> health player <on|off> noclip <on|off> cam_speed <value> teleport <x> <y> <z> gamma <value> fog <on|off> stats\""
+    );
+    let mut app = WindowShell {
+        provider,
+        audio,
+        voice_catalog,
+        voice_subtitle_catalog,
+        voice_lipsync_catalog,
+        localized_strings,
+        rollover_font,
+        rollover_backgrounds,
+        rollover_large_font,
+        rollover_large_backgrounds,
+        advancement_skin,
+        frontend_menu_skin,
+        quest_skin,
+        inventory_skin,
+        status_bar_skin,
+        game_fast_random: re_core::rng::SharedFastRandom::from_seed(fast_random_seed_ms()),
+        game_data: args.game_data.clone(),
+        current_request: args.window_request.clone(),
+        frontend_menu: args
+            .window_request
+            .is_none()
+            .then_some(WindowFrontendMenu::Main),
+        command_rx: Some(spawn_stdin_console_thread()),
+        #[cfg(target_os = "android")]
+        android_app: _options.android_app,
+        ..WindowShell::default()
+    };
+    event_loop.run_app(&mut app)?;
+    Ok(())
+}
+
+#[derive(Default)]
+pub(crate) struct WindowShell {
+    pub(crate) game_data: PathBuf,
+    pub(crate) provider: re_assets::AssetProvider,
+    pub(crate) audio: Option<AudioRuntime>,
+    pub(crate) voice_catalog: BTreeMap<String, String>,
+    pub(crate) voice_subtitle_catalog: BTreeMap<String, String>,
+    pub(crate) voice_lipsync_catalog: BTreeMap<String, Vec<u8>>,
+    pub(crate) localized_strings: BTreeMap<String, String>,
+    pub(crate) rollover_font: Option<re_ui::RolloverBitmapFont>,
+    pub(crate) rollover_backgrounds: Option<re_ui::RolloverBackgroundAssets>,
+    pub(crate) rollover_large_font: Option<re_ui::RolloverBitmapFont>,
+    pub(crate) rollover_large_backgrounds: Option<re_ui::RolloverBackgroundAssets>,
+    pub(crate) advancement_skin: Option<re_ui::AdvancementSkinAssets>,
+    pub(crate) frontend_menu_skin: Option<re_ui::FrontendMenuSkinAssets>,
+    pub(crate) quest_skin: Option<re_ui::QuestSkinAssets>,
+    pub(crate) inventory_skin: Option<re_ui::InventorySkinAssets>,
+    pub(crate) status_bar_skin: Option<re_ui::StatusBarSkinAssets>,
+    pub(crate) game_fast_random: re_core::rng::SharedFastRandom,
+    pub(crate) scene_sector_sounds: Vec<re_scene::RenderSceneSectorSoundPlan>,
+    pub(crate) scene_point_sounds: Vec<re_scene::RenderScenePointSoundPlan>,
+    pub(crate) moving_foley_things: BTreeSet<i32>,
+    pub(crate) scene_path: Option<String>,
+    pub(crate) current_request: Option<WindowLoadRequest>,
+    pub(crate) pending_teleporter_arrival: Option<WindowPendingTeleporterArrival>,
+    pub(crate) command_rx: Option<Receiver<String>>,
+    pub(crate) window: Option<Arc<Window>>,
+    pub(crate) window_id: Option<WindowId>,
+    pub(crate) renderer: Option<re_render::SurfaceRenderer>,
+    pub(crate) scene_renderer: Option<re_render::SceneRenderPipeline>,
+    pub(crate) scene_plan: Option<re_scene::RenderScenePlan>,
+    pub(crate) scene_upload: Option<re_scene::RenderSceneUpload>,
+    pub(crate) scene_bounds: Option<re_scene::SceneBounds>,
+    pub(crate) particle_renderer: Option<re_render::ParticleRenderPipeline>,
+    pub(crate) particle_runtime: Option<WindowSceneParticleRuntime>,
+    pub(crate) script_runtime: Option<GameRuntime>,
+    pub(crate) console_overlay: Option<re_render::UiOverlayPipeline>,
+    pub(crate) read_text: Option<re_formats::ChronicleText>,
+    pub(crate) read_text_script_guid: i32,
+    pub(crate) read_text_owner_guid: i32,
+    pub(crate) buy_sell: Option<WindowBuySellState>,
+    pub(crate) advancement: Option<WindowAdvancementState>,
+    pub(crate) quest_open: bool,
+    pub(crate) inventory_open: bool,
+    pub(crate) character_open: bool,
+    pub(crate) discipline_open: bool,
+    pub(crate) discipline_pane: WindowDisciplinePaneState,
+    pub(crate) map: Option<WindowMapState>,
+    pub(crate) map_button_pressed: bool,
+    pub(crate) regroup_button_pressed: bool,
+    pub(crate) inventory_drag_item_guid: Option<i32>,
+    pub(crate) inventory_drag_cell_offset: Option<(u32, u32)>,
+    pub(crate) quest_state_snapshot: Vec<(String, re_game::RuntimeQuestState)>,
+    pub(crate) quest_flash_started_at: Option<Instant>,
+    pub(crate) quest_flash_visible: bool,
+    pub(crate) frontend_menu: Option<WindowFrontendMenu>,
+    pub(crate) frontend_menu_pressed_button: Option<usize>,
+    pub(crate) conversation_ui_open: bool,
+    pub(crate) conversation_choices: Option<WindowConversationChoiceState>,
+    pub(crate) conversation_subtitle: Option<String>,
+    pub(crate) conversation_lipsync: Option<WindowConversationLipsyncState>,
+    pub(crate) camera: Option<re_scene::SceneDebugCamera>,
+    pub(crate) camera_path: Option<WindowActiveCameraPath>,
+    pub(crate) script_camera_owned: bool,
+    pub(crate) player: Option<WindowPlayerState>,
+    pub(crate) combat: WindowCombatState,
+    pub(crate) active_discipline_casts: BTreeMap<i32, WindowActiveDisciplineCast>,
+    pub(crate) discipline_cooldowns: BTreeMap<(i32, Option<u32>), Instant>,
+    pub(crate) discipline_use_counts: BTreeMap<(i32, Option<u32>), i32>,
+    pub(crate) game_control: WindowControlState,
+    pub(crate) model_alpha_ramps: BTreeMap<i32, WindowModelAlphaRamp>,
+    pub(crate) model_scale_ramps: BTreeMap<i32, WindowModelScaleRamp>,
+    pub(crate) model_shells: BTreeMap<i32, WindowModelShellState>,
+    pub(crate) actor_shape_shift_render_snapshots:
+        BTreeMap<i32, WindowActorShapeShiftRenderSnapshot>,
+    pub(crate) actor_shape_shift_foley_names: BTreeMap<i32, String>,
+    pub(crate) model_surface_weapon_by_actor: BTreeMap<i32, Option<ModelSurfaceWeaponKey>>,
+    pub(crate) model_rollover_target: Option<i32>,
+    pub(crate) model_rollover_item_usable: Option<(i32, u64, bool)>,
+    pub(crate) model_rollover_intensities: BTreeMap<i32, f32>,
+    pub(crate) removed_dynamic_model_guids: BTreeSet<i32>,
+    pub(crate) dynamic_model_attachments: BTreeMap<i32, WindowDynamicModelAttachment>,
+    pub(crate) desktop_input: DesktopInput,
+    pub(crate) touch_input: TouchInputState,
+    pub(crate) console: WindowConsoleState,
+    pub(crate) animation_start: Option<Instant>,
+    pub(crate) last_simulation_frame: Option<Instant>,
+    pub(crate) perf: WindowPerfDiagnostics,
+    pub(crate) bitmap_cache: BitmapTextureLoadCache,
+    pub(crate) particle_texture_cache: ParticleTextureLoadCache,
+    pub(crate) render_build_cache: re_scene::RenderSceneBuildCache,
+    pub(crate) particle_fx_plan_cache: Option<re_scene::ParticleFxRuntimePlan>,
+    pub(crate) particle_runtime_config_cache: Option<Vec<re_scene::ParticleEmitterRuntimeConfig>>,
+    pub(crate) codex_runtime_template: Option<re_game::CodexScriptRuntime>,
+    pub(crate) persistent_rpg_state: PersistentRpgState,
+    pub(crate) motion_animation_cache: BTreeMap<String, Option<re_scene::ModelAnimationUpload>>,
+    pub(crate) sequence_exit_state: SequenceExitState,
+    pub(crate) static_scene_cache: BTreeMap<String, WindowStaticSceneCacheEntry>,
+    pub(crate) static_scene_preload_queue: VecDeque<WindowStaticScenePreloadTarget>,
+    pub(crate) static_scene_preload_keep: BTreeSet<String>,
+    pub(crate) static_scene_preload_generation: u64,
+    pub(crate) static_scene_preload_worker: Option<WindowStaticScenePreloadWorker>,
+    #[cfg(target_os = "android")]
+    pub(crate) android_app: Option<winit::platform::android::activity::AndroidApp>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowDynamicModelAttachment {
+    pub(crate) parent_guid: i32,
+    pub(crate) bone_index: i32,
+    pub(crate) relative_matrix: [f32; 12],
+    pub(crate) flags: i32,
+}
+
+pub(crate) fn actor_rollover_argb(health: f32, max_health: f32) -> u32 {
+    let health = if health.is_finite() {
+        health.max(0.0)
+    } else {
+        0.0
+    };
+    let max_health = if max_health.is_finite() {
+        max_health.max(0.0)
+    } else {
+        0.0
+    };
+    // Uses health / (maxHealth + 1) * 255 and the classic 12582912.0
+    // float-to-nearest-integer trick, then emits ARGB(255, 255, n, n).
+    let shade = ((health / (max_health + 1.0)) * 255.0)
+        .round()
+        .clamp(0.0, 255.0) as u32;
+    0xffff_0000 | (shade << 8) | shade
+}
+
+pub(crate) fn model_rollover_intensity(current: f32, active: bool, dt: f32) -> f32 {
+    let current = if current.is_finite() {
+        current.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+    if active {
+        (current + 3.0 * dt).min(1.0)
+    } else {
+        (current - 3.0 * dt).max(0.0)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WindowModelAlphaRamp {
+    pub(crate) command: re_game::RuntimeAlphaState,
+    pub(crate) start_alpha: f32,
+    pub(crate) current_alpha: f32,
+    pub(crate) started_at: Instant,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WindowModelScaleRamp {
+    pub(crate) command: re_game::RuntimeScaleState,
+    pub(crate) start_scale: [f32; 3],
+    pub(crate) current_scale: [f32; 3],
+    pub(crate) started_at: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WindowModelShellState {
+    pub(crate) material_name: String,
+    pub(crate) flags: u32,
+    pub(crate) start_alpha: f32,
+    pub(crate) end_alpha: f32,
+    pub(crate) current_alpha: f32,
+    pub(crate) ramp_seconds: f32,
+    pub(crate) phase_started_at: Instant,
+}
+
+pub(crate) fn shell_clamp_alpha(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+pub(crate) fn shell_intensity_at(state: &WindowModelShellState, now: Instant) -> (f32, bool) {
+    if !state.ramp_seconds.is_finite() || state.ramp_seconds <= 0.0 {
+        return (shell_clamp_alpha(state.end_alpha), true);
+    }
+    let elapsed = now
+        .saturating_duration_since(state.phase_started_at)
+        .as_secs_f32();
+    let phase = (elapsed / state.ramp_seconds).clamp(0.0, 1.0);
+    (
+        state.start_alpha + (state.end_alpha - state.start_alpha) * phase,
+        phase >= 1.0,
+    )
+}
+
+pub(crate) fn model_alpha_ramp_value(
+    start_alpha: f32,
+    target_alpha: f32,
+    ramp_milliseconds: f32,
+    elapsed_seconds: f32,
+) -> f32 {
+    if !target_alpha.is_finite() {
+        return 1.0;
+    }
+    if !ramp_milliseconds.is_finite() || ramp_milliseconds <= 0.0 {
+        return target_alpha;
+    }
+    let elapsed_seconds = if elapsed_seconds.is_finite() {
+        elapsed_seconds.max(0.0)
+    } else {
+        ramp_milliseconds * 0.001
+    };
+    let ramp_seconds = ramp_milliseconds * 0.001;
+    let t = (elapsed_seconds / ramp_seconds).clamp(0.0, 1.0);
+    start_alpha + (target_alpha - start_alpha) * t
+}
+
+pub(crate) fn model_scale_target(command: re_game::RuntimeScaleState) -> Option<[f32; 3]> {
+    let scale = if let Some(bits) = command.scale_bits {
+        let value = f32::from_bits(bits);
+        [value; 3]
+    } else {
+        command.scale_vector_bits?.map(f32::from_bits)
+    };
+    Some(scale.map(|value| {
+        if value.is_finite() {
+            value.clamp(0.01, 50.0)
+        } else {
+            1.0
+        }
+    }))
+}
+
+pub(crate) fn model_scale_ramp_value(
+    start_scale: [f32; 3],
+    target_scale: [f32; 3],
+    ramp_seconds: f32,
+    elapsed_seconds: f32,
+) -> [f32; 3] {
+    if !ramp_seconds.is_finite() || ramp_seconds <= 0.0 {
+        return target_scale;
+    }
+    let elapsed_seconds = if elapsed_seconds.is_finite() {
+        elapsed_seconds.max(0.0)
+    } else {
+        ramp_seconds
+    };
+    let t = (elapsed_seconds / ramp_seconds).clamp(0.0, 1.0);
+    [
+        start_scale[0] + (target_scale[0] - start_scale[0]) * t,
+        start_scale[1] + (target_scale[1] - start_scale[1]) * t,
+        start_scale[2] + (target_scale[2] - start_scale[2]) * t,
+    ]
+}
+
+pub(crate) fn frozen_model_animation_thing_guids(script_runtime: &GameRuntime) -> BTreeSet<u32> {
+    script_runtime
+        .world_state
+        .things
+        .values()
+        .filter(|thing| thing.animations_frozen || thing.stopped_motion)
+        .filter_map(|thing| u32::try_from(thing.guid).ok())
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowRuntimeParticleAttachment {
+    pub(crate) parent_guid: i32,
+    pub(crate) offset: [f32; 3],
+}
+
+#[derive(Clone)]
+pub(crate) struct WindowSceneParticleAttachment {
+    pub(crate) motion_tag: u32,
+    pub(crate) local_offset: [f32; 3],
+    pub(crate) frame_position: Option<[f32; 3]>,
+    pub(crate) frame_aux_vector: Option<[f32; 3]>,
+    pub(crate) animation: re_scene::RenderModelAnimationPlan,
+}
+
+pub(crate) fn weapon_fx_particle_attachment(
+    render_plan: &re_scene::RenderScenePlan,
+    fx: &re_scene::RenderSceneWeaponFxPlan,
+) -> Option<WindowSceneParticleAttachment> {
+    let drawable = render_plan
+        .drawables
+        .iter()
+        .find(|drawable| {
+            drawable.thing_index == fx.thing_index
+                && drawable.thing_type == Some(5)
+                && drawable
+                    .animation
+                    .as_ref()
+                    .is_some_and(|animation| animation_has_motion_tag(animation, fx.motion_tag))
+        })
+        .or_else(|| {
+            render_plan.drawables.iter().find(|drawable| {
+                drawable.thing_index == fx.thing_index
+                    && drawable
+                        .animation
+                        .as_ref()
+                        .is_some_and(|animation| animation_has_motion_tag(animation, fx.motion_tag))
+            })
+        })?;
+    let animation = drawable.animation.clone()?;
+    if !weapon_fx_animation_allows_runtime_overlay(&animation) {
+        return None;
+    }
+    Some(WindowSceneParticleAttachment {
+        motion_tag: fx.motion_tag,
+        local_offset: fx.overlay_position,
+        frame_position: drawable.frame_position,
+        frame_aux_vector: drawable.frame_aux_vector,
+        animation,
+    })
+}
+
+pub(crate) fn torch_flame_particle_attachment(
+    drawable: &re_scene::RenderSceneDrawable,
+) -> Option<WindowSceneParticleAttachment> {
+    let animation = drawable.animation.clone()?;
+    let motion_tag = if animation_has_motion_tag(&animation, MOTIONTAG_USER0) {
+        MOTIONTAG_USER0
+    } else if animation_has_motion_tag(&animation, MOTIONTAG_WEAPON) {
+        MOTIONTAG_WEAPON
+    } else {
+        return None;
+    };
+
+    Some(WindowSceneParticleAttachment {
+        motion_tag,
+        local_offset: [0.0; 3],
+        frame_position: drawable.frame_position,
+        frame_aux_vector: drawable.frame_aux_vector,
+        animation,
+    })
+}
+
+pub(crate) fn particle_attachment_position(
+    attachment: &WindowSceneParticleAttachment,
+    animation_time_ms: u64,
+) -> Option<[f32; 3]> {
+    re_scene::sample_render_model_motion_tag_position(
+        &attachment.animation,
+        attachment.motion_tag,
+        animation_time_ms,
+        attachment.local_offset,
+        attachment.frame_position,
+        attachment.frame_aux_vector,
+    )
+}

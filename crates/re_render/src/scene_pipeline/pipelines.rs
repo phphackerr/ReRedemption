@@ -1,0 +1,445 @@
+//! Render pipeline and state creation.
+
+use super::*;
+
+pub const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SceneRenderPipelineStats {
+    pub draw_items: usize,
+    pub visible_draw_items: usize,
+    pub culled_draw_items: usize,
+    pub sky_items: usize,
+    pub world_items: usize,
+    pub model_items: usize,
+    pub world_dynamic_lights: usize,
+    pub world_shadowblobs: usize,
+    pub silhouette_shadows: usize,
+    pub world_light_style_vertices: usize,
+    pub model_light_style_vertices: usize,
+    pub model_animation_drawables: usize,
+    pub visible_model_drawables: usize,
+    pub draw_bind_groups: usize,
+    pub fallback_bind_groups: usize,
+    pub fallback_base_textures: usize,
+    pub fallback_lightmap_textures: usize,
+}
+
+#[derive(Debug)]
+pub struct SceneRenderPipeline {
+    pub(crate) resources: GpuSceneStaticResources,
+    pub(crate) draw_plan: SceneDrawPassPlan,
+    pub(crate) bounds: Option<SceneBounds>,
+    pub(crate) globals_buffer: wgpu::Buffer,
+    pub(crate) globals_bind_group: wgpu::BindGroup,
+    pub(crate) _globals_bind_group_layout: wgpu::BindGroupLayout,
+    pub(crate) _material_bind_group_layout: wgpu::BindGroupLayout,
+    pub(crate) _pipeline_layout: wgpu::PipelineLayout,
+    pub(crate) world_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_subtractive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_subtractive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_mod_plus_dest_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_mod_plus_dest_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_saturate_decal_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_saturate_decal_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_lightmap_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_lightmap_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_shadowblob_pipeline: wgpu::RenderPipeline,
+    pub(crate) silhouette_shadow_receiver_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_lightblob_pipeline: wgpu::RenderPipeline,
+    pub(crate) sky_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_subtractive_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_mod_plus_dest_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_saturate_decal_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_subtractive_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_mod_plus_dest_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_saturate_decal_pipeline: wgpu::RenderPipeline,
+    pub(crate) screen_flash_pipeline: wgpu::RenderPipeline,
+    pub(crate) screen_fade_pipeline: wgpu::RenderPipeline,
+    pub(crate) screen_flash_buffer: wgpu::Buffer,
+    pub(crate) screen_fade_buffer: wgpu::Buffer,
+    pub(crate) screen_flash_bind_group: wgpu::BindGroup,
+    pub(crate) screen_fade_bind_group: wgpu::BindGroup,
+    pub(crate) screen_effects: CameraScreenEffectRuntime,
+    pub(crate) _fallback_texture: wgpu::Texture,
+    pub(crate) _fallback_view: wgpu::TextureView,
+    pub(crate) _sampler: wgpu::Sampler,
+    pub(crate) draw_bind_groups: Vec<DrawBindGroupSet>,
+    pub(crate) shell_material_bind_groups: BTreeMap<String, ShellMaterialBindGroupSet>,
+    pub(crate) shell_alpha_bind_groups: BTreeMap<u32, ShellAlphaBindGroupSet>,
+    pub(crate) model_shells_by_thing_guid: BTreeMap<u32, ModelShellRenderState>,
+    pub(crate) animated_material_bind_group_indices: Vec<usize>,
+    pub(crate) world_shadowblob_bind_groups: Vec<WorldLightblobBindGroupSet>,
+    pub(crate) world_shadowblob_uniform_cache: Vec<Option<MaterialParamsUniform>>,
+    pub(crate) silhouette_shadow_receiver_bind_groups: Vec<WorldLightblobBindGroupSet>,
+    pub(crate) world_lightblob_bind_groups: Vec<WorldLightblobBindGroupSet>,
+    pub(crate) animation_time_ms: u64,
+    pub(crate) animation_last_time_ms: Option<u64>,
+    pub(crate) last_animation_update_timing: SceneAnimationUpdateTiming,
+    pub(crate) light_styles: re_scene::LightStyleRuntime,
+    pub(crate) current_frustum: Option<SceneFrustum>,
+    pub(crate) current_camera_position: Option<[f32; 3]>,
+    pub(crate) current_active_sectors: BTreeSet<u32>,
+    pub(crate) hidden_model_thing_indices: BTreeSet<usize>,
+    pub(crate) hidden_model_drawable_indices: BTreeSet<usize>,
+    pub(crate) viewer_hidden_model_thing_guids: BTreeSet<u32>,
+    pub(crate) hidden_model_surface_tags: BTreeMap<u32, BTreeSet<String>>,
+    pub(crate) model_alpha_by_thing_guid: BTreeMap<u32, f32>,
+    pub(crate) model_viewer_visibility_by_thing_guid: BTreeMap<u32, f32>,
+    pub(crate) model_rollover_intensity_by_thing_guid: BTreeMap<u32, f32>,
+    pub(crate) fallback_bind_groups: usize,
+    pub(crate) fallback_base_textures: usize,
+    pub(crate) fallback_lightmap_textures: usize,
+}
+
+pub(crate) fn create_scene_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    surface_format: wgpu::TextureFormat,
+    label: &'static str,
+    vertex_entry: &'static str,
+    fragment_entry: &'static str,
+    vertex_layout: wgpu::VertexBufferLayout<'_>,
+    blend: Option<wgpu::BlendState>,
+    depth_write_enabled: bool,
+) -> wgpu::RenderPipeline {
+    create_scene_pipeline_with_depth_compare(
+        device,
+        layout,
+        shader,
+        surface_format,
+        label,
+        vertex_entry,
+        fragment_entry,
+        vertex_layout,
+        blend,
+        depth_write_enabled,
+        wgpu::CompareFunction::LessEqual,
+    )
+}
+
+pub(crate) fn create_screen_effect_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    surface_format: wgpu::TextureFormat,
+    label: &'static str,
+    blend: wgpu::BlendState,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_fullscreen"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..wgpu::PrimitiveState::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_fullscreen"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: surface_format,
+                blend: Some(blend),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+pub(crate) fn create_scene_pipeline_with_depth_compare(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    surface_format: wgpu::TextureFormat,
+    label: &'static str,
+    vertex_entry: &'static str,
+    fragment_entry: &'static str,
+    vertex_layout: wgpu::VertexBufferLayout<'_>,
+    blend: Option<wgpu::BlendState>,
+    depth_write_enabled: bool,
+    depth_compare: wgpu::CompareFunction,
+) -> wgpu::RenderPipeline {
+    create_scene_pipeline_with_depth_compare_and_bias(
+        device,
+        layout,
+        shader,
+        surface_format,
+        label,
+        vertex_entry,
+        fragment_entry,
+        vertex_layout,
+        blend,
+        depth_write_enabled,
+        depth_compare,
+        wgpu::DepthBiasState::default(),
+    )
+}
+
+pub(crate) fn create_scene_pipeline_with_depth_compare_and_bias(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    surface_format: wgpu::TextureFormat,
+    label: &'static str,
+    vertex_entry: &'static str,
+    fragment_entry: &'static str,
+    vertex_layout: wgpu::VertexBufferLayout<'_>,
+    blend: Option<wgpu::BlendState>,
+    depth_write_enabled: bool,
+    depth_compare: wgpu::CompareFunction,
+    depth_bias: wgpu::DepthBiasState,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vertex_entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[vertex_layout],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..wgpu::PrimitiveState::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: SCENE_DEPTH_FORMAT,
+            depth_write_enabled: Some(depth_write_enabled),
+            depth_compare: Some(depth_compare),
+            stencil: wgpu::StencilState::default(),
+            bias: depth_bias,
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fragment_entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: surface_format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+pub(crate) fn additive_blend_state() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::SrcAlpha,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
+pub(crate) fn one_one_additive_blend_state() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
+pub(crate) fn subtractive_blend_state() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::SrcAlpha,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::ReverseSubtract,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
+pub(crate) fn mod_plus_dest_blend_state() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Dst,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
+pub(crate) fn saturate_decal_blend_state() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::SrcAlphaSaturated,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
+pub(crate) fn modulate_blend_state() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Dst,
+            dst_factor: wgpu::BlendFactor::Zero,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
+pub(crate) fn world_vertex_buffer_layout() -> wgpu::VertexBufferLayout<'static> {
+    const ATTRIBUTES: [wgpu::VertexAttribute; 6] = [
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: std::mem::offset_of!(crate::WorldUploadVertex, position) as u64,
+            shader_location: 0,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x2,
+            offset: std::mem::offset_of!(crate::WorldUploadVertex, base_uv) as u64,
+            shader_location: 1,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x2,
+            offset: std::mem::offset_of!(crate::WorldUploadVertex, lightmap_uv) as u64,
+            shader_location: 2,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Uint32x4,
+            offset: std::mem::offset_of!(crate::WorldUploadVertex, source_vertex_index) as u64,
+            shader_location: 3,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Uint32x4,
+            offset: std::mem::offset_of!(crate::WorldUploadVertex, payload_words) as u64,
+            shader_location: 4,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x4,
+            offset: std::mem::offset_of!(crate::WorldUploadVertex, color_rgba) as u64,
+            shader_location: 5,
+        },
+    ];
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<crate::WorldUploadVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &ATTRIBUTES,
+    }
+}
+
+pub(crate) fn model_vertex_buffer_layout() -> wgpu::VertexBufferLayout<'static> {
+    const ATTRIBUTES: [wgpu::VertexAttribute; 7] = [
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: std::mem::offset_of!(crate::ModelUploadVertex, position) as u64,
+            shader_location: 0,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32,
+            offset: std::mem::offset_of!(crate::ModelUploadVertex, weight) as u64,
+            shader_location: 1,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: std::mem::offset_of!(crate::ModelUploadVertex, normal) as u64,
+            shader_location: 2,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Uint32,
+            offset: std::mem::offset_of!(crate::ModelUploadVertex, bone_index) as u64,
+            shader_location: 3,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x2,
+            offset: std::mem::offset_of!(crate::ModelUploadVertex, uv) as u64,
+            shader_location: 4,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Uint32x2,
+            offset: std::mem::offset_of!(crate::ModelUploadVertex, source_vertex_index) as u64,
+            shader_location: 5,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x4,
+            offset: std::mem::offset_of!(crate::ModelUploadVertex, color_rgba) as u64,
+            shader_location: 6,
+        },
+    ];
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<crate::ModelUploadVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &ATTRIBUTES,
+    }
+}
+
+pub(crate) fn pipeline_uses_world_uv_basis(pipeline: RenderPipelineKind) -> bool {
+    matches!(
+        pipeline,
+        RenderPipelineKind::World
+            | RenderPipelineKind::WorldFullyLit
+            | RenderPipelineKind::WorldAdditive
+            | RenderPipelineKind::WorldFullyLitAdditive
+            | RenderPipelineKind::WorldSubtractive
+            | RenderPipelineKind::WorldFullyLitSubtractive
+            | RenderPipelineKind::WorldModulate
+            | RenderPipelineKind::WorldFullyLitModulate
+            | RenderPipelineKind::WorldModPlusDest
+            | RenderPipelineKind::WorldFullyLitModPlusDest
+            | RenderPipelineKind::WorldSaturateDecal
+            | RenderPipelineKind::WorldFullyLitSaturateDecal
+            | RenderPipelineKind::WorldLightmapModulate
+            | RenderPipelineKind::WorldLightmapAdditive
+    )
+}

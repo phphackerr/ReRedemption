@@ -1,0 +1,51 @@
+[package]
+name = "re_app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+anyhow.workspace = true
+glam.workspace = true
+pollster.workspace = true
+re_assets = { path = "../../crates/re_assets" }
+re_core = { path = "../../crates/re_core" }
+re_audio = { path = "../../crates/re_audio" }
+re_formats = { path = "../../crates/re_formats" }
+re_input = { path = "../../crates/re_input" }
+re_game = { path = "../../crates/re_game" }
+re_render = { path = "../../crates/re_render" }
+re_scene = { path = "../../crates/re_scene" }
+re_ui = { path = "../../crates/re_ui" }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+winit.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+
+[package.metadata.android]
+package = "com.reredemption.app"
+apk_name = "ReRedemption"
+build_targets = ["aarch64-linux-android"]
+strip = "default"
+
+[package.metadata.android.sdk]
+min_sdk_version = 23
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "ReRedemption"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+debuggable = true
+extract_native_libs = true
+
+[package.metadata.android.application.activity]
+orientation = "landscape"
+config_changes = "orientation|keyboardHidden|screenSize"
+exported = true

@@ -1,0 +1,599 @@
+//! Loading UI skins, fonts and string tables.
+
+use super::*;
+
+pub(crate) fn load_window_nls_catalog(
+    provider: &re_assets::AssetProvider,
+) -> BTreeMap<String, String> {
+    fn visit(
+        provider: &re_assets::AssetProvider,
+        directory: &str,
+        out: &mut BTreeMap<String, String>,
+    ) {
+        for entry in provider.enumerate(directory) {
+            if entry.directory {
+                visit(provider, &entry.relative_path, out);
+                continue;
+            }
+            if !entry.relative_path.to_ascii_lowercase().ends_with(".nls") {
+                continue;
+            }
+            let Ok(blob) = provider.open(&entry.relative_path, re_assets::AssetClass::StringTable)
+            else {
+                continue;
+            };
+            for entry in re_formats::parse_nls(&entry.relative_path, &blob.bytes).entries {
+                out.insert(entry.key, entry.text);
+            }
+        }
+    }
+
+    let mut out = BTreeMap::new();
+    visit(provider, "Strings", &mut out);
+    visit(provider, "Misc", &mut out);
+    out
+}
+
+pub(crate) fn load_window_rollover_font(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::RolloverBitmapFont> {
+    load_window_bitmap_font(provider, r"ui\morpheus15.nfd")
+}
+
+pub(crate) fn load_window_bitmap_font(
+    provider: &re_assets::AssetProvider,
+    path: &str,
+) -> Option<re_ui::RolloverBitmapFont> {
+    let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+    let font = re_formats::parse_nfd(&blob.bytes).ok()?;
+    Some(re_ui::RolloverBitmapFont {
+        nominal_height: font.nominal_height,
+        bitmap_width: font.bitmap_width,
+        bitmap_height: font.bitmap_height,
+        glyphs: std::array::from_fn(|index| {
+            let glyph = font.glyphs[index];
+            re_ui::RolloverBitmapGlyph {
+                advance: glyph.advance,
+                bitmap_offset: glyph.bitmap_offset,
+                bearing_x: glyph.bearing_x,
+                bearing_y: glyph.bearing_y,
+                width: glyph.width,
+                height: glyph.height,
+            }
+        }),
+        bitmap: font.bitmap,
+    })
+}
+
+pub(crate) fn load_window_rollover_backgrounds(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::RolloverBackgroundAssets> {
+    fn load(
+        provider: &re_assets::AssetProvider,
+        path: &str,
+    ) -> Option<re_ui::RolloverTextureAsset> {
+        let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    }
+
+    Some(re_ui::RolloverBackgroundAssets {
+        left: load(provider, r"ui\Materials\descSmall01.tga")?,
+        right: load(provider, r"ui\Materials\descSmall02.tga")?,
+    })
+}
+
+pub(crate) fn load_window_frontend_menu_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::FrontendMenuSkinAssets> {
+    fn load(
+        provider: &re_assets::AssetProvider,
+        path: &str,
+    ) -> Option<re_ui::RolloverTextureAsset> {
+        let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    }
+
+    let load_numbered = |prefix: &str| {
+        (1..=12)
+            .map(|index| load(provider, &format!(r"ui\Materials\{prefix}{index:02}.tga")))
+            .collect::<Option<Vec<_>>>()
+    };
+    let load_button = |name: &str| {
+        Some([
+            load(provider, &format!(r"ui\Materials\{name}.tga"))?,
+            load(provider, &format!(r"ui\Materials\{name}Over.tga"))?,
+            load(provider, &format!(r"ui\Materials\{name}Dep.tga"))?,
+        ])
+    };
+    Some(re_ui::FrontendMenuSkinAssets {
+        main_background: load_numbered("MainMenu")?,
+        single_player_background: load_numbered("sp")?,
+        main_buttons: [
+            "mmSinglePlayer",
+            "mmMultiPlayer",
+            "mmOptions",
+            "mmCredits",
+            "mmQuit",
+        ]
+        .into_iter()
+        .map(load_button)
+        .collect::<Option<Vec<_>>>()?,
+        single_player_buttons: ["spNewButton", "spLoadButton", "spMainMenuButton"]
+            .into_iter()
+            .map(load_button)
+            .collect::<Option<Vec<_>>>()?,
+    })
+}
+
+pub(crate) fn load_window_quest_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::QuestSkinAssets> {
+    fn load(
+        provider: &re_assets::AssetProvider,
+        path: &str,
+    ) -> Option<re_ui::RolloverTextureAsset> {
+        let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    }
+
+    let pane = [
+        r"ui\Materials\questPane01.tga",
+        r"ui\Materials\questPane02.tga",
+        r"ui\Materials\questPane03.tga",
+        r"ui\Materials\questPane04.tga",
+        r"ui\Materials\questPane05.tga",
+        r"ui\Materials\questPane06.tga",
+        r"ui\Materials\CharacterPane07.tga",
+    ]
+    .into_iter()
+    .map(|path| load(provider, path))
+    .collect::<Option<Vec<_>>>()?;
+    let mut icon_names = BTreeSet::new();
+    for entry in provider.enumerate("quests") {
+        if entry.directory || !entry.relative_path.to_ascii_lowercase().ends_with(".nqd") {
+            continue;
+        }
+        let Ok(blob) = provider.open(&entry.relative_path, re_assets::AssetClass::Store) else {
+            continue;
+        };
+        let Some(definition) = re_formats::parse_nqd(&blob.bytes) else {
+            continue;
+        };
+        if definition.icon_template != "-" {
+            icon_names.insert(definition.icon_template.clone());
+        }
+        for item in definition.items {
+            if item.icon_template != "-" {
+                icon_names.insert(item.icon_template);
+            }
+        }
+    }
+    let icons = icon_names
+        .into_iter()
+        .filter_map(|name| {
+            let asset = load(provider, &format!(r"ui\Icons\{name}"))?;
+            Some((name, asset))
+        })
+        .collect();
+    Some(re_ui::QuestSkinAssets { pane, icons })
+}
+
+pub(crate) fn load_window_inventory_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::InventorySkinAssets> {
+    fn load(
+        provider: &re_assets::AssetProvider,
+        path: &str,
+    ) -> Option<re_ui::RolloverTextureAsset> {
+        let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    }
+
+    let pane = [
+        r"ui\Materials\InventoryPane01.tga",
+        r"ui\Materials\InventoryPane02.tga",
+        r"ui\Materials\InventoryPane03.tga",
+        r"ui\Materials\InventoryPane04.tga",
+        r"ui\Materials\InventoryPane05.tga",
+        r"ui\Materials\InventoryPane06.tga",
+        r"ui\Materials\InventoryPane07.tga",
+    ]
+    .into_iter()
+    .map(|path| load(provider, path))
+    .collect::<Option<Vec<_>>>()?;
+    let mut cache = re_scene::RenderSceneBuildCache::default();
+    let metadata = cache.item_template_metadata_catalog(provider).ok()?;
+    let icon_names = metadata
+        .iter()
+        .filter_map(|(_, metadata)| metadata.item_icon_name().map(str::to_owned))
+        .collect::<std::collections::BTreeSet<_>>();
+    let icons = icon_names
+        .into_iter()
+        .filter_map(|name| {
+            let asset = load(provider, &format!(r"ui\Icons\{name}"))?;
+            Some((name, asset))
+        })
+        .collect();
+    Some(re_ui::InventorySkinAssets { pane, icons })
+}
+
+pub(crate) fn load_window_status_bar_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::StatusBarSkinAssets> {
+    fn load(
+        provider: &re_assets::AssetProvider,
+        path: &str,
+    ) -> Option<re_ui::RolloverTextureAsset> {
+        let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    }
+
+    let pane = [
+        r"ui\Materials\StatusBarSP_01.tga",
+        r"ui\Materials\StatusBarSP_02.tga",
+        r"ui\Materials\StatusBarSP_03.tga",
+        r"ui\Materials\StatusBarSP_04.tga",
+        r"ui\Materials\StatusBarSP_05.tga",
+        r"ui\Materials\StatusBarSP_06.tga",
+        r"ui\Materials\StatusBarSP_07.tga",
+    ]
+    .into_iter()
+    .map(|path| load(provider, path))
+    .collect::<Option<Vec<_>>>()?;
+    let discipline_icons = provider
+        .open("misc/game.ndd", re_assets::AssetClass::Store)
+        .ok()
+        .map(|blob| re_formats::parse_ndd(&blob.bytes))
+        .map(|table| {
+            let mut loaded = Vec::new();
+            for definition in table.definitions {
+                if loaded
+                    .iter()
+                    .any(|(name, _): &(String, re_ui::RolloverTextureAsset)| {
+                        name.eq_ignore_ascii_case(&definition.icon)
+                    })
+                {
+                    continue;
+                }
+                let path = format!(r"ui\Icons\{}.tga", definition.icon);
+                if let Some(asset) = load(provider, &path) {
+                    loaded.push((definition.icon, asset));
+                }
+            }
+            loaded
+        })
+        .unwrap_or_default();
+    Some(re_ui::StatusBarSkinAssets {
+        pane,
+        inventory_checked: load(provider, r"ui\Materials\spsbInventoryButtonDep.tga")?,
+        character_checked: load(provider, r"ui\Materials\spsbCharacterButtonDep.tga")?,
+        discipline_checked: load(provider, r"ui\Materials\spsbDisciplinesButtonDep.tga")?,
+        quest_checked: load(provider, r"ui\Materials\spsbQuestButtonDep.tga")?,
+        quest_flash: load(provider, r"ui\Materials\ButtonFlash.tga")?,
+        map_depressed: load(provider, r"ui\Materials\spsbMapButtonDep.tga")?,
+        attack_checked: load(provider, r"ui\Materials\spsbAttackButtonDep.tga")?,
+        neutral_checked: load(provider, r"ui\Materials\spsbNeutralButtonDep.tga")?,
+        defense_checked: load(provider, r"ui\Materials\spsbDefensiveButtonDep.tga")?,
+        regroup_depressed: load(provider, r"ui\Materials\spsbRegroupButtonDep.tga")?,
+        party_textures: [
+            "statusIndicators0",
+            "statusIndicatorsSelected0",
+            "statusIndicators1",
+            "statusIndicatorsSelected1",
+            "statusIndicators2",
+            "statusIndicatorsSelected2",
+            "statusIndicators3",
+            "statusIndicatorsSelected3",
+            "StatusIndicators_Health",
+            "StatusIndicators_Blood",
+            "StatusIndicators_Mana",
+            "StatusIndicators_Frenzy",
+            "StatusIndicators_Faith",
+            "StatusIndicators_party",
+        ]
+        .into_iter()
+        .map(|name| {
+            Some((
+                name.to_ascii_lowercase(),
+                load(provider, &format!(r"ui\Materials\{name}.tga"))?,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?,
+        discipline_icons,
+    })
+}
+
+pub(crate) fn load_window_map_skin(
+    provider: &re_assets::AssetProvider,
+    plan: &re_scene::ChronicleMapPlan,
+) -> re_ui::MapSkinAssets {
+    fn texture_filename(name: &str) -> String {
+        let leaf = name
+            .replace('/', "\\")
+            .rsplit('\\')
+            .next()
+            .unwrap_or(name)
+            .to_owned();
+        if leaf.rsplit_once('.').is_some() {
+            leaf
+        } else {
+            format!("{leaf}.tga")
+        }
+    }
+
+    fn load(
+        provider: &re_assets::AssetProvider,
+        name: &str,
+    ) -> Option<re_ui::RolloverTextureAsset> {
+        let filename = texture_filename(name);
+        let path = format!(r"ui\Materials\{filename}");
+        let blob = provider.open(&path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    }
+
+    let mut names = BTreeSet::new();
+    names.extend(
+        plan.backgrounds
+            .iter()
+            .map(|background| background.material.clone()),
+    );
+    for marker in &plan.markers {
+        let bitmaps = re_scene::chronicle_map_indicator_bitmaps(marker.style);
+        names.insert(bitmaps.normal.to_owned());
+        names.insert(bitmaps.over.to_owned());
+    }
+    if let Some(name) = plan.close_button_bitmap.as_ref() {
+        names.insert(name.clone());
+    }
+    if let Some(name) = plan.close_button_depressed_bitmap.as_ref() {
+        names.insert(name.clone());
+    }
+
+    re_ui::MapSkinAssets {
+        textures: names
+            .into_iter()
+            .filter_map(|name| load(provider, &name).map(|asset| (name, asset)))
+            .collect(),
+    }
+}
+
+pub(crate) fn load_window_advancement_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::AdvancementSkinAssets> {
+    fn load(
+        provider: &re_assets::AssetProvider,
+        path: &str,
+    ) -> Option<re_ui::RolloverTextureAsset> {
+        let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    }
+
+    let load_many = |paths: &[&str]| {
+        paths
+            .iter()
+            .map(|path| load(provider, path))
+            .collect::<Option<Vec<_>>>()
+    };
+    let load_numbered = |prefix: &str, count: usize| {
+        (0..count)
+            .map(|index| {
+                let path = format!(r"ui\Materials\{prefix}{index}.tga");
+                load(provider, &path)
+            })
+            .collect::<Option<Vec<_>>>()
+    };
+    let group_icons = provider
+        .open("misc/game.ndg", re_assets::AssetClass::Store)
+        .ok()
+        .map(|blob| re_formats::parse_ndg(&blob.bytes))
+        .map(|table| {
+            let mut loaded = Vec::new();
+            for definition in table.definitions {
+                if loaded
+                    .iter()
+                    .any(|(name, _): &(String, re_ui::RolloverTextureAsset)| {
+                        name.eq_ignore_ascii_case(&definition.icon)
+                    })
+                {
+                    continue;
+                }
+                let path = format!(r"ui\Materials\{}", definition.icon);
+                if let Some(asset) = load(provider, &path) {
+                    loaded.push((definition.icon, asset));
+                }
+            }
+            loaded
+        })
+        .unwrap_or_default();
+    let clan_icons = provider
+        .open("misc/game.ncd", re_assets::AssetClass::Store)
+        .ok()
+        .map(|blob| re_formats::parse_ncd(&blob.bytes))
+        .map(|table| {
+            let mut loaded = Vec::new();
+            for definition in table.definitions {
+                if loaded
+                    .iter()
+                    .any(|(name, _): &(String, re_ui::RolloverTextureAsset)| {
+                        name.eq_ignore_ascii_case(&definition.icon)
+                    })
+                {
+                    continue;
+                }
+                let path = format!(r"ui\Icons\{}.tga", definition.icon);
+                if let Some(asset) = load(provider, &path) {
+                    loaded.push((definition.icon, asset));
+                }
+            }
+            loaded
+        })
+        .unwrap_or_default();
+    let discipline_icons = provider
+        .open("misc/game.ndd", re_assets::AssetClass::Store)
+        .ok()
+        .map(|blob| re_formats::parse_ndd(&blob.bytes))
+        .map(|table| {
+            let mut loaded = Vec::new();
+            for definition in table.definitions {
+                if loaded
+                    .iter()
+                    .any(|(name, _): &(String, re_ui::RolloverTextureAsset)| {
+                        name.eq_ignore_ascii_case(&definition.icon)
+                    })
+                {
+                    continue;
+                }
+                let path = format!(r"ui\Icons\{}.tga", definition.icon);
+                if let Some(asset) = load(provider, &path) {
+                    loaded.push((definition.icon, asset));
+                }
+            }
+            loaded
+        })
+        .unwrap_or_default();
+    let discipline_rollover_icons = provider
+        .open("misc/game.ndd", re_assets::AssetClass::Store)
+        .ok()
+        .map(|blob| re_formats::parse_ndd(&blob.bytes))
+        .map(|table| {
+            let mut loaded = Vec::new();
+            for definition in table.definitions {
+                if loaded
+                    .iter()
+                    .any(|(name, _): &(String, re_ui::RolloverTextureAsset)| {
+                        name.eq_ignore_ascii_case(&definition.icon)
+                    })
+                {
+                    continue;
+                }
+                let path = format!(r"ui\Icons\{}_R.tga", definition.icon);
+                if let Some(asset) = load(provider, &path) {
+                    loaded.push((definition.icon, asset));
+                }
+            }
+            loaded
+        })
+        .unwrap_or_default();
+    Some(re_ui::AdvancementSkinAssets {
+        character_pane: load_many(&[
+            r"ui\Materials\CharacterPane01.tga",
+            r"ui\Materials\CharacterPane02.tga",
+            r"ui\Materials\CharacterPane03.tga",
+            r"ui\Materials\CharacterPane04.tga",
+            r"ui\Materials\CharacterPane05.tga",
+            r"ui\Materials\CharacterPane06.tga",
+            r"ui\Materials\CharacterPane07.tga",
+        ])?,
+        discipline_pane: load_many(&[
+            r"ui\Materials\disciplinepane01.tga",
+            r"ui\Materials\disciplinepane02.tga",
+            r"ui\Materials\disciplinepane03.tga",
+            r"ui\Materials\disciplinepane04.tga",
+            r"ui\Materials\disciplinepane05.tga",
+            r"ui\Materials\disciplinepane06.tga",
+            r"ui\Materials\InventoryPane07.tga",
+        ])?,
+        status_bar: load_many(&[
+            r"ui\Materials\statusbaradv01.tga",
+            r"ui\Materials\statusbaradv02.tga",
+            r"ui\Materials\statusbaradv03.tga",
+            r"ui\Materials\statusbaradv04.tga",
+            r"ui\Materials\statusbaradv05.tga",
+            r"ui\Materials\statusbaradv06.tga",
+        ])?,
+        add_stat: load(provider, r"ui\Materials\addstatbutton.tga")?,
+        add_stat_grey: load(provider, r"ui\Materials\addstatbuttongrey.tga")?,
+        add_stat_depressed: load(provider, r"ui\Materials\addStatButtonDepressed.tga")?,
+        learn: load(provider, r"ui\Materials\learnbutton.tga")?,
+        learn_grey: load(provider, r"ui\Materials\learnbuttongrey.tga")?,
+        learn_depressed: load(provider, r"ui\Materials\learnButtonDep.tga")?,
+        tab_checked: load(provider, r"ui\Materials\disciplinetab1.tga")?,
+        tab_unchecked: load(provider, r"ui\Materials\disciplinetab2.tga")?,
+        tab_scroll_left_grey: load(provider, r"ui\Materials\discscrollleftbuttongrey.tga")?,
+        tab_scroll_right_grey: load(provider, r"ui\Materials\discscrollrightbuttongrey.tga")?,
+        discipline_scroll_up_grey: load(provider, r"ui\Materials\discscrollupbuttongrey.tga")?,
+        discipline_scroll_down_grey: load(provider, r"ui\Materials\discscrolldownbuttongrey.tga")?,
+        tab_scroll_left_depressed: load(provider, r"ui\Materials\discScrollLeftButtonDep.tga")?,
+        tab_scroll_right_depressed: load(provider, r"ui\Materials\discScrollRightButtonDep.tga")?,
+        discipline_scroll_up_depressed: load(provider, r"ui\Materials\discScrollUpButtonDep.tga")?,
+        discipline_scroll_down_depressed: load(
+            provider,
+            r"ui\Materials\discScrollDownButtonDep.tga",
+        )?,
+        reset_depressed: load(provider, r"ui\Materials\ADVresetDep.tga")?,
+        ok_depressed: load(provider, r"ui\Materials\ADVokDep.tga")?,
+        discipline_levels: load_many(&[
+            r"ui\Materials\disclevels0.tga",
+            r"ui\Materials\disclevels1.tga",
+            r"ui\Materials\disclevels2.tga",
+            r"ui\Materials\disclevels3.tga",
+            r"ui\Materials\disclevels4.tga",
+            r"ui\Materials\disclevels5.tga",
+        ])?,
+        elemental_soak_slices: ["PieFire", "PieSun", "PieHoly", "PieIce", "PieElectric"]
+            .into_iter()
+            .map(|prefix| load_numbered(prefix, 7))
+            .collect::<Option<Vec<_>>>()?,
+        damage_icons: load_many(&[
+            r"ui\Materials\BashIcon.tga",
+            r"ui\Materials\lethalIcon.tga",
+            r"ui\Materials\AggravatedIcon.tga",
+            r"ui\Materials\ElectricIcon.tga",
+            r"ui\Materials\FireIcon.tga",
+            r"ui\Materials\SunIcon.tga",
+            r"ui\Materials\HolyIcon.tga",
+            r"ui\Materials\IceIcon.tga",
+        ])?,
+        progress_bars: load_many(&[
+            r"ui\Materials\bloodPoolBar.tga",
+            r"ui\Materials\manaBar.tga",
+            r"ui\Materials\healthBar.tga",
+            r"ui\Materials\frenzyBar.tga",
+            r"ui\Materials\faithBar.tga",
+            r"ui\Materials\humanityBar.tga",
+        ])?,
+        resource_labels: load_many(&[
+            r"ui\Materials\charManaLabel.tga",
+            r"ui\Materials\charFaithLabel.tga",
+        ])?,
+        clan_icons,
+        discipline_icons,
+        discipline_rollover_icons,
+        group_icons,
+    })
+}

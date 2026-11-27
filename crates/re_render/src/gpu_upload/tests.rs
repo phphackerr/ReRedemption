@@ -1,0 +1,887 @@
+use super::*;
+use crate::{LightmapUploadDesc, ModelAnimationEventUpload, WorldUploadPlan};
+
+#[test]
+fn runtime_model_rotation_uses_mixed_axis_orientation_matrix() {
+    let rotated = rotate_model_vector([1.0, 2.0, 3.0], Some([20.0, -30.0, 40.0]));
+    let expected = [-1.0125977, 0.22047749, 3.5952797];
+    for (actual, expected) in rotated.into_iter().zip(expected) {
+        assert!((actual - expected).abs() < 0.0001, "{actual} != {expected}");
+    }
+
+    let decoded = inverse_rotate_model_vector(rotated, Some([20.0, -30.0, 40.0]));
+    for (actual, expected) in decoded.into_iter().zip([1.0, 2.0, 3.0]) {
+        assert!((actual - expected).abs() < 0.0001, "{actual} != {expected}");
+    }
+}
+
+#[test]
+fn model_lod_curve_clamps_and_truncates_like_game() {
+    assert_eq!(model_lod_factor(50.0, 0.01, 100.0, 0.2, 1.0), 1.0);
+    assert!((model_lod_factor(200.0, 0.01, 100.0, 0.2, 1.0) - 0.5).abs() < 0.0001);
+    assert_eq!(model_lod_factor(10_000.0, 0.01, 100.0, 0.2, 1.0), 0.2);
+    assert_eq!(model_lod_vertex_count(3, 10, 0.5), 6);
+}
+
+#[test]
+fn model_lod_stops_surface_at_first_degenerate_face() {
+    let collapsed =
+        collapse_model_lod_surface_indices(&[0, 1, 2, 2, 3, 4, 0, 1, 2], 0, 3, &[0, 1, 2, 2, 2]);
+    assert_eq!(collapsed, vec![0, 1, 2]);
+}
+
+#[test]
+fn static_model_scale_uses_local_axes_and_unclamped_ratio_between_absolute_limits() {
+    let mut vertices = vec![ModelUploadVertex {
+        position: [10.0, 1.0, 0.0],
+        normal: [0.0, 1.0, 0.0],
+        ..ModelUploadVertex::default()
+    }];
+    scale_world_model_vertices_in_place(
+        &mut vertices,
+        [10.0, 0.0, 0.0],
+        Some([0.0, 0.0, 90.0]),
+        [0.0002, 2.0, 1.0],
+    );
+
+    // With a 90 degree Z rotation, world +Y is local +X, so the tiny X ratio
+    // must survive unchanged rather than being clamped as though it were an absolute scale.
+    assert!((vertices[0].position[0] - 10.0).abs() < 0.0001);
+    assert!((vertices[0].position[1] - 0.0002).abs() < 0.0001);
+    assert!((glam::Vec3::from_array(vertices[0].normal).length() - 1.0).abs() < 0.0001);
+}
+
+#[test]
+fn shadow_distance_policy_matches_full_and_max_threshold_boundaries() {
+    let camera = [0.0, 0.0, 0.0];
+    assert!(shadow_distance_allows([3000.0, 0.0, 0.0], camera, 3000.0));
+    assert!(!shadow_distance_allows([3000.01, 0.0, 0.0], camera, 3000.0));
+    assert!(shadow_distance_allows([6000.0, 0.0, 0.0], camera, 6000.0));
+    assert!(!shadow_distance_allows([6000.01, 0.0, 0.0], camera, 6000.0));
+    assert!(!shadow_distance_allows([0.0, 0.0, 0.0], camera, -1.0));
+}
+
+fn event_test_animation(duration_frames: f32, tags: &[(f32, u32)]) -> ModelAnimationUpload {
+    ModelAnimationUpload {
+        duration_ms: duration_frames,
+        event_tags: tags
+            .iter()
+            .map(|&(frame, tag_type)| ModelAnimationEventUpload { frame, tag_type })
+            .collect(),
+        ..ModelAnimationUpload::default()
+    }
+}
+
+#[test]
+fn model_animation_events_cross_in_frame_space() {
+    let animation = event_test_animation(30.0, &[(5.0, 0), (20.0, 1)]);
+    let crossed = model_animation_event_crossings(&animation, 1_000, 1.0, true, 1_000, 1_700);
+    assert_eq!(
+        crossed
+            .iter()
+            .map(|(_, tag_type, _)| *tag_type)
+            .collect::<Vec<_>>(),
+        vec![0, 1]
+    );
+    assert!((crossed[0].0 - 1_166.666_666).abs() < 0.001);
+    assert!((crossed[1].0 - 1_666.666_666).abs() < 0.001);
+}
+
+#[test]
+fn model_animation_events_cross_loop_wrap_without_replaying_old_tags() {
+    let animation = event_test_animation(30.0, &[(5.0, 0), (20.0, 1)]);
+    let crossed = model_animation_event_crossings(&animation, 0, 1.0, true, 900, 1_200);
+    assert_eq!(
+        crossed
+            .iter()
+            .map(|(_, tag_type, _)| *tag_type)
+            .collect::<Vec<_>>(),
+        vec![0]
+    );
+    assert!((crossed[0].0 - 1_166.666_666).abs() < 0.001);
+}
+
+#[test]
+fn model_animation_events_respect_animation_speed() {
+    let animation = event_test_animation(30.0, &[(6.0, 2), (18.0, 3)]);
+    let crossed = model_animation_event_crossings(&animation, 200, 2.0, true, 200, 520);
+    assert_eq!(
+        crossed
+            .iter()
+            .map(|(_, tag_type, _)| *tag_type)
+            .collect::<Vec<_>>(),
+        vec![2, 3]
+    );
+    assert!((crossed[0].0 - 300.0).abs() < 0.001);
+    assert!((crossed[1].0 - 500.0).abs() < 0.001);
+}
+
+#[test]
+fn model_animation_frame_zero_event_only_repeats_after_loop_wrap() {
+    let animation = event_test_animation(30.0, &[(0.0, 0)]);
+    assert!(model_animation_event_crossings(&animation, 0, 1.0, true, 0, 500).is_empty());
+    let crossed = model_animation_event_crossings(&animation, 0, 1.0, true, 900, 1_050);
+    assert_eq!(crossed.len(), 1);
+    assert_eq!(crossed[0].1, 0);
+    assert!((crossed[0].0 - 1_000.0).abs() < 0.001);
+}
+
+#[test]
+fn non_looping_model_animation_events_do_not_repeat_after_first_cycle() {
+    let animation = event_test_animation(30.0, &[(5.0, 7), (20.0, 8)]);
+    let first = model_animation_event_crossings(&animation, 0, 1.0, false, 0, 900);
+    assert_eq!(
+        first
+            .iter()
+            .map(|(_, tag_type, _)| *tag_type)
+            .collect::<Vec<_>>(),
+        vec![7, 8]
+    );
+    assert!(model_animation_event_crossings(&animation, 0, 1.0, false, 900, 2_000).is_empty());
+}
+
+#[test]
+fn model_light_selection_subtracts_model_radius() {
+    let light = WorldDynamicLightUpload {
+        position: [100.0, 0.0, 0.0],
+        intensity: 200.0,
+        attenuation: 1.0,
+        light_type: 0,
+        ..WorldDynamicLightUpload::default()
+    };
+    let styles = re_scene::LightStyleRuntime::default();
+
+    let point_strength =
+        model_light_selection_strength(&light, glam::Vec3::ZERO, 0.0, &styles).unwrap();
+    let model_strength =
+        model_light_selection_strength(&light, glam::Vec3::ZERO, 25.0, &styles).unwrap();
+
+    assert!((point_strength - 100.0).abs() < 0.0001);
+    assert!((model_strength - 125.0).abs() < 0.0001);
+}
+
+#[test]
+fn relight_model_vertices_uses_current_scaled_positions() {
+    let info = GpuModelDrawableInfo {
+        drawable_index: 0,
+        thing_index: 0,
+        thing_guid: 1,
+        thing_type: Some(0),
+        parent_pose_drawable_index: None,
+        frame_position: Some([0.0; 3]),
+        frame_aux_vector: None,
+        current_scale: [1.0; 3],
+        has_prelit_colors: false,
+        ambient_rgb: [0.0; 3],
+        global_light_rgb: [0.0; 3],
+        global_light_direction: [0.0, 0.0, -1.0],
+        global_light_intensity: 0.0,
+        global_light_style_id: 0,
+        vertex_base: 0,
+        vertex_count: 1,
+        lod_last_camera_depth: None,
+    };
+    let light = WorldDynamicLightUpload {
+        position: [10.0, 0.0, 0.0],
+        color_rgb: [1.0, 0.0, 0.0],
+        intensity: 255.0,
+        attenuation: 10.0,
+        light_type: 0,
+        ..WorldDynamicLightUpload::default()
+    };
+    let styles = re_scene::LightStyleRuntime::default();
+    let mut vertices = vec![ModelUploadVertex {
+        position: [0.0, 0.0, 0.0],
+        normal: [1.0, 0.0, 0.0],
+        color_rgba: [0.0, 0.0, 0.0, 1.0],
+        ..ModelUploadVertex::default()
+    }];
+
+    relight_model_vertices(&mut vertices, &info, [0.0; 3], &[light], &styles);
+    let unscaled_red = vertices[0].color_rgba[0];
+    vertices[0].position = [8.0, 0.0, 0.0];
+    relight_model_vertices(&mut vertices, &info, [0.0; 3], &[light], &styles);
+
+    assert!(vertices[0].color_rgba[0] > unscaled_red);
+    assert_eq!(vertices[0].color_rgba[1], 0.0);
+    assert_eq!(vertices[0].color_rgba[2], 0.0);
+}
+
+#[test]
+fn relight_model_vertices_preserves_prelit_surface_colors() {
+    let info = GpuModelDrawableInfo {
+        drawable_index: 0,
+        thing_index: 0,
+        thing_guid: 1,
+        thing_type: Some(0),
+        parent_pose_drawable_index: None,
+        frame_position: Some([0.0; 3]),
+        frame_aux_vector: None,
+        current_scale: [2.0; 3],
+        has_prelit_colors: true,
+        ambient_rgb: [0.0; 3],
+        global_light_rgb: [1.0; 3],
+        global_light_direction: [0.0, 0.0, -1.0],
+        global_light_intensity: 255.0,
+        global_light_style_id: 0,
+        vertex_base: 0,
+        vertex_count: 1,
+        lod_last_camera_depth: None,
+    };
+    let mut vertices = vec![ModelUploadVertex {
+        position: [4.0, 0.0, 0.0],
+        normal: [1.0, 0.0, 0.0],
+        color_rgba: [0.25, 0.5, 0.75, 1.0],
+        ..ModelUploadVertex::default()
+    }];
+
+    relight_model_vertices(
+        &mut vertices,
+        &info,
+        [1.0; 3],
+        &[],
+        &re_scene::LightStyleRuntime::default(),
+    );
+
+    assert_eq!(vertices[0].color_rgba, [0.25, 0.5, 0.75, 1.0]);
+}
+
+#[test]
+fn model_light_type_three_uses_radius_cutoff_and_inverse_square() {
+    let light = WorldDynamicLightUpload {
+        position: [40.0, 0.0, 0.0],
+        intensity: 800.0,
+        radius: 35.0,
+        attenuation: 0.5,
+        light_type: 3,
+        ..WorldDynamicLightUpload::default()
+    };
+    let styles = re_scene::LightStyleRuntime::default();
+    let strength = model_light_selection_strength(&light, glam::Vec3::ZERO, 10.0, &styles).unwrap();
+
+    assert!((strength - (800.0 / (30.0 * 0.5 * 30.0))).abs() < 0.0001);
+    assert!(
+        model_light_selection_strength(&light, glam::Vec3::new(-20.0, 0.0, 0.0), 10.0, &styles,)
+            .is_none()
+    );
+}
+
+#[test]
+fn model_light_type_one_applies_cone_test() {
+    let light = WorldDynamicLightUpload {
+        position: [0.0, 0.0, 0.0],
+        direction: [1.0, 0.0, 0.0],
+        intensity: 200.0,
+        radius: 100.0,
+        attenuation: 1.0,
+        light_type: 1,
+        cone_dot: 0.8,
+        ..WorldDynamicLightUpload::default()
+    };
+    let styles = re_scene::LightStyleRuntime::default();
+
+    let inside =
+        model_light_selection_strength(&light, glam::Vec3::new(50.0, 0.0, 0.0), 10.0, &styles)
+            .unwrap();
+    assert!((inside - 160.0).abs() < 0.0001);
+
+    assert!(
+        model_light_selection_strength(&light, glam::Vec3::new(0.0, 50.0, 0.0), 10.0, &styles,)
+            .is_none()
+    );
+    assert!(
+        model_light_selection_strength(&light, glam::Vec3::new(150.0, 0.0, 0.0), 10.0, &styles,)
+            .is_none()
+    );
+
+    let zero_direction = WorldDynamicLightUpload {
+        direction: [0.0; 3],
+        cone_dot: 0.0,
+        ..light
+    };
+    assert!(
+        model_light_selection_strength(
+            &zero_direction,
+            glam::Vec3::new(50.0, 0.0, 0.0),
+            10.0,
+            &styles,
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn model_light_selection_radius_tracks_current_vertex_extent() {
+    let vertices = [
+        ModelUploadVertex {
+            position: [-2.0, 0.0, 0.0],
+            ..ModelUploadVertex::default()
+        },
+        ModelUploadVertex {
+            position: [2.0, 0.0, 0.0],
+            ..ModelUploadVertex::default()
+        },
+    ];
+
+    let (center, radius) = model_center_and_radius(&vertices);
+
+    assert_eq!(center, glam::Vec3::ZERO);
+    assert!((radius - 2.0).abs() < 0.0001);
+}
+
+#[test]
+fn rough_shadow_active_sector_filter_keeps_static_and_visible_dynamic_lights() {
+    let static_nil = WorldDynamicLightUpload {
+        thing_index: usize::MAX,
+        sector_index: Some(4),
+        intensity: 100.0,
+        ..WorldDynamicLightUpload::default()
+    };
+    let visible_dynamic = WorldDynamicLightUpload {
+        thing_index: 10,
+        thing_guid: 20,
+        sector_index: Some(7),
+        intensity: 100.0,
+        ..WorldDynamicLightUpload::default()
+    };
+    let hidden_dynamic = WorldDynamicLightUpload {
+        thing_index: 11,
+        thing_guid: 21,
+        sector_index: Some(8),
+        intensity: 100.0,
+        ..WorldDynamicLightUpload::default()
+    };
+    let filtered = shadow_lights_for_active_sectors(
+        &[static_nil, visible_dynamic, hidden_dynamic],
+        &BTreeSet::from([7]),
+    );
+
+    assert_eq!(filtered, vec![static_nil, visible_dynamic]);
+}
+
+#[test]
+fn moving_light_owner_updates_shadow_sector_membership() {
+    let mut lights = vec![
+        WorldDynamicLightUpload {
+            thing_index: 10,
+            thing_guid: 20,
+            sector_index: Some(7),
+            intensity: 100.0,
+            ..WorldDynamicLightUpload::default()
+        },
+        WorldDynamicLightUpload {
+            thing_index: usize::MAX,
+            sector_index: Some(7),
+            intensity: 100.0,
+            ..WorldDynamicLightUpload::default()
+        },
+    ];
+    let sectors = BTreeMap::from([(10usize, Some(8u32))]);
+
+    assert_eq!(update_owned_shadow_light_sectors(&mut lights, &sectors), 1);
+    assert_eq!(lights[0].sector_index, Some(8));
+    assert_eq!(lights[1].sector_index, Some(7));
+    assert!(
+        shadow_lights_for_active_sectors(&lights, &BTreeSet::from([7]))
+            .iter()
+            .all(|light| light.thing_index == usize::MAX)
+    );
+    assert!(
+        shadow_lights_for_active_sectors(&lights, &BTreeSet::from([8]))
+            .iter()
+            .any(|light| light.thing_index == 10)
+    );
+}
+
+#[test]
+fn moving_shadow_caster_updates_sector_and_global_light_gate() {
+    let topology = (0..9)
+        .map(|sector_index| re_scene::RenderLevelSectorTopologyPlan {
+            flags: if sector_index == 8 { 0x0001_0000 } else { 0 },
+            containment_planes: Vec::new(),
+            portals: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    let mut casters = vec![
+        crate::WorldShadowCasterUpload {
+            thing_index: 10,
+            sector_index: Some(7),
+            has_prelit_surface_state: false,
+            uses_sector_global_light: false,
+            ..crate::WorldShadowCasterUpload::default()
+        },
+        crate::WorldShadowCasterUpload {
+            thing_index: 11,
+            sector_index: Some(7),
+            has_prelit_surface_state: true,
+            uses_sector_global_light: false,
+            ..crate::WorldShadowCasterUpload::default()
+        },
+    ];
+
+    assert_eq!(
+        update_shadow_caster_sectors(
+            &mut casters,
+            &BTreeMap::from([(10usize, Some(8u32)), (11usize, Some(8u32))]),
+            &topology,
+        ),
+        2,
+    );
+    assert_eq!(casters[0].sector_index, Some(8));
+    assert!(casters[0].uses_sector_global_light);
+    assert_eq!(casters[1].sector_index, Some(8));
+    assert!(!casters[1].uses_sector_global_light);
+
+    assert_eq!(
+        update_shadow_caster_sectors(
+            &mut casters,
+            &BTreeMap::from([(10usize, Some(7u32))]),
+            &topology,
+        ),
+        1,
+    );
+    assert_eq!(casters[0].sector_index, Some(7));
+    assert!(!casters[0].uses_sector_global_light);
+}
+
+#[test]
+fn moving_light_owner_translates_dynamic_light_but_not_static_level_light() {
+    let mut lights = vec![
+        WorldDynamicLightUpload {
+            thing_index: 7,
+            sector_index: None,
+            thing_guid: 77,
+            position: [10.0, 20.0, 30.0],
+            ..WorldDynamicLightUpload::default()
+        },
+        WorldDynamicLightUpload {
+            thing_index: usize::MAX,
+            sector_index: None,
+            thing_guid: 0,
+            position: [100.0, 200.0, 300.0],
+            ..WorldDynamicLightUpload::default()
+        },
+    ];
+    let deltas = BTreeMap::from([(7usize, glam::Vec3::new(5.0, -2.0, 1.0))]);
+
+    assert_eq!(translate_owned_dynamic_lights(&mut lights, &deltas), 1);
+    assert_eq!(lights[0].position, [15.0, 18.0, 31.0]);
+    assert_eq!(lights[1].position, [100.0, 200.0, 300.0]);
+}
+
+#[test]
+fn rotating_light_owner_rotates_position_and_direction_but_not_static_light() {
+    let mut lights = vec![
+        WorldDynamicLightUpload {
+            thing_index: 7,
+            sector_index: None,
+            position: [10.0, 0.0, 0.0],
+            direction: [1.0, 0.0, 0.0],
+            ..WorldDynamicLightUpload::default()
+        },
+        WorldDynamicLightUpload {
+            thing_index: usize::MAX,
+            sector_index: None,
+            position: [10.0, 0.0, 0.0],
+            direction: [1.0, 0.0, 0.0],
+            ..WorldDynamicLightUpload::default()
+        },
+    ];
+
+    assert_eq!(
+        rotate_owned_dynamic_lights(&mut lights, &[(7, [0.0, 0.0, 0.0], [0.0, 0.0, 90.0])],),
+        1
+    );
+    assert!(glam::Vec3::from_array(lights[0].position).distance(glam::Vec3::Y * 10.0) < 0.001);
+    assert!(glam::Vec3::from_array(lights[0].direction).distance(glam::Vec3::Y) < 0.001);
+    assert_eq!(lights[1].position, [10.0, 0.0, 0.0]);
+    assert_eq!(lights[1].direction, [1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn translating_full_shadow_distinguishes_relative_and_absolute_point_sources() {
+    let mut relative = SilhouetteShadowUpload {
+        center: [0.0, 0.0, 0.0],
+        projection_center: [0.0, 0.0, 0.0],
+        projection_direction: [0.0, 0.0, -1.0],
+        projection_u_axis: [1.0, 0.0, 0.0],
+        projection_v_axis: [0.0, 1.0, 0.0],
+        projection_source: [0.0, 0.0, 100.0],
+        projection_is_point: true,
+        projection_source_relative: true,
+        ..SilhouetteShadowUpload::default()
+    };
+    let mut absolute = relative.clone();
+    absolute.projection_source_relative = false;
+
+    let delta = glam::Vec3::new(10.0, 0.0, 0.0);
+    assert!(!translate_silhouette_shadow_projection(
+        &mut relative,
+        delta
+    ));
+    assert_eq!(relative.projection_source, [10.0, 0.0, 100.0]);
+    assert!(
+        glam::Vec3::from_array(relative.projection_direction).distance(glam::Vec3::NEG_Z) < 0.0001
+    );
+
+    assert!(translate_silhouette_shadow_projection(&mut absolute, delta));
+    assert_eq!(absolute.projection_source, [0.0, 0.0, 100.0]);
+    assert!(
+        glam::Vec3::from_array(absolute.projection_direction).distance(glam::Vec3::NEG_Z) > 0.01
+    );
+}
+
+#[test]
+fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
+    let shadow = SilhouetteShadowUpload {
+        center: [0.0, 0.0, 0.0],
+        radius: 10.0,
+        ..SilhouetteShadowUpload::default()
+    };
+    let receivers = vec![
+        WorldShadowReceiverUpload {
+            first_index: 0,
+            index_count: 6,
+            first_vertex: 0,
+            vertex_count: 4,
+            bounds_min: [-2.0, -2.0, -1.0],
+            bounds_max: [2.0, 2.0, 1.0],
+            rough_shadow_allowed: true,
+        },
+        WorldShadowReceiverUpload {
+            first_index: 6,
+            index_count: 6,
+            first_vertex: 4,
+            vertex_count: 4,
+            bounds_min: [5.0, -2.0, -1.0],
+            bounds_max: [8.0, 2.0, 1.0],
+            rough_shadow_allowed: true,
+        },
+        WorldShadowReceiverUpload {
+            first_index: 12,
+            index_count: 6,
+            first_vertex: 8,
+            vertex_count: 4,
+            bounds_min: [100.0, 100.0, 100.0],
+            bounds_max: [110.0, 110.0, 110.0],
+            rough_shadow_allowed: true,
+        },
+    ];
+
+    assert_eq!(
+        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0),
+        vec![(0, 12)]
+    );
+}
+
+#[test]
+fn silhouette_rasterizer_rejects_nonfinite_projected_vertex() {
+    let mut mask = vec![0u8; SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE];
+    rasterize_silhouette_triangle(
+        glam::Vec2::splat(f32::NAN),
+        glam::Vec2::new(20.0, 20.0),
+        glam::Vec2::new(100.0, 100.0),
+        glam::Vec2::ZERO,
+        glam::Vec2::ONE,
+        &mut mask,
+    );
+    assert!(mask.iter().all(|value| *value == 0));
+}
+
+#[test]
+fn model_animation_drawable_uses_local_start_time_and_speed() {
+    let drawable = GpuModelAnimationDrawable {
+        vertex_base: 0,
+        vertex_count: 0,
+        drawable_index: Some(0),
+        parent_pose_drawable_index: None,
+        animation: ModelAnimationUpload::default(),
+        animation_start_time_ms: 1_000,
+        animation_speed: 2.0,
+        looping: true,
+    };
+
+    assert_eq!(drawable.local_animation_time_ms(900), 0);
+    assert_eq!(drawable.local_animation_time_ms(1_000), 0);
+    assert_eq!(drawable.local_animation_time_ms(1_125), 250);
+}
+
+#[test]
+fn non_looping_model_animation_saturates_before_first_wrap() {
+    let drawable = GpuModelAnimationDrawable {
+        vertex_base: 0,
+        vertex_count: 0,
+        drawable_index: Some(0),
+        parent_pose_drawable_index: None,
+        animation: ModelAnimationUpload {
+            duration_ms: 30.0,
+            ..ModelAnimationUpload::default()
+        },
+        animation_start_time_ms: 1_000,
+        animation_speed: 1.0,
+        looping: false,
+    };
+
+    assert_eq!(drawable.local_animation_time_ms(1_500), 500);
+    assert_eq!(drawable.local_animation_time_ms(2_000), 999);
+    assert_eq!(drawable.local_animation_time_ms(9_000), 999);
+}
+
+#[test]
+fn model_pose_world_matrix_applies_scale_rotation_and_translation() {
+    let pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0];
+    let matrix = model_pose_world_matrix(
+        pose,
+        [2.0, 3.0, 4.0],
+        Some([10.0, 20.0, 30.0]),
+        Some([0.0, 0.0, 90.0]),
+    );
+    let origin = mat34_transform_point(matrix, [0.0, 0.0, 0.0]);
+    let x = mat34_transform_point(matrix, [1.0, 0.0, 0.0]);
+    assert!((origin[0] - 1.0).abs() < 0.0001);
+    assert!((origin[1] - 24.0).abs() < 0.0001);
+    assert!((origin[2] - 46.0).abs() < 0.0001);
+    assert!((x[0] - 1.0).abs() < 0.0001);
+    assert!((x[1] - 26.0).abs() < 0.0001);
+    assert!((x[2] - 46.0).abs() < 0.0001);
+}
+
+#[test]
+fn lipsync_adds_both_mouth_vectors_to_mixer_rotation() {
+    let animation = ModelAnimationUpload {
+        mouth_shapes: vec![crate::ModelAnimationMouthShapeUpload {
+            shape: 'a',
+            bone_index: 0,
+            rotation: [1.0, 2.0, 3.0],
+            translation: [1.0, 2.0, 3.0],
+            has_translation: true,
+        }],
+        ..ModelAnimationUpload::default()
+    };
+    let mut rotations = [[10.0, 0.0, 0.0]];
+
+    apply_model_mouth_shape(&animation, 0, 0.25, &mut rotations);
+
+    assert_eq!(rotations[0], [10.5, 1.0, 1.5]);
+}
+
+#[test]
+fn replacing_model_animation_preserves_active_world_origin() {
+    let active = ModelAnimationUpload {
+        frame_position: Some([10.0, 20.0, 30.0]),
+        frame_aux_vector: Some([0.0, 0.0, 45.0]),
+        ..ModelAnimationUpload::default()
+    };
+    let mut next = ModelAnimationUpload {
+        frame_position: Some([1.0, 2.0, 3.0]),
+        frame_aux_vector: Some([0.0, 0.0, 0.0]),
+        ..ModelAnimationUpload::default()
+    };
+
+    preserve_active_model_animation_origin(&mut next, &active);
+
+    assert_eq!(next.frame_position, active.frame_position);
+    assert_eq!(next.frame_aux_vector, active.frame_aux_vector);
+}
+
+#[test]
+fn attachment_skinning_uses_parent_pose_and_child_inverse_bind() {
+    let parent = ModelAnimationUpload {
+        bones: vec![crate::ModelAnimationBoneUpload {
+            rest_translate: [10.0, 0.0, 0.0],
+            rest_matrix_inverse: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -10.0, 0.0, 0.0],
+            parent_id: -1,
+        }],
+        ..ModelAnimationUpload::default()
+    };
+    let child = ModelAnimationUpload {
+        base_vertices: vec![crate::ModelAnimationVertexUpload {
+            position: [0.0, 0.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            weight: 1.0,
+            bone_index: 0,
+            can_blend_parent_bone: false,
+        }],
+        // Deliberately unrelated child rest translation. Child slots ignore this
+        // for pose evaluation and use the parent's already evaluated pose, while
+        // retaining this model's bind data.
+        bones: vec![crate::ModelAnimationBoneUpload {
+            rest_translate: [100.0, 0.0, 0.0],
+            rest_matrix_inverse: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -2.0, 0.0, 0.0],
+            parent_id: -1,
+        }],
+        ..ModelAnimationUpload::default()
+    };
+    let mut vertices = vec![ModelUploadVertex::default()];
+    let mut scratch = AnimationScratch::default();
+
+    assert!(apply_model_animation_from_parent_pose(
+        &mut vertices,
+        0,
+        1,
+        &child,
+        &parent,
+        0,
+        [1.0; 3],
+        None,
+        &mut scratch,
+    ));
+
+    assert!((vertices[0].position[0] - 8.0).abs() < 0.0001);
+    assert!(vertices[0].position[1].abs() < 0.0001);
+    assert!(vertices[0].position[2].abs() < 0.0001);
+}
+
+#[test]
+fn validates_lightmap_payload_sizes() {
+    let upload = RenderSceneUpload {
+        scene_name: "scene".to_owned(),
+        world: Some(WorldUploadPlan {
+            level_name: "level".to_owned(),
+            lightmaps: vec![LightmapUploadDesc {
+                lightmap_index: 3,
+                width: 2,
+                height: 2,
+                rgba_byte_len: 16,
+                rgba_pixels: vec![0xff; 16].into(),
+            }],
+            ..WorldUploadPlan::default()
+        }),
+        ..RenderSceneUpload::default()
+    };
+
+    assert!(validate_lightmap_payloads(&upload).is_ok());
+}
+
+#[test]
+fn rejects_lightmap_payload_size_mismatch() {
+    let upload = RenderSceneUpload {
+        scene_name: "scene".to_owned(),
+        world: Some(WorldUploadPlan {
+            level_name: "level".to_owned(),
+            lightmaps: vec![LightmapUploadDesc {
+                lightmap_index: 3,
+                width: 2,
+                height: 2,
+                rgba_byte_len: 12,
+                rgba_pixels: vec![0xff; 12].into(),
+            }],
+            ..WorldUploadPlan::default()
+        }),
+        ..RenderSceneUpload::default()
+    };
+
+    assert_eq!(
+        validate_lightmap_payloads(&upload),
+        Err(GpuUploadError::LightmapPayloadSizeMismatch {
+            name: "level:lightmap:3".to_owned(),
+            width: 2,
+            height: 2,
+            actual_bytes: 12,
+            expected_bytes: 16,
+        })
+    );
+}
+
+#[test]
+fn validates_bitmap_payload_sizes() {
+    let textures = vec![BitmapTextureUpload {
+        name: "brick".to_owned(),
+        resolved_path: r"materials\brick.tga".to_owned(),
+        width: 2,
+        height: 2,
+        rgba_pixels: vec![0xff; 16],
+        mip_levels: Vec::new(),
+        no_mip: false,
+        user_count: 1,
+    }];
+
+    assert!(validate_bitmap_payloads(&textures).is_ok());
+}
+
+#[test]
+fn rejects_bitmap_payload_size_mismatch() {
+    let textures = vec![BitmapTextureUpload {
+        name: "brick".to_owned(),
+        resolved_path: r"materials\brick.tga".to_owned(),
+        width: 2,
+        height: 2,
+        rgba_pixels: vec![0xff; 12],
+        mip_levels: Vec::new(),
+        no_mip: false,
+        user_count: 1,
+    }];
+
+    assert_eq!(
+        validate_bitmap_payloads(&textures),
+        Err(GpuUploadError::BitmapPayloadSizeMismatch {
+            name: "brick".to_owned(),
+            width: 2,
+            height: 2,
+            actual_bytes: 12,
+            expected_bytes: 16,
+        })
+    );
+}
+
+#[test]
+fn generates_capped_bitmap_mip_levels() {
+    let rgba = vec![
+        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+    ];
+    let levels = generate_bitmap_mip_levels(
+        2,
+        2,
+        &rgba,
+        BitmapMipOptions {
+            max_mips: 2,
+            ..BitmapMipOptions::default()
+        },
+    );
+
+    assert_eq!(levels.len(), 1);
+    assert_eq!(levels[0].width, 1);
+    assert_eq!(levels[0].height, 1);
+    assert_eq!(levels[0].rgba_pixels, vec![128, 128, 128, 255]);
+}
+
+#[test]
+fn prepares_bitmap_base_from_max_mip_size() {
+    let rgba = vec![0xff; 4 * 4 * 4];
+    let prepared = prepare_bitmap_texture_mips(
+        4,
+        4,
+        &rgba,
+        BitmapMipOptions {
+            max_mip_size: 2,
+            max_mips: 2,
+            skip_mips: 0,
+        },
+    );
+
+    assert_eq!(prepared.width, 2);
+    assert_eq!(prepared.height, 2);
+    assert_eq!(prepared.rgba_pixels.len(), 2 * 2 * 4);
+    assert_eq!(prepared.mip_levels.len(), 1);
+    assert_eq!(prepared.mip_levels[0].width, 1);
+    assert_eq!(prepared.mip_levels[0].height, 1);
+}
+
+#[test]
+fn prepares_bitmap_base_from_skip_mips() {
+    let rgba = vec![0xff; 4 * 4 * 4];
+    let prepared = prepare_bitmap_texture_mips(
+        4,
+        4,
+        &rgba,
+        BitmapMipOptions {
+            max_mip_size: 512,
+            max_mips: 1,
+            skip_mips: 1,
+        },
+    );
+
+    assert_eq!(prepared.width, 2);
+    assert_eq!(prepared.height, 2);
+    assert!(prepared.mip_levels.is_empty());
+}

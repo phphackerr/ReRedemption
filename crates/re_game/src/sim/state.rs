@@ -1,0 +1,1846 @@
+//! Runtime state records, per-frame reports and UI-facing views of the simulation.
+
+use super::*;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelSurfaceWeaponKey {
+    Inventory(i32),
+    Template(String),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SequenceExitState {
+    pub changed_scenes: BTreeMap<String, String>,
+    pub changed_exits: BTreeMap<(String, i32), (String, i32)>,
+    pub open_exits: BTreeSet<(String, i32)>,
+    pub closed_exits: BTreeSet<(String, i32)>,
+    pub teleporter_endpoints: BTreeMap<i32, PersistentTeleporterEndpoint>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PersistentRpgState {
+    pub players: BTreeMap<i32, PersistentPlayerRpgState>,
+    pub(crate) quests: Vec<PersistentQuestRpgState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PersistentQuestRpgState {
+    pub name: String,
+    pub state: crate::RuntimeQuestState,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PersistentPlayerRpgState {
+    pub stat_bits: BTreeMap<i32, u32>,
+    pub base_stat_bits: BTreeMap<i32, u32>,
+    pub discipline_levels: BTreeMap<String, i32>,
+    pub unspent_experience: i32,
+    pub total_experience: i32,
+}
+
+impl PersistentRpgState {
+    pub fn capture_from_runtime(&mut self, runtime: &GameRuntime) {
+        let mut captured_quests = BTreeMap::new();
+        let mut discovered_order = Vec::new();
+        for session in &runtime.sessions {
+            for (name, _, state) in session.session.script_runtime.host().quest_named_states() {
+                let key = name.to_ascii_lowercase();
+                if !captured_quests.contains_key(&key) {
+                    discovered_order.push(key.clone());
+                }
+                captured_quests.insert(
+                    key,
+                    PersistentQuestRpgState {
+                        name: name.to_owned(),
+                        state: state.clone(),
+                    },
+                );
+            }
+        }
+        let mut quests = Vec::with_capacity(captured_quests.len());
+        for old in &self.quests {
+            if let Some(state) = captured_quests.remove(&old.name.to_ascii_lowercase()) {
+                quests.push(state);
+            }
+        }
+        for key in discovered_order {
+            if let Some(state) = captured_quests.remove(&key) {
+                quests.push(state);
+            }
+        }
+        self.quests = quests;
+
+        for (&player_guid, player) in &runtime.world_state.players {
+            let Some(actor) = runtime.world_state.actors.get(&player_guid) else {
+                continue;
+            };
+            self.players.insert(
+                player_guid,
+                PersistentPlayerRpgState {
+                    stat_bits: actor.stat_bits.clone(),
+                    base_stat_bits: actor.base_stat_bits.clone(),
+                    discipline_levels: runtime
+                        .sessions
+                        .first()
+                        .map(|session| {
+                            session
+                                .session
+                                .script_runtime
+                                .host()
+                                .actor_discipline_levels_named(player_guid)
+                                .into_iter()
+                                .map(|(name, level)| (name.to_ascii_lowercase(), level))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    unspent_experience: player.unspent_experience,
+                    total_experience: player.total_experience_awarded,
+                },
+            );
+        }
+    }
+
+    pub(crate) fn seed_host_for_present_players(
+        &self,
+        host: &mut crate::RuntimeCodexHost,
+        thing_game_types: &BTreeMap<i32, u32>,
+    ) {
+        for quest in &self.quests {
+            host.restore_quest_state(&quest.name, quest.state.clone());
+        }
+        for (&player_guid, progress) in &self.players {
+            if thing_game_types.get(&player_guid) != Some(&THING_TYPE_PLAYER) {
+                continue;
+            }
+            for (&stat, &value_bits) in &progress.base_stat_bits {
+                host.seed_actor_base_stat_bits(player_guid, stat, value_bits);
+            }
+            for (&stat, &value_bits) in &progress.stat_bits {
+                host.seed_actor_stat_bits(player_guid, stat, value_bits);
+            }
+            let disciplines = progress
+                .discipline_levels
+                .iter()
+                .map(|(name, &level)| (name.clone(), level))
+                .collect::<Vec<_>>();
+            host.replace_actor_discipline_levels_named(player_guid, &disciplines);
+        }
+    }
+
+    pub(crate) fn seed_world_for_present_players(
+        &self,
+        world_state: &mut crate::RuntimeWorldState,
+        thing_game_types: &BTreeMap<i32, u32>,
+    ) {
+        for (&player_guid, progress) in &self.players {
+            if thing_game_types.get(&player_guid) != Some(&THING_TYPE_PLAYER) {
+                continue;
+            }
+            let Some(actor) = world_state.actors.get_mut(&player_guid) else {
+                continue;
+            };
+            actor.stat_bits = progress.stat_bits.clone();
+            actor.base_stat_bits = progress.base_stat_bits.clone();
+            // Discipline handles are session-local and are seeded below from the
+            // matching Codex host after its named state has been restored.
+            actor.discipline_levels.clear();
+            let Some(player) = world_state.players.get_mut(&player_guid) else {
+                continue;
+            };
+            player.unspent_experience = progress.unspent_experience;
+            player.total_experience_awarded = progress.total_experience;
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersistentTeleporterEndpoint {
+    pub creator_guid: i32,
+    pub paired_guid: i32,
+    pub location: i32,
+    pub destination_location: i32,
+    pub direction: bool,
+    pub portal_entrance: i32,
+    pub template_name: Option<String>,
+    pub position_bits: Option<[u32; 3]>,
+    pub orientation_bits: Option<[u32; 3]>,
+    pub collide_type: i32,
+    pub collide_radius_bits: u32,
+    pub collide_height_bits: u32,
+    pub expire_time: i32,
+    pub flags: i32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CameraPathRequest {
+    pub source_session_index: usize,
+    pub client_guid: i32,
+    pub script_guid: i32,
+    pub path_name: String,
+    pub speed: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScriptSequenceContext {
+    pub player_template: Option<String>,
+    pub current_location_index: i32,
+    pub location_names: Vec<(i32, String)>,
+    pub exit_defaults: Vec<ScriptSequenceExitDefault>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// Stats and experience captured when the advancement screen opens, so the
+/// player's spending can be reverted.
+pub struct AdvancementSnapshot {
+    pub player_guid: i32,
+    pub original_base_stat_bits: BTreeMap<i32, u32>,
+    pub(crate) original_stat_bits: BTreeMap<i32, u32>,
+    pub(crate) original_discipline_levels: BTreeMap<String, i32>,
+    pub(crate) original_unspent_experience: i32,
+    pub(crate) original_total_experience: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TeleporterArrivalTarget {
+    pub destination_guid: i32,
+    pub position: [f32; 3],
+    pub orientation: [f32; 3],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptSequenceExitDefault {
+    pub location: String,
+    pub exit_num: i32,
+    pub closed: bool,
+}
+
+impl SequenceExitState {
+    pub(crate) fn seed_runtime_world(&self, world_state: &mut crate::RuntimeWorldState) {
+        for (&endpoint_guid, endpoint) in &self.teleporter_endpoints {
+            world_state
+                .sequence
+                .teleporter_destinations
+                .insert(endpoint_guid, endpoint.paired_guid);
+            world_state
+                .sequence
+                .teleporter_destination_locations
+                .insert(endpoint_guid, endpoint.destination_location);
+            world_state
+                .sequence
+                .teleporter_directions
+                .insert(endpoint_guid, endpoint.direction);
+            world_state
+                .sequence
+                .teleporter_portal_entrances
+                .insert(endpoint_guid, endpoint.portal_entrance);
+            world_state
+                .sequence
+                .teleporter_creator_guids
+                .insert(endpoint_guid, endpoint.creator_guid);
+            world_state
+                .sequence
+                .teleporter_flags
+                .insert(endpoint_guid, endpoint.flags);
+            world_state
+                .sequence
+                .teleporter_expire_times
+                .insert(endpoint_guid, endpoint.expire_time);
+        }
+    }
+
+    pub fn apply_script_runtime(&mut self, script_runtime: &GameRuntime) {
+        for (location, scene) in &script_runtime.world_state.sequence.changed_scenes {
+            let Some(location_name) = script_runtime.resolve_optional_string_handle(*location)
+            else {
+                continue;
+            };
+            let Some(scene_name) = script_runtime.resolve_optional_string_handle(*scene) else {
+                continue;
+            };
+            self.changed_scenes
+                .insert(asset_stem_key(&location_name), scene_name);
+        }
+
+        for ((location, exit_num), (to_location, entrance_num)) in
+            &script_runtime.world_state.sequence.changed_exits
+        {
+            let Some(location_name) = script_runtime.resolve_optional_string_handle(*location)
+            else {
+                continue;
+            };
+            let Some(to_location_name) =
+                script_runtime.resolve_optional_string_handle(*to_location)
+            else {
+                continue;
+            };
+            self.changed_exits.insert(
+                (asset_stem_key(&location_name), *exit_num),
+                (to_location_name, *entrance_num),
+            );
+        }
+
+        for &(location, exit_num) in &script_runtime.world_state.sequence.open_exits {
+            let Some(location_name) = script_runtime.resolve_optional_string_handle(location)
+            else {
+                continue;
+            };
+            let key = (asset_stem_key(&location_name), exit_num);
+            self.closed_exits.remove(&key);
+            self.open_exits.insert(key);
+        }
+
+        for &(location, exit_num) in &script_runtime.world_state.sequence.closed_exits {
+            let Some(location_name) = script_runtime.resolve_optional_string_handle(location)
+            else {
+                continue;
+            };
+            let key = (asset_stem_key(&location_name), exit_num);
+            self.open_exits.remove(&key);
+            self.closed_exits.insert(key);
+        }
+
+        let sequence = &script_runtime.world_state.sequence;
+        self.teleporter_endpoints
+            .retain(|guid, _| sequence.teleporter_destinations.contains_key(guid));
+        for (&endpoint_guid, &paired_guid) in &sequence.teleporter_destinations {
+            let Some(&destination_location) = sequence
+                .teleporter_destination_locations
+                .get(&endpoint_guid)
+            else {
+                continue;
+            };
+            let Some(&direction) = sequence.teleporter_directions.get(&endpoint_guid) else {
+                continue;
+            };
+            let Some(&location) = sequence.teleporter_destination_locations.get(&paired_guid)
+            else {
+                continue;
+            };
+            let endpoint_thing = script_runtime.world_state.thing(endpoint_guid);
+            if endpoint_thing.is_some_and(|thing| thing.removed || !thing.in_world) {
+                self.teleporter_endpoints.remove(&endpoint_guid);
+                continue;
+            }
+            let previous = self.teleporter_endpoints.get(&endpoint_guid).cloned();
+            self.teleporter_endpoints.insert(
+                endpoint_guid,
+                PersistentTeleporterEndpoint {
+                    creator_guid: sequence
+                        .teleporter_creator_guids
+                        .get(&endpoint_guid)
+                        .copied()
+                        .unwrap_or_default(),
+                    paired_guid,
+                    location,
+                    destination_location,
+                    direction,
+                    portal_entrance: sequence
+                        .teleporter_portal_entrances
+                        .get(&endpoint_guid)
+                        .copied()
+                        .unwrap_or_default(),
+                    template_name: endpoint_thing
+                        .and_then(|thing| thing.template_name)
+                        .and_then(|handle| {
+                            script_runtime.resolve_optional_string_handle(Some(handle))
+                        })
+                        .or_else(|| {
+                            previous
+                                .as_ref()
+                                .and_then(|endpoint| endpoint.template_name.clone())
+                        }),
+                    position_bits: endpoint_thing
+                        .and_then(|thing| thing.position_bits)
+                        .or_else(|| {
+                            previous
+                                .as_ref()
+                                .and_then(|endpoint| endpoint.position_bits)
+                        }),
+                    orientation_bits: endpoint_thing
+                        .and_then(|thing| thing.orientation_bits)
+                        .or_else(|| {
+                            previous
+                                .as_ref()
+                                .and_then(|endpoint| endpoint.orientation_bits)
+                        }),
+                    collide_type: endpoint_thing
+                        .map(|thing| thing.collide_type)
+                        .or_else(|| previous.as_ref().map(|endpoint| endpoint.collide_type))
+                        .unwrap_or_default(),
+                    collide_radius_bits: endpoint_thing
+                        .map(|thing| thing.collide_radius_bits)
+                        .or_else(|| {
+                            previous
+                                .as_ref()
+                                .map(|endpoint| endpoint.collide_radius_bits)
+                        })
+                        .unwrap_or_default(),
+                    collide_height_bits: endpoint_thing
+                        .map(|thing| thing.collide_height_bits)
+                        .or_else(|| {
+                            previous
+                                .as_ref()
+                                .map(|endpoint| endpoint.collide_height_bits)
+                        })
+                        .unwrap_or_default(),
+                    expire_time: sequence
+                        .teleporter_expire_times
+                        .get(&endpoint_guid)
+                        .copied()
+                        .unwrap_or_default(),
+                    flags: sequence
+                        .teleporter_flags
+                        .get(&endpoint_guid)
+                        .copied()
+                        .unwrap_or_default(),
+                },
+            );
+        }
+    }
+
+    pub fn changed_exit_target(&self, location: &str, exit_num: i32) -> Option<(String, i32)> {
+        self.changed_exits
+            .get(&(asset_stem_key(location), exit_num))
+            .cloned()
+    }
+
+    pub fn changed_scene(&self, location: &str) -> Option<String> {
+        self.changed_scenes.get(&asset_stem_key(location)).cloned()
+    }
+
+    pub fn is_open(&self, location: &str, exit_num: i32) -> bool {
+        self.open_exits
+            .contains(&(asset_stem_key(location), exit_num))
+    }
+
+    pub fn is_closed(&self, location: &str, exit_num: i32) -> bool {
+        self.closed_exits
+            .contains(&(asset_stem_key(location), exit_num))
+    }
+
+    pub(crate) fn seed_codex_host(&self, host: &mut crate::RuntimeCodexHost) {
+        for ((location, exit_num), _) in &self.changed_exits {
+            host.seed_sequence_changed_exit(location, *exit_num);
+        }
+        for (location, exit_num) in &self.open_exits {
+            host.seed_sequence_open_exit(location, *exit_num);
+        }
+        for (location, exit_num) in &self.closed_exits {
+            host.seed_sequence_closed_exit(location, *exit_num);
+        }
+        for (&endpoint_guid, endpoint) in &self.teleporter_endpoints {
+            host.seed_sequence_teleporter_endpoint(
+                endpoint_guid,
+                endpoint.creator_guid,
+                endpoint.paired_guid,
+                endpoint.destination_location,
+                endpoint.direction,
+                endpoint.expire_time,
+                endpoint.flags,
+            );
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ActorEffectRuntimeState {
+    pub(crate) expiry_game_time_ms: u32,
+    pub(crate) next_tick_game_time_ms: u32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ActorEffectScriptInstanceRef {
+    pub session_index: usize,
+    pub instance_index: usize,
+    pub class_name: String,
+    pub effect_name: Option<String>,
+    pub actor_guid: i32,
+    pub creator_guid: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingInteract {
+    pub session_index: usize,
+    pub thing_handle: u32,
+}
+
+#[derive(Debug)]
+pub struct GameRuntime {
+    pub sessions: Vec<ScriptSession>,
+    pub world_state: crate::RuntimeWorldState,
+    pub read_text_catalog: BTreeMap<String, re_formats::ChronicleText>,
+    pub(crate) conversation_catalog: BTreeMap<String, re_formats::ConversationFile>,
+    pub conversation_voice_duration_ms: BTreeMap<String, u32>,
+    pub conversation_voice_subtitles: BTreeMap<String, String>,
+    pub(crate) conversation_actor_cast_names: BTreeMap<String, String>,
+    pub(crate) live_conversations: Vec<LiveConversation>,
+    pub(crate) world_move_stop_pending: bool,
+    pub started_at: Instant,
+    pub initial_render_updates: Vec<ScriptRenderUpdate>,
+    pub initial_camera_paths: Vec<CameraPathRequest>,
+    pub render_positions: BTreeMap<(usize, u32), [f32; 3]>,
+    pub(crate) render_orientations: BTreeMap<(usize, u32), [f32; 3]>,
+    pub(crate) pending_move_near: BTreeMap<i32, PendingMoveNear>,
+    pub actor_render_bounds: BTreeMap<i32, TriggerBounds>,
+    pub thing_render_bounds: BTreeMap<i32, TriggerBounds>,
+    pub(crate) thing_proximity_radius_bits: BTreeMap<i32, u32>,
+    pub thing_game_types: BTreeMap<i32, u32>,
+    pub player_clan_definitions: BTreeMap<i32, re_formats::ClanDefinition>,
+    pub(crate) discipline_group_order: Vec<String>,
+    pub(crate) discipline_group_definitions:
+        BTreeMap<String, re_formats::DisciplineGroupDefinition>,
+    pub item_rollover_refresh_generation: BTreeMap<i32, u64>,
+    pub actor_weapon_templates: BTreeMap<i32, String>,
+    pub actor_shape_shift_weapon_templates: BTreeMap<i32, Option<String>>,
+    pub actor_ai_profiles: BTreeMap<i32, ActorAiProfile>,
+    pub(crate) actor_staked_at: BTreeMap<i32, Instant>,
+    pub actor_action_recovery_deadlines: BTreeMap<i32, Instant>,
+    pub(crate) actor_effect_action_disabled: BTreeSet<i32>,
+    pub(crate) actor_awakened: BTreeSet<i32>,
+    pub interest_points: Vec<re_scene::RenderSceneInterestPointPlan>,
+    pub weapon_combat_stats: BTreeMap<String, re_scene::WeaponTemplateCombatStats>,
+    pub weapon_attack_ammo_current: BTreeMap<(i32, u32), u32>,
+    pub(crate) weapon_active_attack_modes: BTreeMap<i32, u32>,
+    pub(crate) pivot_animations: BTreeMap<(usize, u32), ScriptPivotAnimation>,
+    pub(crate) frame_animations: BTreeMap<(usize, u32), ScriptFrameAnimation>,
+    pub(crate) actor_move_animations: BTreeMap<(usize, u32), ScriptActorMoveAnimation>,
+    pub actor_nav_paths: BTreeMap<i32, ActorNavPath>,
+    pub actor_next_search_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_next_frenzied_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_next_mesmerized_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_mesmerized_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) mesmerized_locomotion: BTreeSet<i32>,
+    pub(crate) actor_dazed_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) actor_next_dazed_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_next_majesty_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_majesty_effects: BTreeMap<i32, MajestyEffectState>,
+    pub(crate) actor_possessing_effects: BTreeMap<i32, PossessingEffectState>,
+    pub(crate) actor_pet_effects: BTreeMap<i32, PetEffectState>,
+    pub(crate) actor_pet_master_guids: BTreeMap<i32, i32>,
+    pub(crate) actor_pet_master_slots: BTreeMap<i32, [i32; 4]>,
+    pub(crate) actor_pet_linked_flags: BTreeSet<i32>,
+    pub(crate) actor_pet_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) actor_next_pet_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_party_follow_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) actor_next_party_follow_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_party_avoid_guid: BTreeMap<i32, i32>,
+    pub(crate) actor_party_skip_follow_once: BTreeSet<i32>,
+    pub(crate) actor_next_ai_support_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_next_item_blood_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_wanted_until: BTreeMap<i32, Instant>,
+    pub(crate) actor_enemy_move_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) actor_next_enemy_move_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_guard_return_mode: BTreeMap<i32, i32>,
+    pub(crate) actor_guard_until: BTreeMap<i32, Instant>,
+    pub(crate) actor_next_guard_update_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_guard_move_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) actor_next_guard_move_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_guard_move_running: BTreeSet<i32>,
+    pub(crate) actor_afraid_previous_mode: BTreeMap<i32, i32>,
+    pub(crate) actor_afraid_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) actor_next_afraid_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_next_afraid_alert_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_next_afraid_foley_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_next_possessing_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_pedwander_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) actor_next_pedwander_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_pedfly_destinations: BTreeMap<i32, [f32; 3]>,
+    pub(crate) actor_next_pedfly_at: BTreeMap<i32, Instant>,
+    pub(crate) actor_corpse_target_until: BTreeMap<i32, Instant>,
+    pub(crate) actor_attack_approach_running: BTreeMap<i32, (i32, bool)>,
+    pub npc_chase_locomotion: BTreeSet<i32>,
+    pub party_chase_locomotion: BTreeSet<i32>,
+    pub(crate) party_follow_locomotion: BTreeSet<i32>,
+    pub(crate) pet_locomotion: BTreeSet<i32>,
+    pub(crate) afraid_locomotion: BTreeSet<i32>,
+    pub(crate) dazed_locomotion: BTreeSet<i32>,
+    pub(crate) pedwander_locomotion: BTreeSet<i32>,
+    pub(crate) pedfly_locomotion: BTreeSet<i32>,
+    pub game_random: re_core::rng::SharedRandom,
+    pub(crate) actor_effect_runtimes: BTreeMap<i32, ActorEffectRuntimeState>,
+    pub(crate) actor_effect_script_instances: BTreeMap<i32, ActorEffectScriptInstanceRef>,
+    pub(crate) discipline_script_instances: BTreeMap<(usize, i32, u32, i32), (String, u32)>,
+    pub(crate) region_triggers_inside: BTreeMap<i32, BTreeSet<(usize, u32)>>,
+    pub(crate) region_trigger_sectors: BTreeMap<i32, u32>,
+    pub(crate) region_trigger_dirty_things: BTreeSet<i32>,
+    pub(crate) game_touch_frame_token: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PendingMoveNear {
+    pub target_guid: i32,
+    pub distance: f32,
+    pub flags: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuySellStockRow {
+    pub action: BuySellRowAction,
+    pub template_name: String,
+    pub stock: i32,
+    pub price: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuySellRowAction {
+    Buy { row_index: usize },
+    Sell { item_guid: i32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuySellView {
+    pub source_session_index: usize,
+    pub(crate) keeper_guid: i32,
+    pub shopper_guid: i32,
+    pub description: Option<String>,
+    pub gold: i32,
+    pub rows: Vec<BuySellStockRow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuySellMode {
+    Buy,
+    Sell,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorActionPermission {
+    Allowed,
+    Unstill,
+    Blocked,
+}
+
+#[derive(Debug)]
+pub(crate) struct LiveConversation {
+    pub session_index: usize,
+    pub script_guid: i32,
+    pub starter_guid: i32,
+    pub flags: i32,
+    pub(crate) talking_actor_guid: Option<i32>,
+    pub(crate) weapon_enabled_before: Vec<(i32, Option<bool>)>,
+    pub(crate) playback: crate::ConversationPlayback,
+    pub(crate) next_advance_at: Instant,
+}
+
+#[derive(Debug)]
+pub struct ScriptSession {
+    pub scene_path: String,
+    pub thing_index_offset: usize,
+    pub alternate_starts: Vec<re_scene::RenderSceneCameraStartPlan>,
+    pub session: crate::CodexSceneSession,
+    pub(crate) frame_positions: BTreeMap<u32, Vec<[f32; 3]>>,
+    pub(crate) frame_aux_vectors: BTreeMap<u32, Vec<[f32; 3]>>,
+    pub interactables: Vec<Interactable>,
+    pub(crate) applied_world_command_count: usize,
+    pub(crate) applied_conversation_event_count: usize,
+    pub(crate) applied_conversation_feedback_count: usize,
+    pub(crate) applied_buy_sell_event_count: usize,
+    pub(crate) applied_text_event_count: usize,
+    pub(crate) applied_console_print_event_count: usize,
+    pub(crate) last_timer_tick: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScriptSceneLayer {
+    pub scene_path: String,
+    pub thing_index_offset: usize,
+    pub alternate_starts: Vec<re_scene::RenderSceneCameraStartPlan>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Interactable {
+    pub session_index: usize,
+    pub scene_path: String,
+    pub thing_handle: u32,
+    pub thing_index: usize,
+    pub class_names: Vec<String>,
+    pub callbacks: BTreeSet<String>,
+    pub position: [f32; 3],
+    pub trigger_bounds: Option<TriggerBounds>,
+    pub region_volume: Option<RegionVolume>,
+}
+
+impl Interactable {
+    pub(crate) fn is_exit_like(&self) -> bool {
+        self.class_names.iter().any(|name| {
+            let lower = name.to_ascii_lowercase();
+            lower.contains("exit")
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TriggerBounds {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegionVolume {
+    pub thing_guid: i32,
+    pub origin: [f32; 3],
+    pub rotation_degrees: [f32; 3],
+    pub sector_links: Vec<u32>,
+    pub planes: Vec<RegionPlane>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RegionPlane {
+    pub normal: [f32; 3],
+    pub distance: f32,
+}
+
+impl RegionVolume {
+    pub fn contains_world_point(&self, point: [f32; 3]) -> bool {
+        self.contains_world_point_at(point, self.origin, self.rotation_degrees)
+    }
+
+    pub fn contains_world_point_at(
+        &self,
+        point: [f32; 3],
+        origin: [f32; 3],
+        rotation_degrees: [f32; 3],
+    ) -> bool {
+        let relative = [
+            point[0] - origin[0],
+            point[1] - origin[1],
+            point[2] - origin[2],
+        ];
+        let Some(local) =
+            re_scene::thing_inverse_transform_vector_for_orientation(rotation_degrees, relative)
+        else {
+            return false;
+        };
+        self.planes.iter().all(|plane| {
+            plane.normal[0] * local[0] + plane.normal[1] * local[1] + plane.normal[2] * local[2]
+                <= plane.distance
+        })
+    }
+}
+
+impl TriggerBounds {
+    pub fn center(self) -> [f32; 3] {
+        [
+            (self.min[0] + self.max[0]) * 0.5,
+            (self.min[1] + self.max[1]) * 0.5,
+            (self.min[2] + self.max[2]) * 0.5,
+        ]
+    }
+
+    pub fn include(&mut self, other: Self) {
+        for axis in 0..3 {
+            self.min[axis] = self.min[axis].min(other.min[axis]);
+            self.max[axis] = self.max[axis].max(other.max[axis]);
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct InteractionHit {
+    pub interactable: Interactable,
+    pub distance: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct InteractionQuery {
+    pub player_position: [f32; 3],
+    pub camera_eye: [f32; 3],
+    pub camera_forward: [f32; 3],
+}
+
+#[derive(Debug, Clone)]
+pub struct InteractionReport {
+    pub callback_name: String,
+    pub invocations: usize,
+    pub new_world_commands: usize,
+    pub render_updates: Vec<ScriptRenderUpdate>,
+    pub sequence_events: Vec<ScriptSequenceEvent>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CombatTarget {
+    pub actor_guid: i32,
+    pub thing_handle: u32,
+    pub thing_index: usize,
+    pub position: [f32; 3],
+    pub distance: f32,
+    pub health: f32,
+    pub flags: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ItemTarget {
+    pub item_guid: i32,
+    pub position: [f32; 3],
+    pub distance: f32,
+    pub template_name: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ClickTarget {
+    Interactable(InteractionHit),
+    Teleporter(TeleporterTarget),
+    Item(ItemTarget),
+    Unstake(CombatTarget),
+    Attack(CombatTarget),
+}
+
+impl ClickTarget {
+    pub fn distance(&self) -> f32 {
+        match self {
+            Self::Interactable(hit) => hit.distance,
+            Self::Teleporter(target) => target.distance,
+            Self::Item(target) => target.distance,
+            Self::Unstake(target) => target.distance,
+            Self::Attack(target) => target.distance,
+        }
+    }
+
+    pub fn priority(&self) -> u8 {
+        match self {
+            Self::Interactable(_) => 0,
+            Self::Teleporter(_) => 1,
+            Self::Unstake(_) => 2,
+            Self::Item(_) => 3,
+            Self::Attack(_) => 4,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TeleporterTarget {
+    pub teleporter_guid: i32,
+    pub position: [f32; 3],
+    pub distance: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct NpcCombatSource {
+    pub actor_guid: i32,
+    pub target_guid: i32,
+    pub attack_mode: u32,
+    pub distance: f32,
+    pub damage: f32,
+    pub damage_type: i32,
+    pub min_range: Option<f32>,
+    pub range: f32,
+    pub range_far: Option<f32>,
+    pub projectile_template_name: Option<String>,
+    pub muzzle_flash_template_name: Option<String>,
+    pub projectile_speed: Option<f32>,
+    pub projectile_velocity: Option<[f32; 3]>,
+    pub projectile_flags: u32,
+    pub projectile_damage: Option<f32>,
+    pub projectile_damage_type: Option<i32>,
+    pub projectile_explosion_template: Option<String>,
+    pub projectile_lifetime_ms: Option<i32>,
+    pub projectile_max_distance: Option<f32>,
+    pub projectile_physics_flags: u32,
+    pub projectile_restitution: f32,
+    pub projectile_gravity: f32,
+    pub projectile_world_effect: Option<String>,
+    pub weapon_accuracy: f32,
+    pub weapon_attack_flags: u32,
+    pub weapon_special_action_type: u32,
+    pub weapon_special_action_value: f32,
+    pub weapon_special_action_probability: f32,
+    pub cooldown: Duration,
+    pub decision_cooldown: Duration,
+    pub ai_class_name: Option<String>,
+    pub ai_attack_type: Option<u32>,
+    pub ai_attack_flags: Option<u32>,
+    pub ai_attack_alt_probability: Option<f32>,
+    pub ai_chase_distance: Option<f32>,
+    pub ai_break_distance: Option<f32>,
+    pub weapon_template_name: Option<String>,
+    pub weapon_script_class_name: Option<String>,
+    pub player_target: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NpcTargetCandidate {
+    pub position: [f32; 3],
+    pub distance: f32,
+    pub(crate) current_player: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActorTargetClearReport {
+    pub actor_guid: i32,
+    pub target_guid: i32,
+    pub reason: &'static str,
+    pub distance: Option<f32>,
+    pub break_distance: Option<f32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlayerCombatSource {
+    pub player_guid: i32,
+    pub target: CombatTarget,
+    pub distance: f32,
+    pub damage: f32,
+    pub damage_type: i32,
+    pub min_range: Option<f32>,
+    pub range: f32,
+    pub range_far: Option<f32>,
+    pub projectile_template_name: Option<String>,
+    pub muzzle_flash_template_name: Option<String>,
+    pub projectile_speed: Option<f32>,
+    pub projectile_velocity: Option<[f32; 3]>,
+    pub projectile_flags: u32,
+    pub projectile_damage: Option<f32>,
+    pub projectile_damage_type: Option<i32>,
+    pub projectile_explosion_template: Option<String>,
+    pub projectile_lifetime_ms: Option<i32>,
+    pub projectile_max_distance: Option<f32>,
+    pub projectile_physics_flags: u32,
+    pub projectile_restitution: f32,
+    pub projectile_gravity: f32,
+    pub projectile_world_effect: Option<String>,
+    pub weapon_accuracy: f32,
+    pub weapon_attack_flags: u32,
+    pub weapon_special_action_type: u32,
+    pub weapon_special_action_value: f32,
+    pub weapon_special_action_probability: f32,
+    pub cooldown: Duration,
+    pub weapon_template_name: Option<String>,
+    pub weapon_script_class_name: Option<String>,
+    pub attack_mode: i32,
+    pub control_mod: i32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ActorAttackProfile {
+    pub attack_mode: u32,
+    pub damage: f32,
+    pub damage_type: i32,
+    pub min_range: Option<f32>,
+    pub range: f32,
+    pub range_far: Option<f32>,
+    pub projectile_template_name: Option<String>,
+    pub muzzle_flash_template_name: Option<String>,
+    pub projectile_speed: Option<f32>,
+    pub projectile_velocity: Option<[f32; 3]>,
+    pub projectile_flags: u32,
+    pub projectile_damage: Option<f32>,
+    pub projectile_damage_type: Option<i32>,
+    pub projectile_explosion_template: Option<String>,
+    pub projectile_lifetime_ms: Option<i32>,
+    pub projectile_max_distance: Option<f32>,
+    pub projectile_physics_flags: u32,
+    pub projectile_restitution: f32,
+    pub projectile_gravity: f32,
+    pub projectile_world_effect: Option<String>,
+    pub weapon_accuracy: f32,
+    pub weapon_attack_flags: u32,
+    pub weapon_special_action_type: u32,
+    pub weapon_special_action_value: f32,
+    pub weapon_special_action_probability: f32,
+    pub cooldown: Duration,
+    pub weapon_template_name: Option<String>,
+    pub weapon_script_class_name: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActorNavPath {
+    pub target: [f32; 3],
+    pub waypoints: Vec<[f32; 3]>,
+    pub next_waypoint: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActorMotionUpdate {
+    pub actor_guid: i32,
+    pub motion_mode: i32,
+    pub speed: f32,
+}
+
+#[derive(Debug, Default)]
+pub struct ChaseTick {
+    pub render_updates: Vec<ScriptRenderUpdate>,
+    pub motion_updates: Vec<ActorMotionUpdate>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MajestyEffectState {
+    pub(crate) recipient_guid: i32,
+    pub source_guid: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PossessingEffectState {
+    pub(crate) possessor_guid: i32,
+    pub target_guid: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PetEffectState {
+    pub(crate) master_guid: i32,
+    pub(crate) pet_guid: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActorAiProfile {
+    pub class_name: String,
+    pub team: Option<i32>,
+    pub behavior_class: u32,
+    pub interest_num: i32,
+    pub wander_radius: f32,
+    pub walk_speed: f32,
+    pub run_speed: f32,
+    pub move_flags: u32,
+    pub move_rate_ms: i32,
+    pub move_distance: f32,
+    pub mind_flags: u32,
+    pub initial_mode_raw: i32,
+    pub attack_type: u32,
+    pub attack_flags: u32,
+    pub attack_rate_ms: i32,
+    pub attack_alt_probability: f32,
+    pub chase_distance: f32,
+    pub search_style: u32,
+    pub search_distance: f32,
+    pub break_distance: f32,
+    pub very_low_health_percent: f32,
+    pub low_health_percent: f32,
+    pub low_blood_percent: f32,
+    pub discipline_heal_rate_ms: i32,
+    pub item_heal_rate_ms: i32,
+    pub item_blood_rate_ms: i32,
+    pub disciplines: Vec<(String, u32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActorTargetAcquireReport {
+    pub actor_guid: i32,
+    pub target_guid: i32,
+    pub distance: f32,
+    pub search_distance: f32,
+    pub search_style: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FrenziedDisciplineRequest {
+    pub source_session_index: usize,
+    pub actor_guid: i32,
+    pub target_guid: i32,
+    pub metadata: crate::RuntimeActorDisciplineCastMetadata,
+}
+
+#[derive(Debug, Default)]
+pub struct FrenziedTick {
+    pub effects: ScriptEffects,
+    pub discipline_requests: Vec<FrenziedDisciplineRequest>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PartyDisciplineRequest {
+    pub source_session_index: usize,
+    pub actor_guid: i32,
+    pub metadata: crate::RuntimeActorDisciplineCastMetadata,
+}
+
+#[derive(Debug, Default)]
+pub struct PartySelfPreservationTick {
+    pub effects: ScriptEffects,
+    pub discipline_requests: Vec<PartyDisciplineRequest>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CombatReport {
+    pub target: CombatTarget,
+    pub old_health: f32,
+    pub new_health: f32,
+    pub damage: f32,
+    pub killed: bool,
+    pub new_world_commands: usize,
+    pub render_updates: Vec<ScriptRenderUpdate>,
+    pub sequence_events: Vec<ScriptSequenceEvent>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ProjectileFireReport {
+    pub projectile_guid: Option<i32>,
+    pub new_world_commands: usize,
+    pub render_updates: Vec<ScriptRenderUpdate>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActorEffectReport {
+    pub actor_guid: i32,
+    pub effect_guid: i32,
+    pub effect_name: String,
+    pub damage: f32,
+    pub combat_report: CombatReport,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ActorEffectAdvanceReport {
+    pub ticks: Vec<ActorEffectReport>,
+    pub script_effects: ScriptEffects,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ActorEffectSnapshot {
+    pub actor_guid: i32,
+    pub effect_guid: i32,
+    pub effect_name: Option<String>,
+    pub flags: i32,
+    pub duration: i32,
+    pub creator_guid: i32,
+    pub effect_type: Option<u32>,
+    pub(crate) effect_subtype: Option<u32>,
+    pub(crate) resolved_value: Option<f32>,
+    pub tick_ms: i32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScriptEffects {
+    pub new_world_commands: usize,
+    pub render_updates: Vec<ScriptRenderUpdate>,
+    pub sequence_events: Vec<ScriptSequenceEvent>,
+}
+
+pub fn resolved_read_text(
+    catalog: &BTreeMap<String, re_formats::ChronicleText>,
+    name: &str,
+) -> Option<re_formats::ChronicleText> {
+    catalog.get(&name.to_ascii_lowercase()).cloned()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptSequenceEvent {
+    ConversationExecute {
+        script_guid: i32,
+        conversation_name: Option<String>,
+        conversation_file: Option<String>,
+        flags: i32,
+        starter_guid: i32,
+        npc_guid: i32,
+    },
+    ConversationChoices {
+        script_guid: i32,
+        starter_guid: i32,
+        voice_keys: Vec<String>,
+    },
+    ConversationVoice {
+        voice_key: String,
+        volume_percent: i32,
+        speaker_guid: i32,
+    },
+    ConversationUiOpen,
+    ConversationUiClose,
+    ConversationActorMotion {
+        actor_guid: i32,
+        motion_mode: i32,
+    },
+    ConversationClear,
+    ConversationAutoEnd {
+        script_guid: i32,
+        starter_guid: i32,
+        invocations: usize,
+    },
+    ActorKilled {
+        actor_guid: i32,
+        killer_guid: i32,
+        invocations: usize,
+    },
+    ActorDamaged {
+        actor_guid: i32,
+        damager_guid: i32,
+        damage_bits: u32,
+        damage_type: i32,
+        invocations: usize,
+    },
+    ActorSoaked {
+        actor_guid: i32,
+        cause_guid: i32,
+        damage_bits: u32,
+        damage_type: i32,
+        soak_bits: u32,
+        invocations: usize,
+    },
+    ActorHit {
+        damager_guid: i32,
+        damaged_guid: i32,
+        damage_bits: u32,
+        invocations: usize,
+    },
+    ActorUnstill {
+        actor_guid: i32,
+        invocations: usize,
+    },
+    ActorStill {
+        actor_guid: i32,
+        invocations: usize,
+    },
+    ActorAwakened {
+        actor_guid: i32,
+        awakener_guid: i32,
+        invocations: usize,
+    },
+    ExitStateChanged {
+        invocations: usize,
+    },
+    ThingCreated {
+        thing_guid: i32,
+        invocations: usize,
+    },
+    ThingDestroyed {
+        thing_guid: i32,
+        destroyer_guid: i32,
+        invocations: usize,
+    },
+    ItemPickedUp {
+        item_guid: i32,
+        picker_guid: i32,
+        accepted: bool,
+        invocations: usize,
+    },
+    ItemWorn {
+        item_guid: i32,
+        wearer_guid: i32,
+        invocations: usize,
+    },
+    ItemUnworn {
+        item_guid: i32,
+        wearer_guid: i32,
+        accepted: bool,
+        invocations: usize,
+    },
+    ItemUsed {
+        item_guid: i32,
+        user_guid: i32,
+        accepted: bool,
+        invocations: usize,
+    },
+    ItemCanUse {
+        item_guid: i32,
+        user_guid: i32,
+        accepted: bool,
+        invocations: usize,
+    },
+    ActorItemWorn {
+        actor_guid: i32,
+        item_guid: i32,
+        invocations: usize,
+    },
+    ActorItemUnworn {
+        actor_guid: i32,
+        item_guid: i32,
+        accepted: bool,
+        invocations: usize,
+    },
+    ActorItemCanUse {
+        actor_guid: i32,
+        item_guid: i32,
+        accepted: bool,
+        invocations: usize,
+    },
+    ThingTriggered {
+        thing_guid: i32,
+        triggerer_guid: i32,
+        trigger_id: i32,
+        params: [u32; 4],
+        invocations: usize,
+    },
+    WeaponHit {
+        class_name: String,
+        damager_guid: i32,
+        damaged_guid: i32,
+        damage_bits: u32,
+        invocations: usize,
+    },
+    ActorEffectStarted {
+        class_name: String,
+        actor_guid: i32,
+        effect_guid: i32,
+        creator_guid: i32,
+        duration: i32,
+    },
+    ActorEffectEnded {
+        class_name: String,
+        actor_guid: i32,
+        effect_guid: i32,
+        creator_guid: i32,
+        reason: i32,
+    },
+    CameraPathStarted {
+        source_session_index: usize,
+        client_guid: i32,
+        script_guid: i32,
+        path_name: Option<String>,
+        speed_bits: u32,
+    },
+    CameraPathEnded {
+        script_guid: i32,
+        client_guid: i32,
+        invocations: usize,
+    },
+    CameraReleased {
+        client_guid: i32,
+    },
+    Text {
+        script_guid: i32,
+        owner_guid: i32,
+        thing_guid: i32,
+        text_name: Option<String>,
+    },
+    BuySellExecute {
+        source_session_index: usize,
+        script_guid: i32,
+        thing_guid: i32,
+        shopper_guid: i32,
+        flags: i32,
+    },
+    BuySellAdd {
+        script_guid: i32,
+        filename: Option<String>,
+        thing_guid: i32,
+        description_id: Option<String>,
+        flags: i32,
+        buy_rate_bits: u32,
+        sell_rate_bits: u32,
+        sell_flags: i32,
+    },
+    BuySellBegin {
+        script_guid: i32,
+        flags: i32,
+    },
+    BuySellEnd {
+        script_guid: i32,
+        flags: i32,
+    },
+    BuySellClosed {
+        script_guid: i32,
+        aborted: bool,
+        feedback_requested: bool,
+        invocations: usize,
+    },
+    ReadText {
+        owner_guid: i32,
+        thing_guid: i32,
+        text: re_formats::ChronicleText,
+    },
+    ItemUseFoley {
+        actor_guid: i32,
+    },
+    ThingFoley {
+        thing_guid: i32,
+        mode: u32,
+    },
+    SoundCreateAtThing {
+        sound_guid: i32,
+        name: Option<String>,
+        min_dist_bits: u32,
+        max_dist_bits: u32,
+        volume: i32,
+        flags: i32,
+        thing_guid: i32,
+    },
+    SoundCreateLocal {
+        sound_guid: i32,
+        name: Option<String>,
+        volume: i32,
+        pan: i32,
+        flags: i32,
+        client_guid: i32,
+    },
+    SoundCreateAtPos {
+        sound_guid: i32,
+        name: Option<String>,
+        min_dist_bits: u32,
+        max_dist_bits: u32,
+        volume: i32,
+        pan: i32,
+        flags: i32,
+        position_bits: [u32; 3],
+    },
+    SoundPlayVoice {
+        source_guid: i32,
+        voice_id: Option<String>,
+        volume: i32,
+    },
+    SoundStop {
+        sound_guid: i32,
+    },
+    SoundStartMusic {
+        name: Option<String>,
+        volume: i32,
+    },
+    SoundStopMusic,
+    SoundSetMusicVolume {
+        volume: i32,
+    },
+    SoundStartAmbient {
+        name: Option<String>,
+        volume: i32,
+    },
+    SoundStopAmbient,
+    SoundSetAmbientVolume {
+        volume: i32,
+    },
+    ConsolePrint {
+        localized: bool,
+        client_guid: i32,
+        flags: i32,
+        message: Option<String>,
+        color: i32,
+    },
+    PartyTeleport {
+        kind: crate::RuntimePartyTeleportKind,
+        actor_guid: i32,
+        entrance_num: i32,
+    },
+    TeleporterActivate {
+        teleporter_guid: i32,
+        destination_guid: i32,
+        destination_location: i32,
+        direction: bool,
+        player_guid: i32,
+    },
+    ChangeChronicle {
+        chronicle: Option<String>,
+    },
+    ChangeScene {
+        location: Option<String>,
+        scene: Option<String>,
+    },
+    TakeExit {
+        exit_num: i32,
+        actor_guid: i32,
+    },
+    Jump {
+        location: Option<String>,
+        entrance_num: i32,
+    },
+    Advance {
+        player_guid: i32,
+    },
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScriptAdvanceReport {
+    pub invocations: usize,
+    pub new_world_commands: usize,
+    pub render_updates: Vec<ScriptRenderUpdate>,
+    pub sequence_events: Vec<ScriptSequenceEvent>,
+    pub actor_motion_updates: Vec<ActorMotionUpdate>,
+    pub world_move_stopped: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScriptRenderUpdate {
+    Translate {
+        thing_index: usize,
+        thing_handle: u32,
+        from: [f32; 3],
+        to: [f32; 3],
+    },
+    MoveToFrame {
+        thing_index: usize,
+        thing_handle: u32,
+        from: [f32; 3],
+        to: [f32; 3],
+        rotation_degrees: [f32; 3],
+    },
+    RotatePivot {
+        thing_index: usize,
+        thing_handle: u32,
+        pivot: [f32; 3],
+        rotation_degrees: [f32; 3],
+    },
+    SetHidden {
+        thing_index: usize,
+        thing_handle: u32,
+        hidden: bool,
+    },
+    DynamicModelSetPosition {
+        thing_guid: i32,
+        to: [f32; 3],
+    },
+    DynamicModelSetOrientation {
+        thing_guid: i32,
+        to: [f32; 3],
+    },
+    DynamicModelSetHidden {
+        thing_guid: i32,
+        hidden: bool,
+    },
+    ModelMotionSetMode {
+        thing_guid: i32,
+        motion_set_mode: i32,
+        motion: bool,
+        speed_bits: u32,
+    },
+    ModelSet {
+        source_session_index: usize,
+        thing_guid: i32,
+        model_name: Option<u32>,
+    },
+    PlayerHeadModelSet {
+        source_session_index: usize,
+        player_guid: i32,
+        model_name: Option<u32>,
+    },
+    ActorNoItemArmorSet {
+        source_session_index: usize,
+        actor_guid: i32,
+        armor_name: Option<u32>,
+    },
+    ActorArmorVariantSet {
+        actor_guid: i32,
+        armor_name: [u8; 32],
+    },
+    ActorArmorVisibilitySet {
+        actor_guid: i32,
+    },
+    ActorWeaponVariantSet {
+        actor_guid: i32,
+    },
+    ActorWeaponVisibilitySet {
+        actor_guid: i32,
+    },
+    ActorShieldVariantSet {
+        actor_guid: i32,
+    },
+    ActorShieldVisibilitySet {
+        actor_guid: i32,
+    },
+    ActorShapeShiftSet {
+        source_session_index: usize,
+        actor_guid: i32,
+        template_name: Option<u32>,
+        flags: i32,
+    },
+    ActorShapeShiftClear {
+        actor_guid: i32,
+    },
+    ParticleThingSpawned {
+        source_session_index: usize,
+        thing_guid: i32,
+        owner_guid: i32,
+        template_name: Option<u32>,
+    },
+    ScriptProjectileFired {
+        source_session_index: usize,
+        projectile_guid: i32,
+        owner_guid: i32,
+        template_name: Option<u32>,
+        target_guid: Option<i32>,
+        target_position_bits: Option<[u32; 3]>,
+        fire_offset_bits: Option<[u32; 3]>,
+    },
+    ParticleEmitterEnabled {
+        thing_guid: i32,
+        enabled: bool,
+    },
+    ParticleAttached {
+        child_guid: i32,
+        parent_guid: i32,
+        attach_bone: i32,
+        offset_bits: Option<[u32; 3]>,
+        flags: i32,
+    },
+    ParticleDetached {
+        child_guid: i32,
+        parent_guid: i32,
+    },
+    ParticleThingRemoved {
+        thing_guid: i32,
+    },
+    ActorActionStopped {
+        actor_guid: i32,
+    },
+    ActorCast {
+        source_session_index: usize,
+        actor_guid: i32,
+        target_guid: i32,
+        source_item_guid: i32,
+        target_position_bits: Option<[u32; 3]>,
+        discipline_name: Option<u32>,
+        level: i32,
+        flags: u32,
+        motion_mode: i32,
+        max_distance_bits: u32,
+        resource_stat: i32,
+        resource_cost_bits: u32,
+        resource_sufficient: Option<bool>,
+        recast_time_ms: i32,
+    },
+    CameraScreenEffect {
+        start_time_ms: u32,
+        command: re_scene::CameraScreenEffectCommand,
+    },
+    ModelAlpha {
+        thing_guid: i32,
+        alpha_bits: u32,
+        ramp_time_bits: u32,
+    },
+    ModelScale {
+        thing_guid: i32,
+        command: crate::RuntimeScaleState,
+    },
+    ModelShellSet {
+        source_session_index: usize,
+        thing_guid: i32,
+        material_name: Option<u32>,
+        flags: u32,
+        start_alpha_bits: u32,
+        end_alpha_bits: u32,
+        ramp_time_bits: u32,
+    },
+    ModelShellClear {
+        thing_guid: i32,
+    },
+}
+
+impl ScriptRenderUpdate {
+    pub fn delta(self) -> [f32; 3] {
+        match self {
+            Self::Translate { from, to, .. } | Self::MoveToFrame { from, to, .. } => {
+                [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
+            }
+            Self::RotatePivot { .. } => [0.0; 3],
+            Self::SetHidden { .. }
+            | Self::DynamicModelSetPosition { .. }
+            | Self::DynamicModelSetOrientation { .. }
+            | Self::DynamicModelSetHidden { .. }
+            | Self::ModelMotionSetMode { .. }
+            | Self::ModelSet { .. }
+            | Self::PlayerHeadModelSet { .. }
+            | Self::ActorNoItemArmorSet { .. }
+            | Self::ActorArmorVariantSet { .. }
+            | Self::ActorArmorVisibilitySet { .. }
+            | Self::ActorWeaponVariantSet { .. }
+            | Self::ActorWeaponVisibilitySet { .. }
+            | Self::ActorShieldVariantSet { .. }
+            | Self::ActorShieldVisibilitySet { .. }
+            | Self::ActorShapeShiftSet { .. }
+            | Self::ActorShapeShiftClear { .. }
+            | Self::ParticleThingSpawned { .. }
+            | Self::ScriptProjectileFired { .. }
+            | Self::ParticleEmitterEnabled { .. }
+            | Self::ParticleAttached { .. }
+            | Self::ParticleDetached { .. }
+            | Self::ParticleThingRemoved { .. }
+            | Self::ActorActionStopped { .. }
+            | Self::ActorCast { .. }
+            | Self::CameraScreenEffect { .. }
+            | Self::ModelAlpha { .. }
+            | Self::ModelScale { .. }
+            | Self::ModelShellSet { .. }
+            | Self::ModelShellClear { .. } => [0.0; 3],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ScriptPivotAnimation {
+    pub thing_index: Option<usize>,
+    pub thing_handle: u32,
+    pub pivot: [f32; 3],
+    pub rotation_degrees: [f32; 3],
+    pub duration_ms: f32,
+    pub started_at: Instant,
+    pub(crate) last_progress: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ScriptFrameAnimation {
+    pub thing_index: Option<usize>,
+    pub thing_handle: u32,
+    pub frame_num: i32,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub(crate) from_orientation: [f32; 3],
+    pub rotation_degrees: [f32; 3],
+    pub duration_ms: f32,
+    pub started_at: Instant,
+    pub(crate) last_progress: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScriptFrameArrival {
+    pub session_index: usize,
+    pub thing_handle: u32,
+    pub frame_num: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ScriptActorMoveAnimation {
+    pub thing_index: usize,
+    pub thing_handle: u32,
+    pub actor_guid: i32,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub duration_ms: f32,
+    pub started_at: Instant,
+    pub(crate) last_progress: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScriptActorArrival {
+    pub session_index: usize,
+    pub thing_handle: u32,
+}
+
+pub fn elapsed_ms(start: Instant) -> f32 {
+    start.elapsed().as_secs_f32() * 1000.0
+}
+
+impl PendingInteract {
+    pub fn from_interactable(interactable: &Interactable) -> Self {
+        Self {
+            session_index: interactable.session_index,
+            thing_handle: interactable.thing_handle,
+        }
+    }
+}
+
+/// An item in the current player's inventory, as the UI needs to place it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InventoryItemView {
+    pub item_guid: i32,
+    pub icon: String,
+    pub slot_code: u32,
+    pub grid_x: u32,
+    pub grid_y: u32,
+    pub grid_width: u32,
+    pub grid_height: u32,
+}
+
+/// The item currently held on the cursor.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldItemView {
+    pub item_guid: i32,
+    pub icon: String,
+    pub grid_width: u32,
+    pub grid_height: u32,
+    pub cursor: [i32; 2],
+}
+
+/// A discipline shown on the status bar (`slot == -1` for the selected one).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DisciplineSlotView {
+    pub slot: i32,
+    pub name: String,
+    pub level: i32,
+    pub icon: String,
+}
+
+/// Voice line timings measured from the audio files.
+#[derive(Debug, Clone, Default)]
+pub struct VoiceTimingCatalog {
+    /// Seconds per voice resource name.
+    pub voice_duration: BTreeMap<String, u32>,
+    /// Milliseconds per conversation voice line.
+    pub conversation_voice_duration_ms: BTreeMap<String, u32>,
+    /// Subtitle text per conversation voice line.
+    pub conversation_voice_subtitles: BTreeMap<String, String>,
+}
+
+impl GameRuntime {
+    /// A runtime over `world_state` with no script sessions loaded.
+    pub fn from_world_state(world_state: crate::RuntimeWorldState) -> Self {
+        GameRuntime {
+            sessions: Vec::new(),
+            world_state,
+            read_text_catalog: BTreeMap::new(),
+            conversation_catalog: BTreeMap::new(),
+            conversation_voice_duration_ms: BTreeMap::new(),
+            conversation_voice_subtitles: BTreeMap::new(),
+            conversation_actor_cast_names: BTreeMap::new(),
+            live_conversations: Vec::new(),
+            world_move_stop_pending: false,
+            started_at: Instant::now(),
+            initial_render_updates: Vec::new(),
+            initial_camera_paths: Vec::new(),
+            render_positions: BTreeMap::new(),
+            render_orientations: BTreeMap::new(),
+            pending_move_near: BTreeMap::new(),
+            actor_render_bounds: BTreeMap::new(),
+            thing_render_bounds: BTreeMap::new(),
+            thing_proximity_radius_bits: BTreeMap::new(),
+            thing_game_types: BTreeMap::new(),
+            player_clan_definitions: BTreeMap::new(),
+            discipline_group_order: Vec::new(),
+            discipline_group_definitions: BTreeMap::new(),
+            item_rollover_refresh_generation: BTreeMap::new(),
+            actor_weapon_templates: BTreeMap::new(),
+            actor_shape_shift_weapon_templates: BTreeMap::new(),
+            actor_ai_profiles: BTreeMap::new(),
+            actor_staked_at: BTreeMap::new(),
+            actor_action_recovery_deadlines: BTreeMap::new(),
+            actor_effect_action_disabled: BTreeSet::new(),
+            actor_awakened: BTreeSet::new(),
+            interest_points: Vec::new(),
+            weapon_combat_stats: BTreeMap::new(),
+            weapon_attack_ammo_current: BTreeMap::new(),
+            weapon_active_attack_modes: BTreeMap::new(),
+            pivot_animations: BTreeMap::new(),
+            frame_animations: BTreeMap::new(),
+            actor_move_animations: BTreeMap::new(),
+            actor_nav_paths: BTreeMap::new(),
+            actor_next_search_at: BTreeMap::new(),
+            actor_next_frenzied_at: BTreeMap::new(),
+            actor_next_mesmerized_at: BTreeMap::new(),
+            actor_mesmerized_destinations: BTreeMap::new(),
+            mesmerized_locomotion: BTreeSet::new(),
+            actor_dazed_destinations: BTreeMap::new(),
+            actor_next_dazed_at: BTreeMap::new(),
+            actor_next_majesty_at: BTreeMap::new(),
+            actor_majesty_effects: BTreeMap::new(),
+            actor_possessing_effects: BTreeMap::new(),
+            actor_pet_effects: BTreeMap::new(),
+            actor_pet_master_guids: BTreeMap::new(),
+            actor_pet_master_slots: BTreeMap::new(),
+            actor_pet_linked_flags: BTreeSet::new(),
+            actor_pet_destinations: BTreeMap::new(),
+            actor_next_pet_at: BTreeMap::new(),
+            actor_party_follow_destinations: BTreeMap::new(),
+            actor_next_party_follow_at: BTreeMap::new(),
+            actor_party_avoid_guid: BTreeMap::new(),
+            actor_party_skip_follow_once: BTreeSet::new(),
+            actor_next_ai_support_at: BTreeMap::new(),
+            actor_next_item_blood_at: BTreeMap::new(),
+            actor_wanted_until: BTreeMap::new(),
+            actor_enemy_move_destinations: BTreeMap::new(),
+            actor_next_enemy_move_at: BTreeMap::new(),
+            actor_guard_return_mode: BTreeMap::new(),
+            actor_guard_until: BTreeMap::new(),
+            actor_next_guard_update_at: BTreeMap::new(),
+            actor_guard_move_destinations: BTreeMap::new(),
+            actor_next_guard_move_at: BTreeMap::new(),
+            actor_guard_move_running: BTreeSet::new(),
+            actor_afraid_previous_mode: BTreeMap::new(),
+            actor_afraid_destinations: BTreeMap::new(),
+            actor_next_afraid_at: BTreeMap::new(),
+            actor_next_afraid_alert_at: BTreeMap::new(),
+            actor_next_afraid_foley_at: BTreeMap::new(),
+            actor_next_possessing_at: BTreeMap::new(),
+            actor_pedwander_destinations: BTreeMap::new(),
+            actor_next_pedwander_at: BTreeMap::new(),
+            actor_pedfly_destinations: BTreeMap::new(),
+            actor_next_pedfly_at: BTreeMap::new(),
+            actor_corpse_target_until: BTreeMap::new(),
+            actor_attack_approach_running: BTreeMap::new(),
+            npc_chase_locomotion: BTreeSet::new(),
+            party_chase_locomotion: BTreeSet::new(),
+            party_follow_locomotion: BTreeSet::new(),
+            pet_locomotion: BTreeSet::new(),
+            afraid_locomotion: BTreeSet::new(),
+            dazed_locomotion: BTreeSet::new(),
+            pedwander_locomotion: BTreeSet::new(),
+            pedfly_locomotion: BTreeSet::new(),
+            game_random: re_core::rng::SharedRandom::default(),
+            actor_effect_runtimes: BTreeMap::new(),
+            actor_effect_script_instances: BTreeMap::new(),
+            discipline_script_instances: BTreeMap::new(),
+            region_triggers_inside: BTreeMap::new(),
+            region_trigger_sectors: BTreeMap::new(),
+            region_trigger_dirty_things: BTreeSet::new(),
+            game_touch_frame_token: 0,
+        }
+    }
+}

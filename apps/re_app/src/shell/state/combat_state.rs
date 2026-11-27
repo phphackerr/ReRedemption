@@ -1,0 +1,163 @@
+//! In-flight combat presentation state.
+
+use super::*;
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct WindowCombatState {
+    pub(crate) last_actor_attacks: BTreeMap<i32, Instant>,
+    pub(crate) action_recovery_until: BTreeMap<i32, Instant>,
+    pub(crate) pending_attacks: BTreeMap<i32, WindowPendingCombatAttack>,
+    pub(crate) active_projectiles: Vec<WindowActiveProjectile>,
+    pub(crate) active_explosions: Vec<WindowActiveExplosion>,
+    pub(crate) active_nex_things: Vec<WindowActiveNexThing>,
+    pub(crate) pending_motion_restores: Vec<WindowPendingMotionRestore>,
+    pub(crate) attack_sequence: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WindowPendingMotionRestore {
+    pub(crate) actor_guid: i32,
+    pub(crate) restore_at: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WindowMotionModeResolution {
+    pub(crate) motion_set_mode: i32,
+    pub(crate) mode_name: String,
+    pub(crate) motion_set_name: String,
+    pub(crate) entry_mode: String,
+    pub(crate) animation_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WindowPendingCombatAttack {
+    pub(crate) started_at: Instant,
+    pub(crate) release_at: Instant,
+    pub(crate) source: WindowPendingCombatSource,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum WindowPendingCombatSource {
+    Player(PlayerCombatSource),
+    Npc(NpcCombatSource),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WindowActiveProjectile {
+    pub(crate) fired_at: Instant,
+    pub(crate) projectile_guid: i32,
+    pub(crate) source: WindowProjectileSource,
+    pub(crate) position: [f32; 3],
+    pub(crate) velocity: [f32; 3],
+    pub(crate) physics_resting: bool,
+    pub(crate) traveled_distance: f32,
+    pub(crate) max_distance: Option<f32>,
+    pub(crate) expires_at: Option<Instant>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WindowActiveExplosion {
+    pub(crate) explosion_guid: i32,
+    pub(crate) source_guid: i32,
+    pub(crate) position: [f32; 3],
+    pub(crate) flags: u32,
+    pub(crate) started_at: Instant,
+    pub(crate) events: Vec<re_formats::ExplosionEvent>,
+    pub(crate) next_event_index: usize,
+    pub(crate) min_damage: f32,
+    pub(crate) max_damage: f32,
+    pub(crate) damage_type: i32,
+    pub(crate) damage_radius: f32,
+    pub(crate) damage_pulse_ms: i32,
+    pub(crate) next_damage_at: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WindowActiveNexThing {
+    pub(crate) thing_guid: i32,
+    pub(crate) expires_at: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WindowPlayerProjectileSource {
+    pub(crate) player_guid: i32,
+    pub(crate) damage: f32,
+    pub(crate) damage_type: i32,
+    pub(crate) projectile_template_name: Option<String>,
+    pub(crate) muzzle_flash_template_name: Option<String>,
+    pub(crate) projectile_speed: Option<f32>,
+    pub(crate) projectile_velocity: Option<[f32; 3]>,
+    pub(crate) projectile_flags: u32,
+    pub(crate) projectile_explosion_template: Option<String>,
+    pub(crate) projectile_lifetime_ms: Option<i32>,
+    pub(crate) projectile_max_distance: Option<f32>,
+    pub(crate) projectile_physics_flags: u32,
+    pub(crate) projectile_restitution: f32,
+    pub(crate) projectile_gravity: f32,
+    pub(crate) projectile_world_effect: Option<String>,
+    pub(crate) weapon_template_name: Option<String>,
+    pub(crate) weapon_script_class_name: Option<String>,
+    pub(crate) weapon_attack_mode: u32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WindowNpcProjectileSource {
+    pub(crate) actor_guid: i32,
+    pub(crate) damage: f32,
+    pub(crate) damage_type: i32,
+    pub(crate) projectile_template_name: Option<String>,
+    pub(crate) muzzle_flash_template_name: Option<String>,
+    pub(crate) projectile_speed: Option<f32>,
+    pub(crate) projectile_velocity: Option<[f32; 3]>,
+    pub(crate) projectile_flags: u32,
+    pub(crate) projectile_explosion_template: Option<String>,
+    pub(crate) projectile_lifetime_ms: Option<i32>,
+    pub(crate) projectile_max_distance: Option<f32>,
+    pub(crate) projectile_physics_flags: u32,
+    pub(crate) projectile_restitution: f32,
+    pub(crate) projectile_gravity: f32,
+    pub(crate) projectile_world_effect: Option<String>,
+    pub(crate) weapon_template_name: Option<String>,
+    pub(crate) weapon_script_class_name: Option<String>,
+    pub(crate) weapon_attack_mode: u32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WindowScriptProjectileSource {
+    pub(crate) owner_guid: i32,
+    pub(crate) damage: f32,
+    pub(crate) damage_type: i32,
+    pub(crate) projectile_template_name: Option<String>,
+    pub(crate) projectile_speed: Option<f32>,
+    pub(crate) projectile_velocity: Option<[f32; 3]>,
+    pub(crate) projectile_flags: u32,
+    pub(crate) projectile_explosion_template: Option<String>,
+    pub(crate) projectile_lifetime_ms: Option<i32>,
+    pub(crate) projectile_max_distance: Option<f32>,
+    pub(crate) projectile_physics_flags: u32,
+    pub(crate) projectile_restitution: f32,
+    pub(crate) projectile_gravity: f32,
+    pub(crate) projectile_world_effect: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum WindowProjectileSource {
+    Player(WindowPlayerProjectileSource),
+    Npc(WindowNpcProjectileSource),
+    Script(WindowScriptProjectileSource),
+}
+
+pub(crate) const MOTIONTAG_WEAPON: u32 = 26;
+
+pub(crate) const MOTIONTAG_USER0: u32 = 34;
+
+pub(crate) fn animation_has_motion_tag(
+    animation: &re_scene::RenderModelAnimationPlan,
+    motion_tag: u32,
+) -> bool {
+    animation.tags.iter().any(|tag| {
+        tag.tag_id == Some(motion_tag)
+            || (motion_tag == MOTIONTAG_WEAPON && tag.name.eq_ignore_ascii_case("weapon"))
+            || (motion_tag == MOTIONTAG_USER0 && tag.name.eq_ignore_ascii_case("user0"))
+    })
+}

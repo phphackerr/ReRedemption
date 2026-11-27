@@ -1,0 +1,120 @@
+//! Inventory pane and item grid.
+
+use crate::*;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InventoryOverlayFrame {
+    pub gold: i32,
+    pub items: Vec<InventoryOverlayItem>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InventoryOverlayItem {
+    pub item_guid: i32,
+    pub icon: String,
+    pub slot_code: u32,
+    pub grid_x: u32,
+    pub grid_y: u32,
+    pub grid_width: u32,
+    pub grid_height: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InventoryHeldOverlayItem {
+    pub item_guid: i32,
+    pub icon: String,
+    pub grid_width: u32,
+    pub grid_height: u32,
+    pub cursor: [i32; 2],
+}
+
+pub fn inventory_overlay_item_rect(
+    width: u32,
+    height: u32,
+    item: &InventoryOverlayItem,
+) -> Option<[f32; 4]> {
+    let slot = inventory_slot_authored_rect(item.slot_code)?;
+    Some(ui_screen_rect(
+        width as f32,
+        height as f32,
+        [
+            slot[0] + item.grid_x as f32 * 27.0,
+            slot[1] + item.grid_y as f32 * 32.0,
+            item.grid_width.max(1) as f32 * 27.0,
+            item.grid_height.max(1) as f32 * 32.0,
+        ],
+    ))
+}
+
+pub fn inventory_overlay_grid_cell_at(
+    width: u32,
+    height: u32,
+    point: [f32; 2],
+) -> Option<(u32, u32, u32)> {
+    for slot_code in [0x400, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x100] {
+        let authored = inventory_slot_authored_rect(slot_code)?;
+        let rect = ui_screen_rect(width as f32, height as f32, authored);
+        if point[0] < rect[0]
+            || point[1] < rect[1]
+            || point[0] >= rect[0] + rect[2]
+            || point[1] >= rect[1] + rect[3]
+        {
+            continue;
+        }
+        let scale_x = rect[2] / authored[2];
+        let scale_y = rect[3] / authored[3];
+        let grid_x = ((point[0] - rect[0]) / (27.0 * scale_x)).floor().max(0.0) as u32;
+        let grid_y = ((rect[1] + rect[3] - point[1]) / (32.0 * scale_y))
+            .floor()
+            .max(0.0) as u32;
+        return Some((slot_code, grid_x, grid_y));
+    }
+    None
+}
+
+pub fn inventory_overlay_item_cell_offset_at(
+    width: u32,
+    height: u32,
+    item: &InventoryOverlayItem,
+    point: [f32; 2],
+) -> Option<(u32, u32)> {
+    let rect = inventory_overlay_item_rect(width, height, item)?;
+    if point[0] < rect[0]
+        || point[1] < rect[1]
+        || point[0] >= rect[0] + rect[2]
+        || point[1] >= rect[1] + rect[3]
+    {
+        return None;
+    }
+    let columns = item.grid_width.max(1);
+    let rows = item.grid_height.max(1);
+    let cell_width = rect[2] / columns as f32;
+    let cell_height = rect[3] / rows as f32;
+    let x = ((point[0] - rect[0]) / cell_width).floor().max(0.0) as u32;
+    let y = ((rect[1] + rect[3] - point[1]) / cell_height)
+        .floor()
+        .max(0.0) as u32;
+    Some((x.min(columns - 1), y.min(rows - 1)))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InventorySkinAssets {
+    pub pane: Vec<RolloverTextureAsset>,
+    pub icons: Vec<(String, RolloverTextureAsset)>,
+}
+
+pub fn inventory_slot_authored_rect(slot_code: u32) -> Option<[f32; 4]> {
+    match slot_code {
+        0x0400 => Some([346.0, 145.0, 270.0, 128.0]),
+        0x0001 => Some([454.0, 410.0, 54.0, 64.0]),
+        0x0002 => Some([411.0, 439.0, 27.0, 32.0]),
+        0x0004 => Some([454.0, 308.0, 54.0, 96.0]),
+        0x0008 => Some([353.0, 300.0, 54.0, 96.0]),
+        0x0010 => Some([555.0, 300.0, 54.0, 96.0]),
+        0x0020 => Some([421.0, 320.0, 27.0, 64.0]),
+        0x0040 => Some([514.0, 320.0, 27.0, 64.0]),
+        0x0080 => Some([421.0, 283.0, 27.0, 32.0]),
+        0x0100 => Some([514.0, 283.0, 27.0, 32.0]),
+        _ => None,
+    }
+}
