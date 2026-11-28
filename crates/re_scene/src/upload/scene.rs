@@ -87,11 +87,18 @@ pub fn build_scene_upload(plan: &crate::RenderScenePlan) -> RenderSceneUpload {
             plan.visual.shadow_height,
         )
     });
+    // Every plan drawable keeps its slot so plan and renderer drawable indices stay equal;
+    // drawables that are never seen are uploaded without geometry.
     let mut drawables = plan
         .drawables
         .iter()
-        .filter(|drawable| should_upload_drawable_for_render(drawable))
-        .map(build_model_upload)
+        .map(|drawable| {
+            if should_upload_drawable_for_render(drawable) {
+                build_model_upload(drawable)
+            } else {
+                build_empty_model_upload(drawable)
+            }
+        })
         .collect::<Vec<_>>();
     assign_attachment_pose_sources(&mut drawables);
     let shell_materials = plan

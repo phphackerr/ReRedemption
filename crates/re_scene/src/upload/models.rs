@@ -427,6 +427,24 @@ pub(crate) fn build_model_upload(drawable: &crate::RenderSceneDrawable) -> Model
     }
 }
 
+/// A placeholder for a drawable that is never rendered, such as an invisible trigger volume.
+/// It keeps the drawable's identity but carries no geometry, materials or animation.
+pub(crate) fn build_empty_model_upload(
+    drawable: &crate::RenderSceneDrawable,
+) -> ModelUploadDrawable {
+    let mut upload = build_model_upload(drawable);
+    upload.animation = None;
+    upload.motion_set = None;
+    upload.vertices.clear();
+    upload.indices.clear();
+    upload.batches.clear();
+    upload.materials.clear();
+    upload.light_style_vertices.clear();
+    upload.casts_shadow = false;
+    upload.casts_full_shadow = false;
+    upload
+}
+
 pub(crate) fn assign_attachment_pose_sources(drawables: &mut [ModelUploadDrawable]) {
     for child_index in 0..drawables.len() {
         if is_actor_or_player_thing_type(drawables[child_index].thing_type) {

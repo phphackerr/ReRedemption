@@ -1357,7 +1357,7 @@ fn model_upload_uv_flips_vertical_axis() {
 }
 
 #[test]
-fn scene_upload_omits_invisible_trigger_region_drawables() {
+fn scene_upload_keeps_empty_slots_for_invisible_trigger_regions() {
     let visible = test_drawable(
         "embedded_static:1",
         Some("stoneheavy_on_stone_nhl"),
@@ -1371,14 +1371,19 @@ fn scene_upload_omits_invisible_trigger_region_drawables() {
         Some("Prague\\black"),
     );
     let plan = crate::RenderScenePlan {
-        drawables: vec![visible, trigger],
+        drawables: vec![trigger, visible],
         ..crate::RenderScenePlan::default()
     };
 
     let upload = build_scene_upload(&plan);
 
-    assert_eq!(upload.drawables.len(), 1);
-    assert_eq!(upload.drawables[0].model_name, "embedded_static:1");
+    // The trigger keeps an empty slot so later drawables keep their plan index.
+    assert_eq!(upload.drawables.len(), 2);
+    assert!(upload.drawables[0].vertices.is_empty());
+    assert!(upload.drawables[0].batches.is_empty());
+    assert!(upload.drawables[0].materials.is_empty());
+    assert_eq!(upload.drawables[1].model_name, "embedded_static:1");
+    assert!(!upload.drawables[1].vertices.is_empty());
 }
 
 #[test]
