@@ -387,7 +387,7 @@ pub fn load_script_runtime(
         return Ok(None);
     }
 
-    let mut sessions = Vec::new();
+    let mut sessions: Vec<ScriptSession> = Vec::new();
     let mut world_state = crate::RuntimeWorldState::default();
     sequence_exit_state.seed_runtime_world(&mut world_state);
     let mut render_positions = BTreeMap::new();
@@ -459,6 +459,8 @@ pub fn load_script_runtime(
     let mut created_invocations = 0usize;
     let mut begin_invocations = 0usize;
     let path_end_invocations = 0usize;
+    // Exits opened or closed while the scene starts, in order: (location, exit, closed).
+    let mut startup_exit_changes: Vec<(String, i32, bool)> = Vec::new();
     if codex_runtime_template.is_none() {
         *codex_runtime_template = Some(crate::load_game_script_runtime(provider)?);
     }
@@ -893,6 +895,14 @@ pub fn load_script_runtime(
             applied_console_print_event_count: 0,
             last_timer_tick: Instant::now(),
         };
+        // Exits an earlier layer changed while starting count for this layer's scripts too.
+        for (location, exit_num, closed) in &startup_exit_changes {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .apply_shared_exit_state(location, *exit_num, *closed);
+        }
         let client_guid = session.session.script_runtime.host().current_player_guid();
         created_invocations += session.session.create_scene_things().len();
         begin_invocations += session.session.begin_scene(client_guid, 0).len();
@@ -937,6 +947,35 @@ pub fn load_script_runtime(
                                 .deactivate_template_thing_scripts(thing_handle);
                             generated_invocations += invocations;
                         }
+                    }
+                    // Scripts that already began the scene hear about exits the scene's
+                    // own start opens or closes, as they do later in play.
+                    crate::RuntimeWorldCommand::SequenceOpenExit { location, exit_num }
+                    | crate::RuntimeWorldCommand::SequenceCloseExit { location, exit_num } => {
+                        let closed = matches!(
+                            command,
+                            crate::RuntimeWorldCommand::SequenceCloseExit { .. }
+                        );
+                        if let Some(location_name) = location
+                            .and_then(|handle| {
+                                session.session.script_runtime.host().string_value(handle)
+                            })
+                            .map(str::to_owned)
+                        {
+                            // Layers that already began hear about it as well.
+                            for earlier in &mut sessions {
+                                earlier
+                                    .session
+                                    .script_runtime
+                                    .host_mut()
+                                    .apply_shared_exit_state(&location_name, exit_num, closed);
+                                begin_invocations += earlier.session.exit_state_changed().len();
+                            }
+                            startup_exit_changes.push((location_name, exit_num, closed));
+                        }
+                        let invocations = session.session.exit_state_changed().len();
+                        begin_invocations += invocations;
+                        generated_invocations += invocations;
                     }
                     _ => {}
                 }

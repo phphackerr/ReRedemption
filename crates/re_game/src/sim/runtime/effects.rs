@@ -559,6 +559,34 @@ impl GameRuntime {
         effects
     }
 
+    /// Exits are shared by the whole game, but each session's scripts ask their own host. An exit
+    /// opened or closed by one session reaches every other session before any script hears
+    /// that the exits changed.
+    fn share_exit_state(
+        &mut self,
+        source_session: usize,
+        location: Option<u32>,
+        exit_num: i32,
+        closed: bool,
+    ) {
+        let Some(location_name) = self.sessions.get(source_session).and_then(|session| {
+            location
+                .and_then(|handle| session.session.script_runtime.host().string_value(handle))
+                .map(str::to_owned)
+        }) else {
+            return;
+        };
+        for (index, session) in self.sessions.iter_mut().enumerate() {
+            if index != source_session {
+                session
+                    .session
+                    .script_runtime
+                    .host_mut()
+                    .apply_shared_exit_state(&location_name, exit_num, closed);
+            }
+        }
+    }
+
     pub(crate) fn collect_new_world_command_effects(
         &mut self,
         session_index: usize,
@@ -662,8 +690,12 @@ impl GameRuntime {
                     self.dispatch_actor_awakened(actor_guid, target_guid, effects, depth + 1);
                     self.actor_awakened.insert(actor_guid);
                 }
-                crate::RuntimeWorldCommand::SequenceOpenExit { .. }
-                | crate::RuntimeWorldCommand::SequenceCloseExit { .. } => {
+                crate::RuntimeWorldCommand::SequenceOpenExit { location, exit_num } => {
+                    self.share_exit_state(session_index, location, exit_num, false);
+                    self.dispatch_exit_state_changed(effects, depth + 1)
+                }
+                crate::RuntimeWorldCommand::SequenceCloseExit { location, exit_num } => {
+                    self.share_exit_state(session_index, location, exit_num, true);
                     self.dispatch_exit_state_changed(effects, depth + 1)
                 }
                 crate::RuntimeWorldCommand::ActorAddEffect {

@@ -151,6 +151,34 @@ impl RuntimeCodexHost {
         }
     }
 
+    /// Takes an exit's open or closed state set by another session's scripts. It replaces
+    /// whatever this host's own scripts last set for that exit.
+    pub(crate) fn apply_shared_exit_state(&mut self, location: &str, exit_num: i32, closed: bool) {
+        let key = sequence_location_key(location);
+        if key.is_empty() {
+            return;
+        }
+        let same_exit = |host: &Self, &(handle, num): &(Option<u32>, i32)| {
+            num == exit_num
+                && host.sequence_location_key_from_handle(handle).as_deref() == Some(key.as_str())
+        };
+        let open_exits = std::mem::take(&mut self.open_exits);
+        self.open_exits = open_exits
+            .into_iter()
+            .filter(|exit| !same_exit(self, exit))
+            .collect();
+        let closed_exits = std::mem::take(&mut self.closed_exits);
+        self.closed_exits = closed_exits
+            .into_iter()
+            .filter(|exit| !same_exit(self, exit))
+            .collect();
+        if closed {
+            self.seed_sequence_closed_exit(location, exit_num);
+        } else {
+            self.seed_sequence_open_exit(location, exit_num);
+        }
+    }
+
     pub(crate) fn seed_sequence_closed_exit(&mut self, location: impl AsRef<str>, exit_num: i32) {
         let key = sequence_location_key(location.as_ref());
         if !key.is_empty() {

@@ -1572,3 +1572,40 @@ pub(crate) fn runtime_sequence_change_exit_requires_chronicle_slot() {
     );
     assert_eq!(host.world_commands().len(), command_count);
 }
+
+#[test]
+pub(crate) fn exit_state_from_another_session_replaces_this_hosts_own() {
+    let mut host = RuntimeCodexHost::new(sequence_exit_test_catalog());
+    let convent = host.intern_host_string("Convent");
+    let is_closed = |host: &mut RuntimeCodexHost| {
+        host.call_native(CodexNativeCall {
+            class_name: "CodexSequence",
+            method_name: "IsExitClosed",
+            descriptor: "(Ljava/lang/String;I)Z",
+            static_method: true,
+            args: &[CodexHostValue::Object(convent), CodexHostValue::Int(1)],
+        })
+    };
+    assert_eq!(
+        host.call_native(CodexNativeCall {
+            class_name: "CodexSequence",
+            method_name: "OpenExit",
+            descriptor: "(Ljava/lang/String;I)V",
+            static_method: true,
+            args: &[CodexHostValue::Object(convent), CodexHostValue::Int(1)],
+        }),
+        CodexNativeOutcome::Returned(CodexHostValue::Void)
+    );
+
+    host.apply_shared_exit_state("Convent", 1, true);
+    assert_eq!(
+        is_closed(&mut host),
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
+    );
+
+    host.apply_shared_exit_state("convent", 1, false);
+    assert_eq!(
+        is_closed(&mut host),
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(false))
+    );
+}
