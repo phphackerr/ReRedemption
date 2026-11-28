@@ -778,6 +778,16 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
     let motion_set_name = render_refs
         .has_motion_set_ref
         .then(|| render_refs.motion_set_name.clone());
+    // A thing spawned at runtime has no authored sector links; place it by position so it
+    // takes its sector's light, and give it the local lights a scene thing there would get.
+    let sector_links = plan
+        .level
+        .as_ref()
+        .and_then(|level| {
+            crate::containing_sector_index(&level.sector_topology, frame_position, None)
+        })
+        .into_iter()
+        .collect::<Vec<_>>();
     let drawable_index = if let Some(model_name) = model_name.as_deref() {
         let Some(model) = load_nod_model(provider, model_name, &mut cache.nod_models) else {
             return Ok(false);
@@ -796,13 +806,18 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
             &model,
             Some(frame_position),
             Some(frame_aux_vector),
-            &[],
+            &sector_links,
             &[],
             render_refs.render_flags,
             None,
         )?;
         let next = checked_u32(plan.drawables.len(), "drawable index")?;
         plan.drawables.push(drawable);
+        let first_new = plan.drawables.len() - 1;
+        crate::render_scene::lighting::apply_local_lights_to_drawables(
+            &mut plan.drawables[first_new..],
+            &plan.local_lights,
+        );
         Some(next)
     } else {
         None
@@ -846,7 +861,7 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         frame_count: 1,
         first_frame_position: Some(frame_position),
         first_frame_aux_vector: Some(frame_aux_vector),
-        sector_links: Vec::new(),
+        sector_links,
         surface_values: Vec::new(),
     });
     Ok(true)
