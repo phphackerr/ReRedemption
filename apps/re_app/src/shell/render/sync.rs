@@ -489,8 +489,11 @@ impl WindowShell {
             self.renderer.as_ref(),
             self.desktop_input.pointer.last_cursor,
         ) {
+            // Like clicks, hovering only picks world things while the player owns the camera;
+            // a script-driven camera (cutscene path or shot) leaves nothing under the cursor.
             (Some(runtime), Some(camera), Some(player), Some(renderer), Some(cursor))
-                if !self.desktop_input.pointer.looking
+                if !self.script_camera_owned
+                    && !self.desktop_input.pointer.looking
                     && !self.console.active
                     && self.buy_sell.is_none()
                     && self.read_text.is_none() =>
