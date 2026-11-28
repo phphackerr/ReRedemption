@@ -122,6 +122,174 @@ pub(crate) fn execute_string_buffer_invoke(reference: &MemberRef, frame: &mut Vm
     }
 }
 
+/// Object field holding a StringBuffer's text, as a host string handle.
+const STRING_BUFFER_TEXT_FIELD: &str = "java/lang/StringBuffer.text";
+
+/// String building with real text. A script's `name + "_L"` compiles to StringBuffer calls;
+/// the buffer keeps its text as a host string, so the result reaches natives as a string
+/// they can read. A part whose text is not known leaves the result unknown.
+pub(crate) fn execute_string_buffer_with_host(
+    host: &mut dyn CodexHost,
+    current_class: Option<&JavaClassFile>,
+    method: &JavaClassMethod,
+    frame: &mut VmFrame,
+    pc: usize,
+    opcode: u8,
+) -> Option<bool> {
+    if opcode == 0xba {
+        return None;
+    }
+    let current_class = current_class?;
+    let cp_index = read_u2(&method.code, pc + 1)?;
+    let expected = if opcode == 0xb9 {
+        JavaConstantPoolTag::InterfaceMethodref
+    } else {
+        JavaConstantPoolTag::Methodref
+    };
+    let reference = resolve_member_reference(current_class, cp_index, expected)?;
+    let name = reference.target_name.as_str();
+    let descriptor = reference.target_descriptor.as_str();
+    let supported = match reference.target_class.as_str() {
+        "java/lang/StringBuffer" => match name {
+            "<init>" => matches!(descriptor, "()V" | "(Ljava/lang/String;)V"),
+            "append" => descriptor.ends_with(")Ljava/lang/StringBuffer;"),
+            "toString" => descriptor == "()Ljava/lang/String;",
+            _ => false,
+        },
+        "java/lang/String" => {
+            opcode == 0xb8 && name == "valueOf" && descriptor.ends_with(")Ljava/lang/String;")
+        }
+        _ => false,
+    };
+    if !supported {
+        return None;
+    }
+
+    let kinds = parse_parameter_kinds(descriptor);
+    let mut args = Vec::with_capacity(kinds.len());
+    for kind in kinds.iter().rev() {
+        args.push(pop_vm_value_for_slot_kind(frame, kind)?);
+    }
+    args.reverse();
+    let receiver = if opcode == 0xb8 {
+        None
+    } else {
+        Some(frame.pop_reference()?)
+    };
+    let parameter_type = descriptor.as_bytes().get(1).copied();
+    let argument_text = args
+        .first()
+        .and_then(|value| vm_value_text(&*host, value, parameter_type));
+
+    match name {
+        "<init>" => {
+            let text = if args.is_empty() {
+                Some(String::new())
+            } else {
+                argument_text
+            };
+            set_string_buffer_text(host, frame, receiver.as_ref(), text);
+        }
+        "append" => {
+            let text = string_buffer_text(&*host, frame, receiver.as_ref())
+                .zip(argument_text)
+                .map(|(text, appended)| text + &appended);
+            set_string_buffer_text(host, frame, receiver.as_ref(), text);
+            frame.push(receiver.unwrap_or(VmValue::Unknown));
+        }
+        "toString" => {
+            let text = string_buffer_text(&*host, frame, receiver.as_ref());
+            frame.push(host_string_value(host, text));
+        }
+        _ => {
+            // String.valueOf
+            frame.push(host_string_value(host, argument_text));
+        }
+    }
+    frame.pc += invoke_instruction_len(opcode)?;
+    Some(true)
+}
+
+fn host_string_value(host: &mut dyn CodexHost, text: Option<String>) -> VmValue {
+    text.and_then(|text| host.intern_string(text))
+        .map_or(VmValue::Unknown, VmValue::Object)
+}
+
+fn string_buffer_text(
+    host: &dyn CodexHost,
+    frame: &VmFrame,
+    receiver: Option<&VmValue>,
+) -> Option<String> {
+    let Some(VmValue::Object(object_id)) = receiver else {
+        return None;
+    };
+    match frame
+        .objects
+        .get(object_id)?
+        .fields
+        .get(STRING_BUFFER_TEXT_FIELD)?
+    {
+        VmValue::Object(handle) => host.string_text(*handle),
+        _ => None,
+    }
+}
+
+fn set_string_buffer_text(
+    host: &mut dyn CodexHost,
+    frame: &mut VmFrame,
+    receiver: Option<&VmValue>,
+    text: Option<String>,
+) {
+    let Some(VmValue::Object(object_id)) = receiver else {
+        return;
+    };
+    let handle = text.and_then(|text| host.intern_string(text));
+    let Some(object) = frame.objects.get_mut(object_id) else {
+        return;
+    };
+    match handle {
+        Some(handle) => {
+            object
+                .fields
+                .insert(STRING_BUFFER_TEXT_FIELD.to_owned(), VmValue::Object(handle));
+        }
+        None => {
+            object.fields.remove(STRING_BUFFER_TEXT_FIELD);
+        }
+    }
+}
+
+/// The text Java gives `value` when it is appended to a string. `parameter_type` is the
+/// descriptor letter of the parameter it was passed as.
+fn vm_value_text(
+    host: &dyn CodexHost,
+    value: &VmValue,
+    parameter_type: Option<u8>,
+) -> Option<String> {
+    match (value, parameter_type) {
+        (VmValue::Null, _) => Some("null".to_owned()),
+        (VmValue::Int(value), Some(b'Z')) => Some((*value != 0).to_string()),
+        (VmValue::Int(value), Some(b'C')) => {
+            char::from_u32(u32::from(*value as u16)).map(String::from)
+        }
+        (VmValue::Int(value), _) => Some(value.to_string()),
+        (VmValue::Long(value), _) => Some(value.to_string()),
+        (VmValue::Float(value), _) => Some(java_decimal_text(f64::from(*value))),
+        (VmValue::Double(value), _) => Some(java_decimal_text(*value)),
+        (VmValue::Object(handle), _) => host.string_text(*handle),
+        (VmValue::Array(_) | VmValue::Unknown, _) => None,
+    }
+}
+
+/// Decimal text the way Java writes it: whole numbers keep one decimal place ("2.0").
+fn java_decimal_text(value: f64) -> String {
+    if value.is_finite() && value.fract() == 0.0 && value.abs() < 1.0e7 {
+        format!("{value:.1}")
+    } else {
+        value.to_string()
+    }
+}
+
 pub(crate) fn is_java_to_string_helper(reference: &MemberRef) -> bool {
     matches!(
         (

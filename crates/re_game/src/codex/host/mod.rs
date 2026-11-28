@@ -333,6 +333,14 @@ impl CodexHost for RuntimeCodexHost {
         RuntimeCodexHost::register_string(self, handle, value);
     }
 
+    fn string_text(&self, handle: u32) -> Option<String> {
+        self.string_value(handle).map(str::to_owned)
+    }
+
+    fn intern_string(&mut self, value: String) -> Option<u32> {
+        Some(self.intern_host_string(value))
+    }
+
     fn detached_clone(&self) -> Self {
         RuntimeCodexHost::detached_clone(self)
     }

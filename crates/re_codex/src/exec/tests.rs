@@ -1948,3 +1948,133 @@ fn native_stub_invoke_continues_to_return() {
     assert_eq!(result.native_stub_invokes, 1);
     assert_eq!(host.calls, 1);
 }
+
+fn string_building_caller_class() -> JavaClassFile {
+    let utf8 = |value: &str| JavaConstantPoolEntry {
+        tag: JavaConstantPoolTag::Utf8 as u8,
+        utf8: value.to_owned(),
+        ..Default::default()
+    };
+    let entry = |tag: JavaConstantPoolTag, index1: u16, index2: u16| JavaConstantPoolEntry {
+        tag: tag as u8,
+        index1,
+        index2,
+        ..Default::default()
+    };
+    let constant_pool = vec![
+        JavaConstantPoolEntry::default(),
+        entry(JavaConstantPoolTag::Class, 2, 0),
+        utf8("java/lang/StringBuffer"),
+        entry(JavaConstantPoolTag::NameAndType, 4, 5),
+        utf8("<init>"),
+        utf8("()V"),
+        entry(JavaConstantPoolTag::Methodref, 1, 3),
+        entry(JavaConstantPoolTag::NameAndType, 8, 9),
+        utf8("append"),
+        utf8("(Ljava/lang/String;)Ljava/lang/StringBuffer;"),
+        entry(JavaConstantPoolTag::Methodref, 1, 7),
+        entry(JavaConstantPoolTag::NameAndType, 8, 12),
+        utf8("(I)Ljava/lang/StringBuffer;"),
+        entry(JavaConstantPoolTag::Methodref, 1, 11),
+        entry(JavaConstantPoolTag::NameAndType, 15, 16),
+        utf8("toString"),
+        utf8("()Ljava/lang/String;"),
+        entry(JavaConstantPoolTag::Methodref, 1, 14),
+        entry(JavaConstantPoolTag::String, 19, 0),
+        utf8("_L"),
+    ];
+    // name + "_L" + 7
+    let code = vec![
+        0xbb, 0x00, 0x01, // new StringBuffer
+        0x59, // dup
+        0xb7, 0x00, 0x06, // invokespecial <init>()V
+        0x2a, // aload_0
+        0xb6, 0x00, 0x0a, // append(String)
+        0x12, 0x12, // ldc "_L"
+        0xb6, 0x00, 0x0a, // append(String)
+        0x10, 0x07, // bipush 7
+        0xb6, 0x00, 0x0d, // append(int)
+        0xb6, 0x00, 0x11, // toString()
+        0xb0, // areturn
+    ];
+    JavaClassFile {
+        relative_path: "Caller.class".to_owned(),
+        class_name: "Caller".to_owned(),
+        super_class_name: "java/lang/Object".to_owned(),
+        minor_version: 0,
+        major_version: 46,
+        access_flags: 0,
+        constant_pool_count: constant_pool.len() as u32,
+        constant_pool,
+        interfaces: Vec::new(),
+        fields: Vec::new(),
+        methods: vec![JavaClassMethod {
+            access_flags: 0x0009,
+            name: "Build".to_owned(),
+            ..method(&code, "(Ljava/lang/String;)Ljava/lang/String;", 4, 1)
+        }],
+        class_attribute_count: 0,
+    }
+}
+
+#[derive(Default)]
+struct TestStringHost {
+    strings: BTreeMap<u32, String>,
+}
+
+impl CodexHost for TestStringHost {
+    fn call_native(&mut self, _call: CodexNativeCall<'_>) -> CodexNativeOutcome {
+        CodexNativeOutcome::Unimplemented
+    }
+
+    fn string_text(&self, handle: u32) -> Option<String> {
+        self.strings.get(&handle).cloned()
+    }
+
+    fn intern_string(&mut self, value: String) -> Option<u32> {
+        let handle = 1_000 + self.strings.len() as u32;
+        self.strings.insert(handle, value);
+        Some(handle)
+    }
+}
+
+#[test]
+fn string_concatenation_builds_a_string_natives_can_read() {
+    let class = string_building_caller_class();
+    let classes = vec![LoadedClass {
+        class: class.clone(),
+        game_class: true,
+        java_runtime_class: false,
+    }];
+    let class_map = build_class_map(&classes);
+    let mut host = TestStringHost::default();
+    host.strings.insert(5, "CNVT_EXIT_DESC_1".to_owned());
+    host.strings
+        .insert(java_string_constant_handle("Caller", "_L"), "_L".to_owned());
+    let mut context = NativeHostContext {
+        classes: &classes,
+        class_map: &class_map,
+        host: &mut host,
+    };
+    let result = execute_code_with_native_host_context(
+        Some(&class),
+        &class.methods[0],
+        InitialState {
+            locals: vec![VmValue::Object(5)],
+            ..InitialState::default()
+        },
+        Some(&mut context),
+        None,
+        true,
+        0,
+    );
+
+    assert_eq!(result.exit, ExecutionExit::ReturnedValue);
+    let Some(VmValue::Object(handle)) = result.return_value else {
+        panic!("expected a string, got {:?}", result.return_value);
+    };
+    assert_eq!(
+        host.string_text(handle).as_deref(),
+        Some("CNVT_EXIT_DESC_1_L7")
+    );
+}

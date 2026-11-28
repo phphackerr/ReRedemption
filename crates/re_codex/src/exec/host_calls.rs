@@ -577,6 +577,23 @@ pub(crate) fn execute_code_with_native_host_context(
                     }
                 }
                 if (0xb6..=0xb9).contains(&opcode) {
+                    if structural_members && let Some(context) = native_host_context.as_deref_mut()
+                    {
+                        match execute_string_buffer_with_host(
+                            &mut *context.host,
+                            class,
+                            method,
+                            &mut frame,
+                            pc,
+                            opcode,
+                        ) {
+                            Some(true) => continue,
+                            Some(false) => {
+                                return result(ExecutionExit::Fault, frame.steps, pc, opcode);
+                            }
+                            None => {}
+                        }
+                    }
                     if structural_members {
                         match execute_codex_console_invoke(
                             native_host_context.as_deref_mut(),

@@ -379,6 +379,17 @@ pub trait CodexHost {
     /// Registers a string constant under `handle` so scripts can resolve it.
     fn register_string(&mut self, _handle: u32, _value: String) {}
 
+    /// Text of the string `handle` names. `None` when the host keeps no string text.
+    fn string_text(&self, _handle: u32) -> Option<String> {
+        None
+    }
+
+    /// Makes `value` a string scripts can pass to natives and returns its handle. `None`
+    /// when the host keeps no string text.
+    fn intern_string(&mut self, _value: String) -> Option<u32> {
+        None
+    }
+
     /// A copy whose random streams no longer advance together with `self`.
     fn detached_clone(&self) -> Self
     where
