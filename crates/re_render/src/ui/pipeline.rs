@@ -738,6 +738,31 @@ impl UiOverlayPipeline {
                 vertex_offset += 6;
             }
         }
+        // Rollover backgrounds sit behind the status bar so its frame stays on top.
+        if self.rollover_background_vertex_count != 0
+            && let Some(buffer) = self.rollover_background_vertex_buffer.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0;
+            if let Some(backgrounds) = self.rollover_large_backgrounds.as_ref()
+                && self.rollover_background_vertex_count >= 12
+            {
+                pass.set_bind_group(0, &backgrounds[0].bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                pass.set_bind_group(0, &backgrounds[1].bind_group, &[]);
+                pass.draw(vertex_offset + 6..vertex_offset + 12, 0..1);
+                vertex_offset += 12;
+            }
+            if let Some(backgrounds) = self.rollover_backgrounds.as_ref()
+                && self.rollover_background_vertex_count >= vertex_offset + 12
+            {
+                pass.set_bind_group(0, &backgrounds[0].bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                pass.set_bind_group(0, &backgrounds[1].bind_group, &[]);
+                pass.draw(vertex_offset + 6..vertex_offset + 12, 0..1);
+            }
+        }
         if self.status_bar_vertex_count != 0
             && let Some(buffer) = self.status_bar_vertex_buffer.as_ref()
             && let Some(skin) = self.status_bar_skin.as_ref()
@@ -953,30 +978,6 @@ impl UiOverlayPipeline {
                     pass.draw(vertex_offset..vertex_offset + 6, 0..1);
                 }
                 vertex_offset += 6;
-            }
-        }
-        if self.rollover_background_vertex_count != 0
-            && let Some(buffer) = self.rollover_background_vertex_buffer.as_ref()
-        {
-            pass.set_pipeline(&self.rollover_texture_pipeline);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            let mut vertex_offset = 0;
-            if let Some(backgrounds) = self.rollover_large_backgrounds.as_ref()
-                && self.rollover_background_vertex_count >= 12
-            {
-                pass.set_bind_group(0, &backgrounds[0].bind_group, &[]);
-                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-                pass.set_bind_group(0, &backgrounds[1].bind_group, &[]);
-                pass.draw(vertex_offset + 6..vertex_offset + 12, 0..1);
-                vertex_offset += 12;
-            }
-            if let Some(backgrounds) = self.rollover_backgrounds.as_ref()
-                && self.rollover_background_vertex_count >= vertex_offset + 12
-            {
-                pass.set_bind_group(0, &backgrounds[0].bind_group, &[]);
-                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-                pass.set_bind_group(0, &backgrounds[1].bind_group, &[]);
-                pass.draw(vertex_offset + 6..vertex_offset + 12, 0..1);
             }
         }
         if self.vertex_count != 0
