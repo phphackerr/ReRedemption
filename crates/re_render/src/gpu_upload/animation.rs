@@ -24,7 +24,8 @@ pub(crate) fn model_animation_event_crossings(
     previous_animation_time_ms: u64,
     animation_time_ms: u64,
 ) -> Vec<(f64, u32, usize)> {
-    if animation_time_ms <= previous_animation_time_ms
+    if animation.hold_first_frame
+        || animation_time_ms <= previous_animation_time_ms
         || animation_time_ms <= animation_start_time_ms
     {
         return Vec::new();

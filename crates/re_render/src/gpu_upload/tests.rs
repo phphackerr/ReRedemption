@@ -888,3 +888,32 @@ fn prepares_bitmap_base_from_skip_mips() {
     assert_eq!(prepared.height, 2);
     assert!(prepared.mip_levels.is_empty());
 }
+
+#[test]
+fn held_model_animation_stays_on_its_first_frame_without_events() {
+    let drawable = GpuModelAnimationDrawable {
+        vertex_base: 0,
+        vertex_count: 0,
+        drawable_index: Some(0),
+        parent_pose_drawable_index: None,
+        animation: ModelAnimationUpload {
+            duration_ms: 30.0,
+            event_tags: vec![ModelAnimationEventUpload {
+                frame: 5.0,
+                tag_type: 1,
+            }],
+            hold_first_frame: true,
+            ..ModelAnimationUpload::default()
+        },
+        animation_start_time_ms: 0,
+        animation_speed: 1.0,
+        looping: true,
+        crossfade: None,
+    };
+
+    assert_eq!(drawable.local_animation_time_ms(0), 0);
+    assert_eq!(drawable.local_animation_time_ms(5_000), 0);
+    assert!(
+        model_animation_event_crossings(&drawable.animation, 0, 1.0, true, 0, 5_000).is_empty()
+    );
+}

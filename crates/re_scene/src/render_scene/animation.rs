@@ -20,6 +20,10 @@ pub struct RenderModelAnimationPlan {
     pub tags: Vec<RenderModelMotionTagPlan>,
     pub mouths: Vec<RenderModelMouthShapePlan>,
     pub tracks: Vec<RenderModelAnimationTrack>,
+    /// The thing shows this clip's first frame and waits for a script to play a motion. Set
+    /// when its motion set has nothing it plays by itself (a chest that only opens, a sheet
+    /// that is only thrown off).
+    pub hold_first_frame: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -220,6 +224,7 @@ pub(crate) fn load_model_animation(
     }
     let motion_set = load_motion_set(provider, motion_set_name, cache)?;
     let motion = select_default_motion(&motion_set)?;
+    let hold_first_frame = !motion_plays_by_itself(&motion.mode);
     let key = format!(
         "{}:{}:{}:{}",
         bone_key.to_ascii_lowercase(),
@@ -245,6 +250,10 @@ pub(crate) fn load_model_animation(
                     &motion_set.tags,
                     &motion_set.mouths,
                 )
+            })
+            .map(|plan| RenderModelAnimationPlan {
+                hold_first_frame,
+                ..plan
             });
         cache.model_animations.insert(key.clone(), loaded);
     }
@@ -279,8 +288,18 @@ pub(crate) fn load_motion_set(
     cache.motion_sets.get(&key).cloned().flatten()
 }
 
+/// Motion modes a thing plays as soon as it exists: its idle loop, or the ambient motion of a
+/// flag, a sign or a curtain.
+const SELF_PLAYING_MOTION_MODES: [&str; 3] = ["stand", "idle", "create"];
+
+pub(crate) fn motion_plays_by_itself(mode: &str) -> bool {
+    SELF_PLAYING_MOTION_MODES
+        .iter()
+        .any(|self_playing| mode.eq_ignore_ascii_case(self_playing))
+}
+
 pub(crate) fn select_default_motion(motion_set: &MotionSet) -> Option<&re_formats::MotionEntry> {
-    ["stand", "idle"]
+    SELF_PLAYING_MOTION_MODES
         .iter()
         .find_map(|mode| {
             motion_set
@@ -361,6 +380,7 @@ pub(crate) fn model_animation_plan_from_nad(
             .into_iter()
             .map(model_animation_track_from_nad)
             .collect(),
+        hold_first_frame: false,
     }
 }
 

@@ -810,6 +810,7 @@ fn motion_tag_sampler_applies_bone_pose_and_scene_frame() {
         }],
         mouths: Vec::new(),
         tracks: Vec::new(),
+        hold_first_frame: false,
     };
 
     let position = sample_render_model_motion_tag_position(
@@ -1647,4 +1648,37 @@ fn yaw_only_orientation_changes_stay_a_plain_angle_difference() {
         crate::thing_orientation_after_rotation([0.0, 0.0, 30.0], [0.0, 0.0, 15.0]),
         [0.0, 0.0, 45.0]
     );
+}
+
+#[test]
+fn things_play_only_idle_and_ambient_motions_by_themselves() {
+    let motion = |mode: &str| re_formats::MotionEntry {
+        mode: mode.to_owned(),
+        animation_name: format!("{mode}.nad"),
+        flags: 0,
+    };
+    let motion_set = |motions: Vec<re_formats::MotionEntry>| MotionSet {
+        name: "prop".to_owned(),
+        motions,
+        tags: Vec::new(),
+        mouths: Vec::new(),
+    };
+
+    let sheet = motion_set(vec![motion("special9")]);
+    let selected = select_default_motion(&sheet).expect("a motion to pose with");
+    assert_eq!(selected.mode, "special9");
+    assert!(!motion_plays_by_itself(&selected.mode));
+
+    let chest = motion_set(vec![motion("deathslow"), motion("deathquick")]);
+    let selected = select_default_motion(&chest).expect("a motion to pose with");
+    assert!(!motion_plays_by_itself(&selected.mode));
+
+    let flag = motion_set(vec![motion("create")]);
+    let selected = select_default_motion(&flag).expect("the flag's motion");
+    assert!(motion_plays_by_itself(&selected.mode));
+
+    let actor = motion_set(vec![motion("walk"), motion("Stand")]);
+    let selected = select_default_motion(&actor).expect("the idle motion");
+    assert_eq!(selected.mode, "Stand");
+    assert!(motion_plays_by_itself(&selected.mode));
 }

@@ -108,6 +108,9 @@ impl GpuModelAnimationDrawable {
     }
 
     pub fn local_animation_time_ms(&self, animation_time_ms: u64) -> u64 {
+        if self.animation.hold_first_frame {
+            return 0;
+        }
         let elapsed = animation_time_ms.saturating_sub(self.animation_start_time_ms);
         let speed = if self.animation_speed.is_finite() && self.animation_speed > 0.0 {
             self.animation_speed

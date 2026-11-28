@@ -90,6 +90,8 @@ pub struct ModelAnimationUpload {
     pub base_vertices: Vec<ModelAnimationVertexUpload>,
     pub bones: Vec<ModelAnimationBoneUpload>,
     pub tracks: Vec<ModelAnimationTrackUpload>,
+    /// Shows the first frame and waits until a script plays a motion.
+    pub hold_first_frame: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -595,6 +597,7 @@ pub(crate) fn build_model_animation_upload(
                     .collect(),
             })
             .collect(),
+        hold_first_frame: animation.hold_first_frame,
     }
 }
 
