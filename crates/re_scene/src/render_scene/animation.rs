@@ -597,6 +597,44 @@ pub(crate) fn thing_mat34_from_orientation_degrees(angles: [f32; 3]) -> [f32; 12
     ]
 }
 
+fn thing_rotation_mat3(angles: [f32; 3]) -> glam::Mat3 {
+    let m = thing_mat34_from_orientation_degrees(angles);
+    glam::Mat3::from_cols_array(&[m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]])
+}
+
+fn thing_orientation_degrees_from_mat3(matrix: glam::Mat3) -> [f32; 3] {
+    let c = matrix.to_cols_array();
+    thing_orientation_degrees_from_mat34([
+        c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], 0.0, 0.0, 0.0,
+    ])
+}
+
+/// The rotation (as thing orientation angles) that turns something oriented `from` into
+/// orientation `to`. Subtracting the angles is only right when both differ in yaw alone.
+pub fn thing_orientation_rotation_between(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
+    if from[0] == to[0] && from[1] == to[1] {
+        return [0.0, 0.0, normalize_signed_degrees(to[2] - from[2])];
+    }
+    thing_orientation_degrees_from_mat3(
+        thing_rotation_mat3(to) * thing_rotation_mat3(from).transpose(),
+    )
+}
+
+/// The orientation reached by applying `rotation` to something oriented `orientation`.
+pub fn thing_orientation_after_rotation(orientation: [f32; 3], rotation: [f32; 3]) -> [f32; 3] {
+    if rotation[0] == 0.0 && rotation[1] == 0.0 {
+        return [orientation[0], orientation[1], orientation[2] + rotation[2]];
+    }
+    thing_orientation_degrees_from_mat3(
+        thing_rotation_mat3(rotation) * thing_rotation_mat3(orientation),
+    )
+}
+
+fn normalize_signed_degrees(value: f32) -> f32 {
+    let wrapped = (value + 180.0).rem_euclid(360.0) - 180.0;
+    if wrapped == -180.0 { 180.0 } else { wrapped }
+}
+
 pub(crate) fn thing_orientation_degrees_from_mat34(matrix: [f32; 12]) -> [f32; 3] {
     let cx = matrix[3].hypot(matrix[4]);
     let singular_threshold = f32::from_bits(0x3a83_126f);

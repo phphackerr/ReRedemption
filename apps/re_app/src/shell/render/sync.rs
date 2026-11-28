@@ -242,11 +242,7 @@ impl WindowShell {
             rotation = Some((
                 thing_index,
                 pivot,
-                [
-                    normalized_degrees_delta(from[0], to[0]),
-                    normalized_degrees_delta(from[1], to[1]),
-                    normalized_degrees_delta(from[2], to[2]),
-                ],
+                re_scene::thing_orientation_rotation_between(from, to),
             ));
         }
         let (Some(renderer), Some(scene_renderer)) =

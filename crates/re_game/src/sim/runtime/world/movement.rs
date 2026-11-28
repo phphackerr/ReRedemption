@@ -173,7 +173,9 @@ impl GameRuntime {
             })
     }
 
-    pub fn current_render_transforms(&self) -> Vec<(usize, [f32; 3], [f32; 3])> {
+    /// Current render position of every scripted thing, with its orientation when the runtime
+    /// knows one (set explicitly or authored in the scene frames).
+    pub fn current_render_transforms(&self) -> Vec<(usize, [f32; 3], Option<[f32; 3]>)> {
         self.render_positions
             .iter()
             .filter_map(|(&(session_index, thing_handle), &position)| {
@@ -188,8 +190,7 @@ impl GameRuntime {
                             .frame_aux_vectors
                             .get(&thing_handle)
                             .and_then(|orientations| orientations.first().copied())
-                    })
-                    .unwrap_or([0.0; 3]);
+                    });
                 Some((thing_index, position, orientation))
             })
             .collect()

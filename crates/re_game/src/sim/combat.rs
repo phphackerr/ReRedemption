@@ -1627,11 +1627,7 @@ pub(crate) fn set_orientation_render_update_for_session(
         })
         .unwrap_or([0.0; 3]);
     render_orientations.insert(key, to);
-    let rotation_degrees = [
-        angle_delta_degrees(from[0], to[0]),
-        angle_delta_degrees(from[1], to[1]),
-        angle_delta_degrees(from[2], to[2]),
-    ];
+    let rotation_degrees = re_scene::thing_orientation_rotation_between(from, to);
     if rotation_degrees.iter().all(|value| value.abs() <= 0.0001) {
         return None;
     }

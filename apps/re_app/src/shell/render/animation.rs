@@ -152,7 +152,6 @@ impl WindowShell {
                     continue;
                 };
                 let base_position = drawable.frame_position.unwrap_or(position);
-                let base_orientation = drawable.frame_aux_vector.unwrap_or(orientation);
                 translations.push((
                     thing_index,
                     [
@@ -161,15 +160,16 @@ impl WindowShell {
                         position[2] - base_position[2],
                     ],
                 ));
-                rotations.push((
-                    thing_index,
-                    position,
-                    [
-                        normalized_degrees_delta(base_orientation[0], orientation[0]),
-                        normalized_degrees_delta(base_orientation[1], orientation[1]),
-                        normalized_degrees_delta(base_orientation[2], orientation[2]),
-                    ],
-                ));
+                // A thing whose orientation the runtime does not track keeps the one it was
+                // built with.
+                if let Some(orientation) = orientation {
+                    let base_orientation = drawable.frame_aux_vector.unwrap_or(orientation);
+                    rotations.push((
+                        thing_index,
+                        position,
+                        re_scene::thing_orientation_rotation_between(base_orientation, orientation),
+                    ));
+                }
             }
             if let Some(visual) = player_visual
                 && let Some(drawable) = plan

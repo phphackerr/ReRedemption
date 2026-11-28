@@ -1613,3 +1613,38 @@ fn not_modifier_string(modifier_type: u32, value: &str) -> NotModifier {
         payload_string: value.to_owned(),
     }
 }
+
+#[test]
+fn orientation_rotation_between_turns_one_orientation_into_another() {
+    let from = [0.0, -90.0, 90.0];
+    let to = [20.0, 10.0, -35.0];
+    let rotation = crate::thing_orientation_rotation_between(from, to);
+    for local in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+        let via_from = thing_transform_vector_for_orientation(from, local).unwrap();
+        let rotated = thing_transform_vector_for_orientation(rotation, via_from).unwrap();
+        let direct = thing_transform_vector_for_orientation(to, local).unwrap();
+        for (a, b) in rotated.into_iter().zip(direct) {
+            assert!((a - b).abs() < 1e-4, "{rotated:?} != {direct:?}");
+        }
+    }
+    let reached = crate::thing_orientation_after_rotation(from, rotation);
+    for local in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+        let a = thing_transform_vector_for_orientation(reached, local).unwrap();
+        let b = thing_transform_vector_for_orientation(to, local).unwrap();
+        for (x, y) in a.into_iter().zip(b) {
+            assert!((x - y).abs() < 1e-4);
+        }
+    }
+}
+
+#[test]
+fn yaw_only_orientation_changes_stay_a_plain_angle_difference() {
+    assert_eq!(
+        crate::thing_orientation_rotation_between([0.0, 0.0, 170.0], [0.0, 0.0, -170.0]),
+        [0.0, 0.0, 20.0]
+    );
+    assert_eq!(
+        crate::thing_orientation_after_rotation([0.0, 0.0, 30.0], [0.0, 0.0, 15.0]),
+        [0.0, 0.0, 45.0]
+    );
+}

@@ -82,7 +82,8 @@ pub use render_scene::{
     set_actor_no_item_armor_variant_in_render_scene_plan_with_cache,
     set_actor_secondary_armor_drawable_in_render_scene_plan_with_cache,
     set_actor_weapon_drawable_in_render_scene_plan_with_cache,
-    thing_inverse_transform_vector_for_orientation, thing_orientation_for_forward,
+    thing_inverse_transform_vector_for_orientation, thing_orientation_after_rotation,
+    thing_orientation_for_forward, thing_orientation_rotation_between,
     thing_transform_vector_for_orientation, weapon_template_combat_stats_from_templates,
 };
 pub use scene_particles::{

@@ -399,7 +399,10 @@ impl GpuSceneStaticResources {
                 Some(rotate_point_around_pivot(position, pivot, rotation_degrees));
         }
         if let Some(aux) = drawable.frame_aux_vector {
-            drawable.frame_aux_vector = Some(add_vec3(aux, rotation_degrees));
+            drawable.frame_aux_vector = Some(re_scene::thing_orientation_after_rotation(
+                aux,
+                rotation_degrees,
+            ));
         }
     }
 }
