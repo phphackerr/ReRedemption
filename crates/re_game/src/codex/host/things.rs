@@ -1881,6 +1881,26 @@ impl RuntimeCodexHost {
         ))
     }
 
+    /// Gives a thing the description key it starts the scene with.
+    pub(crate) fn seed_thing_description_id(&mut self, thing_guid: i32, key: &str) {
+        if thing_guid == 0 || key.is_empty() {
+            return;
+        }
+        let handle = self.intern_host_string(key);
+        self.thing_description_ids_by_guid
+            .insert(thing_guid, Some(handle));
+    }
+
+    /// The thing's current description key, as scripts last set it.
+    pub fn thing_description_key(&self, thing_guid: i32) -> Option<&str> {
+        let handle = self
+            .thing_description_ids_by_guid
+            .get(&thing_guid)
+            .copied()
+            .flatten()?;
+        self.string_value(handle)
+    }
+
     pub(crate) fn thing_get_description_id(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;

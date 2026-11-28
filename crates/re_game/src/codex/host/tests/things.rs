@@ -428,3 +428,15 @@ pub(crate) fn attachment_getters_keep_head_first_link_order() {
         CodexNativeOutcome::Returned(CodexHostValue::Int(10))
     );
 }
+
+#[test]
+pub(crate) fn things_start_with_their_seeded_description_key() {
+    let mut host = RuntimeCodexHost::new(CodexNativeCatalog::default());
+    host.seed_thing_description_id(8, "CNVT_EXIT_DESC_1");
+    host.seed_thing_description_id(0, "IGNORED");
+    host.seed_thing_description_id(9, "");
+
+    assert_eq!(host.thing_description_key(8), Some("CNVT_EXIT_DESC_1"));
+    assert_eq!(host.thing_description_key(0), None);
+    assert_eq!(host.thing_description_key(9), None);
+}

@@ -716,6 +716,30 @@ pub fn load_script_runtime(
         )
         .with_context(|| format!("building Codex scene script plan for {scene_path}"))?;
         plan.rebase_thing_handles(u32::try_from(thing_index_offset).unwrap_or(u32::MAX));
+        // Every thing starts with its description key: the scene's own key for that thing, or
+        // the one in its template.
+        for thing_index in 0..plan.thing_count {
+            let scene_key = plan
+                .thing_description_keys
+                .get(thing_index)
+                .cloned()
+                .flatten();
+            let template_key = || {
+                let template_name = plan.thing_template_names.get(thing_index)?.as_deref()?;
+                item_template_metadata
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(template_name))
+                    .and_then(|(_, metadata)| metadata.display_name_key())
+                    .map(str::to_owned)
+            };
+            if let Some(key) = scene_key.or_else(template_key)
+                && let Ok(thing_guid) = i32::try_from(plan.thing_handle(thing_index))
+            {
+                script_runtime
+                    .host_mut()
+                    .seed_thing_description_id(thing_guid, &key);
+            }
+        }
         if plan.script_bindings.is_empty() {
             continue;
         }

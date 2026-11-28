@@ -462,6 +462,7 @@ pub(crate) fn find_bone_seeding_uses_primary_body_drawable_not_player_head() {
         thing_guid: 22,
         template_name: Some("christof".to_owned()),
         actor_npc_reference: Some("ChristophDa".to_owned()),
+        display_name_key: None,
         thing_type: Some(7),
         thing_flags: None,
         collide_type: 0,

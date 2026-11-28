@@ -37,9 +37,27 @@ impl WindowShell {
             .thing_template_metadata(&self.provider, &template_name)
             .ok()
             .flatten();
-        let display_name_key = template_metadata
+        // The thing's own description key (which scripts may change) comes first, then the one
+        // the scene gave it, then its template's.
+        let display_name_key = self
+            .script_runtime
             .as_ref()
-            .and_then(|metadata| game_fixed_string(&metadata.display_name_key));
+            .and_then(|runtime| runtime.thing_description_key(target_guid))
+            .or_else(|| {
+                let guid = u32::try_from(target_guid).ok()?;
+                self.scene_plan
+                    .as_ref()?
+                    .instances
+                    .iter()
+                    .find(|instance| instance.thing_guid == guid)?
+                    .display_name_key
+                    .clone()
+            })
+            .or_else(|| {
+                template_metadata
+                    .as_ref()
+                    .and_then(|metadata| game_fixed_string(&metadata.display_name_key))
+            });
         let template_key = template_name.to_ascii_lowercase();
         // A display key missing from the string tables shows as the key itself; only a thing
         // without a key falls back to its template name.

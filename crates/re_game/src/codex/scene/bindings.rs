@@ -52,6 +52,10 @@ pub struct CodexSceneScriptPlan {
     /// loaded on top of another one, so both scenes' things stay distinct.
     pub thing_handle_base: u32,
     pub cast_id_bindings: Vec<CodexSceneCastIdBinding>,
+    /// Per thing: the template name and the description key the scene gives that one thing,
+    /// if any.
+    pub thing_template_names: Vec<Option<String>>,
+    pub thing_description_keys: Vec<Option<String>>,
     pub(crate) thing_frame_positions: Vec<Vec<[u32; 3]>>,
     pub(crate) thing_frame_aux_vectors: Vec<Vec<[u32; 3]>>,
     pub script_bindings: Vec<CodexSceneScriptBinding>,
@@ -117,6 +121,21 @@ pub(crate) fn prepend_actor_cast_name_bindings(
     plan.cast_id_bindings = actor_bindings;
 }
 
+/// Scene thing record holding the key of the thing's description (its display name).
+pub(crate) const SCENE_THING_DESCRIPTION_RECORD: u32 = 0x52;
+
+/// The last non-empty string a scene thing stores in records of `record_type`.
+pub(crate) fn scene_thing_record_string(thing: &NsdThing, record_type: u32) -> Option<String> {
+    thing
+        .template_records
+        .iter()
+        .rev()
+        .filter(|record| record.record_type == record_type)
+        .map(|record| record.payload_string.trim_matches(char::from(0)).trim())
+        .find(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 pub(crate) fn build_codex_scene_script_plan_from_scene(
     runtime: &CodexScriptRuntime,
     scene: &NsdScene,
@@ -125,6 +144,16 @@ pub(crate) fn build_codex_scene_script_plan_from_scene(
         scene_name: scene.name.clone(),
         thing_count: scene.things.len(),
         thing_handle_base: 0,
+        thing_template_names: scene
+            .things
+            .iter()
+            .map(|thing| scene_thing_record_string(thing, 0))
+            .collect(),
+        thing_description_keys: scene
+            .things
+            .iter()
+            .map(|thing| scene_thing_record_string(thing, SCENE_THING_DESCRIPTION_RECORD))
+            .collect(),
         thing_frame_positions: scene
             .things
             .iter()

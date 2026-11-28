@@ -834,6 +834,7 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         thing_guid,
         template_name: Some(template.name.clone()),
         actor_npc_reference: modifier_payload_string(&flattened, MOD_ACTOR_NPC_REFERENCE),
+        display_name_key: modifier_payload_string(&flattened, MOD_THING_DISPLAY_NAME),
         thing_type,
         thing_flags: metadata.thing_flags,
         collide_type: metadata.collide_type,

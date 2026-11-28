@@ -511,6 +511,21 @@ pub fn build_render_scene_plan_with_cache(
             actor_npc_reference: selected_flattened_modifiers
                 .as_deref()
                 .and_then(|modifiers| modifier_payload_string(modifiers, MOD_ACTOR_NPC_REFERENCE)),
+            display_name_key: thing
+                .template_records
+                .iter()
+                .rev()
+                .find(|record| record.record_type == MOD_THING_DISPLAY_NAME)
+                .map(|record| record.payload_string.trim_matches(char::from(0)).trim())
+                .filter(|key| !key.is_empty())
+                .map(str::to_owned)
+                .or_else(|| {
+                    selected_flattened_modifiers
+                        .as_deref()
+                        .and_then(|modifiers| {
+                            modifier_payload_string(modifiers, MOD_THING_DISPLAY_NAME)
+                        })
+                }),
             thing_type: selected_thing_type,
             thing_flags: render_refs.thing_flags,
             collide_type: selected_flattened_modifiers

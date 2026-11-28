@@ -407,6 +407,7 @@ pub(crate) fn thing_collision_bounds_follow_primary_render_model_only() {
         thing_guid: 22,
         template_name: Some("actor".to_owned()),
         actor_npc_reference: None,
+        display_name_key: None,
         thing_type: Some(0),
         thing_flags: None,
         collide_type: THING_COLLIDE_BBOX,

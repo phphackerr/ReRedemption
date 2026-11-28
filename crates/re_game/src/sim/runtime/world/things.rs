@@ -288,6 +288,19 @@ impl GameRuntime {
         self.resolve_optional_string_handle(Some(handle))
     }
 
+    /// The thing's current description key (its display name in the string tables), as the
+    /// scene gave it or a script last set it.
+    pub fn thing_description_key(&self, thing_guid: i32) -> Option<String> {
+        self.sessions.iter().find_map(|session| {
+            session
+                .session
+                .script_runtime
+                .host()
+                .thing_description_key(thing_guid)
+                .map(str::to_owned)
+        })
+    }
+
     pub fn thing_template_name(&self, thing_guid: i32) -> Option<String> {
         let handle = self.world_state.thing(thing_guid)?.template_name?;
         self.resolve_optional_string_handle(Some(handle))

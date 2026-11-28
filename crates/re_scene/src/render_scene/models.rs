@@ -88,6 +88,9 @@ pub struct RenderSceneInstance {
     pub thing_guid: u32,
     pub template_name: Option<String>,
     pub actor_npc_reference: Option<String>,
+    /// String-table key for the thing's name. A scene may give one thing its own key (a
+    /// haven bed is named "REST"), which wins over the key in its template.
+    pub display_name_key: Option<String>,
     pub thing_type: Option<u32>,
     pub thing_flags: Option<u32>,
     pub collide_type: i32,

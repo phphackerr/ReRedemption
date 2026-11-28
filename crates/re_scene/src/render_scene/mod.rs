@@ -92,6 +92,19 @@ impl ThingTemplateMetadata {
         std::str::from_utf8(&self.script_class_name[..end]).ok()
     }
 
+    /// String-table key of the template's display name.
+    pub fn display_name_key(&self) -> Option<&str> {
+        let end = self
+            .display_name_key
+            .iter()
+            .position(|&byte| byte == 0)
+            .unwrap_or(self.display_name_key.len());
+        std::str::from_utf8(&self.display_name_key[..end])
+            .ok()
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+    }
+
     pub fn actor_cast_name(&self) -> Option<&str> {
         let end = self
             .actor_cast_name

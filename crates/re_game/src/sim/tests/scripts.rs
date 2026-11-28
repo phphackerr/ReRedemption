@@ -266,6 +266,8 @@ fn rebased_scene_plan_handles_follow_the_layer_offset() {
             thing_index: 1,
             thing_handle: 2,
         }],
+        thing_template_names: Vec::new(),
+        thing_description_keys: Vec::new(),
         thing_frame_positions: Vec::new(),
         thing_frame_aux_vectors: Vec::new(),
         script_bindings: vec![CodexSceneScriptBinding {
