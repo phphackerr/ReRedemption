@@ -20,7 +20,7 @@ pub struct QuestItemDefinition {
 }
 
 pub fn parse_nqd(bytes: &[u8]) -> Option<QuestDefinition> {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     let mut quest = None;
     let mut items = Vec::new();
 

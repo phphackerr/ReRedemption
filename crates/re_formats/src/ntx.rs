@@ -57,7 +57,7 @@ pub fn parse_ntx(name: impl Into<String>, bytes: &[u8]) -> Result<ChronicleTextT
     let mut has_text = false;
     let mut has_paragraph = false;
 
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     for raw_line in source.lines() {
         let line = raw_line.trim_end_matches(['\r', '\n']);
         let trimmed = line.trim();

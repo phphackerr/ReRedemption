@@ -15,7 +15,7 @@ pub struct ClanDefinitionTable {
 }
 
 pub fn parse_ncd(bytes: &[u8]) -> ClanDefinitionTable {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     ClanDefinitionTable {
         definitions: source
             .lines()

@@ -22,7 +22,7 @@ pub struct PlayerProfileItem {
 }
 
 pub fn parse_npc(bytes: &[u8]) -> PlayerProfile {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     let mut profile = PlayerProfile::default();
     for raw_line in source.lines() {
         let line = strip_comment(raw_line).trim();

@@ -12,7 +12,7 @@ pub struct DisciplineGroupDefinitionTable {
 }
 
 pub fn parse_ndg(bytes: &[u8]) -> DisciplineGroupDefinitionTable {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     DisciplineGroupDefinitionTable {
         definitions: source
             .lines()

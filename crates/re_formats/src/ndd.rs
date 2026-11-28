@@ -29,7 +29,7 @@ pub struct DisciplineDefinitionTable {
 }
 
 pub fn parse_ndd(bytes: &[u8]) -> DisciplineDefinitionTable {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     let definitions = source
         .lines()
         .filter_map(parse_discipline_definition_line)

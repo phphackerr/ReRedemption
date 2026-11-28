@@ -36,7 +36,7 @@ pub struct LipsyncPayload {
 
 pub fn parse_nlp(name: impl Into<String>, bytes: &[u8]) -> Result<LipsyncPayload, NlpError> {
     let name = without_extension(&name.into());
-    let text = String::from_utf8_lossy(bytes);
+    let text = re_core::decode_game_text(bytes);
     let mut lines = text.lines();
     let header = lines
         .next()

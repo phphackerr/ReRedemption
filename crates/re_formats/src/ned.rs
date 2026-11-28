@@ -20,7 +20,7 @@ pub struct EffectDefinitionTable {
 }
 
 pub fn parse_ned(bytes: &[u8]) -> EffectDefinitionTable {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     let definitions = source
         .lines()
         .filter_map(parse_effect_definition_line)

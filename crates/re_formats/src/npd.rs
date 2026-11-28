@@ -133,7 +133,7 @@ pub fn parse_npd(
     bytes: &[u8],
 ) -> Result<ParticleDefinitionTable, NpdError> {
     let name = without_extension(&name.into());
-    let text = String::from_utf8_lossy(bytes);
+    let text = re_core::decode_game_text(bytes);
     let mut emitters = Vec::new();
     let mut current: Option<ParticleEmitter> = None;
 

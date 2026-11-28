@@ -21,7 +21,7 @@ pub struct NvoVoiceTable {
 
 pub fn parse_nvo(name: impl Into<String>, bytes: &[u8]) -> Result<NvoVoiceTable, NvoError> {
     let name = without_extension(&name.into());
-    let text = String::from_utf8_lossy(bytes);
+    let text = re_core::decode_game_text(bytes);
     let mut entries = Vec::new();
     for line in text.lines() {
         if let Some(entry) = parse_nvo_line(line)? {

@@ -23,7 +23,8 @@ pub(crate) fn game_fixed_string(bytes: &[u8; 32]) -> Option<String> {
         .iter()
         .position(|byte| *byte == 0)
         .unwrap_or(bytes.len());
-    let value = std::str::from_utf8(&bytes[..end]).ok()?.trim();
+    let value = re_core::decode_game_text(&bytes[..end]);
+    let value = value.trim();
     (!value.is_empty()).then(|| value.to_owned())
 }
 

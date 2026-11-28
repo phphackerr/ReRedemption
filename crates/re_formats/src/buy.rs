@@ -23,7 +23,7 @@ pub enum BuyItemSource {
 /// as an item-definition name; all other rows parse the second token as an
 /// integer id and reject values above 0x100. Stock zero is stored as -1.
 pub fn parse_buy(bytes: &[u8]) -> BuyCatalog {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     let items = source.lines().filter_map(parse_buy_line).collect();
     BuyCatalog { items }
 }

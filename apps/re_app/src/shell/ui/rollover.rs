@@ -41,10 +41,11 @@ impl WindowShell {
             .as_ref()
             .and_then(|metadata| game_fixed_string(&metadata.display_name_key));
         let template_key = template_name.to_ascii_lowercase();
+        // A display key missing from the string tables shows as the key itself; only a thing
+        // without a key falls back to its template name.
         let mut text = display_name_key
             .as_deref()
-            .and_then(|key| self.localized_strings.get(&key.to_ascii_lowercase()))
-            .cloned()
+            .map(|key| localized_ui_string(&self.localized_strings, key))
             .unwrap_or(template_name);
 
         if matches!(game_type, THING_TYPE_ACTOR | THING_TYPE_PLAYER) {
@@ -80,8 +81,7 @@ impl WindowShell {
                         .and_then(|metadata| game_fixed_string(&metadata.display_name_key));
                     let linked_text = linked_display_key
                         .as_deref()
-                        .and_then(|key| self.localized_strings.get(&key.to_ascii_lowercase()))
-                        .cloned()
+                        .map(|key| localized_ui_string(&self.localized_strings, key))
                         .unwrap_or(linked_name);
                     text.push('(');
                     text.push_str(&linked_text);

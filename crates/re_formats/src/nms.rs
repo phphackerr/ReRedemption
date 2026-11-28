@@ -59,7 +59,7 @@ pub fn parse_nms(name: impl Into<String>, bytes: &[u8]) -> Result<MotionSet, Nms
         mouths: Vec::new(),
     };
 
-    let text = String::from_utf8_lossy(bytes);
+    let text = re_core::decode_game_text(bytes);
     for (line_index, raw_line) in text.lines().enumerate() {
         if !parse_line(raw_line, &mut set) {
             return Err(NmsError::InvalidLine {

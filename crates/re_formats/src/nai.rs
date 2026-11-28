@@ -109,7 +109,7 @@ pub fn parse_nai(name: impl Into<String>, bytes: &[u8]) -> AiClass {
         ..AiClass::default()
     };
 
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     for raw_line in source.lines() {
         let line = strip_comment(raw_line).trim();
         if line.is_empty() {

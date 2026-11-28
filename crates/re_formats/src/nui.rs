@@ -29,7 +29,7 @@ pub struct NuiElement {
 }
 
 pub fn parse_nui(bytes: &[u8]) -> NuiDocument {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     let mut document = NuiDocument::default();
 
     for raw_line in source.lines() {

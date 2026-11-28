@@ -16,7 +16,7 @@ pub fn parse_nls(name: impl Into<String>, bytes: &[u8]) -> NlsTable {
         entries: Vec::new(),
     };
 
-    let text = String::from_utf8_lossy(bytes);
+    let text = re_core::decode_game_text(bytes);
     for raw_line in text.lines() {
         if let Some(entry) = parse_line(raw_line) {
             table.entries.push(entry);

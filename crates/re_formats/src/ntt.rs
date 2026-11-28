@@ -18,7 +18,7 @@ pub struct TreasureClassItem {
 /// data is intentionally ignored here because it mutates the cloned item
 /// after its base template has already been selected.
 pub fn parse_ntt(bytes: &[u8]) -> TreasureCatalog {
-    let source = String::from_utf8_lossy(bytes);
+    let source = re_core::decode_game_text(bytes);
     let mut catalog = TreasureCatalog::default();
     let mut current_class = None;
 

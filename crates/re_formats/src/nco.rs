@@ -63,7 +63,7 @@ pub fn parse_nco(name: impl Into<String>, bytes: &[u8]) -> Result<ConversationFi
         name: without_extension(&name.into()),
         conversations: Vec::new(),
     };
-    let text = String::from_utf8_lossy(bytes);
+    let text = re_core::decode_game_text(bytes);
     let mut current_conversation: Option<usize> = None;
     let mut current_event: Option<usize> = None;
 

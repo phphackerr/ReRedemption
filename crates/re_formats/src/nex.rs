@@ -94,7 +94,7 @@ impl Default for ExplosionRuntimeEvent {
 
 pub fn parse_nex(name: impl Into<String>, bytes: &[u8]) -> Result<ExplosionDefinition, NexError> {
     let name = base_name_without_extension(&name.into());
-    let text = String::from_utf8_lossy(bytes);
+    let text = re_core::decode_game_text(bytes);
     let mut events = Vec::new();
     for raw_line in text.lines() {
         let line = strip_comment(raw_line);
