@@ -486,7 +486,10 @@ pub(crate) fn push_rollover_text(
             let glyph_width = glyph.width as usize;
             let glyph_height = glyph.height as usize;
             let bitmap_offset = glyph.bitmap_offset as usize;
+            // Font bitmaps are stored bottom row first, so the glyph's first stored row is
+            // drawn at its bottom.
             for row in 0..glyph_height {
+                let screen_row = glyph_height - 1 - row;
                 let row_offset = bitmap_offset.saturating_add(row.saturating_mul(stride));
                 for column in 0..glyph_width {
                     let Some(&coverage) = font.bitmap.get(row_offset + column) else {
@@ -507,7 +510,7 @@ pub(crate) fn push_rollover_text(
                         surface_width,
                         surface_height,
                         cursor_x + (glyph.bearing_x as f32 + column as f32) * sx,
-                        line_y + (glyph.bearing_y as f32 + row as f32) * sy,
+                        line_y + (glyph.bearing_y as f32 + screen_row as f32) * sy,
                         sx.max(0.5),
                         sy.max(0.5),
                         color,
