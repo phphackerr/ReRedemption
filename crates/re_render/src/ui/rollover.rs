@@ -89,23 +89,19 @@ pub(crate) fn build_rollover_background_vertices(
 ) -> Vec<RolloverTextureVertex> {
     let width = width as f32;
     let height = height as f32;
-    let sx = width / 640.0;
-    let sy = height / 480.0;
-    let x = 160.0 * sx;
-    let y = 93.0 * sy;
     let mut vertices = Vec::with_capacity(12);
     push_textured_rect_px(
         &mut vertices,
         width,
         height,
-        [x, y, 256.0 * sx, 42.0 * sy],
+        ui_screen_rect(width, height, [160.0, 93.0, 256.0, 42.0]),
         [0.0, 0.0, 1.0, 42.0 / 64.0],
     );
     push_textured_rect_px(
         &mut vertices,
         width,
         height,
-        [x + 256.0 * sx, y, 57.0 * sx, 42.0 * sy],
+        ui_screen_rect(width, height, [416.0, 93.0, 57.0, 42.0]),
         [0.0, 0.0, 57.0 / 64.0, 42.0 / 64.0],
     );
     vertices
@@ -117,23 +113,19 @@ pub(crate) fn build_rollover_large_background_vertices(
 ) -> Vec<RolloverTextureVertex> {
     let width = width as f32;
     let height = height as f32;
-    let sx = width / 640.0;
-    let sy = height / 480.0;
-    let x = 160.0 * sx;
-    let y = 2.0 * sy;
     let mut vertices = Vec::with_capacity(12);
     push_textured_rect_px(
         &mut vertices,
         width,
         height,
-        [x, y, 256.0 * sx, 88.0 * sy],
+        ui_screen_rect(width, height, [160.0, 2.0, 256.0, 88.0]),
         [0.0, 0.0, 1.0, 88.0 / 128.0],
     );
     push_textured_rect_px(
         &mut vertices,
         width,
         height,
-        [x + 256.0 * sx, y, 64.0 * sx, 88.0 * sy],
+        ui_screen_rect(width, height, [416.0, 2.0, 64.0, 88.0]),
         [0.0, 0.0, 1.0, 88.0 / 128.0],
     );
     vertices
@@ -338,16 +330,12 @@ pub(crate) fn push_rollover_overlay_vertices(
     frame: &RolloverOverlayFrame,
     font: Option<&RolloverBitmapFont>,
 ) {
-    // Ui/descSmall.nui is authored on a 640x480 canvas at (160,93) with a
-    // 313x42 textbox. The real background textures and morpheus15 font are
-    // drawn by the UI renderer path; this overlay only wires the correct
-    // authored placement and runtime text/color state in the meantime.
-    let sx = width / 640.0;
-    let sy = height / 480.0;
-    let x = 160.0 * sx;
-    let y = 93.0 * sy;
-    let box_w = 313.0 * sx;
-    let box_h = 42.0 * sy;
+    // Ui/descSmall.nui places a 313x42 textbox at (160,93) of the 640x480 UI canvas. UI
+    // positions count up from the bottom of the screen, which puts the box over the status
+    // bar's message pane, where the hovered thing's name is shown.
+    let [x, y, box_w, box_h] = ui_screen_rect(width, height, [160.0, 93.0, 313.0, 42.0]);
+    let scale = box_h / 42.0;
+    let (sx, sy) = (scale, scale);
     if let Some(font) = font {
         push_rollover_text(
             vertices, width, height, x, y, box_w, box_h, frame, font, sx, sy,
@@ -378,12 +366,10 @@ pub(crate) fn push_rollover_large_overlay_vertices(
     if frame.lines.is_empty() {
         return;
     }
-    let sx = width / 640.0;
-    let sy = height / 480.0;
-    let x = 160.0 * sx;
-    let y = 2.0 * sy;
-    let box_w = 320.0 * sx;
-    let box_h = 88.0 * sy;
+    // The large description sits at (160,2), 320x88, just above the bottom screen edge.
+    let [x, y, box_w, box_h] = ui_screen_rect(width, height, [160.0, 2.0, 320.0, 88.0]);
+    let scale = box_h / 88.0;
+    let (sx, sy) = (scale, scale);
     if let Some(font) = font {
         let line_h = font.nominal_height as f32 * sy;
         let spacing = 2.0 * sy;
