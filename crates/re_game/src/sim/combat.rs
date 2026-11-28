@@ -1429,6 +1429,19 @@ pub(crate) fn initial_static_render_update_for_world_command(
         crate::RuntimeWorldCommand::ActorEnableWeapon { actor_guid, .. } => {
             Some(ScriptRenderUpdate::ActorWeaponVisibilitySet { actor_guid })
         }
+        // Things spawned while the scene starts (such as a bed sheet laid over the player)
+        // must reach the renderer like ones spawned later.
+        crate::RuntimeWorldCommand::ThingSpawn {
+            owner_guid,
+            spawned_guid,
+            template_name,
+            ..
+        } => Some(ScriptRenderUpdate::ParticleThingSpawned {
+            source_session_index: session_index,
+            thing_guid: spawned_guid,
+            owner_guid,
+            template_name,
+        }),
         _ => None,
     }
 }

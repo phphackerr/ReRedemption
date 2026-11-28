@@ -476,3 +476,26 @@ pub(crate) fn window_interactables_keep_pointer_and_touch_callbacks() {
     assert!(interactable.callbacks.contains("entered"));
     assert!(interactables[1].callbacks.contains("touched"));
 }
+
+#[test]
+pub(crate) fn things_spawned_while_a_scene_starts_reach_the_renderer() {
+    let update = crate::sim::combat::initial_static_render_update_for_world_command(
+        1,
+        &crate::RuntimeWorldCommand::ThingSpawn {
+            owner_guid: 9,
+            spawned_guid: 40,
+            template_name: Some(7),
+            near_distance_bits: None,
+            near_flags: None,
+        },
+    );
+    assert_eq!(
+        update,
+        Some(ScriptRenderUpdate::ParticleThingSpawned {
+            source_session_index: 1,
+            thing_guid: 40,
+            owner_guid: 9,
+            template_name: Some(7),
+        })
+    );
+}
