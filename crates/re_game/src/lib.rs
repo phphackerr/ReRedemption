@@ -38,7 +38,10 @@ pub use codex::scene::{
     CodexSceneCastIdBinding, CodexSceneScriptBinding, CodexSceneScriptInstance,
     CodexSceneScriptPlan, CodexSceneTimer,
 };
-pub use codex::scene::{CodexSceneRuntime, CodexSceneSession, build_codex_scene_script_plan};
+pub use codex::scene::{
+    CodexSceneRuntime, CodexSceneSession, build_codex_scene_script_plan,
+    build_codex_scene_script_plan_with_actor_names,
+};
 use codex::vm_scan::scan_codex_vm_exec;
 pub use console::ConsoleCommandScope;
 pub use console::{

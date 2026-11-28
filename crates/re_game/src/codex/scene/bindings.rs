@@ -1,6 +1,7 @@
 //! Scene script bindings and loading.
 
 use super::*;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodexSceneScriptSource {
@@ -71,9 +72,49 @@ pub fn build_codex_scene_script_plan(
     runtime: &CodexScriptRuntime,
     scene_path: &str,
 ) -> Result<CodexSceneScriptPlan, DataError> {
+    build_codex_scene_script_plan_with_actor_names(provider, runtime, scene_path, &BTreeMap::new())
+}
+
+/// Builds the scene plan and registers each actor under the name its template gives it, so
+/// `GuidFromCastID("Anezka")` finds the actor whose template names her. `actor_cast_names` maps
+/// lowercase template names to actor names.
+pub fn build_codex_scene_script_plan_with_actor_names(
+    provider: &AssetProvider,
+    runtime: &CodexScriptRuntime,
+    scene_path: &str,
+    actor_cast_names: &BTreeMap<String, String>,
+) -> Result<CodexSceneScriptPlan, DataError> {
     let blob = provider.open(scene_path, AssetClass::Scene)?;
     let scene = parse_nsd(&blob.resolved_path, &blob.bytes)?;
-    Ok(build_codex_scene_script_plan_from_scene(runtime, &scene))
+    let mut plan = build_codex_scene_script_plan_from_scene(runtime, &scene);
+    prepend_actor_cast_name_bindings(&scene.things, actor_cast_names, &mut plan);
+    Ok(plan)
+}
+
+/// Actor names come first so they win over the template-string aliases when both match.
+pub(crate) fn prepend_actor_cast_name_bindings(
+    things: &[NsdThing],
+    actor_cast_names: &BTreeMap<String, String>,
+    plan: &mut CodexSceneScriptPlan,
+) {
+    if actor_cast_names.is_empty() {
+        return;
+    }
+    let mut actor_bindings = Vec::new();
+    for (thing_index, thing) in things.iter().enumerate() {
+        let cast_name = template_record_cast_id_candidates(thing)
+            .iter()
+            .find_map(|candidate| actor_cast_names.get(&candidate.to_ascii_lowercase()));
+        if let Some(cast_name) = cast_name.filter(|name| !name.is_empty()) {
+            actor_bindings.push(CodexSceneCastIdBinding {
+                cast_id: cast_name.clone(),
+                thing_index,
+                thing_handle: plan.thing_handle(thing_index),
+            });
+        }
+    }
+    actor_bindings.append(&mut plan.cast_id_bindings);
+    plan.cast_id_bindings = actor_bindings;
 }
 
 pub(crate) fn build_codex_scene_script_plan_from_scene(

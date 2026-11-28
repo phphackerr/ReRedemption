@@ -1205,3 +1205,47 @@ fn text_ended_runs_origin_script_before_actor_capture_chain() {
     );
     assert!(session.text_ended(0, 7).is_empty());
 }
+
+fn template_thing(template_name: &str) -> re_formats::NsdThing {
+    re_formats::NsdThing {
+        template_records: vec![re_formats::NsdTemplateRecord {
+            record_type: 0,
+            payload: [0; 0x20],
+            payload_string: template_name.to_owned(),
+        }],
+        frame_count: 0,
+        frames: Vec::new(),
+        codex_params: Vec::new(),
+        has_static_model: false,
+        static_model: None,
+        sector_links: Vec::new(),
+        surface_values: Vec::new(),
+    }
+}
+
+#[test]
+fn actor_cast_names_come_before_template_aliases() {
+    let things = vec![template_thing("bed2b"), template_thing("anezka_torch")];
+    let mut plan = CodexSceneScriptPlan {
+        thing_count: things.len(),
+        ..CodexSceneScriptPlan::default()
+    };
+    for (index, thing) in things.iter().enumerate() {
+        append_thing_cast_id_bindings(index, thing, &mut plan);
+    }
+    plan.rebase_thing_handles(56);
+    let names =
+        std::collections::BTreeMap::from([("anezka_torch".to_owned(), "Anezka".to_owned())]);
+
+    prepend_actor_cast_name_bindings(&things, &names, &mut plan);
+
+    let first = &plan.cast_id_bindings[0];
+    assert_eq!(first.cast_id, "Anezka");
+    assert_eq!(first.thing_index, 1);
+    assert_eq!(first.thing_handle, 58);
+    assert!(
+        plan.cast_id_bindings
+            .iter()
+            .any(|binding| binding.cast_id == "bed2b")
+    );
+}

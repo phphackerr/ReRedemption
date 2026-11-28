@@ -708,8 +708,13 @@ pub fn load_script_runtime(
         }
         persistent_rpg_state
             .seed_host_for_present_players(script_runtime.host_mut(), &effective_thing_types);
-        let mut plan = crate::build_codex_scene_script_plan(provider, &script_runtime, &scene_path)
-            .with_context(|| format!("building Codex scene script plan for {scene_path}"))?;
+        let mut plan = crate::build_codex_scene_script_plan_with_actor_names(
+            provider,
+            &script_runtime,
+            &scene_path,
+            &conversation_actor_cast_names,
+        )
+        .with_context(|| format!("building Codex scene script plan for {scene_path}"))?;
         plan.rebase_thing_handles(u32::try_from(thing_index_offset).unwrap_or(u32::MAX));
         if plan.script_bindings.is_empty() {
             continue;
