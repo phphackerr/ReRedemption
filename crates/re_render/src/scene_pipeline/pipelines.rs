@@ -4,6 +4,10 @@ use super::*;
 
 pub const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
+/// Samples taken per pixel of the 3D scene: its edges are smoothed by multisampling, and the
+/// samples are averaged into the scene colour before it is presented.
+pub const SCENE_SAMPLE_COUNT: u32 = 4;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SceneRenderPipelineStats {
     pub draw_items: usize,
@@ -153,7 +157,10 @@ pub(crate) fn create_screen_effect_pipeline(
             ..wgpu::PrimitiveState::default()
         },
         depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState {
+            count: crate::SCENE_SAMPLE_COUNT,
+            ..wgpu::MultisampleState::default()
+        },
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some("fs_fullscreen"),
@@ -233,7 +240,10 @@ pub(crate) fn create_scene_pipeline_with_depth_compare_and_bias(
             stencil: wgpu::StencilState::default(),
             bias: depth_bias,
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState {
+            count: crate::SCENE_SAMPLE_COUNT,
+            ..wgpu::MultisampleState::default()
+        },
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(fragment_entry),

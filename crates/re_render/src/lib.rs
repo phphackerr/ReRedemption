@@ -34,8 +34,8 @@ pub use resources::{
     model_vertex_layout_desc, world_vertex_layout_desc,
 };
 pub use scene_pipeline::{
-    SCENE_DEPTH_FORMAT, SceneAnimationUpdateTiming, SceneModelAnimationSnapshot,
-    SceneRenderPipeline, SceneRenderPipelineStats,
+    SCENE_DEPTH_FORMAT, SCENE_SAMPLE_COUNT, SceneAnimationUpdateTiming,
+    SceneModelAnimationSnapshot, SceneRenderPipeline, SceneRenderPipelineStats,
 };
 pub use surface::{
     HeadlessRenderer, LEGACY_SCENE_COLOR_FORMAT, OffscreenFrameStats, OffscreenParticleFrameStats,

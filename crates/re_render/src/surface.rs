@@ -206,7 +206,16 @@ impl HeadlessRenderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let views = SceneColorViews {
+            multisampled: create_multisampled_scene_view(
+                &self.device,
+                self.config.format,
+                self.config.width,
+                self.config.height,
+            ),
+            resolved: target.create_view(&wgpu::TextureViewDescriptor::default()),
+        };
+        let view = &views.multisampled;
         let depth_view =
             create_scene_depth_view(&self.device, self.config.width, self.config.height);
         let bytes_per_row = padded_rgba_bytes_per_row(self.config.width);
@@ -221,8 +230,9 @@ impl HeadlessRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ReRedemption offscreen scene frame"),
             });
-        scene.encode_render_pass(&mut encoder, &view, Some(&depth_view), scene.clear_color());
-        scene.encode_screen_effect_pass(&mut encoder, &view);
+        scene.encode_render_pass(&mut encoder, view, Some(&depth_view), scene.clear_color());
+        scene.encode_screen_effect_pass(&mut encoder, view);
+        views.encode_resolve_pass(&mut encoder);
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target,
@@ -292,7 +302,16 @@ impl HeadlessRenderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let views = SceneColorViews {
+            multisampled: create_multisampled_scene_view(
+                &self.device,
+                self.config.format,
+                self.config.width,
+                self.config.height,
+            ),
+            resolved: target.create_view(&wgpu::TextureViewDescriptor::default()),
+        };
+        let view = &views.multisampled;
         let depth_view =
             create_scene_depth_view(&self.device, self.config.width, self.config.height);
         let bytes_per_row = padded_rgba_bytes_per_row(self.config.width);
@@ -309,7 +328,7 @@ impl HeadlessRenderer {
             });
         particles.encode_render_pass(
             &mut encoder,
-            &view,
+            view,
             Some(&depth_view),
             wgpu::Color {
                 r: 0.015,
@@ -318,6 +337,7 @@ impl HeadlessRenderer {
                 a: 1.0,
             },
         );
+        views.encode_resolve_pass(&mut encoder);
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target,
@@ -395,7 +415,16 @@ impl HeadlessRenderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let views = SceneColorViews {
+            multisampled: create_multisampled_scene_view(
+                &self.device,
+                self.config.format,
+                self.config.width,
+                self.config.height,
+            ),
+            resolved: target.create_view(&wgpu::TextureViewDescriptor::default()),
+        };
+        let view = &views.multisampled;
         let depth_view =
             create_scene_depth_view(&self.device, self.config.width, self.config.height);
         let bytes_per_row = padded_rgba_bytes_per_row(self.config.width);
@@ -410,9 +439,10 @@ impl HeadlessRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ReRedemption offscreen scene particle frame"),
             });
-        scene.encode_render_pass(&mut encoder, &view, Some(&depth_view), scene.clear_color());
-        particles.encode_overlay_pass(&mut encoder, &view, Some(&depth_view));
-        scene.encode_screen_effect_pass(&mut encoder, &view);
+        scene.encode_render_pass(&mut encoder, view, Some(&depth_view), scene.clear_color());
+        particles.encode_overlay_pass(&mut encoder, view, Some(&depth_view));
+        scene.encode_screen_effect_pass(&mut encoder, view);
+        views.encode_resolve_pass(&mut encoder);
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target,
@@ -501,6 +531,8 @@ struct SurfaceSceneColorTarget {
     height: u32,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
+    /// The multisampled scene the passes draw into, resolved into `view`.
+    multisampled_view: wgpu::TextureView,
     present_bind_group: wgpu::BindGroup,
 }
 
@@ -664,8 +696,14 @@ impl SurfaceRenderer {
             self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
-            scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
-            scene.encode_screen_effect_pass(encoder, &scene_view);
+            scene.encode_render_pass(
+                encoder,
+                &scene_view.multisampled,
+                Some(&depth_view),
+                scene.clear_color(),
+            );
+            scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
+            scene_view.encode_resolve_pass(encoder);
             encode_scene_present_pass(encoder, view, &present_pipeline, &present_bind_group);
         })
     }
@@ -681,8 +719,14 @@ impl SurfaceRenderer {
             self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
-            scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
-            scene.encode_screen_effect_pass(encoder, &scene_view);
+            scene.encode_render_pass(
+                encoder,
+                &scene_view.multisampled,
+                Some(&depth_view),
+                scene.clear_color(),
+            );
+            scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
+            scene_view.encode_resolve_pass(encoder);
             encode_scene_present_pass(encoder, view, &present_pipeline, &present_bind_group);
         })
     }
@@ -699,8 +743,14 @@ impl SurfaceRenderer {
             self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
-            scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
-            scene.encode_screen_effect_pass(encoder, &scene_view);
+            scene.encode_render_pass(
+                encoder,
+                &scene_view.multisampled,
+                Some(&depth_view),
+                scene.clear_color(),
+            );
+            scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
+            scene_view.encode_resolve_pass(encoder);
             encode_scene_present_pass(encoder, view, &present_pipeline, &present_bind_group);
             console.encode_overlay_pass(encoder, view);
         })
@@ -727,9 +777,15 @@ impl SurfaceRenderer {
             self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
-            scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
-            particles.encode_overlay_pass(encoder, &scene_view, Some(&depth_view));
-            scene.encode_screen_effect_pass(encoder, &scene_view);
+            scene.encode_render_pass(
+                encoder,
+                &scene_view.multisampled,
+                Some(&depth_view),
+                scene.clear_color(),
+            );
+            particles.encode_overlay_pass(encoder, &scene_view.multisampled, Some(&depth_view));
+            scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
+            scene_view.encode_resolve_pass(encoder);
             encode_scene_present_pass(encoder, view, &present_pipeline, &present_bind_group);
         })
     }
@@ -756,9 +812,15 @@ impl SurfaceRenderer {
             self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
-            scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
-            particles.encode_overlay_pass(encoder, &scene_view, Some(&depth_view));
-            scene.encode_screen_effect_pass(encoder, &scene_view);
+            scene.encode_render_pass(
+                encoder,
+                &scene_view.multisampled,
+                Some(&depth_view),
+                scene.clear_color(),
+            );
+            particles.encode_overlay_pass(encoder, &scene_view.multisampled, Some(&depth_view));
+            scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
+            scene_view.encode_resolve_pass(encoder);
             encode_scene_present_pass(encoder, view, &present_pipeline, &present_bind_group);
             console.encode_overlay_pass(encoder, view);
         })
@@ -781,10 +843,12 @@ impl SurfaceRenderer {
             .clone()
     }
 
+    /// The scene colour targets for this frame: the multisampled view the passes draw into,
+    /// the view it resolves into, and the present pass's bindings.
     fn scene_color_view_and_present_bind_group(
         &mut self,
         gamma: f32,
-    ) -> (wgpu::TextureView, wgpu::BindGroup) {
+    ) -> (SceneColorViews, wgpu::BindGroup) {
         let exponent = crate::scene_pipeline::gamma_ramp_exponent(gamma);
         self.queue.write_buffer(
             &self.scene_present_gamma,
@@ -810,7 +874,13 @@ impl SurfaceRenderer {
             .scene_color
             .as_ref()
             .expect("scene color target was just created");
-        (target.view.clone(), target.present_bind_group.clone())
+        (
+            SceneColorViews {
+                multisampled: target.multisampled_view.clone(),
+                resolved: target.view.clone(),
+            },
+            target.present_bind_group.clone(),
+        )
     }
 
     fn render_frame(
@@ -892,6 +962,59 @@ fn elapsed_ms(start: Instant) -> f32 {
     start.elapsed().as_secs_f32() * 1000.0
 }
 
+/// The scene's colour views for one frame: the multisampled target every scene pass draws
+/// into, and the single-sample target its samples are averaged into.
+struct SceneColorViews {
+    multisampled: wgpu::TextureView,
+    resolved: wgpu::TextureView,
+}
+
+impl SceneColorViews {
+    /// Averages the multisampled scene into the resolved target.
+    fn encode_resolve_pass(&self, encoder: &mut wgpu::CommandEncoder) {
+        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ReRedemption scene resolve"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.multisampled,
+                resolve_target: Some(&self.resolved),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Discard,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+    }
+}
+
+fn create_multisampled_scene_view(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    width: u32,
+    height: u32,
+) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("ReRedemption multisampled scene color"),
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: crate::SCENE_SAMPLE_COUNT,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 fn create_scene_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
     create_scene_depth_target(device, width, height).view
 }
@@ -907,7 +1030,7 @@ fn create_scene_depth_target(device: &wgpu::Device, width: u32, height: u32) -> 
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
-        sample_count: 1,
+        sample_count: crate::SCENE_SAMPLE_COUNT,
         dimension: wgpu::TextureDimension::D2,
         format: SCENE_DEPTH_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -994,6 +1117,12 @@ fn create_scene_color_target(
         height,
         _texture: texture,
         view,
+        multisampled_view: create_multisampled_scene_view(
+            device,
+            LEGACY_SCENE_COLOR_FORMAT,
+            width,
+            height,
+        ),
         present_bind_group,
     }
 }
