@@ -7,11 +7,12 @@ pub(crate) const MAX_SKY_BONES: usize = 8;
 /// How the gamma setting is turned into the display's gamma ramp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GammaRamp {
-    /// The picture is shown as drawn.
+    /// The picture is shown as drawn. The game asks the display for its ramp, but current
+    /// Windows ignores that request, so the game is seen without it.
+    #[default]
     Off,
     /// Every channel `x` of the finished frame is shown as `x^(1/gamma)`, so a setting above 1
     /// brightens the picture.
-    #[default]
     Plain,
     /// The ramp built for displays that can calibrate it: every channel is shown as `x^e` with
     /// `e = 1.8 - (gamma - 1.25) * 4/3 * 0.8`, so a setting above 1 still brightens, but from
