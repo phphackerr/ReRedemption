@@ -146,13 +146,13 @@ fn rollover_font_uses_coverage_as_glyph_opacity() {
         width: 1,
         height: 1,
     };
-    let font = RolloverBitmapFont {
+    let font = UiFont::new(RolloverBitmapFont {
         nominal_height: 1,
         bitmap_width: 1,
         bitmap_height: 1,
         glyphs,
         bitmap: vec![128],
-    };
+    });
     let frame = RolloverOverlayFrame {
         text: "A".to_owned(),
         color: [1.0, 0.5, 0.25, 1.0],
@@ -171,8 +171,55 @@ fn rollover_font_uses_coverage_as_glyph_opacity() {
         1.0,
         1.0,
     );
+    // The glyph is one quad tinted with the text colour; its coverage comes from the atlas.
     assert_eq!(vertices.len(), 6);
-    assert_eq!(vertices[0].color, [1.0, 0.5, 0.25, 128.0 / 255.0]);
+    assert_eq!(vertices[0].color, [1.0, 0.5, 0.25, 1.0]);
+    let mut font = font;
+    let atlas = build_glyph_atlas(&mut [&mut font]);
+    let [u0, v0, _, _] = font.glyph_uv[b'A' as usize];
+    let x = (u0 * atlas.width as f32).round() as u32 + GLYPH_PAD;
+    let y = (v0 * atlas.height as f32).round() as u32 + GLYPH_PAD;
+    assert_eq!(atlas.texels[(y * atlas.width + x) as usize], 128);
+    // The cell's border stays clear so filtering fades the glyph's edge.
+    assert_eq!(atlas.texels[((y - 1) * atlas.width + x) as usize], 0);
+}
+
+#[test]
+fn glyph_atlas_keeps_each_glyph_upright_and_apart() {
+    let mut glyphs = [RolloverBitmapGlyph::default(); 256];
+    // Two glyphs side by side in the font bitmap, stored bottom row first.
+    for (code, offset) in [(b'a', 0), (b'b', 2)] {
+        glyphs[code as usize] = RolloverBitmapGlyph {
+            advance: 2,
+            bitmap_offset: offset,
+            bearing_x: 0,
+            bearing_y: 0,
+            width: 2,
+            height: 2,
+        };
+    }
+    let mut font = UiFont::new(RolloverBitmapFont {
+        nominal_height: 2,
+        bitmap_width: 4,
+        bitmap_height: 2,
+        glyphs,
+        // bottom row, then top row
+        bitmap: vec![1, 2, 5, 6, 3, 4, 7, 8],
+    });
+    let atlas = build_glyph_atlas(&mut [&mut font]);
+    let texel = |code: u8, column: u32, row: u32| {
+        let [u0, v0, _, _] = font.glyph_uv[code as usize];
+        let x = (u0 * atlas.width as f32).round() as u32 + GLYPH_PAD + column;
+        let y = (v0 * atlas.height as f32).round() as u32 + GLYPH_PAD + row;
+        atlas.texels[(y * atlas.width + x) as usize]
+    };
+    assert_eq!([texel(b'a', 0, 0), texel(b'a', 1, 0)], [3, 4]);
+    assert_eq!([texel(b'a', 0, 1), texel(b'a', 1, 1)], [1, 2]);
+    assert_eq!([texel(b'b', 0, 0), texel(b'b', 1, 1)], [7, 6]);
+    let a = font.glyph_uv[b'a' as usize];
+    let b = font.glyph_uv[b'b' as usize];
+    assert!(a[2] < b[0], "cells must not touch: {a:?} {b:?}");
+    assert_eq!(font.glyph_uv[b'c' as usize], [0.0; 4]);
 }
 
 #[test]
@@ -186,13 +233,13 @@ fn rollover_text_renders_each_textbox_entry_on_its_own_line() {
         width: 1,
         height: 1,
     };
-    let font = RolloverBitmapFont {
+    let font = UiFont::new(RolloverBitmapFont {
         nominal_height: 1,
         bitmap_width: 1,
         bitmap_height: 1,
         glyphs,
         bitmap: vec![255],
-    };
+    });
     let frame = RolloverOverlayFrame {
         text: "A\nA".to_owned(),
         color: [1.0; 4],
@@ -228,13 +275,13 @@ fn advancement_textbox_uses_default_font_metrics_when_available() {
         width: 1,
         height: 1,
     };
-    let font = RolloverBitmapFont {
+    let font = UiFont::new(RolloverBitmapFont {
         nominal_height: 1,
         bitmap_width: 1,
         bitmap_height: 1,
         glyphs,
         bitmap: vec![255],
-    };
+    });
     let mut vertices = Vec::new();
     push_advancement_textbox(
         &mut vertices,
@@ -1427,13 +1474,13 @@ fn glyphs_sit_on_the_baseline_above_the_deepest_descent() {
         width: 1,
         height: 4,
     };
-    let font = RolloverBitmapFont {
+    let font = UiFont::new(RolloverBitmapFont {
         nominal_height: 10,
         bitmap_width: 1,
         bitmap_height: 8,
         glyphs,
         bitmap: vec![255; 8],
-    };
+    });
     assert_eq!(font_descent(&font), 2);
     let top_of = |text: &str| {
         let mut vertices = Vec::new();
@@ -1465,4 +1512,62 @@ fn glyphs_sit_on_the_baseline_above_the_deepest_descent() {
     assert!(letter_top > dot_top);
     let row = 2.0 / 100.0;
     assert!((letter_top - dot_top - 7.0 * row).abs() < 1e-4);
+}
+
+#[test]
+fn overlay_draws_text_from_the_glyph_atlas_on_a_gpu() {
+    let renderer = pollster::block_on(crate::HeadlessRenderer::new(
+        crate::OffscreenRenderConfig::default(),
+    ))
+    .expect("headless renderer");
+    let (device, queue) = (renderer.device(), renderer.queue());
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut overlay = UiOverlayPipeline::new(device, format);
+    let mut glyphs = [RolloverBitmapGlyph::default(); 256];
+    glyphs[b'A' as usize] = RolloverBitmapGlyph {
+        advance: 3,
+        bitmap_offset: 0,
+        bearing_x: 0,
+        bearing_y: 0,
+        width: 2,
+        height: 2,
+    };
+    overlay.set_rollover_font(Some(RolloverBitmapFont {
+        nominal_height: 2,
+        bitmap_width: 2,
+        bitmap_height: 2,
+        glyphs,
+        bitmap: vec![255, 128, 64, 255],
+    }));
+    let frame = ConsoleOverlayFrame {
+        active: true,
+        rollover: Some(RolloverOverlayFrame {
+            text: "AA".to_owned(),
+            color: [1.0; 4],
+        }),
+        ..ConsoleOverlayFrame::default()
+    };
+    overlay.update_frame(device, queue, 640, 480, &frame);
+    assert!(overlay.pending_glyph_atlas.is_none());
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("overlay test target"),
+        size: wgpu::Extent3d {
+            width: 640,
+            height: 480,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    overlay.encode_overlay_pass(&mut encoder, &view);
+    queue.submit([encoder.finish()]);
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("overlay frame finishes");
 }

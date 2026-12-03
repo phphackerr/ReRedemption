@@ -416,7 +416,7 @@ pub(crate) fn push_advancement_overlay_vertices(
     frame: &AdvancementOverlayFrame,
     ui_scale: Option<f32>,
     skinned: bool,
-    font: Option<&RolloverBitmapFont>,
+    font: Option<&UiFont>,
 ) {
     let layout = advancement_overlay_layout(width, height, ui_scale);
     let scale = layout.ui_scale;
@@ -917,7 +917,7 @@ pub(crate) fn push_advancement_textbox(
     authored_rect: [f32; 4],
     text: &str,
     color: [f32; 4],
-    font: Option<&RolloverBitmapFont>,
+    font: Option<&UiFont>,
     fallback_scale: f32,
 ) {
     let [x, y, w, h] = ui_screen_rect(width, height, authored_rect);

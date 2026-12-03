@@ -199,7 +199,7 @@ pub(crate) fn push_discipline_overlay_vertices(
     height: f32,
     frame: &DisciplineOverlayFrame,
     ui_scale: Option<f32>,
-    font: Option<&RolloverBitmapFont>,
+    font: Option<&UiFont>,
 ) {
     const ROW_TEXT_RECTS: [[f32; 4]; 5] = [
         [397.0, 333.0, 142.0, 32.0],

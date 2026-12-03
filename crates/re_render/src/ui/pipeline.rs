@@ -65,9 +65,13 @@ pub struct UiOverlayPipeline {
     pub(crate) vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) vertex_capacity: usize,
     pub(crate) vertex_count: u32,
-    pub(crate) rollover_font: Option<RolloverBitmapFont>,
-    pub(crate) rollover_large_font: Option<RolloverBitmapFont>,
-    pub(crate) scene_title_font: Option<RolloverBitmapFont>,
+    pub(crate) rollover_font: Option<UiFont>,
+    pub(crate) rollover_large_font: Option<UiFont>,
+    pub(crate) scene_title_font: Option<UiFont>,
+    /// The glyph atlas the plain overlay reads text from.
+    pub(crate) glyph_atlas: RolloverGpuTexture,
+    /// A glyph atlas packed since the last frame, still to be uploaded.
+    pub(crate) pending_glyph_atlas: Option<GlyphAtlas>,
 }
 
 #[cfg(test)]
@@ -181,9 +185,19 @@ impl UiOverlayPipeline {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ReRedemption console overlay pipeline layout"),
-            bind_group_layouts: &[],
+            bind_group_layouts: &[Some(&rollover_texture_bind_group_layout)],
             immediate_size: 0,
         });
+        let glyph_atlas = upload_glyph_atlas(
+            device,
+            &GlyphAtlas {
+                width: 1,
+                height: 1,
+                texels: vec![0],
+            },
+            &rollover_texture_bind_group_layout,
+            &rollover_sampler,
+        );
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ReRedemption console overlay pipeline"),
             layout: Some(&pipeline_layout),
@@ -204,6 +218,11 @@ impl UiOverlayPipeline {
                             offset: std::mem::offset_of!(ConsoleOverlayVertex, color) as u64,
                             shader_location: 1,
                             format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: std::mem::offset_of!(ConsoleOverlayVertex, uv) as u64,
+                            shader_location: 2,
+                            format: wgpu::VertexFormat::Float32x2,
                         },
                     ],
                 })],
@@ -298,6 +317,8 @@ impl UiOverlayPipeline {
             rollover_font: None,
             rollover_large_font: None,
             scene_title_font: None,
+            glyph_atlas,
+            pending_glyph_atlas: None,
         }
     }
 
@@ -321,6 +342,15 @@ impl UiOverlayPipeline {
         let status_bar_skinned = frame.status_bar.is_some() && self.status_bar_skin.is_some();
         let map_skinned = frame.map.is_some() && self.map_skin.is_some();
         self.upload_escape_menu(device, queue, width, height, frame.escape_menu);
+        if let Some(atlas) = self.pending_glyph_atlas.take() {
+            self.glyph_atlas = upload_glyph_atlas(
+                device,
+                &atlas,
+                &self.rollover_texture_bind_group_layout,
+                &self.rollover_sampler,
+            );
+            write_glyph_atlas(queue, &self.glyph_atlas, &atlas);
+        }
         let mut vertices = build_console_overlay_vertices_with_rollover_font(
             width.max(1),
             height.max(1),
@@ -1013,8 +1043,74 @@ impl UiOverlayPipeline {
             && let Some(vertex_buffer) = &self.vertex_buffer
         {
             pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.glyph_atlas.bind_group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));
             pass.draw(0..self.vertex_count, 0..1);
         }
     }
+}
+
+/// Creates the glyph atlas texture, sized for `atlas`, and its bind group.
+fn upload_glyph_atlas(
+    device: &wgpu::Device,
+    atlas: &GlyphAtlas,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+) -> RolloverGpuTexture {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("ReRedemption glyph atlas"),
+        size: wgpu::Extent3d {
+            width: atlas.width,
+            height: atlas.height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("ReRedemption glyph atlas"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    });
+    RolloverGpuTexture {
+        _texture: texture,
+        bind_group,
+    }
+}
+
+/// Copies the atlas texels into its texture.
+fn write_glyph_atlas(queue: &wgpu::Queue, target: &RolloverGpuTexture, atlas: &GlyphAtlas) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &target._texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &atlas.texels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(atlas.width),
+            rows_per_image: Some(atlas.height),
+        },
+        wgpu::Extent3d {
+            width: atlas.width,
+            height: atlas.height,
+            depth_or_array_layers: 1,
+        },
+    );
 }

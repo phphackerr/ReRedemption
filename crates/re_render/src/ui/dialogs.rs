@@ -70,7 +70,7 @@ pub(crate) fn push_quest_overlay_vertices(
     height: f32,
     frame: &QuestOverlayFrame,
     ui_scale: Option<f32>,
-    font: Option<&RolloverBitmapFont>,
+    font: Option<&UiFont>,
 ) {
     const TEXT_RECTS: [[f32; 4]; 8] = [
         [68.0, 420.0, 209.0, 32.0],

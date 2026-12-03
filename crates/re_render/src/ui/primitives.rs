@@ -7,7 +7,12 @@ use super::*;
 pub(crate) struct ConsoleOverlayVertex {
     pub(crate) position: [f32; 2],
     pub(crate) color: [f32; 4],
+    /// Where the vertex reads the glyph atlas, or [`SOLID_UV`] for a plain colour.
+    pub(crate) uv: [f32; 2],
 }
+
+/// Texture coordinates of vertices drawn in a plain colour, without the glyph atlas.
+pub(crate) const SOLID_UV: [f32; 2] = [-1.0, -1.0];
 
 pub(crate) fn push_circle_px(
     vertices: &mut Vec<ConsoleOverlayVertex>,
@@ -36,14 +41,17 @@ pub(crate) fn push_circle_px(
             ConsoleOverlayVertex {
                 position: center,
                 color,
+                uv: SOLID_UV,
             },
             ConsoleOverlayVertex {
                 position: p0,
                 color,
+                uv: SOLID_UV,
             },
             ConsoleOverlayVertex {
                 position: p1,
                 color,
+                uv: SOLID_UV,
             },
         ]);
     }
@@ -67,27 +75,62 @@ pub(crate) fn push_rect_px(
         ConsoleOverlayVertex {
             position: [x0, y0],
             color,
+            uv: SOLID_UV,
         },
         ConsoleOverlayVertex {
             position: [x0, y1],
             color,
+            uv: SOLID_UV,
         },
         ConsoleOverlayVertex {
             position: [x1, y1],
             color,
+            uv: SOLID_UV,
         },
         ConsoleOverlayVertex {
             position: [x0, y0],
             color,
+            uv: SOLID_UV,
         },
         ConsoleOverlayVertex {
             position: [x1, y1],
             color,
+            uv: SOLID_UV,
         },
         ConsoleOverlayVertex {
             position: [x1, y0],
             color,
+            uv: SOLID_UV,
         },
+    ]);
+}
+
+/// A glyph quad: `uv` is `[left, top, right, bottom]` in the glyph atlas, whose coverage
+/// scales the colour's opacity.
+pub(crate) fn push_glyph_rect_px(
+    vertices: &mut Vec<ConsoleOverlayVertex>,
+    surface_width: f32,
+    surface_height: f32,
+    [x, y, w, h]: [f32; 4],
+    [u0, v0, u1, v1]: [f32; 4],
+    color: [f32; 4],
+) {
+    let x0 = x_to_ndc(x, surface_width);
+    let x1 = x_to_ndc(x + w, surface_width);
+    let y0 = y_to_ndc(y, surface_height);
+    let y1 = y_to_ndc(y + h, surface_height);
+    let corner = |position, uv| ConsoleOverlayVertex {
+        position,
+        color,
+        uv,
+    };
+    vertices.extend_from_slice(&[
+        corner([x0, y0], [u0, v0]),
+        corner([x0, y1], [u0, v1]),
+        corner([x1, y1], [u1, v1]),
+        corner([x0, y0], [u0, v0]),
+        corner([x1, y1], [u1, v1]),
+        corner([x1, y0], [u1, v0]),
     ]);
 }
 

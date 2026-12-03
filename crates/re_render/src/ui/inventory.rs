@@ -90,7 +90,7 @@ pub(crate) fn push_inventory_overlay_vertices(
     height: f32,
     frame: &InventoryOverlayFrame,
     ui_scale: Option<f32>,
-    font: Option<&RolloverBitmapFont>,
+    font: Option<&UiFont>,
 ) {
     push_advancement_textbox(
         vertices,

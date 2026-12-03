@@ -135,8 +135,8 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
     width: u32,
     height: u32,
     frame: &ConsoleOverlayFrame,
-    rollover_font: Option<&RolloverBitmapFont>,
-    rollover_large_font: Option<&RolloverBitmapFont>,
+    rollover_font: Option<&UiFont>,
+    rollover_large_font: Option<&UiFont>,
     advancement_skinned: bool,
 ) -> Vec<ConsoleOverlayVertex> {
     let width = width as f32;
@@ -328,7 +328,7 @@ pub(crate) fn push_rollover_overlay_vertices(
     width: f32,
     height: f32,
     frame: &RolloverOverlayFrame,
-    font: Option<&RolloverBitmapFont>,
+    font: Option<&UiFont>,
 ) {
     // Ui/descSmall.nui places a 313x42 textbox at (160,93) of the 640x480 UI canvas. UI
     // positions count up from the bottom of the screen, which puts the box over the status
@@ -361,7 +361,7 @@ pub(crate) fn push_rollover_large_overlay_vertices(
     width: f32,
     height: f32,
     frame: &RolloverLargeOverlayFrame,
-    font: Option<&RolloverBitmapFont>,
+    font: Option<&UiFont>,
 ) {
     if frame.lines.is_empty() {
         return;
@@ -420,7 +420,7 @@ pub(crate) fn push_rollover_text(
     box_w: f32,
     box_h: f32,
     frame: &RolloverOverlayFrame,
-    font: &RolloverBitmapFont,
+    font: &UiFont,
     sx: f32,
     sy: f32,
 ) {
@@ -464,53 +464,32 @@ pub(crate) fn push_rollover_text(
         .sum::<i32>() as f32;
     let mut cursor_x = box_x + ((box_w - authored_width * sx) * 0.5).max(0.0);
     let line_y = box_y + (box_h - font.nominal_height as f32 * sy) * 0.5;
-    let stride = font.bitmap_width as usize;
     // A glyph's vertical bearing counts up from the baseline to its bottom row, so glyphs
     // that hang below the line have negative bearings. The baseline sits that deepest
     // descent above the bottom of the line.
     let descent = font_descent(font);
     let baseline_from_top = font.nominal_height as f32 - descent as f32;
+    let pad = GLYPH_PAD as f32;
 
     for code in codes {
         let glyph = font.glyphs[code as usize];
         if glyph.bitmap_offset >= 0 && glyph.width > 0 && glyph.height > 0 {
-            let glyph_width = glyph.width as usize;
-            let glyph_height = glyph.height as usize;
-            let bitmap_offset = glyph.bitmap_offset as usize;
-            // Font bitmaps are stored bottom row first, so the glyph's first stored row is
-            // drawn at its bottom.
-            for row in 0..glyph_height {
-                let screen_row = glyph_height - 1 - row;
-                let row_offset = bitmap_offset.saturating_add(row.saturating_mul(stride));
-                for column in 0..glyph_width {
-                    let Some(&coverage) = font.bitmap.get(row_offset + column) else {
-                        continue;
-                    };
-                    if coverage == 0 {
-                        continue;
-                    }
-                    // Coverage is the pixel's opacity: edge pixels fade into what lies behind
-                    // instead of darkening.
-                    let coverage = coverage as f32 / 255.0;
-                    let color = [
-                        frame.color[0],
-                        frame.color[1],
-                        frame.color[2],
-                        frame.color[3] * coverage,
-                    ];
-                    let glyph_top = baseline_from_top - (glyph.bearing_y + glyph.height) as f32;
-                    push_rect_px(
-                        vertices,
-                        surface_width,
-                        surface_height,
-                        cursor_x + (glyph.bearing_x as f32 + column as f32) * sx,
-                        line_y + (glyph_top + screen_row as f32) * sy,
-                        sx.max(0.5),
-                        sy.max(0.5),
-                        color,
-                    );
-                }
-            }
+            // The glyph is drawn from the atlas with its transparent border, so its edge
+            // pixels fade into what lies behind when the text is scaled.
+            let glyph_top = baseline_from_top - (glyph.bearing_y + glyph.height) as f32;
+            push_glyph_rect_px(
+                vertices,
+                surface_width,
+                surface_height,
+                [
+                    cursor_x + (glyph.bearing_x as f32 - pad) * sx,
+                    line_y + (glyph_top - pad) * sy,
+                    (glyph.width as f32 + 2.0 * pad) * sx,
+                    (glyph.height as f32 + 2.0 * pad) * sy,
+                ],
+                font.glyph_uv[code as usize],
+                frame.color,
+            );
         }
         cursor_x += glyph.advance.max(0) as f32 * sx;
     }
@@ -534,7 +513,7 @@ pub(crate) fn push_scene_title_vertices(
     width: f32,
     height: f32,
     frame: &SceneTitleOverlayFrame,
-    font: &RolloverBitmapFont,
+    font: &UiFont,
 ) {
     let text_width = frame
         .text
@@ -578,15 +557,31 @@ pub(crate) fn push_scene_title_vertices(
 
 impl UiOverlayPipeline {
     pub fn set_rollover_font(&mut self, font: Option<RolloverBitmapFont>) {
-        self.rollover_font = font;
+        self.rollover_font = font.map(UiFont::new);
+        self.rebuild_glyph_atlas();
     }
 
     pub fn set_scene_title_font(&mut self, font: Option<RolloverBitmapFont>) {
-        self.scene_title_font = font;
+        self.scene_title_font = font.map(UiFont::new);
+        self.rebuild_glyph_atlas();
     }
 
     pub fn set_rollover_large_font(&mut self, font: Option<RolloverBitmapFont>) {
-        self.rollover_large_font = font;
+        self.rollover_large_font = font.map(UiFont::new);
+        self.rebuild_glyph_atlas();
+    }
+
+    /// Packs the fonts' glyphs anew; the atlas goes to the GPU with the next frame.
+    fn rebuild_glyph_atlas(&mut self) {
+        let mut fonts = [
+            self.rollover_font.as_mut(),
+            self.rollover_large_font.as_mut(),
+            self.scene_title_font.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+        self.pending_glyph_atlas = Some(build_glyph_atlas(&mut fonts));
     }
 
     pub fn set_rollover_backgrounds(
