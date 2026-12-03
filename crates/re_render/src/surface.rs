@@ -514,6 +514,10 @@ pub struct SurfaceRenderer {
     scene_present_bind_group_layout: wgpu::BindGroupLayout,
     /// The display gamma ramp's exponent, applied when the scene is presented.
     scene_present_gamma: wgpu::Buffer,
+    /// Whether the gamma setting brightens the presented scene. The game sets its gamma as a
+    /// hardware ramp, which takes effect only in exclusive fullscreen; played in a window the
+    /// picture is shown as drawn, so the ramp starts off.
+    display_gamma_ramp: bool,
     last_frame_timing: SurfaceFrameTiming,
 }
 
@@ -575,6 +579,7 @@ impl SurfaceRenderer {
             scene_present_pipeline,
             scene_present_bind_group_layout,
             scene_present_gamma,
+            display_gamma_ramp: false,
             last_frame_timing: SurfaceFrameTiming::default(),
         })
     }
@@ -605,6 +610,11 @@ impl SurfaceRenderer {
 
     pub fn last_frame_timing(&self) -> SurfaceFrameTiming {
         self.last_frame_timing
+    }
+
+    /// Turns the gamma setting's display ramp on or off for the presented scene.
+    pub fn set_display_gamma_ramp(&mut self, enabled: bool) {
+        self.display_gamma_ramp = enabled;
     }
 
     pub fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -849,7 +859,11 @@ impl SurfaceRenderer {
         &mut self,
         gamma: f32,
     ) -> (SceneColorViews, wgpu::BindGroup) {
-        let exponent = crate::scene_pipeline::gamma_ramp_exponent(gamma);
+        let exponent = if self.display_gamma_ramp {
+            crate::scene_pipeline::gamma_ramp_exponent(gamma)
+        } else {
+            1.0
+        };
         self.queue.write_buffer(
             &self.scene_present_gamma,
             0,
