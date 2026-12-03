@@ -302,11 +302,19 @@ impl ApplicationHandler for WindowShell {
             } => {
                 self.desktop_input.pointer.free_look_button = state == ElementState::Pressed;
             }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Back,
+                ..
+            } => {
+                self.desktop_input.pointer.first_person_button = state == ElementState::Pressed;
+            }
             WindowEvent::Focused(focused) => {
                 self.window_focused = focused;
                 if !focused {
                     self.desktop_input.keys.clear();
                     self.desktop_input.pointer.free_look_button = false;
+                    self.desktop_input.pointer.first_person_button = false;
                 }
                 self.sync_cursor_confinement();
             }

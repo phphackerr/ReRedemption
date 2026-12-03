@@ -33,10 +33,18 @@ impl WindowShell {
                 .any_pressed(&[KeyCode::Numpad5, KeyCode::KeyX])
     }
 
+    /// The first-person view is held, by its key or its mouse button.
+    pub(crate) fn first_person_view_held(&self) -> bool {
+        self.desktop_input.pointer.first_person_button
+            || self.desktop_input.keys.is_pressed(KeyCode::KeyZ)
+    }
+
     /// A camera key is held or the camera is still turning, so frames must keep coming.
     pub(crate) fn player_camera_active(&self) -> bool {
         self.player_camera_steerable()
             && (self.player_camera.is_moving()
+                || self.first_person_view
+                || self.first_person_view_held()
                 || self.player_camera_free_look_held()
                 || self.desktop_input.keys.any_pressed(&PLAYER_CAMERA_KEYS))
     }
@@ -51,6 +59,10 @@ impl WindowShell {
         if !self.player_camera_steerable() {
             self.player_camera.end_frame(false);
             self.player_camera_free_look_anchor = None;
+            self.first_person_view = false;
+            return;
+        }
+        if self.advance_first_person_view(motion) {
             return;
         }
 
@@ -134,6 +146,85 @@ impl WindowShell {
         }
     }
 
+    /// Runs the first-person view while its key or button is held: the camera sits at the
+    /// player's head and the mouse turns and tilts it. Letting go puts the camera back behind
+    /// the player, still facing where the view looked. Returns whether the view ran this frame.
+    fn advance_first_person_view(&mut self, motion: [f32; 2]) -> bool {
+        let held = self.first_person_view_held();
+        if !held {
+            if self.first_person_view {
+                self.first_person_view = false;
+                self.player_camera_free_look_anchor = None;
+                if let Some(camera) = &mut self.camera {
+                    camera.pitch_radians = PLAYER_CAMERA_PITCH_DEGREES.to_radians();
+                    camera.distance = PLAYER_CAMERA_RELEASE_DISTANCE;
+                    sync_camera_to_player(camera, self.player.as_ref());
+                }
+            }
+            return false;
+        }
+        self.first_person_view = true;
+        let eye = self.player_first_person_eye();
+        let Some(camera) = &mut self.camera else {
+            return true;
+        };
+        let (yaw, pitch) = re_input::free_look_degrees(motion);
+        // The game's pitch is negative while looking down; the camera's is positive.
+        let pitch_degrees =
+            re_input::clamp_first_person_pitch(-camera.pitch_radians.to_degrees() + pitch);
+        camera.yaw_radians += yaw.to_radians();
+        camera.pitch_radians = (-pitch_degrees).to_radians();
+        if let Some(eye) = eye {
+            // Keep the eye at the head and look along the view, a short step ahead.
+            camera.up_direction = None;
+            camera.distance = 1.0;
+            let offset = camera.eye_offset();
+            camera.target = (glam::Vec3::from_array(eye) - offset).to_array();
+        }
+        let anchor = *self
+            .player_camera_free_look_anchor
+            .get_or_insert_with(|| self.desktop_input.pointer.last_cursor.unwrap_or_default());
+        if let Some(window) = &self.window {
+            let _ = window.set_cursor_position(anchor);
+        }
+        true
+    }
+
+    /// Where the first-person view sits: the player model's helmet tag in its current pose,
+    /// or a fixed height above the player when the model has none.
+    fn player_first_person_eye(&mut self) -> Option<[f32; 3]> {
+        let player = self.player.as_ref()?;
+        let fallback = {
+            let position = player.controller.position;
+            [
+                position[0],
+                position[1],
+                position[2] + re_input::PLAYER_CAMERA_AIM_HEIGHT,
+            ]
+        };
+        let Some(thing_guid) = player.visual.as_ref().map(|visual| visual.thing_guid) else {
+            return Some(fallback);
+        };
+        let helmet = self.scene_plan.as_ref().and_then(|plan| {
+            plan.drawables
+                .iter()
+                .filter(|drawable| drawable.thing_guid == thing_guid)
+                .filter_map(|drawable| drawable.animation.as_ref())
+                .flat_map(|animation| animation.tags.iter())
+                .find(|tag| tag.tag_id == Some(HELMET_MOTION_TAG))
+                .map(|tag| (tag.bone_index, tag.offset))
+        });
+        let Some((bone_index, offset)) = helmet else {
+            return Some(fallback);
+        };
+        let matrix = self.scene_renderer.as_mut().and_then(|renderer| {
+            renderer.model_bone_world_matrix_for_thing_guid(thing_guid, bone_index as usize)
+        });
+        Some(matrix.map_or(fallback, |matrix| {
+            re_scene::mat34_transform_point(matrix, offset)
+        }))
+    }
+
     /// Keeps the cursor inside the window while the classic controls steer the camera, so the
     /// mouse can push against the window edges; frees it everywhere else.
     pub(crate) fn sync_cursor_confinement(&mut self) {
@@ -154,6 +245,9 @@ impl WindowShell {
         }
     }
 }
+
+/// Motion tag the first-person view looks out of.
+const HELMET_MOTION_TAG: u32 = 20;
 
 /// Keys that steer the player's camera under the classic controls.
 pub(crate) const PLAYER_CAMERA_KEYS: [KeyCode; 9] = [

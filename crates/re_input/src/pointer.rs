@@ -15,6 +15,8 @@ pub struct PointerState {
     pub raw_motion: [f64; 2],
     /// The mouse button that holds free look is down.
     pub free_look_button: bool,
+    /// The mouse button that holds the first-person view is down.
+    pub first_person_button: bool,
 }
 
 impl PointerState {

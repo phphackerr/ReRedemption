@@ -173,6 +173,19 @@ pub fn camera_distance_before_wall(hit_distance: f32) -> f32 {
     (hit_distance - PLAYER_CAMERA_COLLISION_RADIUS).max(0.0)
 }
 
+/// Steepest the first-person view may look up or down, in degrees.
+pub const FIRST_PERSON_PITCH_LIMIT_DEGREES: f32 = 80.0;
+/// Height above the player's position the first-person view uses when the model has no
+/// helmet tag, and the height the following camera aims at.
+pub const PLAYER_CAMERA_AIM_HEIGHT: f32 = 128.0;
+
+pub fn clamp_first_person_pitch(pitch_degrees: f32) -> f32 {
+    pitch_degrees.clamp(
+        -FIRST_PERSON_PITCH_LIMIT_DEGREES,
+        FIRST_PERSON_PITCH_LIMIT_DEGREES,
+    )
+}
+
 pub fn clamp_pitch(pitch_degrees: f32) -> f32 {
     pitch_degrees.clamp(
         PLAYER_CAMERA_PITCH_MIN_DEGREES,

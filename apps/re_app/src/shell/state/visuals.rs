@@ -144,6 +144,8 @@ pub(crate) struct WindowShell {
     pub(crate) player_camera_last_frame: Option<Instant>,
     /// Where free look holds the cursor while it lasts.
     pub(crate) player_camera_free_look_anchor: Option<PhysicalPosition<f64>>,
+    /// The camera looks out of the player's eyes while the first-person key is held.
+    pub(crate) first_person_view: bool,
     pub(crate) window_focused: bool,
     pub(crate) cursor_confined: bool,
     pub(crate) player: Option<WindowPlayerState>,

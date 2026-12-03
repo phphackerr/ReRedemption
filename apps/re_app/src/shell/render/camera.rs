@@ -15,7 +15,7 @@ impl WindowShell {
             .keys()
             .copied()
             .collect::<BTreeSet<_>>();
-        let visibility = self
+        let mut visibility = self
             .script_runtime
             .as_ref()
             .map(|runtime| {
@@ -23,6 +23,22 @@ impl WindowShell {
                     .viewer_model_visibility_snapshot(&swinging_actors, &discipline_casting_actors)
             })
             .unwrap_or_default();
+        // The first-person view looks out of the player's head, so the player's own model is
+        // not drawn while it lasts.
+        if let Some(player_guid) = self
+            .player
+            .as_ref()
+            .and_then(|player| player.visual.as_ref())
+            .and_then(|visual| i32::try_from(visual.thing_guid).ok())
+        {
+            match visibility
+                .iter_mut()
+                .find(|(thing_guid, _, _)| *thing_guid == player_guid)
+            {
+                Some((_, hidden, _)) => *hidden |= self.first_person_view,
+                None => visibility.push((player_guid, self.first_person_view, 1.0)),
+            }
+        }
         let Some(renderer) = &self.renderer else {
             return 0;
         };

@@ -11,10 +11,11 @@ mod pointer;
 mod touch;
 
 pub use camera::{
-    ControlScheme, PLAYER_CAMERA_FAR_DISTANCE, PLAYER_CAMERA_KEY_RATE, PLAYER_CAMERA_NEAR_DISTANCE,
-    PLAYER_CAMERA_PITCH_MAX_DEGREES, PLAYER_CAMERA_PITCH_MIN_DEGREES,
+    ControlScheme, PLAYER_CAMERA_AIM_HEIGHT, PLAYER_CAMERA_FAR_DISTANCE, PLAYER_CAMERA_KEY_RATE,
+    PLAYER_CAMERA_NEAR_DISTANCE, PLAYER_CAMERA_PITCH_MAX_DEGREES, PLAYER_CAMERA_PITCH_MIN_DEGREES,
     PLAYER_CAMERA_ZOOM_PER_SECOND, PlayerCameraRig, ScreenEdges, camera_distance_before_wall,
-    clamp_pitch, ease_camera_distance, free_look_degrees, screen_edges_at,
+    clamp_first_person_pitch, clamp_pitch, ease_camera_distance, free_look_degrees,
+    screen_edges_at,
 };
 pub use geometry::{point_in_circle, point_in_rect};
 pub use keyboard::{KeyboardState, MovementAxes, MovementBindings};
