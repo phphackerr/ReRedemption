@@ -10,6 +10,18 @@ pub struct UiLayout {
     pub quads: Vec<UiLayoutQuad>,
     /// Buttons in the order the file lists them.
     pub buttons: Vec<UiLayoutButton>,
+    /// Every control of the file, buttons included, in the order it lists them.
+    pub elements: Vec<UiLayoutElement>,
+}
+
+/// One control of any kind, with the file's attributes for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiLayoutElement {
+    pub kind: String,
+    pub name: String,
+    /// `[x, y, width, height]` on the canvas.
+    pub rect: [f32; 4],
+    pub attributes: std::collections::BTreeMap<String, String>,
 }
 
 /// One art piece: a material stretched over a canvas rectangle.
@@ -66,7 +78,29 @@ impl UiLayout {
                     depressed: element.attributes.get("depressed").cloned(),
                 })
                 .collect(),
+            elements: document
+                .elements
+                .iter()
+                .map(|element| UiLayoutElement {
+                    kind: element.kind.clone(),
+                    name: element.name.clone().unwrap_or_default(),
+                    rect: rect(element.position, element.size),
+                    attributes: element.attributes.clone(),
+                })
+                .collect(),
         }
+    }
+
+    /// The control called `name`.
+    pub fn element(&self, name: &str) -> Option<&UiLayoutElement> {
+        self.elements
+            .iter()
+            .find(|element| element.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The canvas rectangle of the control called `name`.
+    pub fn element_rect(&self, name: &str) -> Option<[f32; 4]> {
+        self.element(name).map(|element| element.rect)
     }
 
     /// Index of the button called `name`.
@@ -125,6 +159,12 @@ element textbox name=label pos=0,0 size=50,10
             }]
         );
         assert_eq!(layout.button_index("OKBUTTON"), Some(0));
+        assert_eq!(layout.elements.len(), 2);
+        assert_eq!(
+            layout.element("label").map(|e| e.kind.as_str()),
+            Some("textbox")
+        );
+        assert_eq!(layout.element_rect("label"), Some([10.0, 20.0, 50.0, 10.0]));
     }
 
     #[test]

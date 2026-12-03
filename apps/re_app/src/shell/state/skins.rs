@@ -294,18 +294,17 @@ pub(crate) fn load_window_status_bar_skin(
         })
     }
 
-    let pane = [
-        r"ui\Materials\StatusBarSP_01.tga",
-        r"ui\Materials\StatusBarSP_02.tga",
-        r"ui\Materials\StatusBarSP_03.tga",
-        r"ui\Materials\StatusBarSP_04.tga",
-        r"ui\Materials\StatusBarSP_05.tga",
-        r"ui\Materials\StatusBarSP_06.tga",
-        r"ui\Materials\StatusBarSP_07.tga",
-    ]
-    .into_iter()
-    .map(|path| load(provider, path))
-    .collect::<Option<Vec<_>>>()?;
+    let layout_file = provider
+        .open(r"ui\statusBarSP.nui", re_assets::AssetClass::UiLookup)
+        .ok()?;
+    let layout = re_ui::StatusBarLayout::from_layout(&re_ui::UiLayout::from_nui(
+        &re_formats::parse_nui(&layout_file.bytes),
+    ));
+    let pane = layout
+        .pane
+        .iter()
+        .map(|quad| load(provider, &format!(r"ui\Materials\{}.tga", quad.material)))
+        .collect::<Option<Vec<_>>>()?;
     let discipline_icons = provider
         .open("misc/game.ndd", re_assets::AssetClass::Store)
         .ok()
@@ -330,6 +329,7 @@ pub(crate) fn load_window_status_bar_skin(
         })
         .unwrap_or_default();
     Some(re_ui::StatusBarSkinAssets {
+        layout,
         pane,
         inventory_checked: load(provider, r"ui\Materials\spsbInventoryButtonDep.tga")?,
         character_checked: load(provider, r"ui\Materials\spsbCharacterButtonDep.tga")?,

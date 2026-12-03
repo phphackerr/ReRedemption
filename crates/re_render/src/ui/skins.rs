@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Debug, Default)]
 pub(crate) struct StatusBarGpuSkin {
+    pub(crate) layout: StatusBarLayout,
     pub(crate) pane: Vec<RolloverGpuTexture>,
     pub(crate) inventory_checked: Option<RolloverGpuTexture>,
     pub(crate) character_checked: Option<RolloverGpuTexture>,

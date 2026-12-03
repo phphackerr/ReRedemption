@@ -5,6 +5,7 @@ use super::*;
 pub(crate) fn build_status_bar_skin_vertices(
     width: u32,
     height: u32,
+    layout: &StatusBarLayout,
     frame: &StatusBarOverlayFrame,
 ) -> (
     Vec<RolloverTextureVertex>,
@@ -12,21 +13,13 @@ pub(crate) fn build_status_bar_skin_vertices(
     Vec<String>,
     Vec<String>,
 ) {
-    const STATUS_QUADS: [[f32; 4]; 7] = [
-        [0.0, 0.0, 256.0, 128.0],
-        [256.0, 0.0, 256.0, 128.0],
-        [512.0, 0.0, 128.0, 128.0],
-        [144.0, 128.0, 128.0, 11.0],
-        [272.0, 128.0, 128.0, 11.0],
-        [400.0, 128.0, 64.0, 11.0],
-        [464.0, 128.0, 32.0, 11.0],
-    ];
     let width = width as f32;
     let height = height as f32;
     let show_quest_overlay = frame.quest_checked || frame.quest_flash_visible;
     let show_party_mode = frame.party_mode.is_some_and(|mode| (0..=2).contains(&mode));
     let mut vertices = Vec::with_capacity(
-        (7 + usize::from(frame.inventory_checked)
+        (layout.pane.len()
+            + usize::from(frame.inventory_checked)
             + usize::from(frame.character_checked)
             + usize::from(frame.discipline_checked)
             + usize::from(show_quest_overlay)
@@ -39,7 +32,7 @@ pub(crate) fn build_status_bar_skin_vertices(
             + frame.quick_use_items.len())
             * 6,
     );
-    for authored in STATUS_QUADS {
+    for authored in layout.pane.iter().map(|quad| quad.rect) {
         push_textured_rect_px(
             &mut vertices,
             width,
@@ -53,7 +46,7 @@ pub(crate) fn build_status_bar_skin_vertices(
             &mut vertices,
             width,
             height,
-            ui_screen_rect(width, height, [129.0, 84.0, 26.0, 32.0]),
+            ui_screen_rect(width, height, layout.inventory_button),
             [0.0, 0.0, 1.0, 1.0],
         );
     }
@@ -62,7 +55,7 @@ pub(crate) fn build_status_bar_skin_vertices(
             &mut vertices,
             width,
             height,
-            ui_screen_rect(width, height, [99.0, 84.0, 26.0, 32.0]),
+            ui_screen_rect(width, height, layout.character_button),
             [0.0, 0.0, 1.0, 1.0],
         );
     }
@@ -71,7 +64,7 @@ pub(crate) fn build_status_bar_skin_vertices(
             &mut vertices,
             width,
             height,
-            ui_screen_rect(width, height, [129.0, 47.0, 26.0, 32.0]),
+            ui_screen_rect(width, height, layout.discipline_button),
             [0.0, 0.0, 1.0, 1.0],
         );
     }
@@ -80,7 +73,7 @@ pub(crate) fn build_status_bar_skin_vertices(
             &mut vertices,
             width,
             height,
-            ui_screen_rect(width, height, [99.0, 47.0, 26.0, 32.0]),
+            ui_screen_rect(width, height, layout.quest_button),
             [0.0, 0.0, 1.0, 1.0],
         );
     }
@@ -89,12 +82,12 @@ pub(crate) fn build_status_bar_skin_vertices(
             &mut vertices,
             width,
             height,
-            ui_screen_rect(width, height, [114.0, 10.0, 26.0, 32.0]),
+            ui_screen_rect(width, height, layout.map_button),
             [0.0, 0.0, 1.0, 1.0],
         );
     }
     if let Some(mode) = frame.party_mode
-        && let Some(rect) = status_bar_party_mode_button_rect(width as u32, height as u32, mode)
+        && let Some(rect) = layout.party_mode_button_rect(width as u32, height as u32, mode)
     {
         push_textured_rect_px(&mut vertices, width, height, rect, [0.0, 0.0, 1.0, 1.0]);
     }
@@ -103,16 +96,18 @@ pub(crate) fn build_status_bar_skin_vertices(
             &mut vertices,
             width,
             height,
-            status_bar_regroup_button_rect(width as u32, height as u32),
+            layout.regroup_button_rect(width as u32, height as u32),
             [0.0, 0.0, 1.0, 1.0],
         );
     }
     let mut party_texture_names = Vec::new();
     let party_count = frame.party_rows.len().min(4);
     if party_count != 0 {
-        let first_x = 320.0 - 66.0 * 0.5 - (party_count.saturating_sub(1) as f32) * 40.0;
         for (slot, row) in frame.party_rows.iter().take(4).enumerate() {
-            let x = first_x + slot as f32 * 80.0;
+            let Some(offset) = layout.party_slot_offset(party_count, slot) else {
+                continue;
+            };
+            let moved = |[x, y, w, h]: [f32; 4]| [x + offset, y, w, h];
             let selected = row.selected && party_count > 1;
             let background = if selected {
                 format!("statusindicatorsselected{slot}")
@@ -123,12 +118,12 @@ pub(crate) fn build_status_bar_skin_vertices(
                 &mut vertices,
                 width,
                 height,
-                ui_screen_rect(width, height, [x, 2.0, 66.0, 11.0]),
+                ui_screen_rect(width, height, moved(layout.party_indicator)),
                 [0.0, 0.0, 1.0, 1.0],
             );
             party_texture_names.push(background);
 
-            let mut push_progress = |value: i32, max_value: i32, y: f32, texture: &str| {
+            let mut push_progress = |value: i32, max_value: i32, bar: usize, texture: &str| {
                 let ratio = if max_value > 0 {
                     (value as f32 / max_value as f32).clamp(0.0, 1.0)
                 } else {
@@ -141,31 +136,29 @@ pub(crate) fn build_status_bar_skin_vertices(
                     &mut vertices,
                     width,
                     height,
-                    ui_screen_rect(width, height, [x + 5.0, y, 52.0 * ratio, 3.0]),
+                    {
+                        let [x, y, w, h] = moved(layout.party_bars[bar]);
+                        ui_screen_rect(width, height, [x, y, w * ratio, h])
+                    },
                     [0.0, 0.0, ratio, 1.0],
                 );
                 party_texture_names.push(texture.to_owned());
             };
-            push_progress(row.health, row.max_health, 9.0, "statusindicators_health");
+            push_progress(row.health, row.max_health, 0, "statusindicators_health");
             if row.uses_mana_and_faith {
-                push_progress(row.resource, row.max_resource, 6.0, "statusindicators_mana");
+                push_progress(row.resource, row.max_resource, 1, "statusindicators_mana");
                 push_progress(
                     row.secondary,
                     row.max_secondary,
-                    3.0,
+                    2,
                     "statusindicators_faith",
                 );
             } else {
-                push_progress(
-                    row.resource,
-                    row.max_resource,
-                    6.0,
-                    "statusindicators_blood",
-                );
+                push_progress(row.resource, row.max_resource, 1, "statusindicators_blood");
                 push_progress(
                     row.secondary,
                     row.max_secondary,
-                    3.0,
+                    2,
                     "statusindicators_frenzy",
                 );
             }
@@ -174,7 +167,7 @@ pub(crate) fn build_status_bar_skin_vertices(
                     &mut vertices,
                     width,
                     height,
-                    ui_screen_rect(width, height, [x + 59.0, 4.0, 5.0, 7.0]),
+                    ui_screen_rect(width, height, moved(layout.party_checkbox)),
                     [0.0, 0.0, 1.0, 1.0],
                 );
                 party_texture_names.push("statusindicators_party".to_owned());
@@ -189,7 +182,7 @@ pub(crate) fn build_status_bar_skin_vertices(
         .collect::<Vec<_>>();
     discipline_slots.sort_by_key(|entry| entry.slot);
     for entry in discipline_slots {
-        let Some(rect) = status_bar_discipline_slot_rect(width as u32, height as u32, entry.slot)
+        let Some(rect) = layout.discipline_slot_rect(width as u32, height as u32, entry.slot)
         else {
             continue;
         };
@@ -201,7 +194,7 @@ pub(crate) fn build_status_bar_skin_vertices(
             &mut vertices,
             width,
             height,
-            status_bar_current_discipline_rect(width as u32, height as u32),
+            layout.current_discipline_rect(width as u32, height as u32),
             [0.0, 0.0, 1.0, 1.0],
         );
         discipline_texture_names.push(entry.icon.to_ascii_lowercase());
@@ -210,11 +203,11 @@ pub(crate) fn build_status_bar_skin_vertices(
     let mut quick_use_items = frame
         .quick_use_items
         .iter()
-        .filter(|item| item.slot_code == 0x200 && item.grid_x < 5)
+        .filter(|item| item.slot_code == 0x200 && item.grid_x < layout.quick_use_columns)
         .collect::<Vec<_>>();
     quick_use_items.sort_by_key(|item| item.grid_x);
     for item in quick_use_items {
-        let Some(rect) = status_bar_quick_use_slot_rect(width as u32, height as u32, item.grid_x)
+        let Some(rect) = layout.quick_use_slot_rect(width as u32, height as u32, item.grid_x)
         else {
             continue;
         };
@@ -237,7 +230,7 @@ impl UiOverlayPipeline {
         assets: Option<&StatusBarSkinAssets>,
     ) {
         self.status_bar_skin = assets.and_then(|assets| {
-            if assets.pane.len() != 7 {
+            if assets.pane.len() != assets.layout.pane.len() {
                 return None;
             }
             let upload = |label: &str, asset: &RolloverTextureAsset| {
@@ -251,6 +244,7 @@ impl UiOverlayPipeline {
                 )
             };
             Some(StatusBarGpuSkin {
+                layout: assets.layout.clone(),
                 pane: assets
                     .pane
                     .iter()

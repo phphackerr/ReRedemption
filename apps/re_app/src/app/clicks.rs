@@ -59,7 +59,7 @@ impl WindowShell {
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
-            && let Some(slot) = re_ui::status_bar_discipline_slot_at(
+            && let Some(slot) = self.status_bar_layout().discipline_slot_at(
                 width,
                 height,
                 [cursor.x as f32, cursor.y as f32],
@@ -80,7 +80,7 @@ impl WindowShell {
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             && point_in_rect(
                 [cursor.x as f32, cursor.y as f32],
-                re_ui::status_bar_map_button_rect(width, height),
+                self.status_bar_layout().map_button_rect(width, height),
             )
         {
             self.map_button_pressed = true;
@@ -98,7 +98,7 @@ impl WindowShell {
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             && point_in_rect(
                 [cursor.x as f32, cursor.y as f32],
-                re_ui::status_bar_regroup_button_rect(width, height),
+                self.status_bar_layout().regroup_button_rect(width, height),
             )
         {
             self.regroup_button_pressed = true;
@@ -114,7 +114,7 @@ impl WindowShell {
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
-            && let Some(mode) = re_ui::status_bar_party_mode_button_at(
+            && let Some(mode) = self.status_bar_layout().party_mode_button_at(
                 width,
                 height,
                 [cursor.x as f32, cursor.y as f32],
@@ -136,7 +136,8 @@ impl WindowShell {
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             && point_in_rect(
                 [cursor.x as f32, cursor.y as f32],
-                re_ui::status_bar_discipline_button_rect(width, height),
+                self.status_bar_layout()
+                    .discipline_button_rect(width, height),
             )
         {
             self.discipline_open = !self.discipline_open;
@@ -167,7 +168,8 @@ impl WindowShell {
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             && point_in_rect(
                 [cursor.x as f32, cursor.y as f32],
-                re_ui::status_bar_character_button_rect(width, height),
+                self.status_bar_layout()
+                    .character_button_rect(width, height),
             )
         {
             self.character_open = !self.character_open;
@@ -188,7 +190,8 @@ impl WindowShell {
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             && point_in_rect(
                 [cursor.x as f32, cursor.y as f32],
-                re_ui::status_bar_inventory_button_rect(width, height),
+                self.status_bar_layout()
+                    .inventory_button_rect(width, height),
             )
         {
             self.inventory_open = !self.inventory_open;
@@ -211,7 +214,7 @@ impl WindowShell {
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             && point_in_rect(
                 [cursor.x as f32, cursor.y as f32],
-                re_ui::status_bar_quest_button_rect(width, height),
+                self.status_bar_layout().quest_button_rect(width, height),
             )
         {
             self.quest_open = !self.quest_open;
@@ -234,7 +237,7 @@ impl WindowShell {
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
         {
             let party_guids = self.status_bar_party_guids();
-            if let Some(slot) = re_ui::status_bar_party_checkbox_slot_at(
+            if let Some(slot) = self.status_bar_layout().party_checkbox_slot_at(
                 width,
                 height,
                 party_guids.len(),
@@ -248,7 +251,7 @@ impl WindowShell {
                 }
                 return true;
             }
-            if let Some(slot) = re_ui::status_bar_party_hotspot_slot_at(
+            if let Some(slot) = self.status_bar_layout().party_hotspot_slot_at(
                 width,
                 height,
                 party_guids.len(),

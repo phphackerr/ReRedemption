@@ -350,30 +350,36 @@ fn quest_pane_uses_authored_seven_piece_skin_and_eight_text_slots() {
 #[test]
 fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
     assert_eq!(
-        status_bar_quest_button_rect(640, 480),
+        StatusBarLayout::fallback().quest_button_rect(640, 480),
         [99.0, 401.0, 26.0, 32.0]
     );
     assert_eq!(
-        status_bar_inventory_button_rect(640, 480),
+        StatusBarLayout::fallback().inventory_button_rect(640, 480),
         [129.0, 364.0, 26.0, 32.0]
     );
     assert_eq!(
-        status_bar_character_button_rect(640, 480),
+        StatusBarLayout::fallback().character_button_rect(640, 480),
         [99.0, 364.0, 26.0, 32.0]
     );
     assert_eq!(
-        status_bar_discipline_button_rect(640, 480),
+        StatusBarLayout::fallback().discipline_button_rect(640, 480),
         [129.0, 401.0, 26.0, 32.0]
     );
     assert_eq!(
-        status_bar_map_button_rect(640, 480),
+        StatusBarLayout::fallback().map_button_rect(640, 480),
         [114.0, 438.0, 26.0, 32.0]
     );
 
-    let unchecked = build_status_bar_skin_vertices(640, 480, &StatusBarOverlayFrame::default());
+    let unchecked = build_status_bar_skin_vertices(
+        640,
+        480,
+        &test_status_bar_layout(),
+        &StatusBarOverlayFrame::default(),
+    );
     let checked = build_status_bar_skin_vertices(
         640,
         480,
+        &test_status_bar_layout(),
         &StatusBarOverlayFrame {
             quest_checked: true,
             ..StatusBarOverlayFrame::default()
@@ -382,6 +388,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
     let flashing = build_status_bar_skin_vertices(
         640,
         480,
+        &test_status_bar_layout(),
         &StatusBarOverlayFrame {
             quest_flash_visible: true,
             ..StatusBarOverlayFrame::default()
@@ -390,6 +397,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
     let character_checked = build_status_bar_skin_vertices(
         640,
         480,
+        &test_status_bar_layout(),
         &StatusBarOverlayFrame {
             character_checked: true,
             ..StatusBarOverlayFrame::default()
@@ -398,6 +406,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
     let discipline_checked = build_status_bar_skin_vertices(
         640,
         480,
+        &test_status_bar_layout(),
         &StatusBarOverlayFrame {
             discipline_checked: true,
             ..StatusBarOverlayFrame::default()
@@ -413,38 +422,42 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
 #[test]
 fn status_bar_party_command_controls_match_authored_rects_and_overlays() {
     assert_eq!(
-        status_bar_party_mode_button_rect(640, 480, 0),
+        StatusBarLayout::fallback().party_mode_button_rect(640, 480, 0),
         Some([65.0, 366.0, 26.0, 32.0])
     );
     assert_eq!(
-        status_bar_party_mode_button_rect(640, 480, 1),
+        StatusBarLayout::fallback().party_mode_button_rect(640, 480, 1),
         Some([36.0, 367.0, 26.0, 32.0])
     );
     assert_eq!(
-        status_bar_party_mode_button_rect(640, 480, 2),
+        StatusBarLayout::fallback().party_mode_button_rect(640, 480, 2),
         Some([7.0, 366.0, 26.0, 32.0])
     );
-    assert_eq!(status_bar_party_mode_button_rect(640, 480, 3), None);
     assert_eq!(
-        status_bar_party_mode_button_at(640, 480, [66.0, 367.0]),
+        StatusBarLayout::fallback().party_mode_button_rect(640, 480, 3),
+        None
+    );
+    assert_eq!(
+        StatusBarLayout::fallback().party_mode_button_at(640, 480, [66.0, 367.0]),
         Some(0)
     );
     assert_eq!(
-        status_bar_party_mode_button_at(640, 480, [37.0, 368.0]),
+        StatusBarLayout::fallback().party_mode_button_at(640, 480, [37.0, 368.0]),
         Some(1)
     );
     assert_eq!(
-        status_bar_party_mode_button_at(640, 480, [8.0, 367.0]),
+        StatusBarLayout::fallback().party_mode_button_at(640, 480, [8.0, 367.0]),
         Some(2)
     );
     assert_eq!(
-        status_bar_regroup_button_rect(640, 480),
+        StatusBarLayout::fallback().regroup_button_rect(640, 480),
         [29.0, 413.0, 40.0, 48.0]
     );
 
     let (vertices, party_textures, disciplines, icons) = build_status_bar_skin_vertices(
         640,
         480,
+        &test_status_bar_layout(),
         &StatusBarOverlayFrame {
             party_mode: Some(2),
             regroup_pressed: true,
@@ -487,7 +500,7 @@ fn status_bar_party_indicators_match_centering_and_resource_modes() {
         ..StatusBarOverlayFrame::default()
     };
     let (vertices, party_textures, disciplines, icons) =
-        build_status_bar_skin_vertices(640, 480, &frame);
+        build_status_bar_skin_vertices(640, 480, &test_status_bar_layout(), &frame);
 
     assert!(icons.is_empty());
     assert!(disciplines.is_empty());
@@ -512,43 +525,43 @@ fn status_bar_party_indicators_match_centering_and_resource_modes() {
     let health = &vertices[7 * 6 + 6 + 2];
     assert!((health.uv[0] - 0.5).abs() < 1.0e-6);
     assert_eq!(
-        status_bar_party_checkbox_rect(640, 480, 2, 0),
+        StatusBarLayout::fallback().party_checkbox_rect(640, 480, 2, 0),
         Some([306.0, 469.0, 5.0, 7.0])
     );
     assert_eq!(
-        status_bar_party_checkbox_rect(640, 480, 2, 1),
+        StatusBarLayout::fallback().party_checkbox_rect(640, 480, 2, 1),
         Some([386.0, 469.0, 5.0, 7.0])
     );
     assert_eq!(
-        status_bar_party_checkbox_slot_at(640, 480, 2, [307.0, 470.0]),
+        StatusBarLayout::fallback().party_checkbox_slot_at(640, 480, 2, [307.0, 470.0]),
         Some(0)
     );
     assert_eq!(
-        status_bar_party_checkbox_slot_at(640, 480, 2, [387.0, 470.0]),
+        StatusBarLayout::fallback().party_checkbox_slot_at(640, 480, 2, [387.0, 470.0]),
         Some(1)
     );
     assert_eq!(
-        status_bar_party_checkbox_slot_at(640, 480, 2, [391.0, 470.0]),
+        StatusBarLayout::fallback().party_checkbox_slot_at(640, 480, 2, [391.0, 470.0]),
         None
     );
     assert_eq!(
-        status_bar_party_hotspot_rect(640, 480, 2, 0),
+        StatusBarLayout::fallback().party_hotspot_rect(640, 480, 2, 0),
         Some([247.0, 406.0, 64.0, 70.0])
     );
     assert_eq!(
-        status_bar_party_hotspot_rect(640, 480, 2, 1),
+        StatusBarLayout::fallback().party_hotspot_rect(640, 480, 2, 1),
         Some([327.0, 406.0, 64.0, 70.0])
     );
     assert_eq!(
-        status_bar_party_hotspot_slot_at(640, 480, 2, [250.0, 410.0]),
+        StatusBarLayout::fallback().party_hotspot_slot_at(640, 480, 2, [250.0, 410.0]),
         Some(0)
     );
     assert_eq!(
-        status_bar_party_hotspot_slot_at(640, 480, 2, [330.0, 410.0]),
+        StatusBarLayout::fallback().party_hotspot_slot_at(640, 480, 2, [330.0, 410.0]),
         Some(1)
     );
     assert_eq!(
-        status_bar_party_hotspot_slot_at(640, 480, 2, [311.0, 410.0]),
+        StatusBarLayout::fallback().party_hotspot_slot_at(640, 480, 2, [311.0, 410.0]),
         None
     );
 }
@@ -602,27 +615,34 @@ fn map_skin_uses_authored_geometry_hover_and_depressed_close() {
 #[test]
 fn status_bar_quick_use_grid_matches_authored_five_slots() {
     assert_eq!(
-        status_bar_quick_use_slot_rect(640, 480, 0),
+        StatusBarLayout::fallback().quick_use_slot_rect(640, 480, 0),
         Some([496.0, 364.0, 27.0, 32.0])
     );
     assert_eq!(
-        status_bar_quick_use_slot_rect(640, 480, 4),
+        StatusBarLayout::fallback().quick_use_slot_rect(640, 480, 4),
         Some([604.0, 364.0, 27.0, 32.0])
     );
-    assert_eq!(status_bar_quick_use_slot_rect(640, 480, 5), None);
     assert_eq!(
-        status_bar_quick_use_slot_at(640, 480, [496.0, 364.0]),
+        StatusBarLayout::fallback().quick_use_slot_rect(640, 480, 5),
+        None
+    );
+    assert_eq!(
+        StatusBarLayout::fallback().quick_use_slot_at(640, 480, [496.0, 364.0]),
         Some(0)
     );
     assert_eq!(
-        status_bar_quick_use_slot_at(640, 480, [630.9, 395.9]),
+        StatusBarLayout::fallback().quick_use_slot_at(640, 480, [630.9, 395.9]),
         Some(4)
     );
-    assert_eq!(status_bar_quick_use_slot_at(640, 480, [631.0, 395.9]), None);
+    assert_eq!(
+        StatusBarLayout::fallback().quick_use_slot_at(640, 480, [631.0, 395.9]),
+        None
+    );
 
     let (vertices, party_textures, disciplines, icons) = build_status_bar_skin_vertices(
         640,
         480,
+        &test_status_bar_layout(),
         &StatusBarOverlayFrame {
             quick_use_items: vec![InventoryOverlayItem {
                 item_guid: 30,
@@ -641,7 +661,9 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
     assert!(disciplines.is_empty());
     assert_eq!(icons, vec!["bloodvial.tga".to_owned()]);
     let first_icon = &vertices[7 * 6];
-    let expected = status_bar_quick_use_slot_rect(640, 480, 4).expect("belt slot");
+    let expected = StatusBarLayout::fallback()
+        .quick_use_slot_rect(640, 480, 4)
+        .expect("belt slot");
     assert!((first_icon.position[0] - (expected[0] / 320.0 - 1.0)).abs() < 1.0e-5);
     assert!((first_icon.position[1] - (1.0 - expected[1] / 240.0)).abs() < 1.0e-5);
 }
@@ -649,54 +671,58 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
 #[test]
 fn status_bar_discipline_strip_matches_authored_slots_and_current_icon() {
     assert_eq!(
-        status_bar_discipline_slot_rect(640, 480, 0),
+        StatusBarLayout::fallback().discipline_slot_rect(640, 480, 0),
         Some([547.0, 406.0, 27.0, 32.0])
     );
     assert_eq!(
-        status_bar_discipline_slot_rect(640, 480, 1),
+        StatusBarLayout::fallback().discipline_slot_rect(640, 480, 1),
         Some([577.0, 406.0, 27.0, 32.0])
     );
     assert_eq!(
-        status_bar_discipline_slot_rect(640, 480, 2),
+        StatusBarLayout::fallback().discipline_slot_rect(640, 480, 2),
         Some([607.0, 406.0, 27.0, 32.0])
     );
     assert_eq!(
-        status_bar_discipline_slot_rect(640, 480, 3),
+        StatusBarLayout::fallback().discipline_slot_rect(640, 480, 3),
         Some([547.0, 441.0, 27.0, 32.0])
     );
     assert_eq!(
-        status_bar_discipline_slot_rect(640, 480, 4),
+        StatusBarLayout::fallback().discipline_slot_rect(640, 480, 4),
         Some([577.0, 441.0, 27.0, 32.0])
     );
     assert_eq!(
-        status_bar_discipline_slot_rect(640, 480, 5),
+        StatusBarLayout::fallback().discipline_slot_rect(640, 480, 5),
         Some([607.0, 441.0, 27.0, 32.0])
     );
-    assert_eq!(status_bar_discipline_slot_rect(640, 480, 6), None);
     assert_eq!(
-        status_bar_discipline_slot_at(640, 480, [548.0, 407.0]),
-        Some(0)
-    );
-    assert_eq!(
-        status_bar_discipline_slot_at(640, 480, [578.0, 442.0]),
-        Some(4)
-    );
-    assert_eq!(
-        status_bar_discipline_slot_at(640, 480, [633.9, 472.9]),
-        Some(5)
-    );
-    assert_eq!(
-        status_bar_discipline_slot_at(640, 480, [634.0, 473.0]),
+        StatusBarLayout::fallback().discipline_slot_rect(640, 480, 6),
         None
     );
     assert_eq!(
-        status_bar_current_discipline_rect(640, 480),
+        StatusBarLayout::fallback().discipline_slot_at(640, 480, [548.0, 407.0]),
+        Some(0)
+    );
+    assert_eq!(
+        StatusBarLayout::fallback().discipline_slot_at(640, 480, [578.0, 442.0]),
+        Some(4)
+    );
+    assert_eq!(
+        StatusBarLayout::fallback().discipline_slot_at(640, 480, [633.9, 472.9]),
+        Some(5)
+    );
+    assert_eq!(
+        StatusBarLayout::fallback().discipline_slot_at(640, 480, [634.0, 473.0]),
+        None
+    );
+    assert_eq!(
+        StatusBarLayout::fallback().current_discipline_rect(640, 480),
         [495.0, 413.0, 40.0, 48.0]
     );
 
     let (vertices, party_textures, disciplines, icons) = build_status_bar_skin_vertices(
         640,
         480,
+        &test_status_bar_layout(),
         &StatusBarOverlayFrame {
             discipline_slots: vec![
                 StatusBarDisciplineOverlaySlot {
@@ -1570,4 +1596,24 @@ fn overlay_draws_text_from_the_glyph_atlas_on_a_gpu() {
     device
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("overlay frame finishes");
+}
+
+/// The status bar as its layout file lays it out: seven art pieces and the usual controls.
+fn test_status_bar_layout() -> StatusBarLayout {
+    let rect = |rect: [f32; 4]| re_ui::UiLayoutQuad {
+        material: "StatusBarSP".to_owned(),
+        rect,
+    };
+    StatusBarLayout {
+        pane: vec![
+            rect([0.0, 0.0, 256.0, 128.0]),
+            rect([256.0, 0.0, 256.0, 128.0]),
+            rect([512.0, 0.0, 128.0, 128.0]),
+            rect([144.0, 128.0, 128.0, 11.0]),
+            rect([272.0, 128.0, 128.0, 11.0]),
+            rect([400.0, 128.0, 64.0, 11.0]),
+            rect([464.0, 128.0, 32.0, 11.0]),
+        ],
+        ..StatusBarLayout::default()
+    }
 }

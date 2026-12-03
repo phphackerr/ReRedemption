@@ -530,6 +530,9 @@ impl UiOverlayPipeline {
             build_status_bar_skin_vertices(
                 width.max(1),
                 height.max(1),
+                self.status_bar_skin
+                    .as_ref()
+                    .map_or(StatusBarLayout::fallback(), |skin| &skin.layout),
                 frame.status_bar.as_ref().expect("status bar frame"),
             )
         } else {

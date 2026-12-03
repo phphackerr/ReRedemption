@@ -475,7 +475,9 @@ impl WindowShell {
                 let point = [cursor.x as f32, cursor.y as f32];
                 let player_guid = self.script_runtime.as_ref()?.current_player_guid();
                 let (slots, current) = status_bar_discipline_slots(self.script_runtime.as_ref()?);
-                if let Some(slot) = re_ui::status_bar_discipline_slot_at(width, height, point)
+                if let Some(slot) = self
+                    .status_bar_layout()
+                    .discipline_slot_at(width, height, point)
                     && let Some(entry) = slots.iter().find(|entry| entry.slot == slot)
                 {
                     return self.status_bar_discipline_rollover(
@@ -486,7 +488,8 @@ impl WindowShell {
                 }
                 if point_in_rect(
                     point,
-                    re_ui::status_bar_current_discipline_rect(width, height),
+                    self.status_bar_layout()
+                        .current_discipline_rect(width, height),
                 ) && let Some(entry) = current.as_ref()
                 {
                     return self.status_bar_discipline_rollover(
@@ -510,14 +513,15 @@ impl WindowShell {
         {
             self.desktop_input.pointer.last_cursor.and_then(|cursor| {
                 let party_guids = self.status_bar_party_guids();
-                re_ui::status_bar_party_hotspot_slot_at(
-                    width,
-                    height,
-                    party_guids.len(),
-                    [cursor.x as f32, cursor.y as f32],
-                )
-                .and_then(|slot| party_guids.get(slot).copied())
-                .and_then(|player_guid| self.status_bar_party_rollover(player_guid))
+                self.status_bar_layout()
+                    .party_hotspot_slot_at(
+                        width,
+                        height,
+                        party_guids.len(),
+                        [cursor.x as f32, cursor.y as f32],
+                    )
+                    .and_then(|slot| party_guids.get(slot).copied())
+                    .and_then(|player_guid| self.status_bar_party_rollover(player_guid))
             })
         } else {
             None
