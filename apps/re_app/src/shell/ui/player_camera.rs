@@ -104,9 +104,21 @@ impl WindowShell {
         let yaw_degrees = self.player_camera.advance(&mut pitch_degrees, dt) + free_yaw;
         camera.yaw_radians += yaw_degrees.to_radians();
         camera.pitch_radians = (-pitch_degrees).to_radians();
-        camera.distance = self.player_camera.distance(pitch_degrees);
-        camera.max_distance = camera.max_distance.max(camera.distance);
+        let target_distance = self.player_camera.distance(pitch_degrees);
+        camera.max_distance = camera.max_distance.max(target_distance);
+        camera.distance = re_input::ease_camera_distance(camera.distance, target_distance, dt);
         sync_camera_to_player(camera, self.player.as_ref());
+        // A wall between the player and the camera pulls the camera in front of it; the
+        // camera eases back out once the view clears.
+        if let Some(player) = &self.player
+            && let Some(direction) = camera.eye_offset().try_normalize()
+            && let Some(hit) =
+                player
+                    .collision
+                    .raycast_solid(camera.target, direction.to_array(), camera.distance)
+        {
+            camera.distance = re_input::camera_distance_before_wall(hit.distance);
+        }
         self.player_camera.end_frame(edges.any());
 
         // Free look keeps the cursor where it was when the look began.

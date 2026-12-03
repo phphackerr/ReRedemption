@@ -29,6 +29,10 @@ pub const PLAYER_CAMERA_FAR_DISTANCE: f32 = 512.0;
 pub const PLAYER_CAMERA_ZOOM_MIN: f32 = 0.1;
 /// How fast a held zoom key changes the zoom factor, per second.
 pub const PLAYER_CAMERA_ZOOM_PER_SECOND: f32 = 0.5;
+/// How fast the camera's distance follows the distance it aims for, in units per second.
+pub const PLAYER_CAMERA_DISTANCE_SPEED: f32 = 1000.0;
+/// Radius of the sphere that keeps the camera off walls between it and the player.
+pub const PLAYER_CAMERA_COLLISION_RADIUS: f32 = 10.0;
 /// Degrees the camera turns or tilts per unit of mouse motion while free look is held.
 pub const PLAYER_CAMERA_FREE_LOOK_DEGREES_PER_COUNT: f32 = 0.5;
 
@@ -153,6 +157,22 @@ pub fn free_look_degrees(motion: [f32; 2]) -> (f32, f32) {
     )
 }
 
+/// Moves `current` towards `target` at [`PLAYER_CAMERA_DISTANCE_SPEED`] over `dt` seconds.
+pub fn ease_camera_distance(current: f32, target: f32, dt: f32) -> f32 {
+    let step = PLAYER_CAMERA_DISTANCE_SPEED * dt.max(0.0);
+    if current < target {
+        (current + step).min(target)
+    } else {
+        (current - step).max(target)
+    }
+}
+
+/// Distance the camera may keep when a wall lies `hit_distance` away along its line to the
+/// player: the sphere around the camera stops against the wall.
+pub fn camera_distance_before_wall(hit_distance: f32) -> f32 {
+    (hit_distance - PLAYER_CAMERA_COLLISION_RADIUS).max(0.0)
+}
+
 pub fn clamp_pitch(pitch_degrees: f32) -> f32 {
     pitch_degrees.clamp(
         PLAYER_CAMERA_PITCH_MIN_DEGREES,
@@ -202,6 +222,15 @@ mod tests {
         let mut pitch = -30.0;
         rig.advance(&mut pitch, 1.0);
         assert_eq!(pitch, PLAYER_CAMERA_PITCH_MIN_DEGREES);
+    }
+
+    #[test]
+    fn distance_eases_out_and_stops_at_walls() {
+        assert_eq!(ease_camera_distance(100.0, 354.0, 0.1), 200.0);
+        assert_eq!(ease_camera_distance(300.0, 354.0, 0.1), 354.0);
+        assert_eq!(ease_camera_distance(400.0, 354.0, 0.01), 390.0);
+        assert_eq!(camera_distance_before_wall(60.0), 50.0);
+        assert_eq!(camera_distance_before_wall(4.0), 0.0);
     }
 
     #[test]
