@@ -384,7 +384,9 @@ impl SceneRenderPipeline {
     }
 
     pub(crate) fn encode_world_shadowblob_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.world_shadowblob_bind_groups.is_empty() {
+        if self.world_shadowblob_bind_groups.is_empty()
+            || !self.layer_visible(SceneLayer::BlobShadows)
+        {
             return;
         }
         let (Some(vertex), Some(index)) = (
@@ -464,7 +466,9 @@ impl SceneRenderPipeline {
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
     ) {
-        if self.resources.active_silhouette_shadow_indices.is_empty() {
+        if self.resources.active_silhouette_shadow_indices.is_empty()
+            || !self.layer_visible(SceneLayer::SilhouetteShadows)
+        {
             return;
         }
         let (Some(vertex), Some(index)) = (
@@ -515,7 +519,9 @@ impl SceneRenderPipeline {
     }
 
     pub(crate) fn encode_world_lightblob_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.world_lightblob_bind_groups.is_empty() {
+        if self.world_lightblob_bind_groups.is_empty()
+            || !self.layer_visible(SceneLayer::LightBlobs)
+        {
             return;
         }
         let (Some(vertex), Some(index)) = (

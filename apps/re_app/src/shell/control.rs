@@ -352,6 +352,11 @@ impl WindowShell {
                 self.console_fog(parsed.args.first().map(String::as_str));
                 WindowConsoleAction::Continue
             }
+            "layer" => {
+                self.console.runtime.record_input_line(input);
+                self.console_layer(&parsed.args);
+                WindowConsoleAction::Continue
+            }
             "stats" | "framerate" => {
                 self.console.runtime.record_input_line(input);
                 self.console_stats();

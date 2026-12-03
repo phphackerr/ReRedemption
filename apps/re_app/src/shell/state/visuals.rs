@@ -49,7 +49,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         }
     };
     println!(
-        "window_console ready=true stdin=true toggle_key=Backquote interact_key=F commands=\"help map <scene.nsd> level <level.nil> chronicle <chronicle.nsc> [location] reload whereis exits scripts near [radius] interact [radius] inventory wear <item|first|worn> unwear <item|first|worn> useitem <item|first|worn> health player <on|off> noclip <on|off> cam_speed <value> teleport <x> <y> <z> gamma <value> fog <on|off> stats\""
+        "window_console ready=true stdin=true toggle_key=Backquote interact_key=F commands=\"help map <scene.nsd> level <level.nil> chronicle <chronicle.nsc> [location] reload whereis exits scripts near [radius] interact [radius] inventory wear <item|first|worn> unwear <item|first|worn> useitem <item|first|worn> health player <on|off> noclip <on|off> cam_speed <value> teleport <x> <y> <z> gamma <value> fog <on|off> layer [name] [on|off] stats\""
     );
     let mut app = WindowShell {
         provider,

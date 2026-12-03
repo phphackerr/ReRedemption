@@ -89,6 +89,8 @@ pub struct SceneRenderPipeline {
     pub(crate) silhouette_shadow_receiver_bind_groups: Vec<WorldLightblobBindGroupSet>,
     pub(crate) world_lightblob_bind_groups: Vec<WorldLightblobBindGroupSet>,
     pub(crate) animation_time_ms: u64,
+    /// Scene layers hidden from the image, one bit per [`SceneLayer`].
+    pub(crate) hidden_layers: u32,
     pub(crate) animation_last_time_ms: Option<u64>,
     pub(crate) last_animation_update_timing: SceneAnimationUpdateTiming,
     pub(crate) light_styles: re_scene::LightStyleRuntime,

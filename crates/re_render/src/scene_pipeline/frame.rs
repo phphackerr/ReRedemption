@@ -843,6 +843,7 @@ impl SceneRenderPipeline {
             silhouette_shadow_receiver_bind_groups,
             world_lightblob_bind_groups,
             animation_time_ms: 0,
+            hidden_layers: 0,
             animation_last_time_ms: None,
             last_animation_update_timing: SceneAnimationUpdateTiming::default(),
             light_styles,
@@ -1402,7 +1403,10 @@ impl SceneRenderPipeline {
 
         let mut current_pipeline = None;
         for (item_index, item) in self.draw_plan.items.iter().enumerate() {
-            if item.index_count == 0 || !self.draw_item_is_visible(item) {
+            if item.index_count == 0
+                || !self.pipeline_layer_visible(item.pipeline)
+                || !self.draw_item_is_visible(item)
+            {
                 continue;
             }
             if current_pipeline != Some(item.pipeline) {

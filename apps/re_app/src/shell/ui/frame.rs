@@ -94,6 +94,61 @@ impl WindowShell {
         }
     }
 
+    /// `layer` lists the scene layers; `layer <name> <on|off|toggle>` shows or hides one.
+    pub(crate) fn console_layer(&mut self, args: &[String]) {
+        let Some(scene) = &mut self.scene_renderer else {
+            self.console
+                .runtime
+                .print_error("scene renderer is not ready");
+            return;
+        };
+        let Some(name) = args.first() else {
+            let states = re_render::SceneLayer::ALL
+                .into_iter()
+                .map(|layer| {
+                    let state = if scene.layer_visible(layer) {
+                        "on"
+                    } else {
+                        "off"
+                    };
+                    format!("{}={state}", layer.name())
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            self.console.runtime.print(format!("layers {states}"));
+            return;
+        };
+        let Some(layer) = re_render::SceneLayer::from_name(name) else {
+            let names = re_render::SceneLayer::ALL
+                .map(|layer| layer.name())
+                .join(" ");
+            self.console
+                .runtime
+                .print_error(format!("unknown layer {name}; layers: {names}"));
+            return;
+        };
+        let visible = match args.get(1).map(|value| value.to_ascii_lowercase()) {
+            None => !scene.layer_visible(layer),
+            Some(value) if value == "on" || value == "1" || value == "true" => true,
+            Some(value) if value == "off" || value == "0" || value == "false" => false,
+            Some(value) if value == "toggle" => !scene.layer_visible(layer),
+            Some(_) => {
+                self.console
+                    .runtime
+                    .print_error("usage: layer <name> <on|off|toggle>");
+                return;
+            }
+        };
+        scene.set_layer_visible(layer, visible);
+        let state = if visible { "on" } else { "off" };
+        self.console
+            .runtime
+            .print(format!("layer {}={state}", layer.name()));
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
     pub(crate) fn console_fog(&mut self, value: Option<&str>) {
         let Some(scene) = &mut self.scene_renderer else {
             self.console

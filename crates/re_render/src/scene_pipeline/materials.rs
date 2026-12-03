@@ -689,7 +689,9 @@ impl SceneRenderPipeline {
     }
 
     pub(crate) fn encode_model_shell_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.model_shells_by_thing_guid.is_empty() {
+        if self.model_shells_by_thing_guid.is_empty()
+            || !self.layer_visible(SceneLayer::ModelShells)
+        {
             return;
         }
         let (Some(vertex), Some(index)) = (
