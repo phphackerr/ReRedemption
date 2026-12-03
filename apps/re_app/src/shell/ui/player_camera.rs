@@ -260,6 +260,13 @@ impl WindowShell {
         };
         if window.set_cursor_grab(mode).is_ok() {
             self.cursor_confined = confine;
+            if confine {
+                // The cursor may have just been pulled in from outside the window: forget the
+                // motion and the position gathered before, until the cursor reports where it is.
+                self.desktop_input.pointer.raw_motion = [0.0; 2];
+                self.desktop_input.pointer.last_cursor = None;
+                self.player_camera.end_frame(false);
+            }
         }
     }
 }

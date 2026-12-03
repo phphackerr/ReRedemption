@@ -259,8 +259,11 @@ impl ApplicationHandler for WindowShell {
     ) {
         // Raw mouse motion keeps arriving while the cursor rests against a window edge, which
         // is what turns the camera there.
+        // Only motion made while the cursor is held inside the window counts; motion made with
+        // the cursor elsewhere must not turn the camera once play resumes.
         if let winit::event::DeviceEvent::MouseMotion { delta } = event
             && self.window_focused
+            && self.cursor_confined
         {
             self.desktop_input.pointer.raw_motion[0] += delta.0;
             self.desktop_input.pointer.raw_motion[1] += delta.1;
@@ -329,6 +332,9 @@ impl ApplicationHandler for WindowShell {
                 self.sync_cursor_confinement();
             }
             WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(position),
+            // A cursor outside the window has no position on it, so nothing (the edge zones
+            // in particular) acts on where it last was.
+            WindowEvent::CursorLeft { .. } => self.desktop_input.pointer.last_cursor = None,
             WindowEvent::MouseWheel { delta, .. } => self.on_mouse_wheel(delta),
             WindowEvent::Touch(touch) => self.on_touch(touch),
             WindowEvent::Ime(event) => self.on_ime(event_loop, event),
