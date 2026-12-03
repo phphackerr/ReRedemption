@@ -76,6 +76,7 @@ crates/
   re_core       math, asset paths, binary readers, deterministic random streams
   re_formats    parsers for every game file format
   re_assets     game data file system over loose files and .nob/.zip archives
+  re_config     settings files: the game's masquerade.ini and the engine's own options
   re_codex      script engine: class loading and bytecode interpreter
   re_scene      scene model: render plans, animation, particles, lighting, camera
   re_game       the game: script host, world state, AI, combat, items, party, conversations
@@ -90,9 +91,10 @@ and the renderer knows nothing about game rules.
 
 ```
 re_app ─┬─ re_render ─┬─ re_ui ─┐
-        │             └─────────┼─ re_scene ─┐
-        ├─ re_game ── re_codex  │            ├─ re_assets ── re_formats ── re_core
-        ├─ re_audio ────────────┴────────────┘
+        │             └─────────┼─ re_scene ─┬─ re_config ─┐
+        ├─ re_game ── re_codex  │            └─────────────┼─ re_assets ── re_formats ── re_core
+        ├─ re_audio ────────────┴──────────────────────────┘
+        ├─ re_config
         └─ re_input
 ```
 

@@ -180,67 +180,20 @@ pub struct RenderModelLighting {
     pub local_lights: Vec<RenderLocalLightPlan>,
 }
 
-pub(crate) fn load_render_gamma(provider: &AssetProvider) -> Option<f32> {
-    let blob = provider.open("masquerade.ini", AssetClass::Misc).ok()?;
-    let text = String::from_utf8_lossy(&blob.bytes);
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if !key.trim().eq_ignore_ascii_case("gamma") {
-            continue;
-        }
-        return parse_config_float(value.trim())
-            .filter(|value| value.is_finite())
-            .map(|value| value.clamp(0.5, 2.0));
-    }
-    None
-}
-
-pub(crate) fn load_max_thing_shadows(provider: &AssetProvider) -> Option<u32> {
-    let blob = provider.open("masquerade.ini", AssetClass::Misc).ok()?;
-    let text = String::from_utf8_lossy(&blob.bytes);
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if !key.trim().eq_ignore_ascii_case("maxThingShadows") {
-            continue;
-        }
-        return value
-            .trim()
-            .parse::<u32>()
-            .ok()
-            .map(clamp_max_thing_shadows);
-    }
-    None
+/// The display gamma set in the render settings.
+pub(crate) fn render_gamma(settings: &re_config::Settings) -> Option<f32> {
+    settings
+        .float(re_config::RENDER, "gamma")
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.5, 2.0))
 }
 
 pub(crate) fn clamp_max_thing_shadows(value: u32) -> u32 {
     value.min(MAX_THING_SHADOWS)
 }
 
-pub(crate) fn load_max_thing_lights(provider: &AssetProvider) -> Option<u32> {
-    let blob = provider.open("masquerade.ini", AssetClass::Misc).ok()?;
-    let text = String::from_utf8_lossy(&blob.bytes);
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if !key.trim().eq_ignore_ascii_case("maxThingLights") {
-            continue;
-        }
-        return value.trim().parse::<u32>().ok().map(clamp_max_thing_lights);
-    }
-    None
-}
-
 pub(crate) fn clamp_max_thing_lights(value: u32) -> u32 {
     value.min(MAX_THING_LIGHTS)
-}
-
-pub(crate) fn load_shadow_distance(provider: &AssetProvider, setting: &str) -> Option<f32> {
-    load_render_nonnegative_float(provider, setting)
 }
 
 pub(crate) fn build_sky_drawable(

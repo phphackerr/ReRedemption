@@ -1100,11 +1100,6 @@ fn pass_texture_precedes_definition_texture_for_single_pass_preview() {
 }
 
 #[test]
-fn config_float_reads_little_endian_gamma_prefix() {
-    assert!((parse_config_float("3333B33F58").unwrap() - 1.4).abs() < 0.0001);
-}
-
-#[test]
 fn max_thing_shadows_keeps_default_and_ten_cap() {
     assert_eq!(DEFAULT_MAX_THING_SHADOWS, 4);
     assert_eq!(clamp_max_thing_shadows(0), 0);
@@ -1132,10 +1127,6 @@ fn shipped_shadow_distance_defaults_match_render_options() {
     assert_eq!(DEFAULT_SHADOW_DETAIL, 1.0);
     assert_eq!(DEFAULT_SHADOW_MAX_DISTANCE, 6000.0);
     assert_eq!(DEFAULT_SHADOW_FULL_DISTANCE, 3000.0);
-    assert_eq!(parse_config_float("0000803FBF"), Some(1.0));
-    assert_eq!(parse_config_float("00008040C0"), Some(4.0));
-    assert_eq!(parse_config_float("0080BB4580"), Some(6000.0));
-    assert_eq!(parse_config_float("00803B4500"), Some(3000.0));
 }
 
 #[test]
@@ -1692,4 +1683,18 @@ fn camera_keeps_an_eighty_degree_horizontal_view() {
         assert!((horizontal(aspect).to_degrees() - 80.0).abs() < 1e-3);
     }
     assert!((vertical_fov_for_aspect(4.0 / 3.0).to_degrees() - 64.366).abs() < 0.01);
+}
+
+#[test]
+fn render_settings_come_from_the_render_section() {
+    let settings = re_config::Settings::parse(
+        "[render]\ngamma=3333B33F58\nshadowMaxDist=0080BB4580\n[renderCustom]\ngamma=0000803FBF\n",
+    );
+    assert!((render_gamma(&settings).unwrap() - 1.4).abs() < 0.0001);
+    assert_eq!(
+        render_nonnegative_float(&settings, "shadowMaxDist"),
+        Some(6000.0)
+    );
+    let negative = re_config::Settings::parse("[render]\nshadowMaxDist=000080BF00\n");
+    assert_eq!(render_nonnegative_float(&negative, "shadowMaxDist"), None);
 }

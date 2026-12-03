@@ -75,7 +75,7 @@ pub use render_scene::{
     build_render_scene_plan_with_cache, camera_transform_vector_for_orientation,
     containing_sector_index, deactivate_actor_secondary_armor_drawable_in_render_scene_plan,
     deactivate_actor_weapon_drawable_in_render_scene_plan,
-    integrate_game_thing_rotational_velocity, load_game_setting_u32,
+    integrate_game_thing_rotational_velocity,
     replace_model_drawable_in_render_scene_plan_with_cache,
     replace_player_head_drawable_in_render_scene_plan_with_cache,
     sample_render_model_motion_tag_position, sector_uses_global_light,

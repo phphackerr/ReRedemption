@@ -98,26 +98,14 @@ pub(crate) fn load_bitmap_textures_for_upload(
 pub(crate) fn load_bitmap_mip_options(
     provider: &re_assets::AssetProvider,
 ) -> re_render::BitmapMipOptions {
-    let mut options = re_render::BitmapMipOptions::default();
-    let Ok(blob) = provider.open("masquerade.ini", re_assets::AssetClass::Misc) else {
-        return options;
-    };
-    let text = String::from_utf8_lossy(&blob.bytes);
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let Ok(value) = value.trim().parse::<u32>() else {
-            continue;
-        };
-        match key.trim().to_ascii_lowercase().as_str() {
-            "maxmipsize" => options.max_mip_size = value.max(1),
-            "maxmips" => options.max_mips = value.max(1),
-            "skipmips" => options.skip_mips = value,
-            _ => {}
-        }
+    let settings = re_config::Settings::load_game(provider);
+    let render = |key| settings.u32(re_config::RENDER, key);
+    let defaults = re_render::BitmapMipOptions::default();
+    re_render::BitmapMipOptions {
+        max_mip_size: render("maxMipSize").map_or(defaults.max_mip_size, |value| value.max(1)),
+        max_mips: render("maxMips").map_or(defaults.max_mips, |value| value.max(1)),
+        skip_mips: render("skipMips").unwrap_or(defaults.skip_mips),
     }
-    options
 }
 
 pub(crate) fn print_render_scene_sky_diagnostics(

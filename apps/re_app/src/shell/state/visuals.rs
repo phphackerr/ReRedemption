@@ -23,13 +23,16 @@ pub(crate) fn run_window_shell_with_event_loop(
     let rollover_backgrounds = load_window_rollover_backgrounds(&provider);
     let rollover_large_font = load_window_bitmap_font(&provider, r"ui\DefaultFont.nfd");
     let scene_title_font = load_window_bitmap_font(&provider, r"ui\morpheus20.nfd");
+    let game_settings = re_config::Settings::load_game(&provider);
     let player_camera = re_input::PlayerCameraRig {
-        mouse_pitch: re_scene::load_game_setting_u32(&provider, "MousePitch")
-            .is_none_or(|on| on != 0),
+        mouse_pitch: game_settings
+            .flag(re_config::GAME_OPTIONS, "MousePitch")
+            .unwrap_or(true),
         ..re_input::PlayerCameraRig::default()
     };
-    let player_camera_auto_slew = re_scene::load_game_setting_u32(&provider, "AutoSlew")
-        .is_some_and(|on| on != 0)
+    let player_camera_auto_slew = game_settings
+        .flag(re_config::GAME_OPTIONS, "AutoSlew")
+        .unwrap_or(false)
         .then(re_input::AutoSlew::default);
     let rollover_large_backgrounds = load_window_rollover_large_backgrounds(&provider);
     let advancement_skin = load_window_advancement_skin(&provider);

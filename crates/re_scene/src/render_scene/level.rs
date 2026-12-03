@@ -226,40 +226,50 @@ pub fn build_render_level_plan_with_cache(
 }
 
 pub(crate) fn build_render_level_visual_plan(provider: &AssetProvider) -> RenderSceneVisualPlan {
-    let model_lod_index = load_render_config_u32(provider, "modelLODIndex")
+    let settings = re_config::Settings::load_game(provider);
+    let model_lod_index = settings
+        .u32(re_config::RENDER, "modelLODIndex")
         .filter(|index| *index <= 9)
         .unwrap_or(9);
     let model_lod =
         model_lod_preset(model_lod_index).expect("default model LOD index must have a preset");
-    let shadow_detail_index = load_render_config_u32(provider, "shadowDetailIndex")
+    let shadow_detail_index = settings
+        .u32(re_config::RENDER, "shadowDetailIndex")
         .filter(|index| *index <= 9)
         .unwrap_or(DEFAULT_SHADOW_DETAIL_INDEX);
     let preset = shadow_detail_preset(shadow_detail_index)
         .expect("default shadow detail index must have a preset");
     RenderSceneVisualPlan {
-        gamma: load_render_gamma(provider).unwrap_or(DEFAULT_RENDER_GAMMA),
-        trilinear_filtering: load_render_detail_flags(provider)
+        gamma: render_gamma(&settings).unwrap_or(DEFAULT_RENDER_GAMMA),
+        trilinear_filtering: settings
+            .u32(re_config::RENDER, "detailFlags")
             .map_or(DEFAULT_TRILINEAR_FILTERING, |flags| {
                 flags & RENDER_DETAIL_TRILINEAR_FLAG != 0
             }),
         model_lod_index,
-        model_lod_scale: load_render_nonnegative_float(provider, "modelLODScale")
+        model_lod_scale: render_nonnegative_float(&settings, "modelLODScale")
             .unwrap_or(model_lod.scale),
-        model_lod_min_distance: load_render_nonnegative_float(provider, "modelLODMinDist")
+        model_lod_min_distance: render_nonnegative_float(&settings, "modelLODMinDist")
             .unwrap_or(model_lod.min_distance),
-        model_lod_min: load_render_nonnegative_float(provider, "modelLODMin")
-            .unwrap_or(model_lod.min),
-        model_lod_max: load_render_nonnegative_float(provider, "modelLODMax")
-            .unwrap_or(model_lod.max),
+        model_lod_min: render_nonnegative_float(&settings, "modelLODMin").unwrap_or(model_lod.min),
+        model_lod_max: render_nonnegative_float(&settings, "modelLODMax").unwrap_or(model_lod.max),
         shadow_detail_index,
-        shadow_mode: load_render_config_u32(provider, "shadowMode").unwrap_or(preset.mode),
-        max_thing_shadows: load_max_thing_shadows(provider).unwrap_or(DEFAULT_MAX_THING_SHADOWS),
-        max_thing_lights: load_max_thing_lights(provider).unwrap_or(DEFAULT_MAX_THING_LIGHTS),
-        shadow_detail: load_shadow_distance(provider, "shadowDetail").unwrap_or(preset.detail),
-        shadow_height: load_shadow_distance(provider, "shadowHeight").unwrap_or(preset.height),
-        shadow_max_distance: load_shadow_distance(provider, "shadowMaxDist")
+        shadow_mode: settings
+            .u32(re_config::RENDER, "shadowMode")
+            .unwrap_or(preset.mode),
+        max_thing_shadows: settings
+            .u32(re_config::RENDER, "maxThingShadows")
+            .map(clamp_max_thing_shadows)
+            .unwrap_or(DEFAULT_MAX_THING_SHADOWS),
+        max_thing_lights: settings
+            .u32(re_config::RENDER, "maxThingLights")
+            .map(clamp_max_thing_lights)
+            .unwrap_or(DEFAULT_MAX_THING_LIGHTS),
+        shadow_detail: render_nonnegative_float(&settings, "shadowDetail").unwrap_or(preset.detail),
+        shadow_height: render_nonnegative_float(&settings, "shadowHeight").unwrap_or(preset.height),
+        shadow_max_distance: render_nonnegative_float(&settings, "shadowMaxDist")
             .unwrap_or(preset.max_distance),
-        shadow_full_distance: load_shadow_distance(provider, "shadowFullDist")
+        shadow_full_distance: render_nonnegative_float(&settings, "shadowFullDist")
             .unwrap_or(preset.full_distance),
         fog: RenderSceneFogPlan::default(),
     }

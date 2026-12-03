@@ -4,6 +4,7 @@ members = [
     "crates/re_core",
     "crates/re_assets",
     "crates/re_codex",
+    "crates/re_config",
     "crates/re_audio",
     "crates/re_formats",
     "crates/re_input",

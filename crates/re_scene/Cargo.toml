@@ -8,6 +8,7 @@ license.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
 re_assets = { path = "../re_assets" }
+re_config = { path = "../re_config" }
 re_core = { path = "../re_core" }
 re_formats = { path = "../re_formats" }
 thiserror.workspace = true

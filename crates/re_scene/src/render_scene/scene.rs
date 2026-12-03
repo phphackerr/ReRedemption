@@ -732,30 +732,44 @@ pub(crate) fn build_render_visual_plan(
     provider: &AssetProvider,
     environment: &re_formats::NsdEnvironment,
 ) -> RenderSceneVisualPlan {
-    let gamma = load_render_gamma(provider).unwrap_or(DEFAULT_RENDER_GAMMA);
-    let trilinear_filtering = load_render_detail_flags(provider)
+    let settings = re_config::Settings::load_game(provider);
+    let gamma = render_gamma(&settings).unwrap_or(DEFAULT_RENDER_GAMMA);
+    let trilinear_filtering = settings
+        .u32(re_config::RENDER, "detailFlags")
         .map_or(DEFAULT_TRILINEAR_FILTERING, |flags| {
             flags & RENDER_DETAIL_TRILINEAR_FLAG != 0
         });
-    let max_thing_shadows = load_max_thing_shadows(provider).unwrap_or(DEFAULT_MAX_THING_SHADOWS);
-    let max_thing_lights = load_max_thing_lights(provider).unwrap_or(DEFAULT_MAX_THING_LIGHTS);
-    let model_lod_index = load_render_config_u32(provider, "modelLODIndex")
+    let max_thing_shadows = settings
+        .u32(re_config::RENDER, "maxThingShadows")
+        .map(clamp_max_thing_shadows)
+        .unwrap_or(DEFAULT_MAX_THING_SHADOWS);
+    let max_thing_lights = settings
+        .u32(re_config::RENDER, "maxThingLights")
+        .map(clamp_max_thing_lights)
+        .unwrap_or(DEFAULT_MAX_THING_LIGHTS);
+    let model_lod_index = settings
+        .u32(re_config::RENDER, "modelLODIndex")
         .filter(|index| *index <= 9)
         .unwrap_or(9);
     let model_lod =
         model_lod_preset(model_lod_index).expect("default model LOD index must have a preset");
-    let shadow_detail_index = load_render_config_u32(provider, "shadowDetailIndex")
+    let shadow_detail_index = settings
+        .u32(re_config::RENDER, "shadowDetailIndex")
         .filter(|index| *index <= 9)
         .unwrap_or(DEFAULT_SHADOW_DETAIL_INDEX);
     let preset = shadow_detail_preset(shadow_detail_index)
         .expect("default shadow detail index must have a preset");
-    let shadow_mode = load_render_config_u32(provider, "shadowMode").unwrap_or(preset.mode);
-    let shadow_detail = load_shadow_distance(provider, "shadowDetail").unwrap_or(preset.detail);
-    let shadow_height = load_shadow_distance(provider, "shadowHeight").unwrap_or(preset.height);
+    let shadow_mode = settings
+        .u32(re_config::RENDER, "shadowMode")
+        .unwrap_or(preset.mode);
+    let shadow_detail =
+        render_nonnegative_float(&settings, "shadowDetail").unwrap_or(preset.detail);
+    let shadow_height =
+        render_nonnegative_float(&settings, "shadowHeight").unwrap_or(preset.height);
     let shadow_max_distance =
-        load_shadow_distance(provider, "shadowMaxDist").unwrap_or(preset.max_distance);
+        render_nonnegative_float(&settings, "shadowMaxDist").unwrap_or(preset.max_distance);
     let shadow_full_distance =
-        load_shadow_distance(provider, "shadowFullDist").unwrap_or(preset.full_distance);
+        render_nonnegative_float(&settings, "shadowFullDist").unwrap_or(preset.full_distance);
     let mode = environment.field_70;
     let start_or_density = sane_f32_from_bits(environment.field_80).unwrap_or(0.0);
     let end = sane_f32_from_bits(environment.field_84).unwrap_or(0.0);
@@ -773,14 +787,12 @@ pub(crate) fn build_render_visual_plan(
         gamma,
         trilinear_filtering,
         model_lod_index,
-        model_lod_scale: load_render_nonnegative_float(provider, "modelLODScale")
+        model_lod_scale: render_nonnegative_float(&settings, "modelLODScale")
             .unwrap_or(model_lod.scale),
-        model_lod_min_distance: load_render_nonnegative_float(provider, "modelLODMinDist")
+        model_lod_min_distance: render_nonnegative_float(&settings, "modelLODMinDist")
             .unwrap_or(model_lod.min_distance),
-        model_lod_min: load_render_nonnegative_float(provider, "modelLODMin")
-            .unwrap_or(model_lod.min),
-        model_lod_max: load_render_nonnegative_float(provider, "modelLODMax")
-            .unwrap_or(model_lod.max),
+        model_lod_min: render_nonnegative_float(&settings, "modelLODMin").unwrap_or(model_lod.min),
+        model_lod_max: render_nonnegative_float(&settings, "modelLODMax").unwrap_or(model_lod.max),
         shadow_detail_index,
         shadow_mode,
         max_thing_shadows,
@@ -801,60 +813,11 @@ pub(crate) fn build_render_visual_plan(
     }
 }
 
-pub(crate) fn load_render_detail_flags(provider: &AssetProvider) -> Option<u32> {
-    load_render_config_u32(provider, "detailFlags")
-}
-
-/// Whole-number value of `setting` in the game's settings file.
-pub fn load_game_setting_u32(provider: &AssetProvider, setting: &str) -> Option<u32> {
-    load_render_config_u32(provider, setting)
-}
-
-pub(crate) fn load_render_config_u32(provider: &AssetProvider, setting: &str) -> Option<u32> {
-    let blob = provider.open("masquerade.ini", AssetClass::Misc).ok()?;
-    let text = String::from_utf8_lossy(&blob.bytes);
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if !key.trim().eq_ignore_ascii_case(setting) {
-            continue;
-        }
-        return value.trim().parse::<u32>().ok();
-    }
-    None
-}
-
-pub(crate) fn load_render_nonnegative_float(
-    provider: &AssetProvider,
-    setting: &str,
-) -> Option<f32> {
-    let blob = provider.open("masquerade.ini", AssetClass::Misc).ok()?;
-    let text = String::from_utf8_lossy(&blob.bytes);
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if !key.trim().eq_ignore_ascii_case(setting) {
-            continue;
-        }
-        return parse_config_float(value.trim()).filter(|value| value.is_finite() && *value >= 0.0);
-    }
-    None
-}
-
-pub(crate) fn parse_config_float(value: &str) -> Option<f32> {
-    let hex = value.trim();
-    if hex.len() < 8 {
-        return None;
-    }
-    let mut bytes = [0u8; 4];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        let begin = index * 2;
-        let end = begin + 2;
-        *byte = u8::from_str_radix(hex.get(begin..end)?, 16).ok()?;
-    }
-    Some(f32::from_le_bytes(bytes))
+/// A fractional render setting that may not be negative.
+pub(crate) fn render_nonnegative_float(settings: &re_config::Settings, key: &str) -> Option<f32> {
+    settings
+        .float(re_config::RENDER, key)
+        .filter(|value| value.is_finite() && *value >= 0.0)
 }
 
 pub(crate) fn sane_f32_from_bits(bits: u32) -> Option<f32> {

@@ -1656,6 +1656,7 @@ dependencies = [
  "pollster",
  "re_assets",
  "re_audio",
+ "re_config",
  "re_core",
  "re_formats",
  "re_game",
@@ -1697,6 +1698,13 @@ dependencies = [
  "re_assets",
  "re_core",
  "re_formats",
+]
+
+[[package]]
+name = "re_config"
+version = "0.1.0"
+dependencies = [
+ "re_assets",
 ]
 
 [[package]]
@@ -1759,6 +1767,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "re_assets",
+ "re_config",
  "re_core",
  "re_formats",
  "thiserror 2.0.21",
