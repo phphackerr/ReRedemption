@@ -10,4 +10,17 @@ pub struct PointerState {
     pub right_press_cursor: Option<PhysicalPosition<f64>>,
     /// The right button moved far enough to count as a drag rather than a click.
     pub right_dragged: bool,
+    /// Raw mouse motion since the camera last read it, in mouse counts. It keeps coming while
+    /// the cursor is held against a window edge.
+    pub raw_motion: [f64; 2],
+    /// The mouse button that holds free look is down.
+    pub free_look_button: bool,
+}
+
+impl PointerState {
+    /// Returns and clears the raw mouse motion gathered since the last call.
+    pub fn take_raw_motion(&mut self) -> [f32; 2] {
+        let motion = std::mem::take(&mut self.raw_motion);
+        [motion[0] as f32, motion[1] as f32]
+    }
 }

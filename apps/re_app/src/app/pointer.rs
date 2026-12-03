@@ -86,6 +86,11 @@ impl WindowShell {
         {
             return;
         }
+        if self.control_scheme == re_input::ControlScheme::Classic
+            && self.player.as_ref().is_some_and(|player| player.enabled)
+        {
+            return;
+        }
         if let Some(camera) = &mut self.camera {
             camera.zoom_lines(mouse_wheel_lines(delta));
             if let Some(window) = &self.window {

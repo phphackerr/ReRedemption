@@ -5,6 +5,7 @@ mod camera_input;
 mod dialogs;
 mod disciplines;
 mod frame;
+mod player_camera;
 mod rollover;
 mod scene_title;
 mod status_bar;
@@ -17,6 +18,8 @@ pub(crate) use camera_input::*;
 pub(crate) use dialogs::*;
 pub(crate) use disciplines::*;
 pub(crate) use frame::*;
+#[allow(unused_imports)]
+pub(crate) use player_camera::*;
 #[allow(unused_imports)]
 pub(crate) use rollover::*;
 pub(crate) use scene_title::*;

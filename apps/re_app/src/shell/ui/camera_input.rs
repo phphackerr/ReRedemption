@@ -117,7 +117,13 @@ impl WindowShell {
 
     pub(crate) fn apply_keyboard_player_motion(&mut self, dt: f32) {
         let [touch_right, touch_forward] = self.touch_movement_axis();
-        let axes = self.desktop_input.movement.axes(&self.desktop_input.keys);
+        // The classic controls move the player by clicking; the movement keys only steer the
+        // player under the free scheme.
+        let axes = if self.control_scheme == re_input::ControlScheme::Free {
+            self.desktop_input.movement.axes(&self.desktop_input.keys)
+        } else {
+            re_input::MovementAxes::default()
+        };
         let local_right = (axes.right - touch_right).clamp(-1.0, 1.0);
         let local_forward = (axes.forward + touch_forward).clamp(-1.0, 1.0);
         let manual_move = local_right.abs() > 0.001 || local_forward.abs() > 0.001;
@@ -283,9 +289,12 @@ impl WindowShell {
     }
 
     pub(crate) fn has_active_camera_keys(&self) -> bool {
-        self.desktop_input
-            .movement
-            .is_active(&self.desktop_input.keys)
+        let player_controlled = self.player.as_ref().is_some_and(|player| player.enabled);
+        (!player_controlled || self.control_scheme == re_input::ControlScheme::Free)
+            && self
+                .desktop_input
+                .movement
+                .is_active(&self.desktop_input.keys)
     }
 
     pub(crate) fn has_active_camera_input(&self) -> bool {

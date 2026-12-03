@@ -4,11 +4,18 @@
 //! contacts) and derives generic quantities from it (movement axes, joystick
 //! deflection). Mapping that state to game or UI actions is the caller's job.
 
+mod camera;
 mod geometry;
 mod keyboard;
 mod pointer;
 mod touch;
 
+pub use camera::{
+    ControlScheme, PLAYER_CAMERA_FAR_DISTANCE, PLAYER_CAMERA_KEY_RATE, PLAYER_CAMERA_NEAR_DISTANCE,
+    PLAYER_CAMERA_PITCH_MAX_DEGREES, PLAYER_CAMERA_PITCH_MIN_DEGREES,
+    PLAYER_CAMERA_ZOOM_PER_SECOND, PlayerCameraRig, ScreenEdges, clamp_pitch, free_look_degrees,
+    screen_edges_at,
+};
 pub use geometry::{point_in_circle, point_in_rect};
 pub use keyboard::{KeyboardState, MovementAxes, MovementBindings};
 pub use pointer::PointerState;

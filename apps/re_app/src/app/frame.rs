@@ -22,6 +22,8 @@ impl WindowShell {
         let camera_start = Instant::now();
         self.advance_camera_path(simulation_dt);
         self.apply_keyboard_camera_motion();
+        self.advance_player_camera();
+        self.sync_cursor_confinement();
         self.sync_spatial_audio();
         let camera_ms = elapsed_ms(camera_start);
 

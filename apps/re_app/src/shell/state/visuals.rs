@@ -138,6 +138,14 @@ pub(crate) struct WindowShell {
     pub(crate) camera: Option<re_scene::SceneDebugCamera>,
     pub(crate) camera_path: Option<WindowActiveCameraPath>,
     pub(crate) script_camera_owned: bool,
+    /// How the player steers the character and the camera.
+    pub(crate) control_scheme: re_input::ControlScheme,
+    pub(crate) player_camera: re_input::PlayerCameraRig,
+    pub(crate) player_camera_last_frame: Option<Instant>,
+    /// Where free look holds the cursor while it lasts.
+    pub(crate) player_camera_free_look_anchor: Option<PhysicalPosition<f64>>,
+    pub(crate) window_focused: bool,
+    pub(crate) cursor_confined: bool,
     pub(crate) player: Option<WindowPlayerState>,
     pub(crate) combat: WindowCombatState,
     pub(crate) active_discipline_casts: BTreeMap<i32, WindowActiveDisciplineCast>,

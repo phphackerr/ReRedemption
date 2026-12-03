@@ -39,12 +39,18 @@ cargo run --release -p re_app -- --game-data <game folder> --window-level P1_CAS
 | Input | Action |
 | --- | --- |
 | Left click | Move, interact, attack, use UI |
-| Right drag | Free-look |
-| Mouse wheel | Zoom |
-| `W` `A` `S` `D` / `Q` `E` | Move (camera or player) / up and down |
-| `Shift` | Move faster |
+| Right click | Use a thing or item |
+| Push the mouse against a window edge | Turn the camera (left and right edges) or tilt it (top and bottom) |
+| Number pad `4` `6` / `8` `2` | Turn / tilt the camera |
+| `-` `=` (number pad `-` `+`) | Zoom out / in |
+| Hold number pad `5`, `X` or mouse button 5 | Free look with the mouse |
 | `F` | Interact with the nearest thing |
 | `` ` `` | Developer console (`help` lists commands) |
+
+While you control a character the cursor stays inside the window so it can push against the
+edges; switching to another window frees it. Without a character (a level opened on its own) the
+camera flies free: `W` `A` `S` `D` / `Q` `E` move it, `Shift` moves faster, right drag looks around
+and the mouse wheel zooms.
 
 On touch screens an on-screen joystick and buttons replace the keyboard.
 

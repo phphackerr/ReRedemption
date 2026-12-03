@@ -103,6 +103,21 @@ impl WindowShell {
         {
             return;
         }
+        if self.control_scheme == re_input::ControlScheme::Classic
+            && self.player.as_ref().is_some_and(|player| player.enabled)
+        {
+            // The classic controls act on the right button as it goes down; it never turns
+            // the camera.
+            if state == ElementState::Pressed
+                && let Some(cursor) = self.desktop_input.pointer.last_cursor
+            {
+                self.handle_right_click(cursor);
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+            return;
+        }
         match state {
             ElementState::Pressed => {
                 self.desktop_input.pointer.looking = true;

@@ -242,7 +242,29 @@ impl ApplicationHandler for WindowShell {
         self.schedule_neighbor_static_preloads();
         window.request_redraw();
         self.window = Some(window);
+        self.window_focused = true;
         self.update_window_title();
+    }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        // Raw mouse motion keeps arriving while the cursor rests against a window edge, which
+        // is what turns the camera there.
+        if let winit::event::DeviceEvent::MouseMotion { delta } = event
+            && self.window_focused
+        {
+            self.desktop_input.pointer.raw_motion[0] += delta.0;
+            self.desktop_input.pointer.raw_motion[1] += delta.1;
+            if self.player_camera_steerable()
+                && let Some(window) = &self.window
+            {
+                window.request_redraw();
+            }
+        }
     }
 
     fn window_event(
@@ -273,6 +295,21 @@ impl ApplicationHandler for WindowShell {
                 button: MouseButton::Left,
                 ..
             } => self.on_left_mouse_released(event_loop),
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Forward,
+                ..
+            } => {
+                self.desktop_input.pointer.free_look_button = state == ElementState::Pressed;
+            }
+            WindowEvent::Focused(focused) => {
+                self.window_focused = focused;
+                if !focused {
+                    self.desktop_input.keys.clear();
+                    self.desktop_input.pointer.free_look_button = false;
+                }
+                self.sync_cursor_confinement();
+            }
             WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(position),
             WindowEvent::MouseWheel { delta, .. } => self.on_mouse_wheel(delta),
             WindowEvent::Touch(touch) => self.on_touch(touch),
@@ -304,6 +341,7 @@ impl ApplicationHandler for WindowShell {
                 .is_some_and(GameRuntime::has_active_actor_targets);
         if self.camera_path.is_some()
             || self.has_active_camera_input()
+            || self.player_camera_active()
             || has_material_animation
             || has_particle_animation
             || has_script_timers
