@@ -514,10 +514,8 @@ pub struct SurfaceRenderer {
     scene_present_bind_group_layout: wgpu::BindGroupLayout,
     /// The display gamma ramp's exponent, applied when the scene is presented.
     scene_present_gamma: wgpu::Buffer,
-    /// Whether the gamma setting brightens the presented scene. The game sets its gamma as a
-    /// hardware ramp, which takes effect only in exclusive fullscreen; played in a window the
-    /// picture is shown as drawn, so the ramp starts off.
-    display_gamma_ramp: bool,
+    /// How the gamma setting maps the presented scene.
+    display_gamma_ramp: crate::GammaRamp,
     last_frame_timing: SurfaceFrameTiming,
 }
 
@@ -579,7 +577,7 @@ impl SurfaceRenderer {
             scene_present_pipeline,
             scene_present_bind_group_layout,
             scene_present_gamma,
-            display_gamma_ramp: false,
+            display_gamma_ramp: crate::GammaRamp::default(),
             last_frame_timing: SurfaceFrameTiming::default(),
         })
     }
@@ -612,9 +610,13 @@ impl SurfaceRenderer {
         self.last_frame_timing
     }
 
-    /// Turns the gamma setting's display ramp on or off for the presented scene.
-    pub fn set_display_gamma_ramp(&mut self, enabled: bool) {
-        self.display_gamma_ramp = enabled;
+    /// How the gamma setting maps the presented scene.
+    pub fn display_gamma_ramp(&self) -> crate::GammaRamp {
+        self.display_gamma_ramp
+    }
+
+    pub fn set_display_gamma_ramp(&mut self, ramp: crate::GammaRamp) {
+        self.display_gamma_ramp = ramp;
     }
 
     pub fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -859,11 +861,7 @@ impl SurfaceRenderer {
         &mut self,
         gamma: f32,
     ) -> (SceneColorViews, wgpu::BindGroup) {
-        let exponent = if self.display_gamma_ramp {
-            crate::scene_pipeline::gamma_ramp_exponent(gamma)
-        } else {
-            1.0
-        };
+        let exponent = self.display_gamma_ramp.exponent(gamma);
         self.queue.write_buffer(
             &self.scene_present_gamma,
             0,

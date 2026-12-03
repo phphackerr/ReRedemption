@@ -167,6 +167,7 @@ pub const PORT_DEBUG_CONSOLE_COMMANDS: &[ConsoleCommandSpec] = &[
     port_debug("tp"),
     port_debug("lookat"),
     port_debug("gamma"),
+    port_debug("gammaramp"),
     port_debug("fog"),
     port_debug("stats"),
     port_debug("quit"),

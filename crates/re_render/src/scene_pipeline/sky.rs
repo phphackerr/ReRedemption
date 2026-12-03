@@ -4,15 +4,67 @@ use super::*;
 
 pub(crate) const MAX_SKY_BONES: usize = 8;
 
-/// Exponent of the display's gamma ramp for a gamma setting: every channel `x` of the finished
-/// frame is shown as `x^(1/gamma)`, so a setting above 1 brightens the picture.
-pub fn gamma_ramp_exponent(gamma: f32) -> f32 {
-    let gamma = if gamma.is_finite() {
-        gamma.clamp(0.5, 2.0)
-    } else {
-        1.4
-    };
-    1.0 / gamma
+/// How the gamma setting is turned into the display's gamma ramp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GammaRamp {
+    /// The picture is shown as drawn.
+    Off,
+    /// Every channel `x` of the finished frame is shown as `x^(1/gamma)`, so a setting above 1
+    /// brightens the picture.
+    #[default]
+    Plain,
+    /// The ramp built for displays that can calibrate it: every channel is shown as `x^e` with
+    /// `e = 1.8 - (gamma - 1.25) * 4/3 * 0.8`, so a setting above 1 still brightens, but from
+    /// a much darker starting point.
+    Calibrated,
+}
+
+impl GammaRamp {
+    pub const ALL: [GammaRamp; 3] = [GammaRamp::Off, GammaRamp::Plain, GammaRamp::Calibrated];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GammaRamp::Off => "off",
+            GammaRamp::Plain => "plain",
+            GammaRamp::Calibrated => "calibrated",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|ramp| ramp.name().eq_ignore_ascii_case(name))
+    }
+
+    /// The exponent every channel of the finished frame is raised to for a gamma setting.
+    pub fn exponent(self, gamma: f32) -> f32 {
+        let gamma = if gamma.is_finite() {
+            gamma.clamp(0.5, 2.0)
+        } else {
+            1.4
+        };
+        match self {
+            GammaRamp::Off => 1.0,
+            GammaRamp::Plain => 1.0 / gamma,
+            GammaRamp::Calibrated => (gamma - 1.25) * (-4.0 / 3.0) * 0.8 + 1.8,
+        }
+    }
+}
+
+#[cfg(test)]
+mod gamma_ramp_tests {
+    use super::*;
+
+    #[test]
+    fn gamma_ramp_exponents_follow_the_setting() {
+        assert_eq!(GammaRamp::Off.exponent(1.4), 1.0);
+        assert!((GammaRamp::Plain.exponent(1.4) - 1.0 / 1.4).abs() < 1e-6);
+        assert!((GammaRamp::Calibrated.exponent(1.4) - 1.64).abs() < 1e-5);
+        assert!((GammaRamp::Calibrated.exponent(1.25) - 1.8).abs() < 1e-6);
+        for ramp in GammaRamp::ALL {
+            assert_eq!(GammaRamp::from_name(ramp.name()), Some(ramp));
+        }
+    }
 }
 
 pub(crate) fn sky_bone_matrices_for_time(

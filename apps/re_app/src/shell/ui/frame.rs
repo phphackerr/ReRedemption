@@ -94,6 +94,32 @@ impl WindowShell {
         }
     }
 
+    /// `gammaramp` shows how the gamma setting maps the picture; `gammaramp <off|plain|calibrated>`
+    /// picks it.
+    pub(crate) fn console_gamma_ramp(&mut self, value: Option<&str>) {
+        let Some(renderer) = &mut self.renderer else {
+            self.console.runtime.print_error("renderer is not ready");
+            return;
+        };
+        if let Some(value) = value {
+            let Some(ramp) = re_render::GammaRamp::from_name(value) else {
+                let names = re_render::GammaRamp::ALL.map(|ramp| ramp.name()).join(" ");
+                self.console
+                    .runtime
+                    .print_error(format!("unknown gamma ramp {value}; ramps: {names}"));
+                return;
+            };
+            renderer.set_display_gamma_ramp(ramp);
+        }
+        let ramp = renderer.display_gamma_ramp();
+        self.console
+            .runtime
+            .print(format!("gammaramp={}", ramp.name()));
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
     /// `layer` lists the scene layers; `layer <name> <on|off|toggle>` shows or hides one.
     pub(crate) fn console_layer(&mut self, args: &[String]) {
         let Some(scene) = &mut self.scene_renderer else {

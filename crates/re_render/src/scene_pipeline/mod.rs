@@ -33,6 +33,7 @@ pub(crate) use materials::*;
 pub use pipelines::*;
 pub(crate) use shaders::*;
 pub(crate) use shadows::*;
+pub use sky::GammaRamp;
 pub(crate) use sky::*;
 
 impl PortalScreenRect {

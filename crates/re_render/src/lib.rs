@@ -34,7 +34,7 @@ pub use resources::{
     model_vertex_layout_desc, world_vertex_layout_desc,
 };
 pub use scene_pipeline::{
-    SCENE_DEPTH_FORMAT, SCENE_SAMPLE_COUNT, SceneAnimationUpdateTiming, SceneLayer,
+    GammaRamp, SCENE_DEPTH_FORMAT, SCENE_SAMPLE_COUNT, SceneAnimationUpdateTiming, SceneLayer,
     SceneModelAnimationSnapshot, SceneRenderPipeline, SceneRenderPipelineStats,
 };
 pub use surface::{
