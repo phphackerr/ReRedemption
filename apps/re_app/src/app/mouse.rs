@@ -147,6 +147,19 @@ impl WindowShell {
         }
     }
 
+    /// The middle button acts on the world like a left click with Shift held.
+    pub(crate) fn on_middle_mouse_pressed(&mut self) {
+        if self.script_camera_owned || !self.player_camera_steerable() {
+            return;
+        }
+        self.middle_click = true;
+        self.handle_left_click();
+        self.middle_click = false;
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
     pub(crate) fn on_left_mouse_pressed(&mut self) {
         if self.script_camera_owned {
             return;

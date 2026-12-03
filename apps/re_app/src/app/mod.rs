@@ -303,6 +303,11 @@ impl ApplicationHandler for WindowShell {
                 self.desktop_input.pointer.free_look_button = state == ElementState::Pressed;
             }
             WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Middle,
+                ..
+            } => self.on_middle_mouse_pressed(),
+            WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Back,
                 ..

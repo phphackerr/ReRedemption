@@ -2160,6 +2160,19 @@ pub(crate) fn weapon_projectile_ammo_consumption_shares_modes_and_auto_reloads_s
     assert_eq!(runtime.actor_active_weapon_damage_display(5), Some((12, 1)));
     runtime.weapon_active_attack_modes.insert(100, 1);
     assert_eq!(runtime.actor_active_weapon_damage_display(5), Some((34, 4)));
+    assert!(runtime.select_actor_weapon_attack_mode(5, 0));
+    assert_eq!(runtime.actor_active_weapon_damage_display(5), Some((12, 1)));
+    assert!(runtime.select_actor_weapon_attack_mode(5, 1));
+    assert_eq!(runtime.actor_active_weapon_damage_display(5), Some((34, 4)));
+    let stats = runtime.weapon_combat_stats.get_mut("testgun").unwrap();
+    let second_mode = std::mem::take(&mut stats.attack_modes[1]);
+    assert!(!runtime.select_actor_weapon_attack_mode(5, 1));
+    runtime
+        .weapon_combat_stats
+        .get_mut("testgun")
+        .unwrap()
+        .attack_modes[1] = second_mode;
+    assert!(runtime.select_actor_weapon_attack_mode(5, 1));
 
     assert_eq!(
         runtime.consume_weapon_projectile_ammo(5, 0),

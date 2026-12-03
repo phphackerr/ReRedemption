@@ -1528,6 +1528,14 @@ impl WindowShell {
                 }
             }
             ClickTarget::Attack(target) => {
+                // Shift (or the middle button) attacks with the weapon's second attack mode;
+                // a plain click uses the first.
+                let alternate = self.desktop_input.keys.shift() || self.middle_click;
+                if let Some(script_runtime) = &mut self.script_runtime {
+                    let player_guid = script_runtime.current_player_guid();
+                    script_runtime
+                        .select_actor_weapon_attack_mode(player_guid, u32::from(alternate));
+                }
                 let distance_to_player = interaction_distance(player_position, target.position);
                 let approach_radius = self
                     .script_runtime

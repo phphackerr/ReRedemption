@@ -159,6 +159,9 @@ pub(crate) struct WindowShell {
     pub(crate) player_camera_free_look_anchor: Option<PhysicalPosition<f64>>,
     /// The camera looks out of the player's eyes while the first-person key is held.
     pub(crate) first_person_view: bool,
+    /// The click being handled came from the middle button, which acts like a left click
+    /// with Shift held.
+    pub(crate) middle_click: bool,
     pub(crate) window_focused: bool,
     pub(crate) cursor_confined: bool,
     pub(crate) player: Option<WindowPlayerState>,

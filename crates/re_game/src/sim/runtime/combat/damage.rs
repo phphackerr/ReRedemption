@@ -38,6 +38,26 @@ impl GameRuntime {
             .is_some_and(|until| *until >= Instant::now())
     }
 
+    /// Makes `mode` (0 or 1) the attack mode of the actor's active weapon when the weapon's
+    /// template defines that mode. Returns whether the mode was set.
+    pub fn select_actor_weapon_attack_mode(&mut self, actor_guid: i32, mode: u32) -> bool {
+        let Some((weapon_guid, template_name)) = self.actor_active_weapon_item(actor_guid) else {
+            return false;
+        };
+        let defined = self
+            .weapon_combat_stats
+            .get(&template_name.to_ascii_lowercase())
+            .and_then(|stats| stats.attack_modes.get(mode as usize))
+            .is_some_and(|stats| {
+                mode == 0 || *stats != re_scene::WeaponAttackModeCombatStats::default()
+            });
+        if !defined {
+            return false;
+        }
+        self.weapon_active_attack_modes.insert(weapon_guid, mode);
+        true
+    }
+
     pub fn actor_active_weapon_damage_display(&self, actor_guid: i32) -> Option<(i32, i32)> {
         let (weapon_guid, template_name) = self.actor_active_weapon_item(actor_guid)?;
         let stats = self

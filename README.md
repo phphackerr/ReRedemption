@@ -39,6 +39,7 @@ cargo run --release -p re_app -- --game-data <game folder> --window-level P1_CAS
 | Input | Action |
 | --- | --- |
 | Left click | Move, interact, attack, use UI |
+| `Shift` + left click, or middle click | Attack with the weapon's second attack mode |
 | Right click | Use a thing or item |
 | Push the mouse against a window edge | Turn the camera (left and right edges) or tilt it (top and bottom) |
 | Number pad `4` `6` / `8` `2` | Turn / tilt the camera |
