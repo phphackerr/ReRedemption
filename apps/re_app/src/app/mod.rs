@@ -228,7 +228,11 @@ impl ApplicationHandler for WindowShell {
         }
         self.camera = camera;
         if let Some(camera) = &mut self.camera {
-            sync_camera_to_player(camera, self.player.as_ref());
+            place_camera_behind_player(
+                camera,
+                self.player.as_ref(),
+                PLAYER_CAMERA_SCENE_START_DISTANCE,
+            );
         }
         self.sync_initial_script_camera_path();
         self.sync_and_apply_player_visual_to_controller();

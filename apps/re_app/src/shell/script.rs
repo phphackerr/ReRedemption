@@ -1089,8 +1089,14 @@ impl WindowShell {
             if let ScriptSequenceEvent::CameraReleased { .. } = event {
                 self.script_camera_owned = false;
                 self.camera_path = None;
+                // Releasing the camera returns it behind the player at the default pitch and
+                // distance, wherever the script left it.
                 if let Some(camera) = &mut self.camera {
-                    sync_camera_to_player(camera, self.player.as_ref());
+                    place_camera_behind_player(
+                        camera,
+                        self.player.as_ref(),
+                        PLAYER_CAMERA_RELEASE_DISTANCE,
+                    );
                 }
             }
             if let ScriptSequenceEvent::Advance { player_guid } = event {

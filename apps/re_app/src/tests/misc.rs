@@ -1232,3 +1232,21 @@ fn scene_title_fades_in_holds_and_fades_out() {
     assert_eq!(at(7_000), Some(0.5));
     assert_eq!(at(8_000), None);
 }
+
+#[test]
+fn released_camera_sits_behind_the_player_looking_down() {
+    let mut player = test_player_state();
+    player.controller.yaw_radians = 1.0;
+    let mut camera = re_scene::SceneDebugCamera::from_bounds(None);
+    camera.yaw_radians = -2.0;
+    camera.pitch_radians = -0.4;
+
+    place_camera_behind_player(&mut camera, Some(&player), PLAYER_CAMERA_RELEASE_DISTANCE);
+
+    let eye_offset = camera.eye_offset();
+    let player_forward = glam::Vec2::new(-1.0f32.cos(), -1.0f32.sin());
+    assert!(glam::Vec2::new(eye_offset.x, eye_offset.y).dot(player_forward) < 0.0);
+    assert!(eye_offset.z > 0.0);
+    assert_eq!(camera.distance, PLAYER_CAMERA_RELEASE_DISTANCE);
+    assert_eq!(camera.target, player.controller.eye_position());
+}

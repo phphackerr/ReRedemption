@@ -312,6 +312,31 @@ pub(crate) fn set_camera_eye(camera: &mut re_scene::SceneDebugCamera, eye: [f32;
     ];
 }
 
+/// How far the gameplay camera looks down at the player.
+pub(crate) const PLAYER_CAMERA_PITCH_DEGREES: f32 = 30.0;
+/// Camera distance a scene starts with.
+pub(crate) const PLAYER_CAMERA_SCENE_START_DISTANCE: f32 = 354.791;
+/// Camera distance restored when a script releases the camera.
+pub(crate) const PLAYER_CAMERA_RELEASE_DISTANCE: f32 = 300.0;
+
+/// Puts the camera behind the player, looking down at the default pitch from `distance` away.
+pub(crate) fn place_camera_behind_player(
+    camera: &mut re_scene::SceneDebugCamera,
+    player: Option<&WindowPlayerState>,
+    distance: f32,
+) {
+    let Some(player) = player.filter(|player| player.enabled) else {
+        return;
+    };
+    // The camera's eye sits along +yaw from its target and the player faces along -yaw, so
+    // sharing the player's yaw puts the camera at the player's back.
+    camera.yaw_radians = player.controller.yaw_radians;
+    camera.pitch_radians = PLAYER_CAMERA_PITCH_DEGREES.to_radians();
+    camera.distance = distance;
+    camera.max_distance = camera.max_distance.max(distance);
+    sync_camera_to_player(camera, Some(player));
+}
+
 pub(crate) fn sync_camera_to_player(
     camera: &mut re_scene::SceneDebugCamera,
     player: Option<&WindowPlayerState>,
