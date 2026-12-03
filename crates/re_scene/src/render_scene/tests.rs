@@ -1682,3 +1682,14 @@ fn things_play_only_idle_and_ambient_motions_by_themselves() {
     assert_eq!(selected.mode, "Stand");
     assert!(motion_plays_by_itself(&selected.mode));
 }
+
+#[test]
+fn camera_keeps_an_eighty_degree_horizontal_view() {
+    use crate::camera::vertical_fov_for_aspect;
+    let horizontal =
+        |aspect: f32| 2.0 * ((vertical_fov_for_aspect(aspect) * 0.5).tan() * aspect).atan();
+    for aspect in [4.0 / 3.0, 16.0 / 9.0, 21.0 / 9.0] {
+        assert!((horizontal(aspect).to_degrees() - 80.0).abs() < 1e-3);
+    }
+    assert!((vertical_fov_for_aspect(4.0 / 3.0).to_degrees() - 64.366).abs() < 0.01);
+}

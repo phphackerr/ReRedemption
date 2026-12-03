@@ -140,7 +140,8 @@ impl SceneDebugCamera {
             .and_then(|up| glam::Vec3::from_array(up).try_normalize())
             .unwrap_or(glam::Vec3::Z);
         let view = glam::camera::rh::view::look_at_mat4(eye, target, up);
-        let projection = perspective_rh_zero_to_one(58.0_f32.to_radians(), aspect, near, far);
+        let projection =
+            perspective_rh_zero_to_one(vertical_fov_for_aspect(aspect), aspect, near, far);
 
         (projection * view).to_cols_array_2d()
     }
@@ -154,7 +155,7 @@ impl SceneDebugCamera {
             .unwrap_or(glam::Vec3::Z);
         let view = glam::camera::rh::view::look_at_mat4(glam::Vec3::ZERO, forward, up);
         let projection =
-            perspective_rh_zero_to_one(58.0_f32.to_radians(), aspect, 0.05, 1_000_000.0);
+            perspective_rh_zero_to_one(vertical_fov_for_aspect(aspect), aspect, 0.05, 1_000_000.0);
 
         (projection * view).to_cols_array_2d()
     }
@@ -277,6 +278,22 @@ impl SceneBoundsAccumulator {
             max: self.max,
         })
     }
+}
+
+/// The camera's field of view across the width of the view. Its height follows the window's
+/// shape, so a wider window shows less above and below rather than more to the sides.
+pub const CAMERA_HORIZONTAL_FOV_DEGREES: f32 = 80.0;
+
+/// Vertical field of view, in radians, that keeps the horizontal one at
+/// [`CAMERA_HORIZONTAL_FOV_DEGREES`] for a view `aspect_ratio` wide per unit of height.
+pub fn vertical_fov_for_aspect(aspect_ratio: f32) -> f32 {
+    let aspect_ratio = if aspect_ratio.is_finite() && aspect_ratio > 0.0 {
+        aspect_ratio
+    } else {
+        1.0
+    };
+    let half_horizontal = (CAMERA_HORIZONTAL_FOV_DEGREES * 0.5).to_radians();
+    2.0 * (half_horizontal.tan() / aspect_ratio).atan()
 }
 
 /// Right-handed perspective projection with a `[0, 1]` depth range and +Y up,
