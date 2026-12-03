@@ -345,7 +345,13 @@ pub(crate) fn sync_camera_to_player(
         return;
     };
     camera.up_direction = None;
-    camera.target = player.controller.eye_position();
+    // The camera aims a fixed height above the player's feet, about the top of the head.
+    let position = player.controller.position;
+    camera.target = [
+        position[0],
+        position[1],
+        position[2] + re_input::PLAYER_CAMERA_AIM_HEIGHT,
+    ];
     camera.distance = camera.distance.clamp(24.0, camera.max_distance.max(24.0));
 }
 

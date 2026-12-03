@@ -1248,5 +1248,13 @@ fn released_camera_sits_behind_the_player_looking_down() {
     assert!(glam::Vec2::new(eye_offset.x, eye_offset.y).dot(player_forward) < 0.0);
     assert!(eye_offset.z > 0.0);
     assert_eq!(camera.distance, PLAYER_CAMERA_RELEASE_DISTANCE);
-    assert_eq!(camera.target, player.controller.eye_position());
+    let position = player.controller.position;
+    assert_eq!(
+        camera.target,
+        [
+            position[0],
+            position[1],
+            position[2] + re_input::PLAYER_CAMERA_AIM_HEIGHT
+        ]
+    );
 }
