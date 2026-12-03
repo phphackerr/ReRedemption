@@ -137,8 +137,7 @@ fn apply_scene_visual(color: vec4<f32>, fog_distance: f32, apply_fog: bool) -> v
     if (apply_fog) {
         rgb = mix(rgb, globals.fog_color_mode.rgb, fog_amount(fog_distance));
     }
-    let gamma = max(globals.camera_position_gamma.w, 0.0001);
-    rgb = pow(rgb, vec3<f32>(gamma));
+    // Gamma is applied once to the finished frame, when the scene is presented.
     return vec4<f32>(rgb, color.a);
 }
 

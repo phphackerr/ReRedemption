@@ -1357,7 +1357,7 @@ impl SceneRenderPipeline {
 
     pub fn clear_color(&self) -> wgpu::Color {
         let visual = visual_uniform_params(&self.resources.blueprint.visual);
-        let rgb = apply_gamma_to_legacy_code_rgb(visual.fog_color_rgb, visual.gamma);
+        let rgb = visual.fog_color_rgb;
         wgpu::Color {
             r: f64::from(rgb[0]),
             g: f64::from(rgb[1]),

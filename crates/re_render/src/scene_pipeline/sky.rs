@@ -4,16 +4,15 @@ use super::*;
 
 pub(crate) const MAX_SKY_BONES: usize = 8;
 
-pub(crate) fn apply_gamma_to_legacy_code_rgb(mut rgb: [f32; 3], gamma: f32) -> [f32; 3] {
+/// Exponent of the display's gamma ramp for a gamma setting: every channel `x` of the finished
+/// frame is shown as `x^(1/gamma)`, so a setting above 1 brightens the picture.
+pub fn gamma_ramp_exponent(gamma: f32) -> f32 {
     let gamma = if gamma.is_finite() {
         gamma.clamp(0.5, 2.0)
     } else {
         1.4
     };
-    for component in &mut rgb {
-        *component = component.clamp(0.0, 1.0).powf(gamma);
-    }
-    rgb
+    1.0 / gamma
 }
 
 pub(crate) fn sky_bone_matrices_for_time(

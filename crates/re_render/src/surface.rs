@@ -482,6 +482,8 @@ pub struct SurfaceRenderer {
     scene_color: Option<SurfaceSceneColorTarget>,
     scene_present_pipeline: wgpu::RenderPipeline,
     scene_present_bind_group_layout: wgpu::BindGroupLayout,
+    /// The display gamma ramp's exponent, applied when the scene is presented.
+    scene_present_gamma: wgpu::Buffer,
     last_frame_timing: SurfaceFrameTiming,
 }
 
@@ -516,20 +518,13 @@ impl SurfaceRenderer {
 
         let surface_config = choose_surface_config(&surface, &adapter, config)?;
         surface.configure(&device, &surface_config);
-        let scene_present_bind_group_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("ReRedemption scene present bind group layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
-            });
+        let scene_present_bind_group_layout = create_scene_present_bind_group_layout(&device);
+        let scene_present_gamma = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ReRedemption scene present gamma"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let scene_present_pipeline = create_scene_present_pipeline(
             &device,
             &scene_present_bind_group_layout,
@@ -547,6 +542,7 @@ impl SurfaceRenderer {
             scene_color: None,
             scene_present_pipeline,
             scene_present_bind_group_layout,
+            scene_present_gamma,
             last_frame_timing: SurfaceFrameTiming::default(),
         })
     }
@@ -664,7 +660,8 @@ impl SurfaceRenderer {
     ) -> Result<SurfaceFrameStatus, RenderBackendError> {
         scene.update_view_for_surface(&self.queue, self.config.width, self.config.height);
         let depth_view = self.scene_depth_view();
-        let (scene_view, present_bind_group) = self.scene_color_view_and_present_bind_group();
+        let (scene_view, present_bind_group) =
+            self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
             scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
@@ -680,7 +677,8 @@ impl SurfaceRenderer {
     ) -> Result<SurfaceFrameStatus, RenderBackendError> {
         scene.update_camera_view(&self.queue, camera, self.config.width, self.config.height);
         let depth_view = self.scene_depth_view();
-        let (scene_view, present_bind_group) = self.scene_color_view_and_present_bind_group();
+        let (scene_view, present_bind_group) =
+            self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
             scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
@@ -697,7 +695,8 @@ impl SurfaceRenderer {
     ) -> Result<SurfaceFrameStatus, RenderBackendError> {
         scene.update_camera_view(&self.queue, camera, self.config.width, self.config.height);
         let depth_view = self.scene_depth_view();
-        let (scene_view, present_bind_group) = self.scene_color_view_and_present_bind_group();
+        let (scene_view, present_bind_group) =
+            self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
             scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
@@ -724,7 +723,8 @@ impl SurfaceRenderer {
             camera.eye_position(),
         );
         let depth_view = self.scene_depth_view();
-        let (scene_view, present_bind_group) = self.scene_color_view_and_present_bind_group();
+        let (scene_view, present_bind_group) =
+            self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
             scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
@@ -752,7 +752,8 @@ impl SurfaceRenderer {
             camera.eye_position(),
         );
         let depth_view = self.scene_depth_view();
-        let (scene_view, present_bind_group) = self.scene_color_view_and_present_bind_group();
+        let (scene_view, present_bind_group) =
+            self.scene_color_view_and_present_bind_group(scene.gamma());
         let present_pipeline = self.scene_present_pipeline.clone();
         self.render_frame(|encoder, view| {
             scene.encode_render_pass(encoder, &scene_view, Some(&depth_view), scene.clear_color());
@@ -780,7 +781,16 @@ impl SurfaceRenderer {
             .clone()
     }
 
-    fn scene_color_view_and_present_bind_group(&mut self) -> (wgpu::TextureView, wgpu::BindGroup) {
+    fn scene_color_view_and_present_bind_group(
+        &mut self,
+        gamma: f32,
+    ) -> (wgpu::TextureView, wgpu::BindGroup) {
+        let exponent = crate::scene_pipeline::gamma_ramp_exponent(gamma);
+        self.queue.write_buffer(
+            &self.scene_present_gamma,
+            0,
+            bytemuck::cast_slice(&[exponent, 0.0f32, 0.0, 0.0]),
+        );
         let width = self.config.width.max(1);
         let height = self.config.height.max(1);
         let needs_recreate = self
@@ -791,6 +801,7 @@ impl SurfaceRenderer {
             self.scene_color = Some(create_scene_color_target(
                 &self.device,
                 &self.scene_present_bind_group_layout,
+                &self.scene_present_gamma,
                 width,
                 height,
             ));
@@ -911,9 +922,39 @@ fn create_scene_depth_target(device: &wgpu::Device, width: u32, height: u32) -> 
     }
 }
 
+/// Bindings of the present pass: the finished scene and the display's gamma ramp.
+fn create_scene_present_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("ReRedemption scene present bind group layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    })
+}
+
 fn create_scene_color_target(
     device: &wgpu::Device,
     present_bind_group_layout: &wgpu::BindGroupLayout,
+    present_gamma: &wgpu::Buffer,
     width: u32,
     height: u32,
 ) -> SurfaceSceneColorTarget {
@@ -937,10 +978,16 @@ fn create_scene_color_target(
     let present_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("ReRedemption legacy scene present bind group"),
         layout: present_bind_group_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        }],
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: present_gamma.as_entire_binding(),
+            },
+        ],
     });
     SurfaceSceneColorTarget {
         width,
@@ -957,14 +1004,18 @@ fn create_scene_present_pipeline(
     surface_format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let fragment_rgb = if is_srgb_surface_format(surface_format) {
-        "srgb_to_linear(code.rgb)"
+        "srgb_to_linear(ramp)"
     } else {
-        "code.rgb"
+        "ramp"
     };
     let shader_source = format!(
         r#"
 @group(0) @binding(0)
 var scene_color: texture_2d<f32>;
+
+// x: exponent of the display's gamma ramp.
+@group(0) @binding(1)
+var<uniform> present_gamma: vec4<f32>;
 
 fn srgb_channel_to_linear(channel: f32) -> f32 {{
     let c = clamp(channel, 0.0, 1.0);
@@ -995,6 +1046,8 @@ fn vs_present(@builtin(vertex_index) vertex_index: u32) -> @builtin(position) ve
 @fragment
 fn fs_present(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {{
     let code = textureLoad(scene_color, vec2<i32>(position.xy), 0);
+    // The display's gamma ramp maps every channel of the finished frame.
+    let ramp = pow(clamp(code.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(present_gamma.x));
     return vec4<f32>({fragment_rgb}, code.a);
 }}
 "#
@@ -1310,19 +1363,7 @@ mod tests {
         let renderer = pollster::block_on(HeadlessRenderer::new(OffscreenRenderConfig::default()))
             .expect("headless renderer");
         let device = renderer.device();
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("test scene present layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
+        let layout = create_scene_present_bind_group_layout(device);
 
         let _srgb =
             create_scene_present_pipeline(device, &layout, wgpu::TextureFormat::Rgba8UnormSrgb);
