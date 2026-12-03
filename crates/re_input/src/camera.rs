@@ -186,6 +186,82 @@ pub fn clamp_first_person_pitch(pitch_degrees: f32) -> f32 {
     )
 }
 
+/// Seconds the player must keep a heading before the camera starts turning behind them.
+pub const AUTO_SLEW_DELAY_SECONDS: f32 = 1.0;
+/// Seconds the camera takes to turn behind the player.
+pub const AUTO_SLEW_DURATION_SECONDS: f32 = 2.0;
+/// Cosine of the largest heading change (10 degrees) that still counts as the same heading.
+pub const AUTO_SLEW_HEADING_TOLERANCE: f32 = 0.9848;
+
+/// Turns the camera back behind the player once the player has kept a heading for a moment.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AutoSlew {
+    heading: Option<[f32; 2]>,
+    start: f32,
+    started: bool,
+    finished: bool,
+    from: [f32; 2],
+    delta: [f32; 2],
+}
+
+impl AutoSlew {
+    /// Forgets the heading, e.g. when the camera starts following the player afresh.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Updates the slew at `now` seconds for the player's heading `player_forward` and the
+    /// view's heading `view_forward`, both horizontal. Returns the heading the view takes this
+    /// frame while the camera is turning.
+    pub fn update(
+        &mut self,
+        now: f32,
+        player_forward: [f32; 2],
+        view_forward: [f32; 2],
+    ) -> Option<[f32; 2]> {
+        let forward = normalize2(player_forward)?;
+        let same_heading = self
+            .heading
+            .is_some_and(|heading| dot2(heading, forward) >= AUTO_SLEW_HEADING_TOLERANCE);
+        if !same_heading {
+            *self = Self {
+                heading: Some(forward),
+                start: now + AUTO_SLEW_DELAY_SECONDS,
+                ..Self::default()
+            };
+            return None;
+        }
+        if now < self.start || self.finished {
+            return None;
+        }
+        if !self.started {
+            let from = normalize2(view_forward)?;
+            self.from = from;
+            self.delta = [forward[0] - from[0], forward[1] - from[1]];
+            self.started = true;
+        }
+        let remaining = AUTO_SLEW_DURATION_SECONDS - (now - self.start);
+        let angle = (remaining / AUTO_SLEW_DURATION_SECONDS * 180.0).to_radians();
+        let along = (angle.cos() + 1.0) * 0.5;
+        if now >= self.start + AUTO_SLEW_DURATION_SECONDS {
+            self.finished = true;
+        }
+        normalize2([
+            self.from[0] + self.delta[0] * along,
+            self.from[1] + self.delta[1] * along,
+        ])
+    }
+}
+
+fn dot2(a: [f32; 2], b: [f32; 2]) -> f32 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+fn normalize2(v: [f32; 2]) -> Option<[f32; 2]> {
+    let length = dot2(v, v).sqrt();
+    (length > 1e-6 && length.is_finite()).then(|| [v[0] / length, v[1] / length])
+}
+
 pub fn clamp_pitch(pitch_degrees: f32) -> f32 {
     pitch_degrees.clamp(
         PLAYER_CAMERA_PITCH_MIN_DEGREES,
@@ -244,6 +320,24 @@ mod tests {
         assert_eq!(ease_camera_distance(400.0, 354.0, 0.01), 390.0);
         assert_eq!(camera_distance_before_wall(60.0), 50.0);
         assert_eq!(camera_distance_before_wall(4.0), 0.0);
+    }
+
+    #[test]
+    fn auto_slew_waits_for_a_steady_heading_then_eases_behind_the_player() {
+        let mut slew = AutoSlew::default();
+        let player = [1.0, 0.0];
+        let view = [0.0, 1.0];
+        assert_eq!(slew.update(0.0, player, view), None);
+        assert_eq!(slew.update(0.5, player, view), None);
+        let first = slew.update(1.0, player, view).expect("turning starts");
+        assert!((first[0] - 0.0).abs() < 1e-5 && (first[1] - 1.0).abs() < 1e-5);
+        let middle = slew.update(2.0, player, view).expect("turning");
+        assert!((middle[0] - middle[1]).abs() < 1e-5);
+        let last = slew.update(3.0, player, view).expect("turn ends");
+        assert!((last[0] - 1.0).abs() < 1e-5);
+        assert_eq!(slew.update(3.5, player, view), None);
+        // A new heading starts the wait again.
+        assert_eq!(slew.update(4.0, [0.0, -1.0], view), None);
     }
 
     #[test]

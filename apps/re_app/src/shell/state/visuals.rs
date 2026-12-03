@@ -23,6 +23,14 @@ pub(crate) fn run_window_shell_with_event_loop(
     let rollover_backgrounds = load_window_rollover_backgrounds(&provider);
     let rollover_large_font = load_window_bitmap_font(&provider, r"ui\DefaultFont.nfd");
     let scene_title_font = load_window_bitmap_font(&provider, r"ui\morpheus20.nfd");
+    let player_camera = re_input::PlayerCameraRig {
+        mouse_pitch: re_scene::load_game_setting_u32(&provider, "MousePitch")
+            .is_none_or(|on| on != 0),
+        ..re_input::PlayerCameraRig::default()
+    };
+    let player_camera_auto_slew = re_scene::load_game_setting_u32(&provider, "AutoSlew")
+        .is_some_and(|on| on != 0)
+        .then(re_input::AutoSlew::default);
     let rollover_large_backgrounds = load_window_rollover_large_backgrounds(&provider);
     let advancement_skin = load_window_advancement_skin(&provider);
     let frontend_menu_skin = load_window_frontend_menu_skin(&provider);
@@ -51,6 +59,8 @@ pub(crate) fn run_window_shell_with_event_loop(
         rollover_large_font,
         rollover_large_backgrounds,
         scene_title_font,
+        player_camera,
+        player_camera_auto_slew,
         advancement_skin,
         frontend_menu_skin,
         quest_skin,
@@ -141,6 +151,9 @@ pub(crate) struct WindowShell {
     /// How the player steers the character and the camera.
     pub(crate) control_scheme: re_input::ControlScheme,
     pub(crate) player_camera: re_input::PlayerCameraRig,
+    /// Turns the camera behind the player when the game's AutoSlew option is on.
+    pub(crate) player_camera_auto_slew: Option<re_input::AutoSlew>,
+    pub(crate) player_camera_clock: f32,
     pub(crate) player_camera_last_frame: Option<Instant>,
     /// Where free look holds the cursor while it lasts.
     pub(crate) player_camera_free_look_anchor: Option<PhysicalPosition<f64>>,

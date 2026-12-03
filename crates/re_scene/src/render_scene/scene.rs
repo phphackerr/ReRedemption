@@ -805,6 +805,11 @@ pub(crate) fn load_render_detail_flags(provider: &AssetProvider) -> Option<u32> 
     load_render_config_u32(provider, "detailFlags")
 }
 
+/// Whole-number value of `setting` in the game's settings file.
+pub fn load_game_setting_u32(provider: &AssetProvider, setting: &str) -> Option<u32> {
+    load_render_config_u32(provider, setting)
+}
+
 pub(crate) fn load_render_config_u32(provider: &AssetProvider, setting: &str) -> Option<u32> {
     let blob = provider.open("masquerade.ini", AssetClass::Misc).ok()?;
     let text = String::from_utf8_lossy(&blob.bytes);

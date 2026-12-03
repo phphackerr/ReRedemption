@@ -43,6 +43,7 @@ impl WindowShell {
     pub(crate) fn player_camera_active(&self) -> bool {
         self.player_camera_steerable()
             && (self.player_camera.is_moving()
+                || self.player_camera_auto_slew.is_some()
                 || self.first_person_view
                 || self.first_person_view_held()
                 || self.player_camera_free_look_held()
@@ -60,6 +61,9 @@ impl WindowShell {
             self.player_camera.end_frame(false);
             self.player_camera_free_look_anchor = None;
             self.first_person_view = false;
+            if let Some(slew) = &mut self.player_camera_auto_slew {
+                slew.reset();
+            }
             return;
         }
         if self.advance_first_person_view(motion) {
@@ -115,6 +119,19 @@ impl WindowShell {
         let mut pitch_degrees = -camera.pitch_radians.to_degrees() + free_pitch;
         let yaw_degrees = self.player_camera.advance(&mut pitch_degrees, dt) + free_yaw;
         camera.yaw_radians += yaw_degrees.to_radians();
+        // The AutoSlew option turns the view back to the player's heading once the player
+        // holds it, overriding the turn asked for this frame.
+        self.player_camera_clock += dt;
+        if let (Some(slew), Some(player)) = (&mut self.player_camera_auto_slew, &self.player) {
+            let player_yaw = player.controller.yaw_radians;
+            let player_forward = [-player_yaw.cos(), -player_yaw.sin()];
+            let view_forward = [-camera.yaw_radians.cos(), -camera.yaw_radians.sin()];
+            if let Some(heading) =
+                slew.update(self.player_camera_clock, player_forward, view_forward)
+            {
+                camera.yaw_radians = (-heading[1]).atan2(-heading[0]);
+            }
+        }
         camera.pitch_radians = (-pitch_degrees).to_radians();
         let target_distance = self.player_camera.distance(pitch_degrees);
         camera.max_distance = camera.max_distance.max(target_distance);
