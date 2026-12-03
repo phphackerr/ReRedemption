@@ -5,4 +5,5 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+re_formats = { path = "../re_formats" }
 re_scene = { path = "../re_scene" }

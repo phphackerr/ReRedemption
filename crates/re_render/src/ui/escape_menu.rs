@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Debug, Default)]
 pub(crate) struct EscapeMenuGpuSkin {
+    pub(crate) layout: UiLayout,
     pub(crate) background: Vec<RolloverGpuTexture>,
     pub(crate) buttons: Vec<[RolloverGpuTexture; 2]>,
 }
@@ -13,12 +14,13 @@ pub(crate) struct EscapeMenuGpuSkin {
 pub(crate) fn build_escape_menu_vertices(
     width: u32,
     height: u32,
+    layout: &UiLayout,
     frame: EscapeMenuOverlayFrame,
 ) -> (Vec<RolloverTextureVertex>, Vec<(usize, usize)>) {
     let width_f = width as f32;
     let height_f = height as f32;
-    let mut vertices = Vec::with_capacity((ESCAPE_MENU_BACKGROUND_QUADS.len() + 1) * 6);
-    for rect in ESCAPE_MENU_BACKGROUND_QUADS {
+    let mut vertices = Vec::with_capacity((layout.quads.len() + 1) * 6);
+    for rect in layout.quads.iter().map(|quad| quad.rect) {
         push_textured_rect_px(
             &mut vertices,
             width_f,
@@ -28,7 +30,7 @@ pub(crate) fn build_escape_menu_vertices(
         );
     }
     let mut highlighted = Vec::new();
-    for (button, rect) in ESCAPE_MENU_BUTTONS.iter().copied().enumerate() {
+    for (button, rect) in layout.buttons.iter().map(|button| button.rect).enumerate() {
         let image = if frame.pressed_button == Some(button) {
             1
         } else if frame.hovered_button == Some(button) {
@@ -56,8 +58,8 @@ impl UiOverlayPipeline {
         assets: Option<&EscapeMenuSkinAssets>,
     ) {
         self.escape_menu_skin = assets.and_then(|assets| {
-            if assets.background.len() != ESCAPE_MENU_BACKGROUND_QUADS.len()
-                || assets.buttons.len() != ESCAPE_MENU_BUTTONS.len()
+            if assets.background.len() != assets.layout.quads.len()
+                || assets.buttons.len() != assets.layout.buttons.len()
             {
                 return None;
             }
@@ -72,6 +74,7 @@ impl UiOverlayPipeline {
                 )
             };
             Some(EscapeMenuGpuSkin {
+                layout: assets.layout.clone(),
                 background: assets
                     .background
                     .iter()
@@ -109,9 +112,9 @@ impl UiOverlayPipeline {
         height: u32,
         frame: Option<EscapeMenuOverlayFrame>,
     ) {
-        let (vertices, highlighted) = match frame {
-            Some(frame) if self.escape_menu_skin.is_some() => {
-                build_escape_menu_vertices(width.max(1), height.max(1), frame)
+        let (vertices, highlighted) = match (frame, self.escape_menu_skin.as_ref()) {
+            (Some(frame), Some(skin)) => {
+                build_escape_menu_vertices(width.max(1), height.max(1), &skin.layout, frame)
             }
             _ => (Vec::new(), Vec::new()),
         };

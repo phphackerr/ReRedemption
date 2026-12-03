@@ -170,7 +170,11 @@ impl WindowShell {
     fn escape_menu_button_under_cursor(&self) -> Option<usize> {
         let cursor = self.desktop_input.pointer.last_cursor?;
         let (width, height) = self.surface_size()?;
-        re_ui::escape_menu_button_at(width, height, [cursor.x as f32, cursor.y as f32])
+        self.escape_menu_skin.as_ref()?.layout.button_at(
+            width,
+            height,
+            [cursor.x as f32, cursor.y as f32],
+        )
     }
 
     fn press_escape_menu_button(&mut self) {
@@ -190,7 +194,8 @@ impl WindowShell {
             .as_mut()
             .and_then(|menu| menu.pressed_button.take());
         if pressed.is_some() && pressed == hovered {
-            match pressed.and_then(re_ui::EscapeMenuButton::from_index) {
+            let button = pressed.and_then(|index| self.escape_menu_skin.as_ref()?.button(index));
+            match button {
                 Some(re_ui::EscapeMenuButton::Resume) => self.escape_menu = None,
                 Some(re_ui::EscapeMenuButton::Quit) => event_loop.exit(),
                 Some(button) => self

@@ -152,15 +152,27 @@ pub(crate) fn load_window_escape_menu_skin(
             rgba_pixels: image.rgba,
         })
     };
+    let layout_file = provider
+        .open(r"ui\escapeMenu.nui", re_assets::AssetClass::UiLookup)
+        .ok()?;
+    let layout = re_ui::UiLayout::from_nui(&re_formats::parse_nui(&layout_file.bytes));
     Some(re_ui::EscapeMenuSkinAssets {
-        background: ["EscapeMenu01", "EscapeMenu02", "EscapeMenu03"]
-            .into_iter()
-            .map(load)
+        background: layout
+            .quads
+            .iter()
+            .map(|quad| load(&quad.material))
             .collect::<Option<Vec<_>>>()?,
-        buttons: ["emResume", "emSave", "emLoad", "emOptions", "emQuit"]
-            .into_iter()
-            .map(|name| Some([load(&format!("{name}Over"))?, load(&format!("{name}Dep"))?]))
+        buttons: layout
+            .buttons
+            .iter()
+            .map(|button| {
+                Some([
+                    load(button.rollover.as_deref()?)?,
+                    load(button.depressed.as_deref()?)?,
+                ])
+            })
             .collect::<Option<Vec<_>>>()?,
+        layout,
     })
 }
 
