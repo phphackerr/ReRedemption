@@ -172,6 +172,11 @@ impl ApplicationHandler for WindowShell {
         );
         console_overlay.set_rollover_large_font(self.rollover_large_font.clone());
         console_overlay.set_scene_title_font(self.scene_title_font.clone());
+        console_overlay.set_escape_menu_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.escape_menu_skin.as_ref(),
+        );
         console_overlay.set_rollover_large_backgrounds(
             renderer.device(),
             renderer.queue(),

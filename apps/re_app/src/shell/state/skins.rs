@@ -135,6 +135,35 @@ pub(crate) fn load_window_frontend_menu_skin(
     })
 }
 
+pub(crate) fn load_window_escape_menu_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::EscapeMenuSkinAssets> {
+    let load = |name: &str| {
+        let blob = provider
+            .open(
+                format!(r"ui\Materials\{name}.tga"),
+                re_assets::AssetClass::UiLookup,
+            )
+            .ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    };
+    Some(re_ui::EscapeMenuSkinAssets {
+        background: ["EscapeMenu01", "EscapeMenu02", "EscapeMenu03"]
+            .into_iter()
+            .map(load)
+            .collect::<Option<Vec<_>>>()?,
+        buttons: ["emResume", "emSave", "emLoad", "emOptions", "emQuit"]
+            .into_iter()
+            .map(|name| Some([load(&format!("{name}Over"))?, load(&format!("{name}Dep"))?]))
+            .collect::<Option<Vec<_>>>()?,
+    })
+}
+
 pub(crate) fn load_window_quest_skin(
     provider: &re_assets::AssetProvider,
 ) -> Option<re_ui::QuestSkinAssets> {

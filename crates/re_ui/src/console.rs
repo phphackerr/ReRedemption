@@ -53,6 +53,7 @@ pub struct ConsoleOverlayFrame {
     pub status_bar: Option<StatusBarOverlayFrame>,
     pub frontend_menu: Option<FrontendMenuOverlayFrame>,
     pub scene_title: Option<SceneTitleOverlayFrame>,
+    pub escape_menu: Option<EscapeMenuOverlayFrame>,
     pub ui_scale: Option<f32>,
 }
 

@@ -929,6 +929,12 @@ impl WindowShell {
             status_bar,
             frontend_menu,
             scene_title: self.scene_title_overlay_frame(),
+            escape_menu: self.escape_menu.map(|menu| re_ui::EscapeMenuOverlayFrame {
+                hovered_button: self.desktop_input.pointer.last_cursor.and_then(|cursor| {
+                    re_ui::escape_menu_button_at(width, height, [cursor.x as f32, cursor.y as f32])
+                }),
+                pressed_button: menu.pressed_button,
+            }),
             ui_scale: self.console_ui_scale(width, height),
         }
     }

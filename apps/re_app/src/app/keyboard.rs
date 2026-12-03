@@ -145,8 +145,14 @@ impl WindowShell {
             return;
         }
         if let PhysicalKey::Code(code) = event.physical_key {
-            if code == KeyCode::Escape && event.state == ElementState::Pressed {
-                event_loop.exit();
+            if code == KeyCode::Escape && event.state == ElementState::Pressed && !event.repeat {
+                self.toggle_escape_menu();
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return;
+            }
+            if self.escape_menu.is_some() {
                 return;
             }
             if code == KeyCode::KeyH && event.state == ElementState::Pressed && !event.repeat {

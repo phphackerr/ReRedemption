@@ -46,6 +46,7 @@ cargo run --release -p re_app -- --game-data <game folder> --window-level P1_CAS
 | `-` `=` (number pad `-` `+`) | Zoom out / in |
 | Hold number pad `5`, `X` or mouse button 5 | Free look with the mouse |
 | `F` | Interact with the nearest thing |
+| `Esc` | Game menu (Resume, Quit) |
 | `` ` `` | Developer console (`help` lists commands) |
 
 While you control a character the cursor stays inside the window so it can push against the

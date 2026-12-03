@@ -19,6 +19,11 @@ pub struct UiOverlayPipeline {
     pub(crate) advancement_discipline_only: bool,
     pub(crate) advancement_side_panes_both: bool,
     pub(crate) frontend_menu_skin: Option<FrontendMenuGpuSkin>,
+    pub(crate) escape_menu_skin: Option<EscapeMenuGpuSkin>,
+    pub(crate) escape_menu_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) escape_menu_vertex_capacity: usize,
+    pub(crate) escape_menu_vertex_count: u32,
+    pub(crate) escape_menu_highlighted: Vec<(usize, usize)>,
     pub(crate) frontend_menu_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) frontend_menu_vertex_capacity: usize,
     pub(crate) frontend_menu_vertex_count: u32,
@@ -242,6 +247,11 @@ impl UiOverlayPipeline {
             advancement_discipline_only: false,
             advancement_side_panes_both: false,
             frontend_menu_skin: None,
+            escape_menu_skin: None,
+            escape_menu_vertex_buffer: None,
+            escape_menu_vertex_capacity: 0,
+            escape_menu_vertex_count: 0,
+            escape_menu_highlighted: Vec::new(),
             frontend_menu_vertex_buffer: None,
             frontend_menu_vertex_capacity: 0,
             frontend_menu_vertex_count: 0,
@@ -308,6 +318,7 @@ impl UiOverlayPipeline {
             && self.inventory_skin.is_some();
         let status_bar_skinned = frame.status_bar.is_some() && self.status_bar_skin.is_some();
         let map_skinned = frame.map.is_some() && self.map_skin.is_some();
+        self.upload_escape_menu(device, queue, width, height, frame.escape_menu);
         let mut vertices = build_console_overlay_vertices_with_rollover_font(
             width.max(1),
             height.max(1),
@@ -632,6 +643,7 @@ impl UiOverlayPipeline {
             && self.inventory_skin_vertex_count == 0
             && self.status_bar_vertex_count == 0
             && self.map_vertex_count == 0
+            && self.escape_menu_vertex_count == 0
         {
             return;
         }
@@ -993,6 +1005,8 @@ impl UiOverlayPipeline {
                 vertex_offset += 6;
             }
         }
+        // The menu opened by Escape lies over the status bar, under the console text.
+        self.draw_escape_menu(&mut pass);
         if self.vertex_count != 0
             && let Some(vertex_buffer) = &self.vertex_buffer
         {

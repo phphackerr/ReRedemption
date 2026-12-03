@@ -18,6 +18,7 @@ impl WindowShell {
             && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && self.map.is_none()
+            && self.escape_menu.is_none()
             && self
                 .player
                 .as_ref()

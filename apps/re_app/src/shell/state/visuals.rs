@@ -37,6 +37,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     let quest_skin = load_window_quest_skin(&provider);
     let inventory_skin = load_window_inventory_skin(&provider);
     let status_bar_skin = load_window_status_bar_skin(&provider);
+    let escape_menu_skin = load_window_escape_menu_skin(&provider);
     let audio = match AudioRuntime::open() {
         Ok(audio) => Some(audio),
         Err(error) => {
@@ -66,6 +67,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         quest_skin,
         inventory_skin,
         status_bar_skin,
+        escape_menu_skin,
         game_fast_random: re_core::rng::SharedFastRandom::from_seed(fast_random_seed_ms()),
         game_data: args.game_data.clone(),
         current_request: args.window_request.clone(),
@@ -102,6 +104,9 @@ pub(crate) struct WindowShell {
     pub(crate) quest_skin: Option<re_ui::QuestSkinAssets>,
     pub(crate) inventory_skin: Option<re_ui::InventorySkinAssets>,
     pub(crate) status_bar_skin: Option<re_ui::StatusBarSkinAssets>,
+    pub(crate) escape_menu_skin: Option<re_ui::EscapeMenuSkinAssets>,
+    /// The menu Escape opens during play, with the button the mouse holds down.
+    pub(crate) escape_menu: Option<WindowEscapeMenu>,
     pub(crate) game_fast_random: re_core::rng::SharedFastRandom,
     pub(crate) scene_sector_sounds: Vec<re_scene::RenderSceneSectorSoundPlan>,
     pub(crate) scene_point_sounds: Vec<re_scene::RenderScenePointSoundPlan>,
@@ -451,4 +456,9 @@ pub(crate) fn particle_attachment_position(
         attachment.frame_position,
         attachment.frame_aux_vector,
     )
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct WindowEscapeMenu {
+    pub(crate) pressed_button: Option<usize>,
 }

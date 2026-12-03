@@ -4,7 +4,7 @@ use crate::*;
 
 impl WindowShell {
     pub(crate) fn on_right_mouse_button(&mut self, state: ElementState) {
-        if self.script_camera_owned {
+        if self.script_camera_owned || self.escape_menu.is_some() {
             return;
         }
         // Item use is bound to UI element callback slot 2, which is routed from
@@ -147,6 +147,64 @@ impl WindowShell {
         }
     }
 
+    /// Opens the menu during play, or closes it when it is open.
+    pub(crate) fn toggle_escape_menu(&mut self) {
+        if self.escape_menu.take().is_some() {
+            return;
+        }
+        let in_play = self.current_request.is_some()
+            && self.frontend_menu.is_none()
+            && self.map.is_none()
+            && self.advancement.is_none()
+            && self.read_text.is_none()
+            && self.buy_sell.is_none()
+            && self.conversation_choices.is_none()
+            && !self.script_camera_owned;
+        if in_play {
+            self.escape_menu = Some(WindowEscapeMenu::default());
+            self.game_control.move_target = None;
+            self.desktop_input.keys.clear();
+        }
+    }
+
+    fn escape_menu_button_under_cursor(&self) -> Option<usize> {
+        let cursor = self.desktop_input.pointer.last_cursor?;
+        let (width, height) = self.surface_size()?;
+        re_ui::escape_menu_button_at(width, height, [cursor.x as f32, cursor.y as f32])
+    }
+
+    fn press_escape_menu_button(&mut self) {
+        let button = self.escape_menu_button_under_cursor();
+        if let Some(menu) = &mut self.escape_menu {
+            menu.pressed_button = button;
+        }
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    fn release_escape_menu_button(&mut self, event_loop: &ActiveEventLoop) {
+        let hovered = self.escape_menu_button_under_cursor();
+        let pressed = self
+            .escape_menu
+            .as_mut()
+            .and_then(|menu| menu.pressed_button.take());
+        if pressed.is_some() && pressed == hovered {
+            match pressed.and_then(re_ui::EscapeMenuButton::from_index) {
+                Some(re_ui::EscapeMenuButton::Resume) => self.escape_menu = None,
+                Some(re_ui::EscapeMenuButton::Quit) => event_loop.exit(),
+                Some(button) => self
+                    .console
+                    .runtime
+                    .print(format!("escape_menu button={button:?} not available yet")),
+                None => {}
+            }
+        }
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
     /// The middle button acts on the world like a left click with Shift held.
     pub(crate) fn on_middle_mouse_pressed(&mut self) {
         if self.script_camera_owned || !self.player_camera_steerable() {
@@ -162,6 +220,10 @@ impl WindowShell {
 
     pub(crate) fn on_left_mouse_pressed(&mut self) {
         if self.script_camera_owned {
+            return;
+        }
+        if self.escape_menu.is_some() {
+            self.press_escape_menu_button();
             return;
         }
         if self.click_frontend_menu() {
@@ -204,6 +266,10 @@ impl WindowShell {
 
     pub(crate) fn on_left_mouse_released(&mut self, event_loop: &ActiveEventLoop) {
         if self.script_camera_owned {
+            return;
+        }
+        if self.escape_menu.is_some() {
+            self.release_escape_menu_button(event_loop);
             return;
         }
         if let Some(menu) = self.frontend_menu {
