@@ -869,9 +869,12 @@ impl WindowShell {
             .as_ref()
             .map(status_bar_discipline_slots)
             .unwrap_or_default();
+        // A script holding the camera (a camera path or a scripted shot) hides the status bar
+        // until it releases the camera.
         let status_bar = (self.frontend_menu.is_none()
             && self.advancement.is_none()
             && self.map.is_none()
+            && !self.script_camera_owned
             && self.current_request.is_some())
         .then_some(re_ui::StatusBarOverlayFrame {
             inventory_checked: self.inventory_open,

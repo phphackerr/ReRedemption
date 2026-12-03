@@ -86,12 +86,7 @@ impl WindowShell {
             let (width, height) = self.surface_size()?;
             re_ui::map_overlay_hit_at(width, height, &plan, [cursor.x as f32, cursor.y as f32])
         });
-        self.quest_open = false;
-        self.inventory_open = false;
-        self.character_open = false;
-        self.discipline_open = false;
-        self.inventory_drag_item_guid = None;
-        self.inventory_drag_cell_offset = None;
+        self.close_status_bar_panes();
         self.map = Some(WindowMapState {
             plan,
             hovered,
@@ -261,5 +256,17 @@ impl WindowShell {
 
     pub(crate) fn request_console_text_input(&self) {
         self.sync_console_text_input();
+    }
+}
+
+impl WindowShell {
+    /// Closes the panes the status bar opens: quests, inventory, character and disciplines.
+    pub(crate) fn close_status_bar_panes(&mut self) {
+        self.quest_open = false;
+        self.inventory_open = false;
+        self.character_open = false;
+        self.discipline_open = false;
+        self.inventory_drag_item_guid = None;
+        self.inventory_drag_cell_offset = None;
     }
 }

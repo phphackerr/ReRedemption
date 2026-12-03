@@ -251,7 +251,8 @@ impl WindowShell {
                         .as_ref()
                         .is_some_and(|pane| pane.drag_cursor.is_some())
             });
-            window.set_cursor_visible(!custom_cursor_visible);
+            // The mouse cursor is hidden while a script holds the camera.
+            window.set_cursor_visible(!custom_cursor_visible && !self.script_camera_owned);
         }
         if let (Some(renderer), Some(console_overlay)) = (&self.renderer, &mut self.console_overlay)
         {
