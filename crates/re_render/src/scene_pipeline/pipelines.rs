@@ -53,6 +53,7 @@ pub struct SceneRenderPipeline {
     pub(crate) world_fully_lit_saturate_decal_pipeline: wgpu::RenderPipeline,
     pub(crate) world_lightmap_modulate_pipeline: wgpu::RenderPipeline,
     pub(crate) world_lightmap_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_light_layer_pipeline: wgpu::RenderPipeline,
     pub(crate) world_shadowblob_pipeline: wgpu::RenderPipeline,
     pub(crate) silhouette_shadow_receiver_pipeline: wgpu::RenderPipeline,
     pub(crate) world_lightblob_pipeline: wgpu::RenderPipeline,

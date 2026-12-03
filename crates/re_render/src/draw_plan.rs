@@ -20,6 +20,9 @@ pub enum RenderPipelineKind {
     WorldFullyLitSaturateDecal,
     WorldLightmapModulate,
     WorldLightmapAdditive,
+    /// A further lightmap layer of a lit world surface, added over the first: the base texture
+    /// lit by that layer alone, scaled by the strength of the layer's light style.
+    WorldLightLayer,
     Model,
     ModelAdditive,
     ModelSubtractive,
@@ -167,12 +170,21 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
                 && (material_pass.texture_semantic == TextureSemantic::Lightmap || !pass_fully_lit)
                 && !draw.lightmap_texture_indices.is_empty()
             {
-                for (slot, lightmap_texture_index) in
-                    draw.lightmap_texture_indices.iter().copied().enumerate()
-                {
+                // A surface lit by several lightmaps sums them: each holds the light of one
+                // light style. The layer of the lowest style is drawn first and the others are
+                // added over it.
+                let mut slots = (0..draw.lightmap_texture_indices.len()).collect::<Vec<_>>();
+                slots.sort_by_key(|slot| draw.lightmap_values.get(*slot).copied());
+                for (layer, slot) in slots.into_iter().enumerate() {
+                    let lightmap_texture_index = draw.lightmap_texture_indices[slot];
+                    let pipeline = if layer > 0 && pass_pipeline == RenderPipelineKind::World {
+                        RenderPipelineKind::WorldLightLayer
+                    } else {
+                        pass_pipeline
+                    };
                     plan.world_items += 1;
                     plan.items.push(SceneDrawItem {
-                        pipeline: pass_pipeline,
+                        pipeline,
                         draw_index,
                         batch_index: draw.batch_index,
                         first_index: draw.first_index,
@@ -253,6 +265,8 @@ fn blend_sort_rank(item: &SceneDrawItem) -> u8 {
         0
     } else if item.pipeline == RenderPipelineKind::WorldLightmapModulate {
         5
+    } else if item.pipeline == RenderPipelineKind::WorldLightLayer {
+        2
     } else if item.add_blend
         || item.mod_plus_dest
         || item.modulate
@@ -1012,22 +1026,25 @@ mod tests {
                 material_index: Some(0),
                 material_bind_index: Some(0),
                 lightmap_texture_indices: vec![0, 1],
-                lightmap_values: vec![10, 20],
+                lightmap_values: vec![20, 10],
             }],
             ..SceneResourceBlueprint::default()
         };
 
         let plan = build_scene_draw_pass_plan(&blueprint);
 
+        // The layer of the lowest light style lights the surface; the other is added over it.
         assert_eq!(plan.multi_lightmap_draws, 1);
         assert_eq!(plan.world_items, 2);
         assert_eq!(plan.items.len(), 2);
-        assert_eq!(plan.items[0].lightmap_texture_index, Some(0));
+        assert_eq!(plan.items[0].pipeline, RenderPipelineKind::World);
+        assert_eq!(plan.items[0].lightmap_texture_index, Some(1));
         assert_eq!(plan.items[0].lightmap_value, Some(10));
-        assert_eq!(plan.items[0].lightmap_binding_slot, Some(0));
-        assert_eq!(plan.items[1].lightmap_texture_index, Some(1));
+        assert_eq!(plan.items[0].lightmap_binding_slot, Some(1));
+        assert_eq!(plan.items[1].pipeline, RenderPipelineKind::WorldLightLayer);
+        assert_eq!(plan.items[1].lightmap_texture_index, Some(0));
         assert_eq!(plan.items[1].lightmap_value, Some(20));
-        assert_eq!(plan.items[1].lightmap_binding_slot, Some(1));
+        assert_eq!(plan.items[1].lightmap_binding_slot, Some(0));
     }
 
     #[test]

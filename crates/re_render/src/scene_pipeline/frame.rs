@@ -453,6 +453,18 @@ impl SceneRenderPipeline {
             Some(additive_blend_state()),
             false,
         );
+        let world_light_layer_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption world light layer pipeline",
+            "vs_world",
+            "fs_world_light_layer",
+            world_vertex_buffer_layout(),
+            Some(additive_blend_state()),
+            false,
+        );
         let world_shadowblob_pipeline = create_scene_pipeline_with_depth_compare(
             device,
             &pipeline_layout,
@@ -807,6 +819,7 @@ impl SceneRenderPipeline {
             world_fully_lit_saturate_decal_pipeline,
             world_lightmap_modulate_pipeline,
             world_lightmap_additive_pipeline,
+            world_light_layer_pipeline,
             world_shadowblob_pipeline,
             silhouette_shadow_receiver_pipeline,
             world_lightblob_pipeline,
@@ -1424,7 +1437,8 @@ impl SceneRenderPipeline {
                     | RenderPipelineKind::WorldSaturateDecal
                     | RenderPipelineKind::WorldFullyLitSaturateDecal
                     | RenderPipelineKind::WorldLightmapModulate
-                    | RenderPipelineKind::WorldLightmapAdditive => {
+                    | RenderPipelineKind::WorldLightmapAdditive
+                    | RenderPipelineKind::WorldLightLayer => {
                         let (Some(vertex), Some(index)) = (
                             self.resources.buffers.world_vertex.as_ref(),
                             self.resources.buffers.world_index.as_ref(),
@@ -1467,6 +1481,7 @@ impl SceneRenderPipeline {
                             RenderPipelineKind::WorldLightmapAdditive => {
                                 &self.world_lightmap_additive_pipeline
                             }
+                            RenderPipelineKind::WorldLightLayer => &self.world_light_layer_pipeline,
                             RenderPipelineKind::Model
                             | RenderPipelineKind::ModelAdditive
                             | RenderPipelineKind::ModelSubtractive
@@ -1519,7 +1534,8 @@ impl SceneRenderPipeline {
                             | RenderPipelineKind::WorldSaturateDecal
                             | RenderPipelineKind::WorldFullyLitSaturateDecal
                             | RenderPipelineKind::WorldLightmapModulate
-                            | RenderPipelineKind::WorldLightmapAdditive => {
+                            | RenderPipelineKind::WorldLightmapAdditive
+                            | RenderPipelineKind::WorldLightLayer => {
                                 unreachable!("model pipeline branch")
                             }
                         });

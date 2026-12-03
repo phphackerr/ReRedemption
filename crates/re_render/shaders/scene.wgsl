@@ -241,6 +241,20 @@ fn fs_world_fully_lit_layer(input: VertexOut) -> @location(0) vec4<f32> {
     );
 }
 
+// A further lightmap layer: the base texture lit by this layer alone, added over the surface.
+// The layer's light style strength scales it through the colour scale.
+@fragment
+fn fs_world_light_layer(input: VertexOut) -> @location(0) vec4<f32> {
+    let base = textureSample(base_texture, linear_sampler, input.base_uv);
+    if (base.a <= 0.003) {
+        discard;
+    }
+    let base_rgb = linear_to_srgb(base.rgb) * material.lightblob_color_scale.rgb;
+    let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);
+    let added = base_rgb * light.rgb * 2.0 * (1.0 - fog_amount(input.fog_distance));
+    return vec4<f32>(added, base.a);
+}
+
 @fragment
 fn fs_world_lightmap(input: VertexOut) -> @location(0) vec4<f32> {
     let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);

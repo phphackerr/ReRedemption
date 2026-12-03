@@ -67,6 +67,8 @@ pub(crate) struct DrawBindGroupSet {
     pub(crate) page_flip_ms: u32,
     pub(crate) glow_ramp_style: u32,
     pub(crate) flicker_style: u32,
+    /// The light style whose strength scales a further lightmap layer.
+    pub(crate) light_layer_style: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -235,6 +237,8 @@ pub(crate) fn create_draw_bind_groups(
                 page_flip_ms: item.page_flip_ms,
                 glow_ramp_style: item.glow_ramp_style,
                 flicker_style: item.flicker_style,
+                light_layer_style: (item.pipeline == RenderPipelineKind::WorldLightLayer)
+                    .then(|| item.lightmap_value.map_or(0, u32::from)),
             }
         })
         .collect::<Vec<_>>();
@@ -355,6 +359,7 @@ pub(crate) fn create_shell_material_bind_groups(
             page_flip_ms: material.page_flip_ms,
             glow_ramp_style: material.glow_ramp_style,
             flicker_style: material.flicker_style,
+            light_layer_style: None,
         };
         let (pipeline, fully_lit) = shell_material_render_mode(material);
         groups.insert(
@@ -650,6 +655,10 @@ impl SceneRenderPipeline {
             1.0
         } else {
             f32::from(self.light_styles.byte_value(set.glow_ramp_style)) / 255.0
+        };
+        let glow_scale = match set.light_layer_style {
+            Some(style) => glow_scale * f32::from(self.light_styles.byte_value(style)) / 255.0,
+            None => glow_scale,
         };
         let model_alpha = self
             .model_thing_guid_for_draw_bind_group(index)

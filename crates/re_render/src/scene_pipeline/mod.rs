@@ -173,6 +173,7 @@ impl DrawBindGroupSet {
 
     pub(crate) fn has_animation(&self) -> bool {
         self.page_flip_ms != 0 && self.bind_groups.len() > 1
+            || self.light_layer_style.is_some()
             || self.slide_uv_per_second != [0.0, 0.0]
             || self.glow_ramp_style != 0
             || self.flicker_style != 0
