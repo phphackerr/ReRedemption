@@ -15,3 +15,8 @@ apps/re_android/build
 apps/re_android/local.properties
 apps/re_android/.idea
 apps/re_android/*.iml
+# Graphify knowledge graph and per-assistant config it writes
+graphify-out/
+.agents/
+.cursor/
+.github/copilot-instructions.md
