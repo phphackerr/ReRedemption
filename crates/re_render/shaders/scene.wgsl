@@ -191,6 +191,9 @@ fn vs_sky(input: ModelVertexIn) -> VertexOut {
     return out;
 }
 
+// A lightmapped surface: the base texture times its lightmap, scaled by the lightmap's light
+// style through the colour scale. Lights moving through the room reach the surface as light
+// blobs, not through its vertex colours.
 @fragment
 fn fs_world(input: VertexOut) -> @location(0) vec4<f32> {
     let base = textureSample(base_texture, linear_sampler, input.base_uv);
@@ -199,7 +202,7 @@ fn fs_world(input: VertexOut) -> @location(0) vec4<f32> {
     }
     let base_rgb = linear_to_srgb(base.rgb) * material.lightblob_color_scale.rgb;
     let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);
-    let lit = base_rgb * max(light.rgb * 2.0, vec3<f32>(0.18)) + input.color.rgb;
+    let lit = base_rgb * light.rgb;
     return apply_scene_visual(vec4<f32>(lit, base.a), input.fog_distance, true);
 }
 
@@ -224,7 +227,7 @@ fn fs_world_layer(input: VertexOut) -> @location(0) vec4<f32> {
     }
     let base_rgb = linear_to_srgb(base.rgb) * material.lightblob_color_scale.rgb;
     let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);
-    let lit = base_rgb * max(light.rgb * 2.0, vec3<f32>(0.18)) + input.color.rgb;
+    let lit = base_rgb * light.rgb;
     return apply_scene_visual(vec4<f32>(lit, base.a), input.fog_distance, true);
 }
 
@@ -251,14 +254,14 @@ fn fs_world_light_layer(input: VertexOut) -> @location(0) vec4<f32> {
     }
     let base_rgb = linear_to_srgb(base.rgb) * material.lightblob_color_scale.rgb;
     let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);
-    let added = base_rgb * light.rgb * 2.0 * (1.0 - fog_amount(input.fog_distance));
+    let added = base_rgb * light.rgb * (1.0 - fog_amount(input.fog_distance));
     return vec4<f32>(added, base.a);
 }
 
 @fragment
 fn fs_world_lightmap(input: VertexOut) -> @location(0) vec4<f32> {
     let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);
-    let lit = max(light.rgb * 2.0, vec3<f32>(0.18));
+    let lit = light.rgb;
     return apply_scene_visual(vec4<f32>(lit, 1.0), input.fog_distance, true);
 }
 

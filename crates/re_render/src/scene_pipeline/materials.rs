@@ -67,7 +67,7 @@ pub(crate) struct DrawBindGroupSet {
     pub(crate) page_flip_ms: u32,
     pub(crate) glow_ramp_style: u32,
     pub(crate) flicker_style: u32,
-    /// The light style whose strength scales a further lightmap layer.
+    /// The light style whose strength scales a lightmap layer; style 0 always shines fully.
     pub(crate) light_layer_style: Option<u32>,
 }
 
@@ -237,8 +237,17 @@ pub(crate) fn create_draw_bind_groups(
                 page_flip_ms: item.page_flip_ms,
                 glow_ramp_style: item.glow_ramp_style,
                 flicker_style: item.flicker_style,
-                light_layer_style: (item.pipeline == RenderPipelineKind::WorldLightLayer)
-                    .then(|| item.lightmap_value.map_or(0, u32::from)),
+                light_layer_style: item
+                    .lightmap_binding_slot
+                    .filter(|_| {
+                        matches!(
+                            item.pipeline,
+                            RenderPipelineKind::World | RenderPipelineKind::WorldLightLayer
+                        )
+                    })
+                    .and(item.lightmap_value)
+                    .map(u32::from)
+                    .filter(|&style| style != 0),
             }
         })
         .collect::<Vec<_>>();
