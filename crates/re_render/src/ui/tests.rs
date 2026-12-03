@@ -136,7 +136,7 @@ fn rollover_large_background_uses_authored_desc_large_sp_crop() {
 }
 
 #[test]
-fn rollover_font_uses_coverage_as_rgb_palette_intensity() {
+fn rollover_font_uses_coverage_as_glyph_opacity() {
     let mut glyphs = [RolloverBitmapGlyph::default(); 256];
     glyphs[b'A' as usize] = RolloverBitmapGlyph {
         advance: 1,
@@ -172,11 +172,7 @@ fn rollover_font_uses_coverage_as_rgb_palette_intensity() {
         1.0,
     );
     assert_eq!(vertices.len(), 6);
-    let expected = 128.0 / 255.0;
-    assert_eq!(
-        vertices[0].color,
-        [expected, expected * 0.5, expected * 0.25, 1.0]
-    );
+    assert_eq!(vertices[0].color, [1.0, 0.5, 0.25, 128.0 / 255.0]);
 }
 
 #[test]
@@ -1401,4 +1397,72 @@ fn conversation_overlay_draws_subtitle_choices_and_matching_hit_rects() {
     assert!(first[0] > 0.0 && first[1] > 0.0 && first[2] > 0.0 && first[3] > 0.0);
     assert!(second[1] > first[1]);
     assert!(conversation_overlay_choice_rect(1280, 720, None, 2, 2).is_none());
+}
+
+#[test]
+fn glyphs_sit_on_the_baseline_above_the_deepest_descent() {
+    let mut glyphs = [RolloverBitmapGlyph::default(); 256];
+    // A full-height letter and a dot, and a letter hanging two pixels below the line.
+    glyphs[b'A' as usize] = RolloverBitmapGlyph {
+        advance: 1,
+        bitmap_offset: 0,
+        bearing_x: 0,
+        bearing_y: 0,
+        width: 1,
+        height: 8,
+    };
+    glyphs[b'.' as usize] = RolloverBitmapGlyph {
+        advance: 1,
+        bitmap_offset: 0,
+        bearing_x: 0,
+        bearing_y: 0,
+        width: 1,
+        height: 1,
+    };
+    glyphs[b'y' as usize] = RolloverBitmapGlyph {
+        advance: 1,
+        bitmap_offset: 0,
+        bearing_x: 0,
+        bearing_y: -2,
+        width: 1,
+        height: 4,
+    };
+    let font = RolloverBitmapFont {
+        nominal_height: 10,
+        bitmap_width: 1,
+        bitmap_height: 8,
+        glyphs,
+        bitmap: vec![255; 8],
+    };
+    assert_eq!(font_descent(&font), 2);
+    let top_of = |text: &str| {
+        let mut vertices = Vec::new();
+        let frame = RolloverOverlayFrame {
+            text: text.to_owned(),
+            color: [1.0; 4],
+        };
+        push_rollover_text(
+            &mut vertices,
+            100.0,
+            100.0,
+            0.0,
+            0.0,
+            100.0,
+            10.0,
+            &frame,
+            &font,
+            1.0,
+            1.0,
+        );
+        vertices
+            .iter()
+            .map(|vertex| vertex.position[1])
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    // The dot's top sits seven rows lower than the letter's: both rest on the baseline.
+    let letter_top = top_of("A");
+    let dot_top = top_of(".");
+    assert!(letter_top > dot_top);
+    let row = 2.0 / 100.0;
+    assert!((letter_top - dot_top - 7.0 * row).abs() < 1e-4);
 }

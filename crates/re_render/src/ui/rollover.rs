@@ -465,6 +465,11 @@ pub(crate) fn push_rollover_text(
     let mut cursor_x = box_x + ((box_w - authored_width * sx) * 0.5).max(0.0);
     let line_y = box_y + (box_h - font.nominal_height as f32 * sy) * 0.5;
     let stride = font.bitmap_width as usize;
+    // A glyph's vertical bearing counts up from the baseline to its bottom row, so glyphs
+    // that hang below the line have negative bearings. The baseline sits that deepest
+    // descent above the bottom of the line.
+    let descent = font_descent(font);
+    let baseline_from_top = font.nominal_height as f32 - descent as f32;
 
     for code in codes {
         let glyph = font.glyphs[code as usize];
@@ -484,19 +489,22 @@ pub(crate) fn push_rollover_text(
                     if coverage == 0 {
                         continue;
                     }
+                    // Coverage is the pixel's opacity: edge pixels fade into what lies behind
+                    // instead of darkening.
                     let coverage = coverage as f32 / 255.0;
                     let color = [
-                        frame.color[0] * coverage,
-                        frame.color[1] * coverage,
-                        frame.color[2] * coverage,
-                        frame.color[3],
+                        frame.color[0],
+                        frame.color[1],
+                        frame.color[2],
+                        frame.color[3] * coverage,
                     ];
+                    let glyph_top = baseline_from_top - (glyph.bearing_y + glyph.height) as f32;
                     push_rect_px(
                         vertices,
                         surface_width,
                         surface_height,
                         cursor_x + (glyph.bearing_x as f32 + column as f32) * sx,
-                        line_y + (glyph.bearing_y as f32 + screen_row as f32) * sy,
+                        line_y + (glyph_top + screen_row as f32) * sy,
                         sx.max(0.5),
                         sy.max(0.5),
                         color,
@@ -506,6 +514,17 @@ pub(crate) fn push_rollover_text(
         }
         cursor_x += glyph.advance.max(0) as f32 * sx;
     }
+}
+
+/// How far the font's lowest glyph reaches below the baseline, in font pixels.
+pub(crate) fn font_descent(font: &RolloverBitmapFont) -> i32 {
+    font.glyphs
+        .iter()
+        .filter(|glyph| glyph.width > 0 && glyph.height > 0 && glyph.bitmap_offset >= 0)
+        .map(|glyph| -glyph.bearing_y)
+        .max()
+        .unwrap_or(0)
+        .max(0)
 }
 
 /// Draws a scene title centred across the 640x480 UI canvas. Its two-line text box starts
