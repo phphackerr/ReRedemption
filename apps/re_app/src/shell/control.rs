@@ -536,6 +536,7 @@ impl WindowShell {
                 self.seed_default_player_motion_if_unscripted();
                 self.current_request = Some(resolved_request);
                 self.scene_path = Some(loaded.scene_path.clone());
+                self.start_scene_title();
                 self.animation_start = Some(Instant::now());
                 self.schedule_neighbor_static_preloads();
                 self.console.runtime.print(format!(

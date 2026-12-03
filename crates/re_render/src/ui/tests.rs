@@ -24,6 +24,7 @@ fn inactive_overlay_builds_no_vertices() {
         map: None,
         status_bar: None,
         frontend_menu: None,
+        scene_title: None,
         ui_scale: None,
     };
 
@@ -54,6 +55,7 @@ fn active_overlay_builds_background_and_prompt_vertices() {
         map: None,
         status_bar: None,
         frontend_menu: None,
+        scene_title: None,
         ui_scale: None,
     };
 

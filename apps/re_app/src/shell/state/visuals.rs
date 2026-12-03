@@ -22,6 +22,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     let rollover_font = load_window_rollover_font(&provider);
     let rollover_backgrounds = load_window_rollover_backgrounds(&provider);
     let rollover_large_font = load_window_bitmap_font(&provider, r"ui\DefaultFont.nfd");
+    let scene_title_font = load_window_bitmap_font(&provider, r"ui\morpheus20.nfd");
     let rollover_large_backgrounds = load_window_rollover_large_backgrounds(&provider);
     let advancement_skin = load_window_advancement_skin(&provider);
     let frontend_menu_skin = load_window_frontend_menu_skin(&provider);
@@ -49,6 +50,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         rollover_backgrounds,
         rollover_large_font,
         rollover_large_backgrounds,
+        scene_title_font,
         advancement_skin,
         frontend_menu_skin,
         quest_skin,
@@ -82,6 +84,8 @@ pub(crate) struct WindowShell {
     pub(crate) rollover_font: Option<re_ui::RolloverBitmapFont>,
     pub(crate) rollover_backgrounds: Option<re_ui::RolloverBackgroundAssets>,
     pub(crate) rollover_large_font: Option<re_ui::RolloverBitmapFont>,
+    pub(crate) scene_title_font: Option<re_ui::RolloverBitmapFont>,
+    pub(crate) scene_title: Option<WindowSceneTitle>,
     pub(crate) rollover_large_backgrounds: Option<re_ui::RolloverBackgroundAssets>,
     pub(crate) advancement_skin: Option<re_ui::AdvancementSkinAssets>,
     pub(crate) frontend_menu_skin: Option<re_ui::FrontendMenuSkinAssets>,

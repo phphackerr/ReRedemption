@@ -1213,3 +1213,22 @@ pub(crate) fn player_head_motion_resolves_separate_motion_set() {
     assert_eq!(body.motion_set_mode, MOTION_STAND);
     assert_eq!(head.motion_set_mode, MOTION_STAND);
 }
+
+#[test]
+fn scene_title_key_names_the_scene_played_over_a_location() {
+    assert_eq!(
+        scene_title_key("p1_cnvt.nsd+scenes/CNVT_3_1.nsd").as_deref(),
+        Some("cnvt_3_1s")
+    );
+    assert_eq!(scene_title_key("p1_cnvt.nsd"), None);
+}
+
+#[test]
+fn scene_title_fades_in_holds_and_fades_out() {
+    let at = |ms| scene_title_alpha(std::time::Duration::from_millis(ms));
+    assert_eq!(at(0), Some(0.0));
+    assert_eq!(at(1_000), Some(0.5));
+    assert_eq!(at(4_000), Some(1.0));
+    assert_eq!(at(7_000), Some(0.5));
+    assert_eq!(at(8_000), None);
+}

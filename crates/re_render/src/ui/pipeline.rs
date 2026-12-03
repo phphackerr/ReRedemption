@@ -62,6 +62,7 @@ pub struct UiOverlayPipeline {
     pub(crate) vertex_count: u32,
     pub(crate) rollover_font: Option<RolloverBitmapFont>,
     pub(crate) rollover_large_font: Option<RolloverBitmapFont>,
+    pub(crate) scene_title_font: Option<RolloverBitmapFont>,
 }
 
 #[cfg(test)]
@@ -284,6 +285,7 @@ impl UiOverlayPipeline {
             vertex_count: 0,
             rollover_font: None,
             rollover_large_font: None,
+            scene_title_font: None,
         }
     }
 
@@ -306,7 +308,7 @@ impl UiOverlayPipeline {
             && self.inventory_skin.is_some();
         let status_bar_skinned = frame.status_bar.is_some() && self.status_bar_skin.is_some();
         let map_skinned = frame.map.is_some() && self.map_skin.is_some();
-        let vertices = build_console_overlay_vertices_with_rollover_font(
+        let mut vertices = build_console_overlay_vertices_with_rollover_font(
             width.max(1),
             height.max(1),
             frame,
@@ -314,6 +316,17 @@ impl UiOverlayPipeline {
             self.rollover_large_font.as_ref(),
             advancement_skinned,
         );
+        if let (Some(title), Some(font)) =
+            (frame.scene_title.as_ref(), self.scene_title_font.as_ref())
+        {
+            push_scene_title_vertices(
+                &mut vertices,
+                width.max(1) as f32,
+                height.max(1) as f32,
+                title,
+                font,
+            );
+        }
         self.advancement_character_only =
             frame.advancement.is_none() && frame.character.is_some() && frame.discipline.is_none();
         self.advancement_discipline_only =

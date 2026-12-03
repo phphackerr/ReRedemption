@@ -508,9 +508,62 @@ pub(crate) fn push_rollover_text(
     }
 }
 
+/// Draws a scene title centred across the 640x480 UI canvas. Its two-line text box starts
+/// 400 units up from the bottom of the canvas and the title fills the first line.
+pub(crate) fn push_scene_title_vertices(
+    vertices: &mut Vec<ConsoleOverlayVertex>,
+    width: f32,
+    height: f32,
+    frame: &SceneTitleOverlayFrame,
+    font: &RolloverBitmapFont,
+) {
+    let text_width = frame
+        .text
+        .chars()
+        .map(|ch| {
+            let code: u8 = u32::from(ch).try_into().unwrap_or(b'?');
+            font.glyphs[code as usize].advance.max(0)
+        })
+        .sum::<i32>()
+        .min(640) as f32;
+    let line_height = font.nominal_height.max(1) as f32;
+    let [x, y, box_w, box_h] = ui_screen_rect(
+        width,
+        height,
+        [
+            (640.0 - text_width) * 0.5,
+            400.0,
+            text_width,
+            line_height * 2.0,
+        ],
+    );
+    let scale = box_h / (line_height * 2.0);
+    let line = RolloverOverlayFrame {
+        text: frame.text.clone(),
+        color: [1.0, 1.0, 1.0, frame.alpha.clamp(0.0, 1.0)],
+    };
+    push_rollover_text(
+        vertices,
+        width,
+        height,
+        x,
+        y,
+        box_w,
+        box_h * 0.5,
+        &line,
+        font,
+        scale,
+        scale,
+    );
+}
+
 impl UiOverlayPipeline {
     pub fn set_rollover_font(&mut self, font: Option<RolloverBitmapFont>) {
         self.rollover_font = font;
+    }
+
+    pub fn set_scene_title_font(&mut self, font: Option<RolloverBitmapFont>) {
+        self.scene_title_font = font;
     }
 
     pub fn set_rollover_large_font(&mut self, font: Option<RolloverBitmapFont>) {

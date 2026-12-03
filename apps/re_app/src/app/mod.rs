@@ -171,6 +171,7 @@ impl ApplicationHandler for WindowShell {
             self.status_bar_skin.as_ref(),
         );
         console_overlay.set_rollover_large_font(self.rollover_large_font.clone());
+        console_overlay.set_scene_title_font(self.scene_title_font.clone());
         console_overlay.set_rollover_large_backgrounds(
             renderer.device(),
             renderer.queue(),
@@ -233,6 +234,7 @@ impl ApplicationHandler for WindowShell {
         self.sync_and_apply_player_visual_to_controller();
         self.seed_default_player_motion_if_unscripted();
         self.scene_path = loaded_scene_path;
+        self.start_scene_title();
         self.schedule_neighbor_static_preloads();
         window.request_redraw();
         self.window = Some(window);

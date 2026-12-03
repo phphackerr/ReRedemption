@@ -6,6 +6,7 @@ mod dialogs;
 mod disciplines;
 mod frame;
 mod rollover;
+mod scene_title;
 mod status_bar;
 mod touch;
 
@@ -18,6 +19,7 @@ pub(crate) use disciplines::*;
 pub(crate) use frame::*;
 #[allow(unused_imports)]
 pub(crate) use rollover::*;
+pub(crate) use scene_title::*;
 #[allow(unused_imports)]
 pub(crate) use status_bar::*;
 #[allow(unused_imports)]

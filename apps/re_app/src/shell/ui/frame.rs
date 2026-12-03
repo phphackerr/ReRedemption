@@ -928,6 +928,7 @@ impl WindowShell {
             map,
             status_bar,
             frontend_menu,
+            scene_title: self.scene_title_overlay_frame(),
             ui_scale: self.console_ui_scale(width, height),
         }
     }

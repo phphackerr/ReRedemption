@@ -52,7 +52,16 @@ pub struct ConsoleOverlayFrame {
     pub map: Option<MapOverlayFrame>,
     pub status_bar: Option<StatusBarOverlayFrame>,
     pub frontend_menu: Option<FrontendMenuOverlayFrame>,
+    pub scene_title: Option<SceneTitleOverlayFrame>,
     pub ui_scale: Option<f32>,
+}
+
+/// The title a scene shows at the top of the screen as it starts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneTitleOverlayFrame {
+    pub text: String,
+    /// Opacity from 0 to 1 while the title fades in and out.
+    pub alpha: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
