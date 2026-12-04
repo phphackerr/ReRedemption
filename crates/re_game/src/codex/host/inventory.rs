@@ -433,7 +433,6 @@ impl RuntimeCodexHost {
         if value > 1 { value } else { 1 }
     }
 
-    #[cfg(test)]
     pub(crate) fn seed_actor_gold(&mut self, actor_guid: i32, gold: i32) {
         if actor_guid == 0 {
             return;

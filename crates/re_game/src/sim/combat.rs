@@ -294,6 +294,11 @@ pub(crate) fn seed_created_player_host(
     }
     host.seed_actor_flags(player_guid, plan.thing_flags, false);
     host.seed_actor_flags(player_guid, THING_AF2_PARTY_ACTIVE, true);
+    // The profile's cash is added to the party's gold as the player is made.
+    if let Some(cash) = plan.profile.cash {
+        let gold = host.actor_gold(player_guid).wrapping_add(cash);
+        host.seed_actor_gold(player_guid, gold);
+    }
     Some(player_guid)
 }
 
