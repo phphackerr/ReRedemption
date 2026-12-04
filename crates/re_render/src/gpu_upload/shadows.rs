@@ -114,13 +114,14 @@ pub(crate) fn update_owned_shadow_light_sectors(
         if light.thing_index == usize::MAX {
             continue;
         }
-        let Some(sector_index) = sectors.get(&light.thing_index).copied() else {
+        // A thing that steps where no floor is found stays in the sector it was in.
+        let Some(Some(sector_index)) = sectors.get(&light.thing_index).copied() else {
             continue;
         };
-        if light.sector_index == sector_index {
+        if light.sector_index == Some(sector_index) {
             continue;
         }
-        light.sector_index = sector_index;
+        light.sector_index = Some(sector_index);
         changed = changed.saturating_add(1);
     }
     changed
@@ -133,9 +134,11 @@ pub(crate) fn update_shadow_caster_sectors(
 ) -> usize {
     let mut changed = 0usize;
     for caster in casters {
-        let Some(sector_index) = sectors.get(&caster.thing_index).copied() else {
+        // A thing that steps where no floor is found stays in the sector it was in.
+        let Some(Some(sector_index)) = sectors.get(&caster.thing_index).copied() else {
             continue;
         };
+        let sector_index = Some(sector_index);
         let uses_sector_global_light = !caster.has_prelit_surface_state
             && re_scene::sector_uses_global_light(topology, sector_index);
         if caster.sector_index == sector_index

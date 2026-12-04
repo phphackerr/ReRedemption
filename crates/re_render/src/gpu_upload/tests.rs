@@ -394,6 +394,27 @@ fn moving_light_owner_updates_shadow_sector_membership() {
 }
 
 #[test]
+fn thing_without_a_found_floor_keeps_its_shadow_sector() {
+    let mut lights = vec![WorldDynamicLightUpload {
+        thing_index: 10,
+        sector_index: Some(7),
+        intensity: 100.0,
+        ..WorldDynamicLightUpload::default()
+    }];
+    let mut casters = vec![crate::WorldShadowCasterUpload {
+        thing_index: 10,
+        sector_index: Some(7),
+        ..crate::WorldShadowCasterUpload::default()
+    }];
+    let sectors = BTreeMap::from([(10usize, None)]);
+
+    assert_eq!(update_owned_shadow_light_sectors(&mut lights, &sectors), 0);
+    assert_eq!(update_shadow_caster_sectors(&mut casters, &sectors, &[]), 0);
+    assert_eq!(lights[0].sector_index, Some(7));
+    assert_eq!(casters[0].sector_index, Some(7));
+}
+
+#[test]
 fn moving_shadow_caster_updates_sector_and_global_light_gate() {
     let topology = (0..9)
         .map(|sector_index| re_scene::RenderLevelSectorTopologyPlan {
