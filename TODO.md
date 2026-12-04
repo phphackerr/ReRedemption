@@ -34,6 +34,16 @@
   and retry; on a detour: resume toward the goal after 100 ms; otherwise try a detour, failing
   that pause 500 ms and retry. We stop when blocked and not moving.
 
+## Using things
+
+- **Vault screen.** The haven chest's script asks for the vault (item storage) screen; we have
+  none, so clicking it only plays its sound.
+- **Props and containers without scripts.** A click on any highlighted prop walks up to it, and
+  an unopened container is broken open on reaching it (loot spawned, opening motion). We only
+  walk up to things with a clicked script; other clicks walk to the floor spot.
+- **Use pace.** Walking up to use something runs past 300 away and walks closer, whatever Shift
+  says.
+
 ## Status bar heads
 
 - **Feed and bite motions** on the bar head (needs feeding).
