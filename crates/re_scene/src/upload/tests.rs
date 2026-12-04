@@ -641,7 +641,7 @@ fn native_static_shadow_lights_require_current_sector_membership() {
 }
 
 #[test]
-fn shadow_light_pool_preserves_sector_membership_while_model_pool_deduplicates() {
+fn model_and_shadow_light_pools_keep_a_level_light_once_per_sector() {
     let base = crate::RenderLocalLightPlan {
         thing_index: usize::MAX,
         thing_guid: 0,
@@ -660,16 +660,20 @@ fn shadow_light_pool_preserves_sector_membership_while_model_pool_deduplicates()
         sector_index: Some(5),
         ..base.clone()
     };
-    let lights = vec![base, duplicate_other_sector];
+    let lights = vec![base.clone(), duplicate_other_sector];
 
-    let model = build_model_light_uploads(&lights);
+    let mut repeated = lights.clone();
+    repeated.push(base);
+    let model = build_model_light_uploads(&repeated);
     let plan = crate::RenderScenePlan {
         local_lights: lights,
         ..crate::RenderScenePlan::default()
     };
     let shadow = build_shadow_light_uploads(&plan, &[]);
 
-    assert_eq!(model.len(), 1);
+    assert_eq!(model.len(), 2);
+    assert_eq!(model[0].sector_index, Some(4));
+    assert_eq!(model[1].sector_index, Some(5));
     assert_eq!(shadow.len(), 2);
     assert_eq!(shadow[0].sector_index, Some(4));
     assert_eq!(shadow[1].sector_index, Some(5));

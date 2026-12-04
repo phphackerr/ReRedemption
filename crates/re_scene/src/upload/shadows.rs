@@ -599,16 +599,15 @@ pub(crate) fn world_shadow_caster_base(
     // additionally excludes render instances whose saved surface state table
     // was loaded. drawable.has_prelit_colors is our direct representation of
     // that table.
-    // Scene files rarely link actors to a sector; place them by position like the game does
-    // when it inserts a thing into the world. Without a sector no level light reaches them.
     let topology = plan
         .level
         .as_ref()
         .map_or(&[][..], |level| level.sector_topology.as_slice());
-    let shadow_origin = [origin.x, origin.y, origin.z + 4.0];
-    let sector_index = instance
-        .and_then(|instance| instance.sector_links.first().copied())
-        .or_else(|| crate::containing_sector_index(topology, shadow_origin, None));
+    let sector_index = crate::thing_sector_index(
+        topology,
+        instance.map_or(&[][..], |instance| instance.sector_links.as_slice()),
+        Some(origin.to_array()),
+    );
     let uses_sector_global_light =
         !drawable.has_prelit_colors && crate::sector_uses_global_light(topology, sector_index);
     Some(WorldShadowCaster {

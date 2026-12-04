@@ -180,6 +180,7 @@ fn relight_model_vertices_uses_current_scaled_positions() {
         vertex_base: 0,
         vertex_count: 1,
         lod_last_camera_depth: None,
+        sector_index: None,
     };
     let light = WorldDynamicLightUpload {
         position: [10.0, 0.0, 0.0],
@@ -227,6 +228,7 @@ fn relight_model_vertices_preserves_prelit_surface_colors() {
         vertex_base: 0,
         vertex_count: 1,
         lod_last_camera_depth: None,
+        sector_index: None,
     };
     let mut vertices = vec![ModelUploadVertex {
         position: [4.0, 0.0, 0.0],
@@ -327,6 +329,48 @@ fn model_light_selection_radius_tracks_current_vertex_extent() {
 
     assert_eq!(center, glam::Vec3::ZERO);
     assert!((radius - 2.0).abs() < 0.0001);
+}
+
+#[test]
+fn model_takes_level_lights_only_from_its_own_sector() {
+    // One level light listed by sectors 4 and 5, another listed only by sector 6, and a light
+    // carried by a thing.
+    let listed_in_4 = WorldDynamicLightUpload {
+        thing_index: usize::MAX,
+        sector_index: Some(4),
+        position: [0.0, 0.0, 10.0],
+        intensity: 200.0,
+        attenuation: 1.0,
+        ..WorldDynamicLightUpload::default()
+    };
+    let listed_in_5 = WorldDynamicLightUpload {
+        sector_index: Some(5),
+        ..listed_in_4
+    };
+    let other_sector = WorldDynamicLightUpload {
+        sector_index: Some(6),
+        position: [5.0, 0.0, 10.0],
+        ..listed_in_4
+    };
+    let carried = WorldDynamicLightUpload {
+        thing_index: 3,
+        thing_guid: 9,
+        sector_index: Some(6),
+        position: [0.0, 5.0, 10.0],
+        ..listed_in_4
+    };
+    let lights = [listed_in_4, listed_in_5, other_sector, carried];
+    let styles = re_scene::LightStyleRuntime::default();
+
+    let (indices, count) =
+        strongest_model_light_indices(&lights, glam::Vec3::ZERO, 1.0, Some(4), &styles);
+    let mut picked = indices[..count].to_vec();
+    picked.sort_unstable();
+    assert_eq!(picked, vec![0, 3]);
+
+    let (indices, count) =
+        strongest_model_light_indices(&lights, glam::Vec3::ZERO, 1.0, None, &styles);
+    assert_eq!(&indices[..count], &[3]);
 }
 
 #[test]

@@ -112,12 +112,19 @@ pub(crate) fn build_world_dynamic_light_uploads(
         .collect()
 }
 
+/// The lights models choose from. A level light keeps one entry per sector that lists it,
+/// since a model takes level lights only from its own sector's list.
 pub(crate) fn build_model_light_uploads(
     lights: &[crate::RenderLocalLightPlan],
 ) -> Vec<WorldDynamicLightUpload> {
-    let mut unique = Vec::new();
+    let mut unique: Vec<crate::RenderLocalLightPlan> = Vec::new();
     for light in lights {
-        append_unique_world_light(&mut unique, light);
+        if !unique
+            .iter()
+            .any(|kept| same_world_light(kept, light) && kept.sector_index == light.sector_index)
+        {
+            unique.push(light.clone());
+        }
     }
     unique.iter().filter_map(model_light_upload).collect()
 }

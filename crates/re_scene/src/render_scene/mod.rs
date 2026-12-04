@@ -77,6 +77,7 @@ impl Default for RenderModelLighting {
             global_light_intensity: 0.0,
             global_light_style_id: 0,
             local_lights: Vec::new(),
+            sector_index: None,
         }
     }
 }

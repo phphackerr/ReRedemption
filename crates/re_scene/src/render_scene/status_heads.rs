@@ -85,6 +85,7 @@ pub fn status_bar_head_lighting() -> RenderModelLighting {
             lamp([-35.0, 26.0, 51.0], [255.0, 226.0, 173.0], 500.0),
             lamp([26.0, 28.0, -28.0], [191.0, 226.0, 255.0], 200.0),
         ],
+        sector_index: None,
     }
 }
 

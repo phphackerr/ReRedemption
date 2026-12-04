@@ -34,12 +34,20 @@ pub(crate) fn strongest_model_light_indices(
     lights: &[WorldDynamicLightUpload],
     position: glam::Vec3,
     model_radius: f32,
+    sector_index: Option<u32>,
     light_styles: &re_scene::LightStyleRuntime,
 ) -> ([usize; MAX_THING_LIGHTS], usize) {
     let mut indices = [usize::MAX; MAX_THING_LIGHTS];
     let mut strengths = [f32::NEG_INFINITY; MAX_THING_LIGHTS];
     let mut count = 0usize;
     for (light_index, light) in lights.iter().enumerate() {
+        if !re_scene::level_light_reaches_sector(
+            light.thing_index,
+            light.sector_index,
+            sector_index,
+        ) {
+            continue;
+        }
         let Some(strength) =
             model_light_selection_strength(light, position, model_radius, light_styles)
         else {
@@ -137,8 +145,13 @@ pub(crate) fn relight_model_vertices(
     // At most eight strongest thing lights are kept. Re-evaluate the
     // selection from the current transformed geometry so scale, movement, and
     // animation all use the same frame-local lighting contract.
-    let (selected_light_indices, selected_light_count) =
-        strongest_model_light_indices(lights, model_center, model_radius, light_styles);
+    let (selected_light_indices, selected_light_count) = strongest_model_light_indices(
+        lights,
+        model_center,
+        model_radius,
+        info.sector_index,
+        light_styles,
+    );
     for vertex in vertices.iter_mut() {
         let normal = glam::Vec3::from_array(vertex.normal)
             .try_normalize()
@@ -310,13 +323,17 @@ impl GpuSceneStaticResources {
         let mut ranges = Vec::new();
         let mut changed = 0usize;
         for drawable_index in 0..self.model_drawables.len() {
-            let info = self.model_drawables[drawable_index].clone();
-            let Some(sector_index) = sectors.get(&info.thing_index).copied() else {
+            let Some(sector_index) = sectors
+                .get(&self.model_drawables[drawable_index].thing_index)
+                .copied()
+            else {
                 continue;
             };
-            if info.has_prelit_colors {
+            if self.model_drawables[drawable_index].has_prelit_colors {
                 continue;
             }
+            self.model_drawables[drawable_index].sector_index = sector_index;
+            let info = self.model_drawables[drawable_index].clone();
             let mut ambient = sector_index
                 .and_then(|sector_index| {
                     self.sector_model_ambient

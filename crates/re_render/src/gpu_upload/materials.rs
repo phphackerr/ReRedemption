@@ -153,6 +153,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
             global_light_direction: drawable.global_light_direction,
             global_light_intensity: drawable.global_light_intensity,
             global_light_style_id: drawable.global_light_style_id,
+            sector_index: drawable.sector_index,
             vertex_base,
             vertex_count: drawable.vertices.len() as u32,
             lod_last_camera_depth: None,

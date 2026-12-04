@@ -178,6 +178,9 @@ pub struct RenderModelLighting {
     pub global_light_intensity: f32,
     pub global_light_style_id: u32,
     pub local_lights: Vec<RenderLocalLightPlan>,
+    /// The sector the model stands in. Of the level's own lights only those listed by this
+    /// sector reach the model; lights carried by things reach it from anywhere.
+    pub sector_index: Option<u32>,
 }
 
 /// The display gamma set in the render settings.
@@ -248,6 +251,7 @@ pub(crate) fn build_sky_drawable(
                 global_light_intensity: 0.0,
                 global_light_style_id: 0,
                 local_lights: Vec::new(),
+                sector_index: None,
             },
             animation: None,
             motion_set: None,
@@ -277,6 +281,7 @@ pub(crate) fn model_lighting_for_thing(
     level: Option<&RenderLevelPlan>,
     thing_type: Option<u32>,
     sector_links: &[u32],
+    position: Option<[f32; 3]>,
 ) -> RenderModelLighting {
     let Some(level) = level else {
         return RenderModelLighting::default();
@@ -303,6 +308,7 @@ pub(crate) fn model_lighting_for_thing(
             .clamp(0.0, 4.0),
         global_light_style_id: global.style_id,
         local_lights: Vec::new(),
+        sector_index: thing_sector_index(&level.sector_topology, sector_links, position),
     }
 }
 
@@ -471,8 +477,12 @@ pub(crate) fn apply_local_lights_to_drawables(
             .model_bounds
             .map(|(min, max)| distance_between(min, max) * 0.5)
             .unwrap_or(0.0);
+        let sector_index = drawable.model_lighting.sector_index;
         let mut candidates = local_lights
             .iter()
+            .filter(|light| {
+                level_light_reaches_sector(light.thing_index, light.sector_index, sector_index)
+            })
             .filter_map(|light| score_local_light_for_position(light, position, model_radius))
             .collect::<Vec<_>>();
         candidates.sort_by(|left, right| {
@@ -487,6 +497,19 @@ pub(crate) fn apply_local_lights_to_drawables(
             .map(|(_, light)| light)
             .collect();
     }
+}
+
+/// Whether a light reaches a model standing in `model_sector`. Each sector lists the level
+/// lights that touch it, so a level light is taken only from the model's own sector's list (a
+/// light touching several sectors is listed once per sector); a light carried by a thing has no
+/// such list and reaches models in every sector.
+pub fn level_light_reaches_sector(
+    light_thing_index: usize,
+    light_sector_index: Option<u32>,
+    model_sector: Option<u32>,
+) -> bool {
+    light_thing_index != usize::MAX
+        || (model_sector.is_some() && light_sector_index == model_sector)
 }
 
 pub(crate) fn score_local_light_for_position(

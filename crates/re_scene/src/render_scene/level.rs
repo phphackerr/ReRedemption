@@ -86,6 +86,20 @@ pub fn containing_sector_index(
         .or(hint)
 }
 
+/// The sector a thing stands in: its first sector link, or else the sector holding a point just
+/// above its position. Scene files rarely link actors to a sector, and the game places those by
+/// position when it inserts them into the world.
+pub fn thing_sector_index(
+    topology: &[RenderLevelSectorTopologyPlan],
+    sector_links: &[u32],
+    position: Option<[f32; 3]>,
+) -> Option<u32> {
+    sector_links.first().copied().or_else(|| {
+        let [x, y, z] = position?;
+        containing_sector_index(topology, [x, y, z + 4.0], None)
+    })
+}
+
 /// Whether a thing in `sector_index` receives the level-wide light.
 pub fn sector_uses_global_light(
     topology: &[RenderLevelSectorTopologyPlan],

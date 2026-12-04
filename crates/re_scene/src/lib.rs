@@ -79,7 +79,7 @@ pub use render_scene::{
     camera_transform_vector_for_orientation, containing_sector_index,
     deactivate_actor_secondary_armor_drawable_in_render_scene_plan,
     deactivate_actor_weapon_drawable_in_render_scene_plan,
-    integrate_game_thing_rotational_velocity,
+    integrate_game_thing_rotational_velocity, level_light_reaches_sector,
     replace_model_drawable_in_render_scene_plan_with_cache,
     replace_player_head_drawable_in_render_scene_plan_with_cache,
     sample_render_model_motion_tag_position, sector_uses_global_light,
@@ -88,7 +88,7 @@ pub use render_scene::{
     set_actor_weapon_drawable_in_render_scene_plan_with_cache, status_bar_head_lighting,
     status_bar_head_offset, status_bar_heads_view_projection,
     thing_inverse_transform_vector_for_orientation, thing_orientation_after_rotation,
-    thing_orientation_for_forward, thing_orientation_rotation_between,
+    thing_orientation_for_forward, thing_orientation_rotation_between, thing_sector_index,
     thing_transform_vector_for_orientation, weapon_template_combat_stats_from_templates,
 };
 pub use scene_particles::{

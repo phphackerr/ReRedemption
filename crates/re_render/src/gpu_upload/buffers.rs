@@ -54,6 +54,8 @@ pub struct GpuModelDrawableInfo {
     pub global_light_direction: [f32; 3],
     pub global_light_intensity: f32,
     pub global_light_style_id: u32,
+    /// The sector the model stands in; only that sector's level lights reach it.
+    pub sector_index: Option<u32>,
     pub vertex_base: u32,
     pub vertex_count: u32,
     pub lod_last_camera_depth: Option<f32>,

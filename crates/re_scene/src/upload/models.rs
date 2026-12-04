@@ -59,6 +59,8 @@ pub struct ModelUploadDrawable {
     pub global_light_direction: [f32; 3],
     pub global_light_intensity: f32,
     pub global_light_style_id: u32,
+    /// The sector the model stands in; it picks which level lights reach the model.
+    pub sector_index: Option<u32>,
     pub casts_shadow: bool,
     pub casts_full_shadow: bool,
     pub light_style_vertices: Vec<ModelLightStyleVertexUpload>,
@@ -423,6 +425,7 @@ pub(crate) fn build_model_upload(drawable: &crate::RenderSceneDrawable) -> Model
         global_light_direction: drawable.model_lighting.global_light_direction,
         global_light_intensity: drawable.model_lighting.global_light_intensity,
         global_light_style_id: drawable.model_lighting.global_light_style_id,
+        sector_index: drawable.model_lighting.sector_index,
         casts_shadow: should_cast_world_shadow(drawable),
         casts_full_shadow: should_cast_full_world_shadow(drawable),
         light_style_vertices,
