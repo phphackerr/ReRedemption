@@ -44,10 +44,7 @@ impl GameRuntime {
                 .get(&target_guid)
                 .copied()
                 .and_then(|local_bounds| {
-                    let orientation = thing
-                        .orientation_bits
-                        .map(|bits| frame_position_from_bits(&bits))
-                        .unwrap_or([0.0; 3]);
+                    let orientation = self.thing_orientation(target_guid).unwrap_or([0.0; 3]);
                     ray_hits_oriented_local_aabb(
                         screen_ray.origin,
                         screen_ray.direction,
@@ -618,10 +615,7 @@ impl GameRuntime {
                 let Some(bounds) = self.thing_render_bounds.get(&other_guid).copied() else {
                     return false;
                 };
-                let orientation = other
-                    .orientation_bits
-                    .map(|bits| frame_position_from_bits(&bits))
-                    .unwrap_or([0.0; 3]);
+                let orientation = self.thing_orientation(other_guid).unwrap_or([0.0; 3]);
                 let to_local = |point: glam::Vec3| {
                     re_scene::thing_inverse_transform_vector_for_orientation(
                         orientation,
