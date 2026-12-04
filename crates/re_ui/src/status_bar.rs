@@ -268,6 +268,14 @@ impl StatusBarLayout {
         })
     }
 
+    /// Whether `point` is on the bar's art, the heads strip included; the bar takes clicks
+    /// there instead of the world under it.
+    pub fn covers(&self, width: u32, height: u32, point: [f32; 2]) -> bool {
+        self.pane
+            .iter()
+            .any(|quad| rect_contains(Self::screen(width, height, quad.rect), point))
+    }
+
     /// One cell of the quick-use belt.
     pub fn quick_use_slot_rect(&self, width: u32, height: u32, slot: u32) -> Option<[f32; 4]> {
         if slot >= self.quick_use_columns {
@@ -400,5 +408,19 @@ element static name=statusParty0 flags=0x08 size=5,7 pos=229,4
             bar.party_checkbox_rect(640, 480, 2, 1),
             Some([229.0 + 320.0 - 33.0 - 40.0 + 80.0 - 170.0, 469.0, 5.0, 7.0])
         );
+    }
+
+    #[test]
+    fn bar_covers_its_art_and_nothing_above_it() {
+        let bar = StatusBarLayout::from_layout(&UiLayout::from_nui(&re_formats::parse_nui(
+            SAMPLE.as_bytes(),
+        )));
+        // The first piece spans canvas 0..256 across and the bottom 128 rows of the screen.
+        assert!(bar.covers(640, 480, [10.0, 470.0]));
+        assert!(bar.covers(640, 480, [255.0, 353.0]));
+        assert!(!bar.covers(640, 480, [10.0, 351.0]));
+        assert!(!bar.covers(640, 480, [300.0, 470.0]));
+        // The widescreen piece to the left of the canvas shows on a wider screen.
+        assert!(bar.covers(1280, 480, [200.0, 470.0]));
     }
 }

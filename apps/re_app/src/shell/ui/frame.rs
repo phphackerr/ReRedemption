@@ -993,39 +993,34 @@ impl WindowShell {
             .as_ref()
             .map(status_bar_discipline_slots)
             .unwrap_or_default();
-        // A script holding the camera (a camera path or a scripted shot) hides the status bar
-        // until it releases the camera.
-        let status_bar = (self.frontend_menu.is_none()
-            && self.advancement.is_none()
-            && self.map.is_none()
-            && !self.script_camera_owned
-            && self.current_request.is_some())
-        .then_some(re_ui::StatusBarOverlayFrame {
-            inventory_checked: self.inventory_open,
-            character_checked: self.character_open,
-            discipline_checked: self.discipline_open,
-            quest_checked: self.quest_open,
-            quest_flash_visible: self.quest_flash_visible,
-            map_pressed: self.map_button_pressed,
-            party_mode: self
-                .script_runtime
-                .as_ref()
-                .and_then(GameRuntime::current_player_party_mode),
-            regroup_pressed: self.regroup_button_pressed,
-            party_rows: self.status_bar_party_rows(),
-            discipline_slots: status_discipline_slots,
-            current_discipline: status_current_discipline,
-            quick_use_items: self
-                .script_runtime
-                .as_ref()
-                .map(inventory_overlay_items)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|item| item.slot_code == 0x200)
-                .collect(),
-            heads_visible: self.status_bar_heads_visible(),
-            messages: self.status_message_lines(),
-        });
+        let status_bar = self
+            .status_bar_shown()
+            .then_some(re_ui::StatusBarOverlayFrame {
+                inventory_checked: self.inventory_open,
+                character_checked: self.character_open,
+                discipline_checked: self.discipline_open,
+                quest_checked: self.quest_open,
+                quest_flash_visible: self.quest_flash_visible,
+                map_pressed: self.map_button_pressed,
+                party_mode: self
+                    .script_runtime
+                    .as_ref()
+                    .and_then(GameRuntime::current_player_party_mode),
+                regroup_pressed: self.regroup_button_pressed,
+                party_rows: self.status_bar_party_rows(),
+                discipline_slots: status_discipline_slots,
+                current_discipline: status_current_discipline,
+                quick_use_items: self
+                    .script_runtime
+                    .as_ref()
+                    .map(inventory_overlay_items)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|item| item.slot_code == 0x200)
+                    .collect(),
+                heads_visible: self.status_bar_heads_visible(),
+                messages: self.status_message_lines(),
+            });
         re_ui::ConsoleOverlayFrame {
             active: self.console.active,
             input: self.console.input.clone(),

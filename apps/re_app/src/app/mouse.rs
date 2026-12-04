@@ -68,6 +68,17 @@ impl WindowShell {
             }
             return;
         }
+        // Over the bar's art the right button does nothing to the world; a free look started
+        // in the world still ends (the cursor is hidden while looking).
+        if !self.desktop_input.pointer.looking
+            && self.read_text.is_none()
+            && self.buy_sell.is_none()
+            && self.conversation_choices.is_none()
+            && let Some(cursor) = self.desktop_input.pointer.last_cursor
+            && self.point_over_status_bar([cursor.x as f32, cursor.y as f32])
+        {
+            return;
+        }
         if self.inventory_open {
             if state == ElementState::Pressed
                 && let (Some(cursor), Some((width, height))) =
@@ -219,6 +230,14 @@ impl WindowShell {
     /// The middle button acts on the world like a left click with Shift held.
     pub(crate) fn on_middle_mouse_pressed(&mut self) {
         if self.script_camera_owned || !self.player_camera_steerable() {
+            return;
+        }
+        if self
+            .desktop_input
+            .pointer
+            .last_cursor
+            .is_some_and(|cursor| self.point_over_status_bar([cursor.x as f32, cursor.y as f32]))
+        {
             return;
         }
         self.middle_click = true;
@@ -518,8 +537,16 @@ impl WindowShell {
                 .is_some_and(|cursor| {
                     self.point_over_vault_pane([cursor.x as f32, cursor.y as f32])
                 });
+            let over_status_bar = self
+                .desktop_input
+                .pointer
+                .last_cursor
+                .is_some_and(|cursor| {
+                    self.point_over_status_bar([cursor.x as f32, cursor.y as f32])
+                });
             if hovered_grid.is_none()
                 && !over_vault
+                && !over_status_bar
                 && let Some(hit) = self.mouse_world_hit()
             {
                 // Alt throws a throwable weapon at the spot instead of putting it down;

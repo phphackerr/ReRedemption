@@ -482,6 +482,12 @@ impl WindowShell {
             .keys()
             .copied()
             .collect::<BTreeSet<_>>();
+        // Nothing in the world lights up under the status bar.
+        let over_status_bar = self
+            .desktop_input
+            .pointer
+            .last_cursor
+            .is_some_and(|cursor| self.point_over_status_bar([cursor.x as f32, cursor.y as f32]));
         let target = match (
             self.script_runtime.as_ref(),
             self.camera.as_ref(),
@@ -492,7 +498,8 @@ impl WindowShell {
             // Like clicks, hovering only picks world things while the player owns the camera;
             // a script-driven camera (cutscene path or shot) leaves nothing under the cursor.
             (Some(runtime), Some(camera), Some(player), Some(renderer), Some(cursor))
-                if !self.script_camera_owned
+                if !over_status_bar
+                    && !self.script_camera_owned
                     && !self.desktop_input.pointer.looking
                     && !self.console.active
                     && self.buy_sell.is_none()

@@ -28,6 +28,25 @@ pub(crate) fn status_party_rollover_substitutes_health_resource_secondary_tokens
 }
 
 impl WindowShell {
+    /// The bar is up during play; a script holding the camera (a camera path or a scripted
+    /// shot) hides it until it releases the camera.
+    pub(crate) fn status_bar_shown(&self) -> bool {
+        self.frontend_menu.is_none()
+            && self.advancement.is_none()
+            && self.map.is_none()
+            && !self.script_camera_owned
+            && self.current_request.is_some()
+    }
+
+    /// Whether `point` is on the shown bar's art, where the bar takes the mouse instead of the
+    /// world under it.
+    pub(crate) fn point_over_status_bar(&self, point: [f32; 2]) -> bool {
+        self.status_bar_shown()
+            && self.surface_size().is_some_and(|(width, height)| {
+                self.status_bar_layout().covers(width, height, point)
+            })
+    }
+
     pub(crate) fn status_bar_party_rows(&self) -> Vec<re_ui::StatusBarPartyOverlayRow> {
         let Some(runtime) = self.script_runtime.as_ref() else {
             return Vec::new();

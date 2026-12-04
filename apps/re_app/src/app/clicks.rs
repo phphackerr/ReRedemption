@@ -286,6 +286,18 @@ impl WindowShell {
                 return true;
             }
         }
+        if self.read_text.is_none()
+            && self.buy_sell.is_none()
+            && self.conversation_choices.is_none()
+            && let Some(cursor) = self.desktop_input.pointer.last_cursor
+        {
+            let point = [cursor.x as f32, cursor.y as f32];
+            // The rest of the bar (heads, message box, frame) takes the click so it never
+            // reaches the world under it.
+            if self.point_over_status_bar(point) {
+                return true;
+            }
+        }
         false
     }
 
