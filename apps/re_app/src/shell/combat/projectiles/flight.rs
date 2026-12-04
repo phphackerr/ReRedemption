@@ -717,8 +717,16 @@ impl WindowShell {
             .as_ref()
             .and_then(|runtime| runtime.actor_active_weapon_item(actor_guid))
             .map(|(guid, _)| guid);
+        let weapon_shot = matches!(
+            &source,
+            WindowProjectileSource::Player(_) | WindowProjectileSource::Npc(_)
+        );
+        if weapon_shot {
+            self.combat.launching_projectile_guid = Some(projectile_guid);
+        }
         let mut moved_drawables =
             self.apply_script_render_updates(&projectile_report.render_updates);
+        self.combat.launching_projectile_guid = None;
         if let Some(script_runtime) = &mut self.script_runtime {
             if matches!(
                 &source,

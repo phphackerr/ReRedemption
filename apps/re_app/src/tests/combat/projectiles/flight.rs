@@ -644,3 +644,31 @@ pub(crate) fn projectile_launch_spread_consumes_one_or_three_random_draws() {
     let _ = expected_three.next_unit();
     assert_eq!(actual_after_three, expected_three.next_unit());
 }
+
+#[test]
+pub(crate) fn weapon_shot_is_not_launched_again_as_a_script_projectile() {
+    let mut shell = WindowShell::default();
+    shell.combat.launching_projectile_guid = Some(99);
+    assert!(!shell.activate_script_projectile(0, 99, 5, Some(1), Some(7), None, None));
+    assert!(shell.combat.active_projectiles.is_empty());
+
+    let attack = test_pending_player_attack(5, 7);
+    let source = match &attack.source {
+        WindowPendingCombatSource::Player(source) => WindowPlayerProjectileSource::from(source),
+        WindowPendingCombatSource::Npc(_) => unreachable!(),
+    };
+    shell.combat.launching_projectile_guid = None;
+    shell.launch_active_projectile(
+        WindowProjectileSource::Player(source),
+        99,
+        7,
+        100.0,
+        ProjectileFireReport::default(),
+        [0.0; 3],
+        [100.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        Instant::now(),
+    );
+    assert_eq!(shell.combat.launching_projectile_guid, None);
+    assert_eq!(shell.combat.active_projectiles.len(), 1);
+}

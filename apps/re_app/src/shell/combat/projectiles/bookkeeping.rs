@@ -103,6 +103,11 @@ impl WindowShell {
         target_position_bits: Option<[u32; 3]>,
         fire_offset_bits: Option<[u32; 3]>,
     ) -> bool {
+        // A weapon attack flies its own shot; launching it again here would send a second
+        // copy of the same projectile from the owner's chest.
+        if self.combat.launching_projectile_guid == Some(projectile_guid) {
+            return false;
+        }
         let template_name = self.script_runtime.as_ref().and_then(|runtime| {
             runtime
                 .sessions
