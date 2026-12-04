@@ -288,6 +288,14 @@ impl WindowShell {
         if self.click_read_text() {
             return;
         }
+        // With an item in hand, a click on the world puts it down there.
+        if self.current_player_holds_item() {
+            self.put_held_item_in_world();
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+            return;
+        }
         self.handle_left_click();
         if let Some(window) = &self.window {
             window.request_redraw();
@@ -507,12 +515,22 @@ impl WindowShell {
                 .filter(|_| moved)
                 .and_then(|cursor| self.belt_slot_at([cursor.x as f32, cursor.y as f32]))
                 .and_then(|slot| slot.checked_sub(drag_offset.0));
+            let over_status_bar = self
+                .desktop_input
+                .pointer
+                .last_cursor
+                .is_some_and(|cursor| {
+                    self.point_over_status_bar([cursor.x as f32, cursor.y as f32])
+                });
             if let Some(slot) = belt_cell
                 && let Some(script_runtime) = &mut self.script_runtime
             {
                 let effects =
                     script_runtime.place_current_player_held_inventory_item(0x200, slot, 0);
                 self.apply_window_script_effects("quick_use_drag", effects);
+            } else if moved && !over_status_bar {
+                // Dragged off the bar into the world: put down there.
+                self.put_held_item_in_world();
             }
             if let Some(window) = &self.window {
                 window.request_redraw();
@@ -576,29 +594,8 @@ impl WindowShell {
                 .is_some_and(|cursor| {
                     self.point_over_status_bar([cursor.x as f32, cursor.y as f32])
                 });
-            if hovered_grid.is_none()
-                && !over_vault
-                && !over_status_bar
-                && let Some(hit) = self.mouse_world_hit()
-            {
-                // Alt throws a throwable weapon at the spot instead of putting it down;
-                // Shift throws it with its second mode.
-                let alternate = self.desktop_input.keys.shift() || self.middle_click;
-                let thrown = self.desktop_input.keys.alt()
-                    && self.start_held_weapon_throw(hit.position, alternate);
-                if thrown {
-                    // The throw takes the item; nothing is put down.
-                } else if self.desktop_input.keys.is_pressed(KeyCode::Space) {
-                    if let Some(collision) = self.player.as_ref().map(|player| &player.collision)
-                        && let Some(script_runtime) = &mut self.script_runtime
-                    {
-                        let effects = script_runtime
-                            .drop_current_player_held_inventory_item(hit.position, collision);
-                        self.apply_window_script_effects("inventory_world_drop_force", effects);
-                    }
-                } else {
-                    self.start_held_inventory_drop(hit.position);
-                }
+            if hovered_grid.is_none() && !over_vault && !over_status_bar {
+                self.put_held_item_in_world();
             }
             if let Some(window) = &self.window {
                 window.request_redraw();

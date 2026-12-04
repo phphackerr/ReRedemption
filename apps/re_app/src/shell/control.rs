@@ -2013,6 +2013,41 @@ impl WindowShell {
         }
     }
 
+    /// Whether the current player has an item in hand.
+    pub(crate) fn current_player_holds_item(&self) -> bool {
+        self.script_runtime.as_ref().is_some_and(|runtime| {
+            runtime
+                .world_state
+                .actor(runtime.current_player_guid())
+                .is_some_and(|actor| actor.held_item_guid.is_some())
+        })
+    }
+
+    /// Puts the item in hand down at the world spot under the pointer: the player walks there
+    /// first. Alt throws a throwable weapon at the spot instead (Shift, or the middle button,
+    /// with its second mode); Space drops it at once.
+    pub(crate) fn put_held_item_in_world(&mut self) -> bool {
+        let Some(hit) = self.mouse_world_hit() else {
+            return false;
+        };
+        let alternate = self.desktop_input.keys.shift() || self.middle_click;
+        if self.desktop_input.keys.alt() && self.start_held_weapon_throw(hit.position, alternate) {
+            // The throw takes the item; nothing is put down.
+            return true;
+        }
+        if self.desktop_input.keys.is_pressed(KeyCode::Space) {
+            if let Some(collision) = self.player.as_ref().map(|player| &player.collision)
+                && let Some(script_runtime) = &mut self.script_runtime
+            {
+                let effects =
+                    script_runtime.drop_current_player_held_inventory_item(hit.position, collision);
+                self.apply_window_script_effects("inventory_world_drop_force", effects);
+            }
+            return true;
+        }
+        self.start_held_inventory_drop(hit.position)
+    }
+
     pub(crate) fn start_held_inventory_drop(&mut self, target_position: [f32; 3]) -> bool {
         let Some(item_guid) = self.script_runtime.as_ref().and_then(|runtime| {
             runtime
