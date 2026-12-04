@@ -1827,10 +1827,11 @@ fn message_box_glyphs_are_cut_to_the_box() {
 
 #[test]
 fn inventory_icons_draw_one_texel_per_unit_cut_to_their_cells() {
-    // A 2x3 sword over a 64x128 image shows its 54x96 corner.
+    // A 2x3 sword over a 64x128 image shows its bottom-left 54x96 corner; the padding is
+    // along the top.
     assert_eq!(
         inventory_icon_extent([54.0, 96.0], Some([64.0, 128.0])),
-        ([54.0, 96.0], [0.0, 0.0, 54.0 / 64.0, 0.75])
+        ([54.0, 96.0], [0.0, 0.25, 54.0 / 64.0, 1.0])
     );
     // A small image over larger cells keeps its own size.
     assert_eq!(

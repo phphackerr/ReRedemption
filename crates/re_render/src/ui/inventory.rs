@@ -21,9 +21,11 @@ pub(crate) fn inventory_icon_extent(
         Some([image_width, image_height]) if image_width > 0.0 && image_height > 0.0 => {
             let width = cells[0].min(image_width);
             let height = cells[1].min(image_height);
+            // Like the panes' art, an icon lies from its image's bottom-left corner: icons
+            // padded up to a power of two keep their padding at the top and right.
             (
                 [width, height],
-                [0.0, 0.0, width / image_width, height / image_height],
+                [0.0, 1.0 - height / image_height, width / image_width, 1.0],
             )
         }
         _ => (cells, [0.0, 0.0, 1.0, 1.0]),
