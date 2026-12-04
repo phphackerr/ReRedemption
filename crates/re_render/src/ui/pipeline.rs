@@ -884,10 +884,13 @@ impl UiOverlayPipeline {
                     vertex_offset += 6;
                 }
             }
-            for texture in &skin.pane {
-                pass.set_bind_group(0, &texture.bind_group, &[]);
-                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-                vertex_offset += 6;
+            // With the pane closed only the held item is built, so its art is not drawn.
+            if self.inventory_pane_visible {
+                for texture in &skin.pane {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                    vertex_offset += 6;
+                }
             }
             for name in &self.inventory_icon_texture_names {
                 if let Some((_, texture)) =
