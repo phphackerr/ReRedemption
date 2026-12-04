@@ -319,41 +319,6 @@ pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
     }
 }
 
-pub(crate) fn silhouette_shadow_projection_is_duplicate(
-    left: &SilhouetteShadowUpload,
-    right: &SilhouetteShadowUpload,
-) -> bool {
-    let left_center = glam::Vec2::new(left.projection_center[0], left.projection_center[1]);
-    let right_center = glam::Vec2::new(right.projection_center[0], right.projection_center[1]);
-    if !left_center.is_finite()
-        || !right_center.is_finite()
-        || !left.projection_radius.is_finite()
-        || !right.projection_radius.is_finite()
-    {
-        return false;
-    }
-    let min_radius = left.projection_radius.min(right.projection_radius).max(1.0);
-    let max_radius = left.projection_radius.max(right.projection_radius).max(1.0);
-    let radius_ratio = min_radius / max_radius;
-    if radius_ratio < 0.65 {
-        return false;
-    }
-
-    let center_distance = left_center.distance(right_center);
-    if center_distance <= min_radius * 0.20 {
-        return true;
-    }
-
-    let left_direction = glam::Vec2::from_array(left.direction_xy)
-        .try_normalize()
-        .unwrap_or(glam::Vec2::ZERO);
-    let right_direction = glam::Vec2::from_array(right.direction_xy)
-        .try_normalize()
-        .unwrap_or(glam::Vec2::ZERO);
-    let direction_dot = left_direction.dot(right_direction);
-    center_distance <= min_radius * 0.45 && direction_dot > 0.75
-}
-
 pub(crate) fn rasterize_silhouette_triangle(
     a: glam::Vec2,
     b: glam::Vec2,
@@ -1006,10 +971,10 @@ impl GpuSceneStaticResources {
             {
                 continue;
             }
+            // Every light a thing keeps casts its own shadow, even when two of them
+            // project to nearly the same place.
             same_thing_count += 1;
-            if silhouette_shadow_projection_is_duplicate(active, candidate)
-                || same_thing_count >= self.max_thing_shadows
-            {
+            if same_thing_count >= self.max_thing_shadows {
                 return false;
             }
         }
