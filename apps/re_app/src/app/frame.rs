@@ -154,15 +154,52 @@ impl WindowShell {
                 twinkle_runtime_collision,
             ));
             let upload = re_render::build_particle_billboard_upload(&billboards);
+            // A renderer lacking a texture a particle now uses is built again with it, keeping
+            // the textures it had; textures that cannot be read do not count.
+            let mut kept_textures = BTreeSet::new();
+            if let (Some(particle_renderer), Some(particle_plan)) = (
+                self.particle_renderer.as_ref(),
+                self.particle_fx_plan_cache.as_ref(),
+            ) && billboards
+                .iter()
+                .flat_map(|billboard| billboard.texture_indices.iter().copied())
+                .any(|index| {
+                    !particle_renderer.has_texture(index)
+                        && particle_plan.textures.get(index).is_some_and(|texture| {
+                            let key = texture.name.to_ascii_lowercase();
+                            !self.particle_texture_cache.missing.contains_key(&key)
+                                && !self.particle_texture_cache.decode_errors.contains_key(&key)
+                        })
+                })
+            {
+                kept_textures.extend(particle_renderer.texture_indices());
+                self.particle_renderer = None;
+            }
             if let Some(particle_renderer) = &mut self.particle_renderer {
                 particle_renderer.replace_upload(renderer.device(), upload);
             } else if !billboards.is_empty()
                 && let Some(particle_plan) = self.particle_fx_plan_cache.as_ref()
             {
-                let texture_report = load_particle_texture_uploads_for_billboards(
+                // The walk target and lens flare textures are kept ready, as at scene load.
+                let engine_textures = ["LensFlare_object.tga", "WalkTarget.tga"]
+                    .into_iter()
+                    .filter_map(|name| {
+                        particle_plan
+                            .textures
+                            .iter()
+                            .position(|texture| texture.name.eq_ignore_ascii_case(name))
+                    });
+                let texture_indices = billboards
+                    .iter()
+                    .flat_map(|billboard| billboard.texture_indices.iter().copied())
+                    .chain(kept_textures)
+                    .chain(engine_textures)
+                    .chain(particle_runtime.twinkle_texture_indices())
+                    .collect::<BTreeSet<_>>();
+                let texture_report = load_particle_texture_uploads_for_indices(
                     &self.provider,
                     particle_plan,
-                    &billboards,
+                    texture_indices,
                     &mut self.particle_texture_cache,
                 );
                 match re_render::ParticleRenderPipeline::new(

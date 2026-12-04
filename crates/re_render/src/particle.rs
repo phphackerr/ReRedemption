@@ -472,6 +472,16 @@ impl ParticleRenderPipeline {
         }
     }
 
+    /// Whether the texture `index` of the particle plan was uploaded.
+    pub fn has_texture(&self, index: usize) -> bool {
+        u32::try_from(index).is_ok_and(|index| self.texture_bind_groups.contains_key(&index))
+    }
+
+    /// The particle plan textures this renderer has.
+    pub fn texture_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.texture_bind_groups.keys().map(|&index| index as usize)
+    }
+
     fn pipeline_for_kind(&self, kind: ParticlePipelineKind) -> &wgpu::RenderPipeline {
         match kind {
             ParticlePipelineKind::AlphaBlend => &self.alpha_pipeline,
