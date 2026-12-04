@@ -500,6 +500,21 @@ pub fn load_script_runtime(
         }
         if let Some(plan) = synthetic_player_plan {
             seed_created_player_host(script_runtime.host_mut(), plan);
+            // The player made from the chronicle's template keeps that template's name, which
+            // gives the player's shown name.
+            if let Some(player_guid) = synthetic_player_guid
+                && !plan.template_name.trim().is_empty()
+            {
+                let template_handle = script_runtime
+                    .host_mut()
+                    .intern_host_string(plan.template_name.trim());
+                script_runtime
+                    .host_mut()
+                    .seed_thing_template_name(player_guid, Some(template_handle));
+                authored_template_handles
+                    .entry(player_guid)
+                    .or_insert(template_handle);
+            }
         }
         for (filename, file) in &conversation_catalog {
             for conversation in &file.conversations {
