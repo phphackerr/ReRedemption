@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub enum CodexSceneScriptSource {
     CodexParam,
     TemplateRecord,
+    /// The script class of the thing's template.
+    Template,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,23 +78,75 @@ pub fn build_codex_scene_script_plan(
     runtime: &CodexScriptRuntime,
     scene_path: &str,
 ) -> Result<CodexSceneScriptPlan, DataError> {
-    build_codex_scene_script_plan_with_actor_names(provider, runtime, scene_path, &BTreeMap::new())
+    build_codex_scene_script_plan_with_actor_names(
+        provider,
+        runtime,
+        scene_path,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    )
 }
 
 /// Builds the scene plan and registers each actor under the name its template gives it, so
 /// `GuidFromCastID("Anezka")` finds the actor whose template names her. `actor_cast_names` maps
-/// lowercase template names to actor names.
+/// lowercase template names to actor names. `template_script_classes` maps lowercase template
+/// names to the script class the template gives its things.
 pub fn build_codex_scene_script_plan_with_actor_names(
     provider: &AssetProvider,
     runtime: &CodexScriptRuntime,
     scene_path: &str,
     actor_cast_names: &BTreeMap<String, String>,
+    template_script_classes: &BTreeMap<String, String>,
 ) -> Result<CodexSceneScriptPlan, DataError> {
     let blob = provider.open(scene_path, AssetClass::Scene)?;
     let scene = parse_nsd(&blob.resolved_path, &blob.bytes)?;
     let mut plan = build_codex_scene_script_plan_from_scene(runtime, &scene);
+    append_template_script_bindings(runtime, &scene, template_script_classes, &mut plan);
     prepend_actor_cast_name_bindings(&scene.things, actor_cast_names, &mut plan);
     Ok(plan)
+}
+
+/// A scene thing the scene gives no script runs the one its template names (the haven vault's
+/// chest, for one).
+pub(crate) fn append_template_script_bindings(
+    runtime: &CodexScriptRuntime,
+    scene: &NsdScene,
+    template_script_classes: &BTreeMap<String, String>,
+    plan: &mut CodexSceneScriptPlan,
+) {
+    if template_script_classes.is_empty() {
+        return;
+    }
+    let scripted = plan
+        .script_bindings
+        .iter()
+        .map(|binding| binding.thing_index)
+        .collect::<BTreeSet<_>>();
+    for (thing_index, thing) in scene.things.iter().enumerate() {
+        if scripted.contains(&thing_index) {
+            continue;
+        }
+        let Some(class_name) = plan
+            .thing_template_names
+            .get(thing_index)
+            .and_then(Option::as_deref)
+            .and_then(|template| template_script_classes.get(&template.to_ascii_lowercase()))
+        else {
+            continue;
+        };
+        append_binding_for_candidate(
+            runtime,
+            scene,
+            thing_index,
+            thing,
+            class_name,
+            CodexSceneScriptSource::Template,
+            &mut BTreeSet::new(),
+            &mut plan.script_bindings,
+        );
+    }
+    plan.script_bindings
+        .sort_by_key(|binding| binding.thing_index);
 }
 
 /// Actor names come first so they win over the template-string aliases when both match.

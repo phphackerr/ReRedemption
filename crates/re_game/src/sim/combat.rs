@@ -456,6 +456,14 @@ pub fn load_script_runtime(
             })
         })
         .collect::<BTreeMap<_, _>>();
+    let template_script_classes = item_template_metadata
+        .iter()
+        .filter_map(|(template_name, metadata)| {
+            metadata
+                .script_class()
+                .map(|class_name| (template_name.to_ascii_lowercase(), class_name.to_owned()))
+        })
+        .collect::<BTreeMap<_, _>>();
     let mut created_invocations = 0usize;
     let mut begin_invocations = 0usize;
     let path_end_invocations = 0usize;
@@ -715,6 +723,7 @@ pub fn load_script_runtime(
             &script_runtime,
             &scene_path,
             &conversation_actor_cast_names,
+            &template_script_classes,
         )
         .with_context(|| format!("building Codex scene script plan for {scene_path}"))?;
         plan.rebase_thing_handles(u32::try_from(thing_index_offset).unwrap_or(u32::MAX));

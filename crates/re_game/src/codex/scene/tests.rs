@@ -1249,3 +1249,77 @@ fn actor_cast_names_come_before_template_aliases() {
             .any(|binding| binding.cast_id == "bed2b")
     );
 }
+
+#[test]
+fn scene_things_without_a_script_run_their_templates_script() {
+    const DESC: &str = "(III)V";
+    let vault = callback_class(
+        "HavenVault",
+        callback_method("clicked", DESC, &[0xb1], 0, 4),
+    );
+    let rest = callback_class("HavenRest", callback_method("clicked", DESC, &[0xb1], 0, 4));
+    let runtime = crate::codex::host::test_script_runtime(vec![vault, rest]);
+    let mut bed = template_thing("bed2b");
+    bed.template_records.push(re_formats::NsdTemplateRecord {
+        record_type: 0x0b,
+        payload: [0; 0x20],
+        payload_string: "HavenRest".to_owned(),
+    });
+    let scene = re_formats::NsdScene {
+        name: "test_scene".to_owned(),
+        magic: 0,
+        version: 0,
+        primary_scene_name: String::new(),
+        lighting_scene_name: String::new(),
+        flags: 0,
+        dependencies: Vec::new(),
+        things: vec![template_thing("vault"), bed, template_thing("pitcher1")],
+        sound_section_present: false,
+        sector_sounds: Vec::new(),
+        point_sounds: Vec::new(),
+        player_start_count: 0,
+        player_starts: Vec::new(),
+        conversation_start_count: 0,
+        conversation_starts: Vec::new(),
+        alternate_start_count: 0,
+        alternate_starts: Vec::new(),
+        environment: re_formats::NsdEnvironment {
+            music_name: String::new(),
+            ambient_sound_name: String::new(),
+            field_9c: 0,
+            field_c0: 0,
+            field_e4: 0,
+            field_90: 0,
+            field_70: 0,
+            vector_74: re_core::Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            field_80: 0,
+            field_84: 0,
+            field_88: 0,
+            field_8c: 0,
+            material_name: String::new(),
+            material_animation_name: String::new(),
+        },
+    };
+    let mut plan = build_codex_scene_script_plan_from_scene(&runtime, &scene);
+    let classes = std::collections::BTreeMap::from([
+        ("vault".to_owned(), "HavenVault".to_owned()),
+        ("bed2b".to_owned(), "HavenVault".to_owned()),
+    ]);
+
+    append_template_script_bindings(&runtime, &scene, &classes, &mut plan);
+
+    let bound = plan
+        .script_bindings
+        .iter()
+        .map(|binding| (binding.thing_index, binding.class_name.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(bound, vec![(0, "HavenVault"), (1, "HavenRest")]);
+    assert_eq!(
+        plan.script_bindings[0].source,
+        CodexSceneScriptSource::Template
+    );
+}
