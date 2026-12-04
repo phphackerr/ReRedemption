@@ -2162,6 +2162,21 @@ pub(crate) fn weapon_projectile_ammo_consumption_shares_modes_and_auto_reloads_s
     );
 
     assert_eq!(runtime.actor_active_weapon_damage_display(5), Some((12, 1)));
+    // A weapon a script has put away keeps showing its damage.
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ActorEnableWeapon {
+            actor_guid: 5,
+            enable: false,
+        });
+    assert_eq!(runtime.actor_active_weapon_item(5), None);
+    assert_eq!(runtime.actor_active_weapon_damage_display(5), Some((12, 1)));
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ActorEnableWeapon {
+            actor_guid: 5,
+            enable: true,
+        });
     runtime.weapon_active_attack_modes.insert(100, 1);
     assert_eq!(runtime.actor_active_weapon_damage_display(5), Some((34, 4)));
     assert!(runtime.select_actor_weapon_attack_mode(5, 0));

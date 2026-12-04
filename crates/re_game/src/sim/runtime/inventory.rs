@@ -788,6 +788,20 @@ impl GameRuntime {
     }
 
     pub fn actor_active_weapon_item(&self, actor_guid: i32) -> Option<(i32, String)> {
+        self.actor_weapon_item(actor_guid, true)
+    }
+
+    /// The weapon the actor holds, also while a script keeps it put away: that only hides the
+    /// weapon in the hand, so the character pane still shows its damage.
+    pub fn actor_worn_weapon_item(&self, actor_guid: i32) -> Option<(i32, String)> {
+        self.actor_weapon_item(actor_guid, false)
+    }
+
+    fn actor_weapon_item(
+        &self,
+        actor_guid: i32,
+        honor_weapon_enabled: bool,
+    ) -> Option<(i32, String)> {
         if self
             .actor_shape_shift_weapon_templates
             .contains_key(&actor_guid)
@@ -798,7 +812,7 @@ impl GameRuntime {
             return Some(thrown);
         }
         let actor = self.world_state.actor(actor_guid)?;
-        if actor.weapon_enabled == Some(false) {
+        if honor_weapon_enabled && actor.weapon_enabled == Some(false) {
             return None;
         }
         if actor.override_weapon.is_some() {
