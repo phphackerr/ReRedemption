@@ -1399,6 +1399,17 @@ impl WindowShell {
             return;
         };
 
+        // A click acts on the thing under the cursor, the one highlighted.
+        let hovered_click_target = self.model_rollover_target.and_then(|thing_guid| {
+            self.script_runtime
+                .as_ref()?
+                .click_target_for_thing(thing_guid, player_position)
+        });
+        if let Some(click_target) = hovered_click_target {
+            self.handle_click_target(click_target, player_position);
+            return;
+        }
+
         let screen_click_target = self.surface_size().and_then(|(width, height)| {
             let camera = self.camera.as_ref()?;
             let script_runtime = self.script_runtime.as_ref()?;
@@ -1420,14 +1431,39 @@ impl WindowShell {
         let Some(click_position) = floor_click_position else {
             return;
         };
+        let surface_size = self.surface_size();
         let click_target = self.script_runtime.as_ref().and_then(|script_runtime| {
+            // A thing with a collision shape is only clicked through that shape, so a click on
+            // the floor beside it stays on the floor.
+            let under_cursor = |thing_guid: i32| {
+                let (Some((width, height)), Some(camera)) = (surface_size, self.camera.as_ref())
+                else {
+                    return true;
+                };
+                !script_runtime.cursor_ray_misses_thing(
+                    camera,
+                    [cursor.x, cursor.y],
+                    width,
+                    height,
+                    thing_guid,
+                )
+            };
             best_click_target(
                 script_runtime
-                    .nearest_clicked_interaction(click_position, CLICK_INTERACTION_RADIUS),
-                script_runtime.click_teleporter_target(click_position, CLICK_INTERACTION_RADIUS),
-                script_runtime.click_item_target(click_position, CLICK_INTERACTION_RADIUS),
-                script_runtime.click_staked_target(click_position, CLICK_ACTOR_RADIUS),
-                script_runtime.click_attack_target(click_position, CLICK_ACTOR_RADIUS),
+                    .nearest_clicked_interaction(click_position, CLICK_INTERACTION_RADIUS)
+                    .filter(|hit| under_cursor(hit.interactable.thing_handle as i32)),
+                script_runtime
+                    .click_teleporter_target(click_position, CLICK_INTERACTION_RADIUS)
+                    .filter(|target| under_cursor(target.teleporter_guid)),
+                script_runtime
+                    .click_item_target(click_position, CLICK_INTERACTION_RADIUS)
+                    .filter(|target| under_cursor(target.item_guid)),
+                script_runtime
+                    .click_staked_target(click_position, CLICK_ACTOR_RADIUS)
+                    .filter(|target| under_cursor(target.actor_guid)),
+                script_runtime
+                    .click_attack_target(click_position, CLICK_ACTOR_RADIUS)
+                    .filter(|target| under_cursor(target.actor_guid)),
             )
         });
         if let Some(click_target) = click_target {

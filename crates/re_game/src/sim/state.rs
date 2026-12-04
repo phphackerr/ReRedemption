@@ -800,6 +800,16 @@ impl ClickTarget {
         }
     }
 
+    /// The thing the click acts on.
+    pub fn thing_guid(&self) -> i32 {
+        match self {
+            Self::Interactable(hit) => hit.interactable.thing_handle as i32,
+            Self::Teleporter(target) => target.teleporter_guid,
+            Self::Item(target) => target.item_guid,
+            Self::Unstake(target) | Self::Attack(target) => target.actor_guid,
+        }
+    }
+
     pub fn priority(&self) -> u8 {
         match self {
             Self::Interactable(_) => 0,

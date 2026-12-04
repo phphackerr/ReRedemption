@@ -336,6 +336,75 @@ impl GameRuntime {
         None
     }
 
+    /// What a click on `thing_guid`, the thing under the cursor, does, if anything.
+    pub fn click_target_for_thing(
+        &self,
+        thing_guid: i32,
+        player_position: [f32; 3],
+    ) -> Option<ClickTarget> {
+        let player_guid = self.current_player_guid();
+        if thing_guid == 0 || thing_guid == player_guid {
+            return None;
+        }
+        if let Some(interactable) = self.interactables().find(|interactable| {
+            interactable.thing_handle as i32 == thing_guid
+                && interactable.callbacks.contains("clicked")
+        }) {
+            return Some(ClickTarget::Interactable(InteractionHit {
+                interactable: interactable.clone(),
+                distance: interaction_distance(player_position, interactable.position),
+            }));
+        }
+        if let Some(target) = self.teleporter_target_for_guid(thing_guid, player_position) {
+            return Some(ClickTarget::Teleporter(target));
+        }
+        if let Some(actor) = self.world_state.actor(thing_guid) {
+            let target = self.combat_target_for_actor(actor, player_position)?;
+            if actor.flags & THING_AF_STAKED != 0 {
+                return Some(ClickTarget::Unstake(target));
+            }
+            let attackable = !self.world_state.players.contains_key(&thing_guid)
+                && self.actor_is_attack_target(thing_guid);
+            return attackable.then_some(ClickTarget::Attack(target));
+        }
+        self.item_targets(player_position)
+            .into_iter()
+            .find(|target| target.item_guid == thing_guid)
+            .map(ClickTarget::Item)
+    }
+
+    /// Whether the cursor ray misses a thing that has a collision shape. A click only reaches
+    /// such a thing through its shape; things without one are picked by nearness instead.
+    pub fn cursor_ray_misses_thing(
+        &self,
+        camera: &re_scene::SceneDebugCamera,
+        cursor: [f64; 2],
+        width: u32,
+        height: u32,
+        thing_guid: i32,
+    ) -> bool {
+        let Some(screen_ray) = screen_ray_from_camera(camera, cursor, width, height) else {
+            return false;
+        };
+        self.screen_ray_misses_thing(screen_ray, thing_guid)
+    }
+
+    pub(crate) fn screen_ray_misses_thing(&self, screen_ray: ScreenRay, thing_guid: i32) -> bool {
+        let Some(thing) = self.world_state.thing(thing_guid) else {
+            return false;
+        };
+        let has_shape = thing.flags & THING_FLAG_DISABLECOLLIDE == 0
+            && (THING_COLLIDE_SPHERE..=THING_COLLIDE_BBOX).contains(&thing.collide_type);
+        if !has_shape {
+            return false;
+        }
+        let Some(position) = self.thing_position(thing_guid) else {
+            return false;
+        };
+        self.ray_distance_to_runtime_thing(screen_ray, thing_guid, position)
+            .is_none()
+    }
+
     pub fn game_screen_click_target(
         &self,
         camera: &re_scene::SceneDebugCamera,
@@ -505,6 +574,9 @@ impl GameRuntime {
 
         candidates
             .into_iter()
+            .filter(|(_, target)| {
+                screen_ray.is_none_or(|ray| !self.screen_ray_misses_thing(ray, target.thing_guid()))
+            })
             .min_by(|(a_distance, a_target), (b_distance, b_target)| {
                 a_distance
                     .total_cmp(b_distance)

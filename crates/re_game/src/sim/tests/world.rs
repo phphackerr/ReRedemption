@@ -422,6 +422,55 @@ pub(crate) fn rollover_highlight_colour_follows_the_default_action() {
 }
 
 #[test]
+pub(crate) fn click_reaches_a_thing_with_a_shape_only_through_that_shape() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for guid in [5, 20] {
+        world_state.seed_actor_health_profile_bits(guid, 100.0f32.to_bits(), 100.0f32.to_bits());
+    }
+    world_state.seed_thing_collision_profile(
+        20,
+        THING_COLLIDE_CYL,
+        20.0f32.to_bits(),
+        60.0f32.to_bits(),
+    );
+    world_state
+        .things
+        .get_mut(&20)
+        .expect("thing")
+        .position_bits = Some([0.0f32, 0.0, 0.0].map(f32::to_bits));
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    for (guid, team) in [(5, 7), (20, 8)] {
+        runtime.actor_ai_profiles.insert(
+            guid,
+            ActorAiProfile {
+                team: Some(team),
+                ..test_actor_ai_profile()
+            },
+        );
+    }
+    let ray = |x: f32| ScreenRay {
+        origin: glam::Vec3::new(x, -200.0, 30.0),
+        direction: glam::Vec3::Y,
+        max_distance: 1000.0,
+    };
+
+    assert!(!runtime.screen_ray_misses_thing(ray(0.0), 20));
+    assert!(runtime.screen_ray_misses_thing(ray(40.0), 20));
+    runtime
+        .world_state
+        .things
+        .get_mut(&20)
+        .expect("thing")
+        .collide_type = THING_COLLIDE_NONE;
+    assert!(!runtime.screen_ray_misses_thing(ray(40.0), 20));
+
+    assert!(matches!(
+        runtime.click_target_for_thing(20, [0.0, -100.0, 0.0]),
+        Some(ClickTarget::Attack(target)) if target.actor_guid == 20
+    ));
+}
+
+#[test]
 pub(crate) fn rollover_candidate_respects_highlight_secret_and_start_hidden_flags() {
     let mut world_state = crate::RuntimeWorldState::default();
     world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
