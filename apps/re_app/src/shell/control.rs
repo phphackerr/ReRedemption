@@ -1764,8 +1764,11 @@ impl WindowShell {
                 .map(|player| &player.collision)
                 .zip(self.script_runtime.as_mut())
                 .map(|(collision, runtime)| {
-                    runtime
-                        .drop_current_player_held_inventory_item(pending.target_position, collision)
+                    runtime.drop_current_player_held_inventory_item(
+                        pending.target_position,
+                        player_position,
+                        collision,
+                    )
                 });
             if let Some(effects) = effects {
                 self.apply_window_script_effects("inventory_world_drop_complete", effects);
@@ -2036,11 +2039,15 @@ impl WindowShell {
             return true;
         }
         if self.desktop_input.keys.is_pressed(KeyCode::Space) {
-            if let Some(collision) = self.player.as_ref().map(|player| &player.collision)
+            if let Some(player_position) = self.player_position_for_interaction()
+                && let Some(collision) = self.player.as_ref().map(|player| &player.collision)
                 && let Some(script_runtime) = &mut self.script_runtime
             {
-                let effects =
-                    script_runtime.drop_current_player_held_inventory_item(hit.position, collision);
+                let effects = script_runtime.drop_current_player_held_inventory_item(
+                    hit.position,
+                    player_position,
+                    collision,
+                );
                 self.apply_window_script_effects("inventory_world_drop_force", effects);
             }
             return true;

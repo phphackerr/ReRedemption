@@ -559,7 +559,11 @@ pub(crate) fn held_inventory_world_drop_clamps_to_fifty_units_and_restores_world
     });
 
     let mut runtime = GameRuntime::from_world_state(world_state);
-    let effects = runtime.drop_current_player_held_inventory_item([100.0, 0.0, 0.0], &collision);
+    let effects = runtime.drop_current_player_held_inventory_item(
+        [100.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0],
+        &collision,
+    );
 
     let actor = runtime.world_state.actor(5).expect("player");
     assert_eq!(actor.held_item_guid, None);
@@ -593,6 +597,49 @@ pub(crate) fn held_inventory_world_drop_clamps_to_fifty_units_and_restores_world
                 to: [0.0, 0.0, 0.0],
             })
     );
+}
+
+#[test]
+pub(crate) fn held_inventory_world_drop_measures_reach_from_where_the_player_stands() {
+    let collision = crate::WorldCollisionMesh::from_indexed_vertices(
+        &[
+            [-200.0, -200.0, 0.0],
+            [200.0, -200.0, 0.0],
+            [200.0, 200.0, 0.0],
+            [-200.0, 200.0, 0.0],
+        ],
+        &[0, 1, 2, 0, 2, 3],
+    );
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_thing_kind(5, crate::RuntimeThingKind::Player);
+    // The runtime still has the player where they started.
+    world_state.apply_command(&crate::RuntimeWorldCommand::ThingSetPosition {
+        thing_guid: 5,
+        position_array: None,
+        position_bits: Some([0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]),
+    });
+    world_state.apply_command(&crate::RuntimeWorldCommand::ThingSpawn {
+        owner_guid: 0,
+        spawned_guid: 30,
+        template_name: None,
+        near_distance_bits: None,
+        near_flags: None,
+    });
+    world_state.things.get_mut(&30).expect("spawned item").kind = crate::RuntimeThingKind::Item;
+    world_state.apply_command(&crate::RuntimeWorldCommand::ActorHoldItem {
+        actor_guid: 5,
+        item_guid: 30,
+    });
+
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    // The player has walked to x=150 and drops the item a little further on.
+    let _ = runtime.drop_current_player_held_inventory_item(
+        [170.0, 0.0, 0.0],
+        [150.0, 0.0, 0.0],
+        &collision,
+    );
+
+    assert_eq!(runtime.thing_position(30), Some([170.0, 0.0, 0.0]));
 }
 
 #[test]

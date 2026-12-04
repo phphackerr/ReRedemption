@@ -390,9 +390,13 @@ impl GameRuntime {
         effects
     }
 
+    /// Puts the held item down at `requested_position`, at most 50 units from
+    /// `player_position`. The caller passes where the player stands: the runtime does not
+    /// follow the player's own walking.
     pub fn drop_current_player_held_inventory_item(
         &mut self,
         requested_position: [f32; 3],
+        player_position: [f32; 3],
         collision: &crate::WorldCollisionMesh,
     ) -> ScriptEffects {
         let player_guid = self.current_player_guid();
@@ -403,10 +407,7 @@ impl GameRuntime {
         else {
             return ScriptEffects::default();
         };
-        let Some(actor_position) = self.actor_position(player_guid) else {
-            return ScriptEffects::default();
-        };
-
+        let actor_position = player_position;
         let delta =
             glam::Vec3::from_array(requested_position) - glam::Vec3::from_array(actor_position);
         let distance = delta.length();
