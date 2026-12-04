@@ -1545,3 +1545,31 @@ fn ring_following_its_owner_keeps_its_own_spin() {
     .sqrt();
     assert!((distance - 50.0).abs() < 0.5, "{distance}");
 }
+
+#[test]
+fn beam_width_changes_only_when_the_beam_takes_a_new_shape() {
+    let plan = emitter_plan(
+        b"
+        beam blueElecArc
+          material blueLightning
+          lifespan 100
+          updaterate 100
+          startsize 10.0
+          endsize 2.0
+          birthrate 1000
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+    state.set_beam_endpoint(Some([100.0, 0.0, 0.0]));
+
+    state.tick(10.0, [0.0; 3]);
+    for _ in 0..5 {
+        state.tick(10.0, [0.0; 3]);
+    }
+
+    assert_eq!(state.beam_records.len(), 1);
+    assert_eq!(state.beam_records[0].width, 10.0);
+    assert!(state.beam_records[0].remaining_life_fraction < 0.5);
+}

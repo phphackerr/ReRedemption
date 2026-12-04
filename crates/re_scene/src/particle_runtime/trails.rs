@@ -268,10 +268,10 @@ impl ParticleEmitterState {
             if record.remaining_life_fraction <= 0.0 {
                 continue;
             }
-            record.remaining_life_fraction = (record.remaining_life_fraction - life_delta).max(0.0);
-            record.width = end_size + (start_size - end_size) * record.remaining_life_fraction;
-            record.texture_u -= texture_delta;
+            // The beam takes a new shape, and its width for the life it has left, only every
+            // update interval.
             if update_interval <= 0.0 || record.next_update_ms <= self.beam_time_ms {
+                record.width = end_size + (start_size - end_size) * record.remaining_life_fraction;
                 regenerate_beam_offsets(
                     record,
                     sinus,
@@ -284,6 +284,8 @@ impl ParticleEmitterState {
                 );
                 record.next_update_ms = self.beam_time_ms + update_interval.max(1.0);
             }
+            record.texture_u -= texture_delta;
+            record.remaining_life_fraction = (record.remaining_life_fraction - life_delta).max(0.0);
             if let Some(particle) = self
                 .particles
                 .iter_mut()
