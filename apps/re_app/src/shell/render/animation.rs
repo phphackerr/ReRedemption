@@ -85,6 +85,15 @@ impl WindowShell {
             .map(GameRuntime::current_render_transforms)
             .unwrap_or_default();
         let player_visual = self.player.as_ref().and_then(|player| player.visual);
+        // The player is lit by the sector under their feet; a fresh upload lights them where
+        // they first stood.
+        let player_sector = self.player.as_ref().and_then(|player| {
+            let position = player.visual?.position;
+            player
+                .collision
+                .floor_at_xy_near(position[0], position[1], position[2], 96.0, 512.0)
+                .and_then(|hit| hit.sector_index)
+        });
         let Some(plan) = self.scene_plan.as_ref() else {
             return false;
         };
@@ -203,6 +212,12 @@ impl WindowShell {
                 renderer.queue(),
                 &rotations,
             );
+            if let Some(visual) = player_visual {
+                scene_renderer.relight_model_drawables_by_thing_sectors(
+                    renderer.queue(),
+                    &[(visual.thing_index, player_sector)],
+                );
+            }
         }
         let now = re_core::clock::now();
         self.sync_runtime_model_alpha(now);
