@@ -75,6 +75,34 @@ pub(crate) fn scene_world_dynamic_lights(
     lights
 }
 
+/// How far each world light can move from where it starts: a light carried on an animated
+/// torch stays within its bearer's reach, every other light stays put.
+pub(crate) fn world_dynamic_light_reach(
+    plan: &crate::RenderScenePlan,
+    lights: &[WorldDynamicLightUpload],
+) -> Vec<f32> {
+    lights
+        .iter()
+        .map(|light| {
+            if light.thing_index == usize::MAX
+                || !plan.drawables.iter().any(|drawable| {
+                    drawable.thing_index == light.thing_index
+                        && crate::render_scene::is_torch_weapon_drawable(drawable)
+                })
+            {
+                return 0.0;
+            }
+            plan.drawables
+                .iter()
+                .filter(|drawable| drawable.thing_index == light.thing_index)
+                .filter_map(|drawable| drawable.model_bounds)
+                .map(|(min, max)| glam::Vec3::from_array(max).distance(glam::Vec3::from_array(min)))
+                .filter(|reach| reach.is_finite())
+                .fold(0.0, f32::max)
+        })
+        .collect()
+}
+
 pub(crate) fn build_world_dynamic_light_uploads(
     dynamic_lights: &[crate::RenderLocalLightPlan],
 ) -> Vec<WorldDynamicLightUpload> {

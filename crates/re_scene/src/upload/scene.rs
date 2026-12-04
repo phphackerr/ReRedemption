@@ -72,6 +72,7 @@ pub fn build_scene_upload(plan: &crate::RenderScenePlan) -> RenderSceneUpload {
         build_model_ambient_uploads(plan.level.as_ref());
     let scene_dynamic_lights = scene_world_dynamic_lights(plan);
     let world_dynamic_lights = build_world_dynamic_light_uploads(&scene_dynamic_lights);
+    let world_dynamic_light_reach = world_dynamic_light_reach(plan, &world_dynamic_lights);
     let model_lights = build_model_light_uploads(&plan.local_lights);
     let shadow_lights = build_shadow_light_uploads(plan);
     let shadow_global_light = shadow_global_light_upload(plan);
@@ -82,6 +83,7 @@ pub fn build_scene_upload(plan: &crate::RenderScenePlan) -> RenderSceneUpload {
             level,
             &[],
             &world_dynamic_lights,
+            &world_dynamic_light_reach,
             &shadow_caster_bases,
             &shadow_casters,
             plan.visual.shadow_height,

@@ -265,6 +265,9 @@ fn fs_world_lightmap(input: VertexOut) -> @location(0) vec4<f32> {
     return apply_scene_visual(vec4<f32>(lit, 1.0), input.fog_distance, true);
 }
 
+// A light's projected blob on one surface. The surface plane is given by a point on it and two
+// axes; the blob's centre and its distance from the light follow the light where it is now, so
+// a light carried around lights the walls it passes.
 @fragment
 fn fs_world_lightblob(input: VertexOut) -> @location(0) vec4<f32> {
     let light_index = u32(material.lightblob_light_index + 0.5);
@@ -274,7 +277,16 @@ fn fs_world_lightblob(input: VertexOut) -> @location(0) vec4<f32> {
     }
     let light = globals.world_lights[light_index];
     let current_intensity = light.color_intensity.w;
-    let plane_distance = material.lightblob_center_distance.w;
+    let plane_normal = normalize(cross(
+        material.lightblob_u_axis.xyz,
+        material.lightblob_v_axis.xyz
+    ));
+    let plane_offset = dot(
+        light.position_radius.xyz - material.lightblob_center_distance.xyz,
+        plane_normal
+    );
+    let plane_distance = abs(plane_offset);
+    let blob_center = light.position_radius.xyz - plane_normal * plane_offset;
     let brightness = current_intensity - plane_distance;
     if (brightness <= WORLD_LIGHTBLOB_THRESHOLD) {
         discard;
@@ -285,7 +297,7 @@ fn fs_world_lightblob(input: VertexOut) -> @location(0) vec4<f32> {
     }
     let radius = sqrt(radius_sq);
 
-    let delta = input.world_position - material.lightblob_center_distance.xyz;
+    let delta = input.world_position - blob_center;
     let uv = vec2<f32>(
         0.5 + dot(delta, material.lightblob_u_axis.xyz) / (radius * 2.0),
         0.5 + dot(delta, material.lightblob_v_axis.xyz) / (radius * 2.0)

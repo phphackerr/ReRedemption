@@ -270,8 +270,17 @@ pub(crate) fn walk_target_world_corners(
     ]
 }
 
+/// A light carried on an animated torch and where it is now.
+#[derive(Clone)]
+pub(crate) struct WindowCarriedLight {
+    pub(crate) thing_index: usize,
+    pub(crate) attachment: WindowSceneParticleAttachment,
+    pub(crate) position: [f32; 3],
+}
+
 pub(crate) struct WindowSceneParticleRuntime {
     pub(crate) emitters: Vec<WindowSceneParticleEmitter>,
+    pub(crate) carried_lights: Vec<WindowCarriedLight>,
     pub(crate) lens_flare_sources: Vec<WindowLensFlareSource>,
     pub(crate) twinkle_sources: Vec<WindowTwinkleSource>,
     pub(crate) walk_target_pulse: Option<WindowWalkTargetPulse>,

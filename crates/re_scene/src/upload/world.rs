@@ -60,6 +60,7 @@ pub(crate) fn build_world_upload(
     level: &crate::RenderLevelPlan,
     dynamic_lights: &[crate::RenderLocalLightPlan],
     world_dynamic_lights: &[WorldDynamicLightUpload],
+    world_dynamic_light_reach: &[f32],
     shadow_caster_bases: &[WorldShadowCaster],
     shadow_casters: &[WorldShadowCaster],
     shadow_height: f32,
@@ -136,6 +137,7 @@ pub(crate) fn build_world_upload(
         &batches,
         &level.render_materials,
         world_dynamic_lights,
+        world_dynamic_light_reach,
     );
     let shadowblobs =
         build_world_shadowblob_uploads(&level.geometry, &batches, shadow_casters, shadow_height);

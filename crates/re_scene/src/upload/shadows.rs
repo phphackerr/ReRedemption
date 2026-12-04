@@ -327,6 +327,7 @@ pub(crate) fn build_world_lightblob_uploads(
     batches: &[WorldUploadBatch],
     materials: &[crate::RenderLevelMaterialPlan],
     dynamic_lights: &[WorldDynamicLightUpload],
+    light_reach: &[f32],
 ) -> Vec<WorldLightblobUpload> {
     if dynamic_lights.is_empty() {
         return Vec::new();
@@ -352,6 +353,7 @@ pub(crate) fn build_world_lightblob_uploads(
                 if let Some(lightblob) = world_lightblob_for_polygon(
                     light_index as u32,
                     light,
+                    light_reach.get(light_index).copied().unwrap_or(0.0),
                     geometry,
                     polygon,
                     base_texture_name,
@@ -367,17 +369,22 @@ pub(crate) fn build_world_lightblob_uploads(
     out
 }
 
+/// The surface `polygon` as a receiver of `light`'s projected blob. A light that can move up to
+/// `reach` units away from where it starts keeps every surface it may light from there; its blob
+/// is placed from where it is when drawn.
 pub(crate) fn world_lightblob_for_polygon(
     light_index: u32,
     light: &WorldDynamicLightUpload,
+    reach: f32,
     geometry: &crate::RenderLevelGeometry,
     polygon: &crate::RenderLevelPolygon,
     base_texture_name: Option<&str>,
 ) -> Option<WorldLightblobUpload> {
-    let max_radius = light.intensity - WORLD_DYNALIGHT_BLOB_THRESHOLD;
-    if !max_radius.is_finite() || max_radius <= 0.0 {
+    let blob_radius = light.intensity - WORLD_DYNALIGHT_BLOB_THRESHOLD;
+    if !blob_radius.is_finite() || blob_radius <= 0.0 {
         return None;
     }
+    let max_radius = blob_radius + reach.max(0.0);
 
     let vertices = polygon_positions(geometry, polygon)?;
     let (normal, u_axis) = polygon_basis(&vertices)?;

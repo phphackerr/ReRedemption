@@ -204,6 +204,33 @@ pub(crate) fn translate_owned_dynamic_lights(
     moved
 }
 
+/// Moves lights carried by things: each move names the carrying thing, where its light was and
+/// where it is now. Returns how many lights moved.
+pub(crate) fn move_carried_dynamic_lights(
+    lights: &mut [WorldDynamicLightUpload],
+    moves: &[(usize, [f32; 3], [f32; 3])],
+) -> usize {
+    let mut moved = 0usize;
+    for light in lights {
+        if light.thing_index == usize::MAX {
+            continue;
+        }
+        let Some((_, _, to)) = moves.iter().find(|(thing_index, from, _)| {
+            *thing_index == light.thing_index
+                && glam::Vec3::from_array(*from).distance(glam::Vec3::from_array(light.position))
+                    < 0.01
+        }) else {
+            continue;
+        };
+        if !glam::Vec3::from_array(*to).is_finite() {
+            continue;
+        }
+        light.position = *to;
+        moved = moved.saturating_add(1);
+    }
+    moved
+}
+
 pub(crate) fn rotate_owned_dynamic_lights(
     lights: &mut [WorldDynamicLightUpload],
     updates: &[(usize, [f32; 3], [f32; 3])],
