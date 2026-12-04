@@ -69,6 +69,8 @@ pub(crate) struct DrawBindGroupSet {
     pub(crate) flicker_style: u32,
     /// The light style whose strength scales a lightmap layer; style 0 always shines fully.
     pub(crate) light_layer_style: Option<u32>,
+    /// Whether this draws its material's first pass.
+    pub(crate) first_pass: bool,
 }
 
 #[derive(Debug)]
@@ -248,6 +250,7 @@ pub(crate) fn create_draw_bind_groups(
                     .and(item.lightmap_value)
                     .map(u32::from)
                     .filter(|&style| style != 0),
+                first_pass: item.material_pass_index == 0,
             }
         })
         .collect::<Vec<_>>();
@@ -369,6 +372,7 @@ pub(crate) fn create_shell_material_bind_groups(
             glow_ramp_style: material.glow_ramp_style,
             flicker_style: material.flicker_style,
             light_layer_style: None,
+            first_pass: false,
         };
         let (pipeline, fully_lit) = shell_material_render_mode(material);
         groups.insert(
@@ -681,14 +685,16 @@ impl SceneRenderPipeline {
                     .copied()
             })
             .unwrap_or(1.0);
-        let rollover_intensity = self
+        let (rollover_intensity, rollover_color) = self
             .model_thing_guid_for_draw_bind_group(index)
-            .and_then(|guid| {
-                self.model_rollover_intensity_by_thing_guid
-                    .get(&guid)
-                    .copied()
-            })
-            .unwrap_or(0.0);
+            .and_then(|guid| self.model_rollover_by_thing_guid.get(&guid).copied())
+            .unwrap_or((0.0, [0; 3]));
+        // The colour is added over the material's first pass only.
+        let rollover_color = if set.first_pass {
+            rollover_color.map(|channel| f32::from(channel) / 255.0)
+        } else {
+            [0.0; 3]
+        };
         Some(MaterialParamsUniform {
             base_uv_offset: [
                 uv_scroll_fraction(set.slide_uv_per_second[0] * seconds),
@@ -701,7 +707,12 @@ impl SceneRenderPipeline {
                 glow_scale,
                 model_effective_alpha(model_alpha, viewer_visibility),
             ],
-            model_rollover: [rollover_intensity, 0.0, 0.0, 0.0],
+            model_rollover: [
+                rollover_intensity,
+                rollover_color[0],
+                rollover_color[1],
+                rollover_color[2],
+            ],
             ..default_material_params_uniform()
         })
     }

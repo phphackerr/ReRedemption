@@ -27,6 +27,31 @@ pub(crate) fn status_bar_selected_head_target_allowed(
         && selected_flags.is_some_and(|flags| flags & DISCIPLINE_TARGET_HEAD != 0)
 }
 
+/// What a click on a thing under the cursor would do by default; it picks the colour the
+/// thing is highlighted with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RolloverAction {
+    Attack,
+    PickUp,
+    Use,
+    /// A staked ally, which can be picked up.
+    StakedAlly,
+}
+
+/// The colour (0..255 per channel) added over a highlighted thing's texture: red to attack,
+/// teal to pick up, blue to talk to an actor, yellow to use anything else.
+pub fn rollover_highlight_rgb(action: Option<RolloverAction>, game_type: u32) -> [u8; 3] {
+    match action {
+        Some(RolloverAction::Attack) => [0x60, 0x00, 0x00],
+        Some(RolloverAction::PickUp) => [0x00, 0x50, 0x50],
+        Some(RolloverAction::Use) if matches!(game_type, THING_TYPE_ACTOR | THING_TYPE_PLAYER) => {
+            [0x00, 0x00, 0x50]
+        }
+        Some(RolloverAction::Use) => [0x50, 0x50, 0x00],
+        Some(RolloverAction::StakedAlly) | None => [0x10, 0x40, 0x40],
+    }
+}
+
 impl GameRuntime {
     pub fn interactables(&self) -> impl Iterator<Item = &Interactable> {
         self.sessions
@@ -56,23 +81,44 @@ impl GameRuntime {
         target_guid: i32,
         game_type: u32,
     ) -> bool {
+        self.rollover_default_action(player_guid, target_guid, game_type)
+            .is_some()
+    }
+
+    /// The colour the thing under the cursor is highlighted with, from what clicking it would do.
+    pub fn rollover_highlight_rgb(&self, target_guid: i32) -> [u8; 3] {
+        let Some(game_type) = self.thing_game_types.get(&target_guid).copied() else {
+            return rollover_highlight_rgb(None, u32::MAX);
+        };
+        let player_guid = self.current_player_guid();
+        let action = (target_guid != player_guid)
+            .then(|| self.rollover_default_action(player_guid, target_guid, game_type))
+            .flatten();
+        rollover_highlight_rgb(action, game_type)
+    }
+
+    pub(crate) fn rollover_default_action(
+        &self,
+        player_guid: i32,
+        target_guid: i32,
+        game_type: u32,
+    ) -> Option<RolloverAction> {
         match game_type {
-            THING_TYPE_ITEM | THING_TYPE_WEAPON | THING_TYPE_ARMOR | THING_TYPE_PROP => true,
+            THING_TYPE_ITEM | THING_TYPE_WEAPON | THING_TYPE_ARMOR => Some(RolloverAction::PickUp),
+            THING_TYPE_PROP => Some(RolloverAction::Use),
             THING_TYPE_ACTOR | THING_TYPE_PLAYER => {
-                let Some(target) = self.world_state.actor(target_guid) else {
-                    return false;
-                };
+                let target = self.world_state.actor(target_guid)?;
                 if target.flags & THING_AF_DEAD != 0 {
-                    return false;
+                    return None;
                 }
                 if target.flags & THING_AF_TALKTO != 0 {
-                    return true;
+                    return Some(RolloverAction::Use);
                 }
                 if game_type != THING_TYPE_PLAYER && target.flags & THING_AF_PICKUP != 0 {
-                    return true;
+                    return Some(RolloverAction::Use);
                 }
                 if target.flags & (THING_AF_TALKTO | THING_AF_NEUTRAL) != 0 {
-                    return false;
+                    return None;
                 }
                 let player_team = self
                     .actor_ai_profiles
@@ -93,13 +139,26 @@ impl GameRuntime {
                     });
                 let allied = player_guid == target_guid
                     || actor_teams_allied(player_team, target_team, target_team_override);
-                (!allied) || (target.flags & THING_AF_STAKED != 0)
+                if !allied {
+                    Some(RolloverAction::Attack)
+                } else if target.flags & THING_AF_STAKED != 0 {
+                    Some(RolloverAction::StakedAlly)
+                } else {
+                    None
+                }
             }
-            THING_TYPE_CONTAINER => self
-                .world_state
-                .thing(target_guid)
-                .is_some_and(|thing| thing.container_flags & 1 == 0),
-            _ => false,
+            THING_TYPE_CONTAINER => {
+                let flags = self.world_state.thing(target_guid)?.container_flags;
+                if flags & 1 != 0 {
+                    None
+                } else if flags & 2 != 0 {
+                    // A breakable container is struck open.
+                    Some(RolloverAction::Attack)
+                } else {
+                    Some(RolloverAction::Use)
+                }
+            }
+            _ => None,
         }
     }
 

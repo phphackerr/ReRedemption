@@ -366,6 +366,62 @@ pub(crate) fn rollover_default_action_matches_prop_and_actor_cases() {
 }
 
 #[test]
+pub(crate) fn rollover_highlight_colour_follows_the_default_action() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for guid in [5, 20] {
+        world_state.seed_actor_health_profile_bits(guid, 100.0f32.to_bits(), 100.0f32.to_bits());
+    }
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    for (guid, team) in [(5, 7), (20, 8)] {
+        runtime.actor_ai_profiles.insert(
+            guid,
+            ActorAiProfile {
+                team: Some(team),
+                ..test_actor_ai_profile()
+            },
+        );
+    }
+    let action = |runtime: &GameRuntime, guid, game_type| {
+        rollover_highlight_rgb(
+            runtime.rollover_default_action(5, guid, game_type),
+            game_type,
+        )
+    };
+
+    assert_eq!(action(&runtime, 20, THING_TYPE_ACTOR), [0x60, 0x00, 0x00]);
+    assert_eq!(action(&runtime, 30, THING_TYPE_ITEM), [0x00, 0x50, 0x50]);
+    assert_eq!(action(&runtime, 30, THING_TYPE_PROP), [0x50, 0x50, 0x00]);
+    runtime
+        .world_state
+        .seed_container_profile(31, 0, 100.0f32.to_bits());
+    assert_eq!(
+        action(&runtime, 31, THING_TYPE_CONTAINER),
+        [0x50, 0x50, 0x00]
+    );
+    runtime
+        .world_state
+        .seed_container_profile(31, 2, 100.0f32.to_bits());
+    assert_eq!(
+        action(&runtime, 31, THING_TYPE_CONTAINER),
+        [0x60, 0x00, 0x00]
+    );
+    runtime
+        .world_state
+        .actors
+        .get_mut(&20)
+        .expect("actor")
+        .flags = THING_AF_TALKTO;
+    assert_eq!(action(&runtime, 20, THING_TYPE_ACTOR), [0x00, 0x00, 0x50]);
+    runtime
+        .world_state
+        .actors
+        .get_mut(&20)
+        .expect("actor")
+        .flags = THING_AF_NEUTRAL;
+    assert_eq!(action(&runtime, 20, THING_TYPE_ACTOR), [0x10, 0x40, 0x40]);
+}
+
+#[test]
 pub(crate) fn rollover_candidate_respects_highlight_secret_and_start_hidden_flags() {
     let mut world_state = crate::RuntimeWorldState::default();
     world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());

@@ -298,13 +298,15 @@ fn model_viewer_visibility_multiplies_script_alpha_independently() {
 }
 
 #[test]
-fn shader_applies_model_rollover_floor_before_intensity() {
+fn shader_lifts_and_tints_a_highlighted_model() {
     assert!(SCENE_SHADER.contains("if (material.model_rollover.x > 0.0)"));
     assert!(
         SCENE_SHADER.contains(
-            "lit_rgb = max(lit_rgb, vec3<f32>(150.0 / 255.0)) * material.model_rollover.x;"
+            "let lifted = lit_rgb + vec3<f32>(150.0 / 255.0 * material.model_rollover.x);"
         )
     );
+    assert!(SCENE_SHADER.contains("lit_rgb = select(lifted, lifted / peak, peak > 1.0);"));
+    assert!(SCENE_SHADER.contains("* material.model_rollover.yzw * material.model_rollover.x;"));
     assert!(!SCENE_SHADER.contains("material.model_rollover.x * material.lightblob_color_scale.w"));
 }
 

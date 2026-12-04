@@ -538,6 +538,12 @@ impl WindowShell {
                         && runtime.item_can_use_after_callbacks(target_guid, player_guid));
                 Some((target_guid, rollover_refresh_generation, usable))
             });
+            if target != self.model_rollover_target
+                && let (Some(target_guid), Some(runtime)) = (target, self.script_runtime.as_ref())
+            {
+                self.model_rollover_colors
+                    .insert(target_guid, runtime.rollover_highlight_rgb(target_guid));
+            }
             self.model_rollover_target = target;
         }
 
@@ -545,14 +551,19 @@ impl WindowShell {
             self.model_rollover_intensities.entry(target).or_insert(0.0);
         }
         let mut gpu_updates = Vec::new();
+        let colors = &self.model_rollover_colors;
         self.model_rollover_intensities.retain(|guid, intensity| {
             let next = model_rollover_intensity(*intensity, Some(*guid) == target, dt);
             *intensity = next;
-            if let Ok(guid) = u32::try_from(*guid) {
-                gpu_updates.push((guid, next));
+            if let Ok(thing_guid) = u32::try_from(*guid) {
+                let color = colors.get(guid).copied().unwrap_or([0; 3]);
+                gpu_updates.push((thing_guid, next, color));
             }
             next > f32::EPSILON || Some(*guid) == target
         });
+        let intensities = &self.model_rollover_intensities;
+        self.model_rollover_colors
+            .retain(|guid, _| intensities.contains_key(guid));
 
         let (Some(renderer), Some(scene_renderer)) = (&self.renderer, &mut self.scene_renderer)
         else {
@@ -560,11 +571,12 @@ impl WindowShell {
         };
         gpu_updates
             .into_iter()
-            .map(|(guid, intensity)| {
-                scene_renderer.set_model_rollover_intensity_for_thing_guid(
+            .map(|(guid, intensity, color)| {
+                scene_renderer.set_model_rollover_for_thing_guid(
                     renderer.queue(),
                     guid,
                     intensity,
+                    color,
                 )
             })
             .sum()

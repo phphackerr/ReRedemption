@@ -28,6 +28,7 @@ struct MaterialParams {
     lightblob_u_axis: vec4<f32>,
     lightblob_v_axis: vec4<f32>,
     lightblob_color_scale: vec4<f32>,
+    // x: highlight of a thing under the cursor (0..1); yzw: colour added over its texture.
     model_rollover: vec4<f32>,
 };
 
@@ -165,7 +166,11 @@ fn vs_model(input: ModelVertexIn) -> VertexOut {
     var lit_rgb = input.color.rgb * material.model_light_scale
         + vec3<f32>(1.0 - material.model_light_scale);
     if (material.model_rollover.x > 0.0) {
-        lit_rgb = max(lit_rgb, vec3<f32>(150.0 / 255.0)) * material.model_rollover.x;
+        // A highlighted thing gets 150 more light on every channel, brought back into range
+        // by its brightest channel like any model light.
+        let lifted = lit_rgb + vec3<f32>(150.0 / 255.0 * material.model_rollover.x);
+        let peak = max(lifted.r, max(lifted.g, lifted.b));
+        lit_rgb = select(lifted, lifted / peak, peak > 1.0);
     }
     out.color = vec4<f32>(lit_rgb, input.color.a * material.lightblob_color_scale.w);
     out.fog_distance = max(
@@ -413,8 +418,10 @@ fn fs_model(input: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     let base_rgb = linear_to_srgb(base.rgb) * material.lightblob_color_scale.rgb;
+    // A highlighted thing has its texture added once more, tinted by the highlight colour.
+    let highlight = linear_to_srgb(base.rgb) * material.model_rollover.yzw * material.model_rollover.x;
     return apply_scene_visual(
-        vec4<f32>(base_rgb * input.color.rgb, base.a * input.color.a),
+        vec4<f32>(base_rgb * input.color.rgb + highlight, base.a * input.color.a),
         input.fog_distance,
         true
     );

@@ -870,7 +870,7 @@ impl SceneRenderPipeline {
             hidden_model_surface_tags: BTreeMap::new(),
             model_alpha_by_thing_guid: BTreeMap::new(),
             model_viewer_visibility_by_thing_guid: BTreeMap::new(),
-            model_rollover_intensity_by_thing_guid: BTreeMap::new(),
+            model_rollover_by_thing_guid: BTreeMap::new(),
             fallback_bind_groups,
             fallback_base_textures,
             fallback_lightmap_textures,
@@ -1079,11 +1079,14 @@ impl SceneRenderPipeline {
         changed
     }
 
-    pub fn set_model_rollover_intensity_for_thing_guid(
+    /// Highlights a thing under the cursor: `intensity` (0..1) ramps the highlight in and out,
+    /// `color_rgb` is added over the thing's texture.
+    pub fn set_model_rollover_for_thing_guid(
         &mut self,
         queue: &wgpu::Queue,
         thing_guid: u32,
         intensity: f32,
+        color_rgb: [u8; 3],
     ) -> usize {
         let intensity = if intensity.is_finite() {
             intensity.clamp(0.0, 1.0)
@@ -1091,19 +1094,18 @@ impl SceneRenderPipeline {
             0.0
         };
         let previous = self
-            .model_rollover_intensity_by_thing_guid
+            .model_rollover_by_thing_guid
             .get(&thing_guid)
             .copied()
-            .unwrap_or(0.0);
-        if (previous - intensity).abs() <= f32::EPSILON {
+            .unwrap_or((0.0, [0; 3]));
+        if (previous.0 - intensity).abs() <= f32::EPSILON && previous.1 == color_rgb {
             return 0;
         }
         if intensity <= f32::EPSILON {
-            self.model_rollover_intensity_by_thing_guid
-                .remove(&thing_guid);
+            self.model_rollover_by_thing_guid.remove(&thing_guid);
         } else {
-            self.model_rollover_intensity_by_thing_guid
-                .insert(thing_guid, intensity);
+            self.model_rollover_by_thing_guid
+                .insert(thing_guid, (intensity, color_rgb));
         }
         let mut changed = 0usize;
         for index in 0..self.draw_bind_groups.len() {

@@ -212,6 +212,9 @@ pub(crate) struct WindowShell {
     pub(crate) model_rollover_target: Option<i32>,
     pub(crate) model_rollover_item_usable: Option<(i32, u64, bool)>,
     pub(crate) model_rollover_intensities: BTreeMap<i32, f32>,
+    /// Highlight colour of each thing that is or was under the cursor, chosen when the cursor
+    /// reaches it and kept while its highlight fades out.
+    pub(crate) model_rollover_colors: BTreeMap<i32, [u8; 3]>,
     pub(crate) removed_dynamic_model_guids: BTreeSet<i32>,
     pub(crate) dynamic_model_attachments: BTreeMap<i32, WindowDynamicModelAttachment>,
     pub(crate) desktop_input: DesktopInput,
