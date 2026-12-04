@@ -20,8 +20,8 @@ pub mod upload;
 use re_assets::DataError;
 
 pub use animation::{
-    ModelLipsyncSample, codex_motion_mode_name, mat34_transform_point, motion_mode_matches,
-    sample_model_animation_motion_tag_position,
+    ModelLipsyncSample, NAD_ANIMATION_FRAMES_PER_SECOND, codex_motion_mode_name,
+    mat34_transform_point, motion_mode_matches, sample_model_animation_motion_tag_position,
 };
 pub use camera::{SceneBounds, SceneDebugCamera};
 pub use chronicle::{

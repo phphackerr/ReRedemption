@@ -296,6 +296,9 @@ impl WindowShell {
         } else if motion_clip_started {
             self.schedule_actor_motion_restore(actor_guid, DAMAGE_REACTION_DURATION);
         }
+        if !killed && (motion_clip_started || motion_started) {
+            self.status_bar_head_impact(actor_guid);
+        }
         self.console.runtime.print(format!(
             "combat_reaction actor={} killed={} motion_mode={} motion_name={} motion_set={} motion_entry={} motion_anim={} motion_clip_started={} motion_started={}",
             actor_guid,

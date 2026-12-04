@@ -87,6 +87,11 @@ impl RuntimeThingState {
 }
 
 impl RuntimeActorState {
+    /// The actor is in frenzy.
+    pub fn is_frenzied(&self) -> bool {
+        self.frenzied
+    }
+
     pub(crate) fn new(guid: i32) -> Self {
         Self {
             guid,
