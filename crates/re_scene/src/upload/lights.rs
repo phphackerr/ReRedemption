@@ -285,8 +285,9 @@ pub(crate) fn model_upload_lighting(
         let factor = crate::LightStyleRuntime::default().value(contribution.style_id);
         lit += glam::Vec3::from_array(contribution.color_rgb) * factor;
     }
-    let lit = lit.clamp(glam::Vec3::ZERO, glam::Vec3::ONE);
-    let base = base.clamp(glam::Vec3::ZERO, glam::Vec3::ONE);
+    let lit = saturate_model_light(lit);
+    // The unlit sum is kept whole: styled lights are added to it before it is saturated.
+    let base = base.max(glam::Vec3::ZERO);
     ModelUploadLighting {
         color_rgba: [lit.x, lit.y, lit.z, 1.0],
         base_color_rgba: [base.x, base.y, base.z, 1.0],
@@ -316,8 +317,7 @@ pub(crate) fn local_model_static_light_contribution(
         ) else {
             continue;
         };
-        let strength = (game_strength / 255.0).clamp(0.0, 4.0);
-        let light_rgb = glam::Vec3::from_array(light.color_rgb) * strength;
+        let light_rgb = glam::Vec3::from_array(light.color_rgb) * game_strength * MODEL_LIGHT_SCALE;
         if supports_runtime_light_style(light.style_id) {
             contributions.push(ModelLightStyleContributionUpload {
                 style_id: light.style_id,
@@ -328,6 +328,22 @@ pub(crate) fn local_model_static_light_contribution(
         }
     }
     contribution
+}
+
+/// A light's strength at a model vertex, times this, is how much of the light's colour the
+/// vertex takes.
+pub const MODEL_LIGHT_SCALE: f32 = 0.0025510204;
+
+/// A model vertex's summed light. When a channel goes past full, the whole colour is scaled back
+/// until it fits, so an overlit vertex keeps the light's hue instead of washing out to white.
+pub fn saturate_model_light(rgb: glam::Vec3) -> glam::Vec3 {
+    let rgb = rgb.max(glam::Vec3::ZERO);
+    let brightest = rgb.max_element();
+    if brightest > 1.0 && brightest.is_finite() {
+        rgb / brightest
+    } else {
+        rgb.min(glam::Vec3::ONE)
+    }
 }
 
 pub fn model_light_vertex_strength(

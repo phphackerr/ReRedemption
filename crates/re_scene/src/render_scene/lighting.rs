@@ -299,7 +299,8 @@ pub(crate) fn model_lighting_for_thing(
         ambient_rgb,
         global_light_rgb: rgb_to_unit(global.color_rgb),
         global_light_direction: normalized_direction_or_default(global.direction),
-        global_light_intensity: (global.intensity / 255.0).clamp(0.0, 4.0),
+        global_light_intensity: (global.intensity * crate::upload::MODEL_LIGHT_SCALE)
+            .clamp(0.0, 4.0),
         global_light_style_id: global.style_id,
         local_lights: Vec::new(),
     }

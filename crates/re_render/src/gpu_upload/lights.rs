@@ -171,10 +171,11 @@ pub(crate) fn relight_model_vertices(
             ) else {
                 continue;
             };
-            let strength = (game_strength / 255.0).clamp(0.0, 4.0);
-            rgb += glam::Vec3::from_array(light.color_rgb) * strength;
+            rgb += glam::Vec3::from_array(light.color_rgb)
+                * game_strength
+                * re_scene::upload::MODEL_LIGHT_SCALE;
         }
-        rgb = rgb.clamp(glam::Vec3::ZERO, glam::Vec3::ONE);
+        let rgb = re_scene::upload::saturate_model_light(rgb);
         vertex.color_rgba[0] = rgb.x;
         vertex.color_rgba[1] = rgb.y;
         vertex.color_rgba[2] = rgb.z;
@@ -396,7 +397,7 @@ impl GpuSceneStaticResources {
                     rgb += glam::Vec3::from_array(contribution.color_rgb)
                         * light_styles.value(contribution.style_id);
                 }
-                rgb = rgb.clamp(glam::Vec3::ZERO, glam::Vec3::ONE);
+                let rgb = re_scene::upload::saturate_model_light(rgb);
                 vertex.color_rgba = [
                     rgb.x,
                     rgb.y,
