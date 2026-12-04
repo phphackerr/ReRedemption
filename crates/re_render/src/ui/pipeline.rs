@@ -38,6 +38,9 @@ pub struct UiOverlayPipeline {
     pub(crate) inventory_skin_vertex_capacity: usize,
     pub(crate) inventory_skin_vertex_count: u32,
     pub(crate) inventory_icon_texture_names: Vec<String>,
+    /// The icon of the item the player holds: the last quad of the inventory vertices, drawn
+    /// after everything else since it is the pointer.
+    pub(crate) inventory_held_icon: Option<String>,
     pub(crate) inventory_pane_visible: bool,
     /// The vault pane is drawn in the inventory pass, its OK button held down or not.
     pub(crate) inventory_vault_visible: bool,
@@ -300,6 +303,7 @@ impl UiOverlayPipeline {
             inventory_skin_vertex_capacity: 0,
             inventory_skin_vertex_count: 0,
             inventory_icon_texture_names: Vec::new(),
+            inventory_held_icon: None,
             inventory_pane_visible: false,
             inventory_vault_visible: false,
             inventory_vault_ok_pressed: false,
@@ -561,6 +565,12 @@ impl UiOverlayPipeline {
                 .is_some_and(|skin| skin.vault.is_some());
         self.inventory_vault_ok_pressed = vault_frame.is_some_and(|vault| vault.ok_pressed);
         self.inventory_icon_texture_names = inventory_icon_texture_names;
+        // The held item is built last; it is drawn on its own, over the status bar and text.
+        self.inventory_held_icon = if inventory_skinned && frame.held_inventory_item.is_some() {
+            self.inventory_icon_texture_names.pop()
+        } else {
+            None
+        };
         self.inventory_skin_vertex_count = inventory_skin_vertices.len() as u32;
         if !inventory_skin_vertices.is_empty() {
             if inventory_skin_vertices.len() > self.inventory_skin_vertex_capacity {
@@ -1167,6 +1177,21 @@ impl UiOverlayPipeline {
             pass.set_bind_group(0, &self.glyph_atlas.bind_group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));
             pass.draw(0..self.vertex_count, 0..1);
+        }
+        // The held item is the pointer: it goes over everything.
+        if let Some(name) = self.inventory_held_icon.as_ref()
+            && self.inventory_skin_vertex_count >= 6
+            && let Some(buffer) = self.inventory_skin_vertex_buffer.as_ref()
+            && let Some((_, texture)) = self
+                .inventory_skin
+                .as_ref()
+                .and_then(|skin| skin.icons.iter().find(|(candidate, _)| candidate == name))
+        {
+            let start = self.inventory_skin_vertex_count - 6;
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_bind_group(0, &texture.bind_group, &[]);
+            pass.draw(start..start + 6, 0..1);
         }
     }
 }
