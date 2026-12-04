@@ -161,6 +161,33 @@ impl WindowShell {
         true
     }
 
+    pub(crate) fn sync_runtime_thing_collision_profile_from_scene_plan(&mut self, thing_guid: i32) {
+        let profile = self.scene_plan.as_ref().and_then(|plan| {
+            plan.instances
+                .iter()
+                .find(|instance| i32::try_from(instance.thing_guid).ok() == Some(thing_guid))
+                .map(|instance| {
+                    (
+                        instance.collide_type,
+                        instance.collide_radius_bits,
+                        instance.collide_height_bits,
+                    )
+                })
+        });
+        let (Some((collide_type, radius_bits, height_bits)), Some(runtime)) =
+            (profile, self.script_runtime.as_mut())
+        else {
+            return;
+        };
+        runtime.world_state.seed_thing_collision_profile(
+            thing_guid,
+            collide_type,
+            radius_bits,
+            height_bits,
+        );
+        runtime.seed_thing_collision_profile(thing_guid, collide_type, radius_bits, height_bits);
+    }
+
     pub(crate) fn runtime_thing_object_matrix(&self, thing_guid: i32) -> Option<[f32; 12]> {
         let runtime = self.script_runtime.as_ref()?;
         let position = runtime.thing_position(thing_guid)?;
@@ -652,12 +679,17 @@ impl WindowShell {
                 template_name,
             } = *update
             {
-                let _ = self.spawn_runtime_model_thing(
+                if self.spawn_runtime_model_thing(
                     source_session_index,
                     thing_guid,
                     0,
                     Some(template_name),
-                );
+                ) {
+                    // The thing came from an inventory, where nothing is picked by the
+                    // pointer; in the world it is picked by its template's shape.
+                    self.sync_runtime_thing_collision_profile_from_scene_plan(thing_guid);
+                    let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(thing_guid);
+                }
             }
             if let ScriptRenderUpdate::ModelSet {
                 source_session_index,

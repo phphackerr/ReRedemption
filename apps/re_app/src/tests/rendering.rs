@@ -472,6 +472,74 @@ pub(crate) fn thing_collision_bounds_follow_primary_render_model_only() {
 }
 
 #[test]
+pub(crate) fn dropped_item_is_picked_by_its_template_shape() {
+    let instance = re_scene::RenderSceneInstance {
+        thing_index: 0,
+        thing_guid: 30,
+        template_name: Some("broadsword".to_owned()),
+        actor_npc_reference: None,
+        display_name_key: None,
+        thing_type: Some(5),
+        thing_flags: None,
+        collide_type: THING_COLLIDE_BBOX,
+        collide_radius_bits: 14.0f32.to_bits(),
+        collide_height_bits: 6.0f32.to_bits(),
+        proximity_radius_bits: 0,
+        container_flags: 0,
+        container_health_bits: 0,
+        actor_health_bits: None,
+        actor_max_health_bits: None,
+        actor_walk_speed_bits: None,
+        actor_run_speed_bits: None,
+        actor_base_stat_bits: Vec::new(),
+        actor_soak_bits: [0; 10],
+        actor_archetype: None,
+        model_name: Some("broadsword.nod".to_owned()),
+        model_loaded: true,
+        model_materials: Vec::new(),
+        head_model_name: None,
+        head_motion_set_name: None,
+        head_drawable_index: None,
+        embedded_static_materials: Vec::new(),
+        motion_set_name: None,
+        drawable_index: Some(0),
+        render_flags_defined: false,
+        model_flags_defined: false,
+        frame_count: 1,
+        first_frame_position: Some([0.0; 3]),
+        first_frame_aux_vector: None,
+        sector_links: Vec::new(),
+        surface_values: Vec::new(),
+    };
+    let mut plan = re_scene::RenderScenePlan::default();
+    plan.instances.push(instance);
+    let mut world_state = re_game::RuntimeWorldState::default();
+    world_state.apply_command(&re_game::RuntimeWorldCommand::ThingSpawn {
+        owner_guid: 0,
+        spawned_guid: 30,
+        template_name: None,
+        near_distance_bits: None,
+        near_flags: None,
+    });
+    let mut shell = WindowShell {
+        scene_plan: Some(plan),
+        script_runtime: Some(GameRuntime::from_world_state(world_state)),
+        ..WindowShell::default()
+    };
+
+    shell.sync_runtime_thing_collision_profile_from_scene_plan(30);
+
+    let thing = shell
+        .script_runtime
+        .as_ref()
+        .and_then(|runtime| runtime.world_state.thing(30))
+        .expect("item");
+    assert_eq!(thing.collide_type, THING_COLLIDE_BBOX);
+    assert_eq!(f32::from_bits(thing.collide_radius_bits), 14.0);
+    assert_eq!(f32::from_bits(thing.collide_height_bits), 6.0);
+}
+
+#[test]
 pub(crate) fn attachment_flags_zero_keep_offset_and_child_rotation_relative_to_parent() {
     let parent = window_mat34_from_transform([10.0, 20.0, 30.0], [0.0, 0.0, 90.0]);
     let child = window_mat34_from_transform([1.0, 2.0, 3.0], [0.0, 0.0, 15.0]);
