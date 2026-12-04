@@ -234,6 +234,17 @@ impl WindowShell {
 
     pub(crate) fn advance_player_combat(&mut self) {
         let now = Instant::now();
+        // A throw that never got to its release (its shot was cancelled) hands the weapon
+        // back as well.
+        let unfinished_throw = self.script_runtime.as_ref().and_then(|runtime| {
+            let player_guid = runtime.current_player_guid();
+            (runtime.actor_is_throwing_held_weapon(player_guid)
+                && !self.combat.pending_attacks.contains_key(&player_guid))
+            .then_some(player_guid)
+        });
+        if let Some(player_guid) = unfinished_throw {
+            self.end_actor_weapon_throw(player_guid);
+        }
         let Some(player_position) = self.player_position_for_interaction() else {
             return;
         };
@@ -819,7 +830,7 @@ impl WindowShell {
             return true;
         }
         self.game_control.reset();
-        self.stop_player_action();
+        self.halt_player_attack();
         self.combat.last_actor_attacks.insert(player_guid, now);
         self.start_pending_player_attack(source, now);
         true
@@ -874,6 +885,8 @@ impl WindowShell {
         {
             let _ = script_runtime.consume_active_weapon_item_charge(source.player_guid, 1);
         }
+        // A throwable taken up from the cursor goes back to the previous weapon once thrown.
+        self.end_actor_weapon_throw(source.player_guid);
     }
 
     pub(crate) fn advance_npc_combat(&mut self) {

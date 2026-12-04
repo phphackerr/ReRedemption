@@ -492,6 +492,8 @@ pub struct GameRuntime {
     pub item_rollover_refresh_generation: BTreeMap<i32, u64>,
     pub actor_weapon_templates: BTreeMap<i32, String>,
     pub actor_shape_shift_weapon_templates: BTreeMap<i32, Option<String>>,
+    /// A throwable taken from the cursor to serve as the actor's weapon for one throw.
+    pub(crate) thrown_weapon_items: BTreeMap<i32, i32>,
     pub actor_ai_profiles: BTreeMap<i32, ActorAiProfile>,
     pub(crate) actor_staked_at: BTreeMap<i32, Instant>,
     pub actor_action_recovery_deadlines: BTreeMap<i32, Instant>,
@@ -1773,6 +1775,7 @@ impl GameRuntime {
             item_rollover_refresh_generation: BTreeMap::new(),
             actor_weapon_templates: BTreeMap::new(),
             actor_shape_shift_weapon_templates: BTreeMap::new(),
+            thrown_weapon_items: BTreeMap::new(),
             actor_ai_profiles: BTreeMap::new(),
             actor_staked_at: BTreeMap::new(),
             actor_action_recovery_deadlines: BTreeMap::new(),

@@ -1076,6 +1076,7 @@ pub fn load_script_runtime(
         pending_move_near: BTreeMap::new(),
         actor_weapon_templates: effective_actor_weapon_templates,
         actor_shape_shift_weapon_templates: BTreeMap::new(),
+        thrown_weapon_items: BTreeMap::new(),
         actor_render_bounds: actor_render_bounds.clone(),
         thing_render_bounds: thing_render_bounds.clone(),
         thing_proximity_radius_bits: thing_collision_profiles

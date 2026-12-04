@@ -506,7 +506,14 @@ impl WindowShell {
             if hovered_grid.is_none()
                 && let Some(hit) = self.mouse_world_hit()
             {
-                if self.desktop_input.keys.is_pressed(KeyCode::Space) {
+                // Alt throws a throwable weapon at the spot instead of putting it down;
+                // Shift throws it with its second mode.
+                let alternate = self.desktop_input.keys.shift() || self.middle_click;
+                let thrown = self.desktop_input.keys.alt()
+                    && self.start_held_weapon_throw(hit.position, alternate);
+                if thrown {
+                    // The throw takes the item; nothing is put down.
+                } else if self.desktop_input.keys.is_pressed(KeyCode::Space) {
                     if let Some(collision) = self.player.as_ref().map(|player| &player.collision)
                         && let Some(script_runtime) = &mut self.script_runtime
                     {

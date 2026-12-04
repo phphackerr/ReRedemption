@@ -794,6 +794,9 @@ impl GameRuntime {
         {
             return None;
         }
+        if let Some(thrown) = self.thrown_weapon_item(actor_guid) {
+            return Some(thrown);
+        }
         let actor = self.world_state.actor(actor_guid)?;
         if actor.weapon_enabled == Some(false) {
             return None;
@@ -903,6 +906,67 @@ impl GameRuntime {
             });
         self.mark_thing_removed(ammo_guid);
         Some(ammo_guid)
+    }
+
+    pub(crate) fn thrown_weapon_item(&self, actor_guid: i32) -> Option<(i32, String)> {
+        let item_guid = *self.thrown_weapon_items.get(&actor_guid)?;
+        let thing = self.world_state.thing(item_guid)?;
+        if thing.removed {
+            return None;
+        }
+        let template_name = thing
+            .template_name
+            .and_then(|handle| self.resolve_optional_string_handle(Some(handle)))?;
+        Some((item_guid, template_name))
+    }
+
+    /// Alt-click on the ground with a throwable weapon on the cursor: the item becomes the
+    /// actor's weapon until the throw is released or the action is stopped. `None` unless
+    /// the cursor holds a weapon whose current mode is thrown.
+    pub fn begin_held_weapon_throw(&mut self, actor_guid: i32) -> Option<ScriptEffects> {
+        const MODE_THROWN: u32 = 0x20;
+
+        let item_guid = self.world_state.actor(actor_guid)?.held_item_guid?;
+        let thing = self.world_state.thing(item_guid)?;
+        if !runtime_thing_is_weapon_item(thing) {
+            return None;
+        }
+        let template_name = thing
+            .template_name
+            .and_then(|handle| self.resolve_optional_string_handle(Some(handle)))?;
+        let stats = self
+            .weapon_combat_stats
+            .get(&template_name.to_ascii_lowercase())?;
+        let mode = self
+            .weapon_active_attack_modes
+            .get(&item_guid)
+            .copied()
+            .unwrap_or(stats.attack_mode)
+            .min(1);
+        if stats.attack_modes.get(mode as usize)?.attack_flags & MODE_THROWN == 0 {
+            return None;
+        }
+        self.thrown_weapon_items.insert(actor_guid, item_guid);
+        let mut effects = ScriptEffects::default();
+        effects
+            .render_updates
+            .push(ScriptRenderUpdate::ActorWeaponVariantSet { actor_guid });
+        Some(effects)
+    }
+
+    /// Gives the actor back the weapon it held before a throw. `None` when no throw was
+    /// under way.
+    pub fn end_held_weapon_throw(&mut self, actor_guid: i32) -> Option<ScriptEffects> {
+        self.thrown_weapon_items.remove(&actor_guid)?;
+        let mut effects = ScriptEffects::default();
+        effects
+            .render_updates
+            .push(ScriptRenderUpdate::ActorWeaponVariantSet { actor_guid });
+        Some(effects)
+    }
+
+    pub fn actor_is_throwing_held_weapon(&self, actor_guid: i32) -> bool {
+        self.thrown_weapon_items.contains_key(&actor_guid)
     }
 
     pub fn consume_active_weapon_item_charge(&mut self, actor_guid: i32, cost: i32) -> Option<i32> {

@@ -25,6 +25,9 @@ impl GameRuntime {
         if let Some(template_name) = self.actor_shape_shift_weapon_templates.get(&actor_guid) {
             return template_name.clone().map(ModelSurfaceWeaponKey::Template);
         }
+        if let Some((item_guid, _)) = self.thrown_weapon_item(actor_guid) {
+            return Some(ModelSurfaceWeaponKey::Inventory(item_guid));
+        }
         let actor = self.world_state.actor(actor_guid)?;
         if let Some(template_name) = actor
             .override_weapon
@@ -41,6 +44,9 @@ impl GameRuntime {
     pub(crate) fn actor_active_weapon_template_name(&self, actor_guid: i32) -> Option<String> {
         if let Some(template_name) = self.actor_shape_shift_weapon_templates.get(&actor_guid) {
             return template_name.clone().or_else(|| Some("punch".to_owned()));
+        }
+        if let Some((_, template_name)) = self.thrown_weapon_item(actor_guid) {
+            return Some(template_name);
         }
         let actor = self.world_state.actor(actor_guid)?;
         if actor.weapon_enabled == Some(false) {

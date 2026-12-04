@@ -928,6 +928,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         item_rollover_refresh_generation: BTreeMap::new(),
         actor_weapon_templates: BTreeMap::new(),
         actor_shape_shift_weapon_templates: BTreeMap::new(),
+        thrown_weapon_items: BTreeMap::new(),
         actor_ai_profiles: BTreeMap::new(),
         actor_staked_at: BTreeMap::new(),
         actor_action_recovery_deadlines: BTreeMap::new(),

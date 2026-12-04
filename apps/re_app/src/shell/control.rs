@@ -1969,10 +1969,50 @@ impl WindowShell {
     }
 
     pub(crate) fn stop_player_action(&mut self) {
+        self.halt_player_attack();
+        let player_guid = self
+            .script_runtime
+            .as_ref()
+            .map(GameRuntime::current_player_guid)
+            .unwrap_or(0);
+        self.end_actor_weapon_throw(player_guid);
+    }
+
+    /// Drops the player's attack without giving back a weapon taken up for a throw.
+    pub(crate) fn halt_player_attack(&mut self) {
         if let Some(script_runtime) = &mut self.script_runtime {
             let player_guid = script_runtime.current_player_guid();
             script_runtime.clear_actor_combat_target(player_guid);
             self.combat.clear_pending_attack(player_guid);
+        }
+    }
+
+    /// Alt-release of a throwable weapon held on the cursor over the ground: the player
+    /// takes it up and throws it at the spot. Returns whether a throw started.
+    pub(crate) fn start_held_weapon_throw(&mut self, point: [f32; 3], alternate: bool) -> bool {
+        let Some((player_guid, effects)) = self.script_runtime.as_mut().and_then(|runtime| {
+            let player_guid = runtime.current_player_guid();
+            runtime
+                .begin_held_weapon_throw(player_guid)
+                .map(|effects| (player_guid, effects))
+        }) else {
+            return false;
+        };
+        self.apply_window_script_effects("weapon_throw_begin", effects);
+        if self.start_player_ground_shot(point, alternate) {
+            return true;
+        }
+        self.end_actor_weapon_throw(player_guid);
+        false
+    }
+
+    pub(crate) fn end_actor_weapon_throw(&mut self, actor_guid: i32) {
+        let effects = self
+            .script_runtime
+            .as_mut()
+            .and_then(|runtime| runtime.end_held_weapon_throw(actor_guid));
+        if let Some(effects) = effects {
+            self.apply_window_script_effects("weapon_throw_end", effects);
         }
     }
 

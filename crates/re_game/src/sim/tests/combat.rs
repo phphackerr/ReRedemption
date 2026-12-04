@@ -2487,3 +2487,23 @@ pub(crate) fn attacks_use_the_mode_picked_on_the_weapon() {
         Some("fire_arrow")
     );
 }
+
+#[test]
+pub(crate) fn only_a_held_throwable_is_taken_up_for_a_throw() {
+    let mut runtime = runtime_with_test_weapon([
+        test_weapon_mode(5, Some("arrow")),
+        test_weapon_mode(0, None),
+    ]);
+    assert!(runtime.begin_held_weapon_throw(5).is_none());
+
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ActorHoldItem {
+            actor_guid: 5,
+            item_guid: 100,
+        });
+    // The bow on the cursor shoots rather than being thrown.
+    assert!(runtime.begin_held_weapon_throw(5).is_none());
+    assert!(!runtime.actor_is_throwing_held_weapon(5));
+    assert!(runtime.end_held_weapon_throw(5).is_none());
+}
