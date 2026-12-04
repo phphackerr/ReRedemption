@@ -191,6 +191,13 @@ impl WindowShell {
                 )
             } else {
                 let stop_player_action = manual_move;
+                // Standing still, the player keeps facing the way they last moved; only the
+                // first-person view turns them with the camera.
+                let standing_yaw = if self.first_person_view {
+                    camera.yaw_radians
+                } else {
+                    player.controller.yaw_radians
+                };
                 let (local_right, local_forward, run, yaw_radians) = if manual_move {
                     self.game_control.move_target = None;
                     self.game_control.pending_interactable = None;
@@ -229,13 +236,13 @@ impl WindowShell {
                     if distance <= move_stop_radius {
                         self.game_control.move_target = None;
                         sync_camera_to_player(camera, Some(player));
-                        (0.0, 0.0, false, camera.yaw_radians)
+                        (0.0, 0.0, false, standing_yaw)
                     } else {
                         let yaw_radians = movement_yaw_from_direction(delta);
                         (0.0, 1.0, distance > 192.0, yaw_radians)
                     }
                 } else {
-                    (0.0, 0.0, false, camera.yaw_radians)
+                    (0.0, 0.0, false, standing_yaw)
                 };
                 let up = if player.noclip { axes.up } else { 0.0 };
                 let input = re_game::PlayerMoveInput {
