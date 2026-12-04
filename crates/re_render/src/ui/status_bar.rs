@@ -8,6 +8,7 @@ pub(crate) fn build_status_bar_skin_vertices(
     layout: &StatusBarLayout,
     pane_uv: &[[f32; 4]],
     frame: &StatusBarOverlayFrame,
+    icon_size: &dyn Fn(&str) -> Option<[f32; 2]>,
 ) -> (
     Vec<RolloverTextureVertex>,
     Vec<String>,
@@ -216,13 +217,27 @@ pub(crate) fn build_status_bar_skin_vertices(
         .filter(|item| item.slot_code == 0x200 && item.grid_x < layout.quick_use_columns)
         .collect::<Vec<_>>();
     quick_use_items.sort_by_key(|item| item.grid_x);
+    // Belt icons are drawn like the inventory's: one texel per unit, cut to their cell.
+    let [belt_x, belt_y, belt_width, belt_height] = layout.quick_use;
+    let cell_width = (belt_width / layout.quick_use_columns.max(1) as f32).floor();
     for item in quick_use_items {
-        let Some(rect) = layout.quick_use_slot_rect(width as u32, height as u32, item.grid_x)
-        else {
-            continue;
-        };
-        push_textured_rect_px(&mut vertices, width, height, rect, [0.0, 0.0, 1.0, 1.0]);
-        icon_names.push(item.icon.to_ascii_lowercase());
+        let icon = item.icon.to_ascii_lowercase();
+        let ([icon_width, icon_height], uv) =
+            inventory_icon_extent([cell_width, belt_height], icon_size(&icon));
+        let authored = [
+            belt_x + item.grid_x as f32 * cell_width,
+            belt_y,
+            icon_width,
+            icon_height,
+        ];
+        push_textured_rect_px(
+            &mut vertices,
+            width,
+            height,
+            ui_screen_rect(width, height, authored),
+            uv,
+        );
+        icon_names.push(icon);
     }
     (
         vertices,

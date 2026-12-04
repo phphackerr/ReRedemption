@@ -401,6 +401,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
         &test_status_bar_layout(),
         &[],
         &StatusBarOverlayFrame::default(),
+        &|_| None,
     );
     let checked = build_status_bar_skin_vertices(
         640,
@@ -411,6 +412,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
             quest_checked: true,
             ..StatusBarOverlayFrame::default()
         },
+        &|_| None,
     );
     let flashing = build_status_bar_skin_vertices(
         640,
@@ -421,6 +423,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
             quest_flash_visible: true,
             ..StatusBarOverlayFrame::default()
         },
+        &|_| None,
     );
     let character_checked = build_status_bar_skin_vertices(
         640,
@@ -431,6 +434,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
             character_checked: true,
             ..StatusBarOverlayFrame::default()
         },
+        &|_| None,
     );
     let discipline_checked = build_status_bar_skin_vertices(
         640,
@@ -441,6 +445,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
             discipline_checked: true,
             ..StatusBarOverlayFrame::default()
         },
+        &|_| None,
     );
     assert_eq!(unchecked.0.len(), 8 * 6);
     assert_eq!(checked.0.len(), 9 * 6);
@@ -499,6 +504,7 @@ fn status_bar_party_command_controls_match_authored_rects_and_overlays() {
             regroup_pressed: true,
             ..StatusBarOverlayFrame::default()
         },
+        &|_| None,
     );
     assert_eq!(vertices.len(), 10 * 6);
     assert!(party_textures.is_empty());
@@ -536,7 +542,7 @@ fn status_bar_party_indicators_match_centering_and_resource_modes() {
         ..StatusBarOverlayFrame::default()
     };
     let (vertices, party_textures, disciplines, icons) =
-        build_status_bar_skin_vertices(640, 480, &test_status_bar_layout(), &[], &frame);
+        build_status_bar_skin_vertices(640, 480, &test_status_bar_layout(), &[], &frame, &|_| None);
 
     assert!(icons.is_empty());
     assert!(disciplines.is_empty());
@@ -692,6 +698,7 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
             }],
             ..StatusBarOverlayFrame::default()
         },
+        &|_| None,
     );
     assert_eq!(vertices.len(), 9 * 6);
     assert!(party_textures.is_empty());
@@ -703,6 +710,41 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
         .expect("belt slot");
     assert!((first_icon.position[0] - (expected[0] / 320.0 - 1.0)).abs() < 1.0e-5);
     assert!((first_icon.position[1] - (1.0 - expected[1] / 240.0)).abs() < 1.0e-5);
+
+    // A 32x32 icon keeps one texel per unit: its cell is 27 wide, so it is cut, not squeezed.
+    let (vertices, ..) = build_status_bar_skin_vertices(
+        640,
+        480,
+        &test_status_bar_layout(),
+        &[],
+        &StatusBarOverlayFrame {
+            quick_use_items: vec![InventoryOverlayItem {
+                item_guid: 30,
+                icon: "BloodVial.tga".to_owned(),
+                slot_code: 0x200,
+                grid_x: 4,
+                grid_y: 0,
+                grid_width: 1,
+                grid_height: 1,
+            }],
+            ..StatusBarOverlayFrame::default()
+        },
+        &|_| Some([32.0, 32.0]),
+    );
+    let icon = &vertices[8 * 6..9 * 6];
+    let span = |axis: usize| {
+        icon.iter()
+            .map(|v| v.position[axis])
+            .fold(f32::MIN, f32::max)
+            - icon
+                .iter()
+                .map(|v| v.position[axis])
+                .fold(f32::MAX, f32::min)
+    };
+    let max_u = icon.iter().map(|v| v.uv[0]).fold(f32::MIN, f32::max);
+    assert!((span(0) - 27.0 / 320.0).abs() < 1.0e-5);
+    assert!((span(1) - 32.0 / 240.0).abs() < 1.0e-5);
+    assert!((max_u - 27.0 / 32.0).abs() < 1.0e-5);
 }
 
 #[test]
@@ -784,6 +826,7 @@ fn status_bar_discipline_strip_matches_authored_slots_and_current_icon() {
             }),
             ..StatusBarOverlayFrame::default()
         },
+        &|_| None,
     );
     assert_eq!(vertices.len(), 11 * 6);
     assert!(party_textures.is_empty());

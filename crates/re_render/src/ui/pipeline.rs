@@ -584,6 +584,7 @@ impl UiOverlayPipeline {
             status_bar_discipline_texture_names,
             status_bar_icon_texture_names,
         ) = if status_bar_skinned {
+            let icon_sizes = self.inventory_skin.as_ref().map(|skin| &skin.icon_sizes);
             build_status_bar_skin_vertices(
                 width.max(1),
                 height.max(1),
@@ -594,6 +595,7 @@ impl UiOverlayPipeline {
                     .as_ref()
                     .map_or(&[][..], |skin| &skin.pane_uv),
                 frame.status_bar.as_ref().expect("status bar frame"),
+                &|name| icon_sizes.and_then(|sizes| sizes.get(name).copied()),
             )
         } else {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new())
