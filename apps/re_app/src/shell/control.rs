@@ -1490,6 +1490,7 @@ impl WindowShell {
                 if distance_to_player <= DEFAULT_INTERACTION_RADIUS {
                     self.game_control = WindowControlState::default();
                     self.stop_player_action();
+                    self.stop_player_walk();
                     let report = {
                         let Some(script_runtime) = &mut self.script_runtime else {
                             return;
@@ -1515,6 +1516,7 @@ impl WindowShell {
                 if distance_to_player <= DEFAULT_INTERACTION_RADIUS {
                     self.game_control = WindowControlState::default();
                     self.stop_player_action();
+                    self.stop_player_walk();
                     let effects = self.script_runtime.as_mut().map(|runtime| {
                         let player_guid = runtime.current_player_guid();
                         runtime.activate_teleporter(target.teleporter_guid, player_guid)
@@ -1539,6 +1541,7 @@ impl WindowShell {
                 if distance_to_player <= DEFAULT_INTERACTION_RADIUS {
                     self.game_control = WindowControlState::default();
                     self.stop_player_action();
+                    self.stop_player_walk();
                     let pickup_effects = self.script_runtime.as_mut().map(|script_runtime| {
                         let player_guid = script_runtime.current_player_guid();
                         script_runtime.pickup_world_item(target.item_guid, player_guid)
@@ -1550,6 +1553,7 @@ impl WindowShell {
                     // Space only takes what is already within reach.
                     self.game_control = WindowControlState::default();
                     self.stop_player_action();
+                    self.stop_player_walk();
                 } else {
                     self.stop_player_action();
                     self.game_control.move_target = Some(target.position);
@@ -1704,6 +1708,7 @@ impl WindowShell {
             }
             self.game_control.reset();
             self.stop_player_action();
+            self.stop_player_walk();
             let effects = self
                 .player
                 .as_ref()
@@ -1805,6 +1810,7 @@ impl WindowShell {
                 return;
             }
             self.game_control = WindowControlState::default();
+            self.stop_player_walk();
             let report = {
                 let Some(script_runtime) = &mut self.script_runtime else {
                     return;
@@ -1828,6 +1834,7 @@ impl WindowShell {
                 return;
             }
             self.game_control = WindowControlState::default();
+            self.stop_player_walk();
             let effects = self.script_runtime.as_mut().map(|runtime| {
                 let player_guid = runtime.current_player_guid();
                 runtime.activate_teleporter(teleporter_guid, player_guid)
@@ -1851,6 +1858,7 @@ impl WindowShell {
                 return;
             }
             self.game_control = WindowControlState::default();
+            self.stop_player_walk();
             let pickup_effects = self.script_runtime.as_mut().map(|script_runtime| {
                 let player_guid = script_runtime.current_player_guid();
                 script_runtime.pickup_world_item(item_guid, player_guid)
@@ -1966,6 +1974,13 @@ impl WindowShell {
             ..WindowControlState::default()
         };
         true
+    }
+
+    /// The player stands still where they are, as a walk that reached its goal does. Called
+    /// when an order completes on arrival: once nothing is pending the walk is no longer
+    /// stepped, so its motion would otherwise keep playing.
+    pub(crate) fn stop_player_walk(&mut self) {
+        self.update_player_visual_locomotion(false, false, 1.0);
     }
 
     pub(crate) fn stop_player_action(&mut self) {
