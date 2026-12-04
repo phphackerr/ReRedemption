@@ -1495,6 +1495,13 @@ pub enum ScriptRenderUpdate {
         thing_guid: i32,
         to: [f32; 3],
     },
+    /// A thing that has no model yet gets one from its template (named by a handle in that
+    /// session's strings): an item put down in the world that never lay in the scene.
+    DynamicModelSpawn {
+        source_session_index: usize,
+        thing_guid: i32,
+        template_name: u32,
+    },
     DynamicModelSetHidden {
         thing_guid: i32,
         hidden: bool,
@@ -1638,6 +1645,7 @@ impl ScriptRenderUpdate {
             | Self::DynamicModelSetPosition { .. }
             | Self::DynamicModelSetOrientation { .. }
             | Self::DynamicModelSetHidden { .. }
+            | Self::DynamicModelSpawn { .. }
             | Self::ModelMotionSetMode { .. }
             | Self::ModelSet { .. }
             | Self::PlayerHeadModelSet { .. }

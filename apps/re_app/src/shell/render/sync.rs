@@ -646,6 +646,19 @@ impl WindowShell {
         }
         for update in updates {
             self.apply_particle_control_update(update);
+            if let ScriptRenderUpdate::DynamicModelSpawn {
+                source_session_index,
+                thing_guid,
+                template_name,
+            } = *update
+            {
+                let _ = self.spawn_runtime_model_thing(
+                    source_session_index,
+                    thing_guid,
+                    0,
+                    Some(template_name),
+                );
+            }
             if let ScriptRenderUpdate::ModelSet {
                 source_session_index,
                 thing_guid,
@@ -933,6 +946,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ActorShapeShiftSet { .. }
                 | ScriptRenderUpdate::ActorShapeShiftClear { .. }
                 | ScriptRenderUpdate::ParticleThingSpawned { .. }
+                | ScriptRenderUpdate::DynamicModelSpawn { .. }
                 | ScriptRenderUpdate::ScriptProjectileFired { .. }
                 | ScriptRenderUpdate::ParticleEmitterEnabled { .. }
                 | ScriptRenderUpdate::ParticleAttached { .. }
@@ -980,6 +994,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ActorShapeShiftSet { .. }
                 | ScriptRenderUpdate::ActorShapeShiftClear { .. }
                 | ScriptRenderUpdate::ParticleThingSpawned { .. }
+                | ScriptRenderUpdate::DynamicModelSpawn { .. }
                 | ScriptRenderUpdate::ScriptProjectileFired { .. }
                 | ScriptRenderUpdate::ParticleEmitterEnabled { .. }
                 | ScriptRenderUpdate::ParticleAttached { .. }
@@ -1021,6 +1036,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ActorShapeShiftSet { .. }
                 | ScriptRenderUpdate::ActorShapeShiftClear { .. }
                 | ScriptRenderUpdate::ParticleThingSpawned { .. }
+                | ScriptRenderUpdate::DynamicModelSpawn { .. }
                 | ScriptRenderUpdate::ScriptProjectileFired { .. }
                 | ScriptRenderUpdate::ParticleEmitterEnabled { .. }
                 | ScriptRenderUpdate::ParticleAttached { .. }

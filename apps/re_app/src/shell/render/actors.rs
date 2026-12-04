@@ -1025,6 +1025,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ActorShapeShiftSet { .. }
                 | ScriptRenderUpdate::ActorShapeShiftClear { .. }
                 | ScriptRenderUpdate::ParticleThingSpawned { .. }
+                | ScriptRenderUpdate::DynamicModelSpawn { .. }
                 | ScriptRenderUpdate::ScriptProjectileFired { .. }
                 | ScriptRenderUpdate::ParticleEmitterEnabled { .. }
                 | ScriptRenderUpdate::ParticleAttached { .. }

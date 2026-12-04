@@ -485,6 +485,29 @@ impl GameRuntime {
                 effects.render_updates.push(update);
             }
         } else {
+            // An item that never lay in the scene (a starting item, one a script made) has no
+            // model yet: it gets one from its template, as a thing a script spawns does.
+            if let Some((source_session_index, template_name)) = self
+                .sessions
+                .iter()
+                .enumerate()
+                .find_map(|(index, session)| {
+                    session
+                        .session
+                        .script_runtime
+                        .host()
+                        .thing_template_name_handle(item_guid)
+                        .map(|handle| (index, handle))
+                })
+            {
+                effects
+                    .render_updates
+                    .push(ScriptRenderUpdate::DynamicModelSpawn {
+                        source_session_index,
+                        thing_guid: item_guid,
+                        template_name,
+                    });
+            }
             effects
                 .render_updates
                 .push(ScriptRenderUpdate::DynamicModelSetHidden {

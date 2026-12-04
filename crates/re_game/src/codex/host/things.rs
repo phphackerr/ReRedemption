@@ -338,6 +338,14 @@ impl RuntimeCodexHost {
         Some(template_handle)
     }
 
+    /// The handle of the thing's template name in this host's strings.
+    pub fn thing_template_name_handle(&self, thing_guid: i32) -> Option<u32> {
+        self.thing_template_names_by_guid
+            .get(&thing_guid)
+            .copied()
+            .flatten()
+    }
+
     pub fn thing_template_name(&self, thing_guid: i32) -> Option<&str> {
         let handle = self
             .thing_template_names_by_guid
