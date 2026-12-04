@@ -712,8 +712,13 @@ impl WindowShell {
             if let Some(scene_renderer) = self.scene_renderer.as_mut() {
                 scene_renderer.set_model_drawable_hidden(drawable_index, true);
             }
-            return self
-                .rebuild_scene_renderer_from_retained_plan_skipping_animations(&[drawable_index]);
+            if !self
+                .rebuild_scene_renderer_from_retained_plan_skipping_animations(&[drawable_index])
+            {
+                return false;
+            }
+            self.restart_actor_motion_after_weapon_change(actor_guid, render_actor_guid);
+            return true;
         };
         let Some(plan) = self.scene_plan.as_mut() else {
             return false;
@@ -740,26 +745,37 @@ impl WindowShell {
                 .is_some_and(|actor| actor.weapon_enabled == Some(false));
             scene_renderer.set_model_drawable_hidden(drawable_index, hidden);
         }
-        let motion = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.motion);
-        if let Some(motion) = motion {
-            let resolution =
-                self.resolve_render_thing_motion_mode(render_actor_guid, motion.motion_set_mode);
-            let _ = self.apply_render_thing_motion_mode(
-                render_actor_guid,
-                &resolution,
-                script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-                motion.motion,
-            );
-        }
+        self.restart_actor_motion_after_weapon_change(actor_guid, render_actor_guid);
         self.console.runtime.print(format!(
             "actor_weapon_model_set actor={} template={} drawable={}",
             actor_guid, weapon_template_name, drawable_index
         ));
         true
+    }
+
+    /// Plays the actor's current motion again once the weapon it holds has changed: the
+    /// motion set follows the weapon, and the renderer was rebuilt under the actor.
+    fn restart_actor_motion_after_weapon_change(
+        &mut self,
+        actor_guid: i32,
+        render_actor_guid: u32,
+    ) {
+        let motion = self
+            .script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.world_state.thing(actor_guid))
+            .and_then(|thing| thing.motion);
+        let Some(motion) = motion else {
+            return;
+        };
+        let resolution =
+            self.resolve_render_thing_motion_mode(render_actor_guid, motion.motion_set_mode);
+        let _ = self.apply_render_thing_motion_mode(
+            render_actor_guid,
+            &resolution,
+            script_motion_render_speed(f32::from_bits(motion.speed_bits)),
+            motion.motion,
+        );
     }
 
     pub(crate) fn sync_runtime_actor_weapon_visibility(&mut self, actor_guid: i32) -> bool {
@@ -804,8 +820,13 @@ impl WindowShell {
             if let Some(scene_renderer) = self.scene_renderer.as_mut() {
                 scene_renderer.set_model_drawable_hidden(drawable_index, true);
             }
-            return self
-                .rebuild_scene_renderer_from_retained_plan_skipping_animations(&[drawable_index]);
+            if !self
+                .rebuild_scene_renderer_from_retained_plan_skipping_animations(&[drawable_index])
+            {
+                return false;
+            }
+            self.restart_actor_motion_after_weapon_change(actor_guid, render_actor_guid);
+            return true;
         };
         let Some(plan) = self.scene_plan.as_mut() else {
             return false;
