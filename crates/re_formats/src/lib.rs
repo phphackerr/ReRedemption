@@ -84,7 +84,7 @@ pub use not::{
     find_not_template_in_file, flatten_not_template_modifiers, not_modifier_payload_f32,
     not_modifier_payload_u32, parse_not,
 };
-pub use npc::{PlayerProfile, PlayerProfileDiscipline, parse_npc};
+pub use npc::{PlayerProfile, PlayerProfileDiscipline, PlayerProfileStat, parse_npc};
 pub use npd::{
     ParticleDefinitionRuntimeTable, ParticleDefinitionTable, ParticleEmitter,
     ParticleEmitterRuntime, ParticleEmitterType, ParticleParameter, ParticleParameterValue,

@@ -358,7 +358,7 @@ pub struct ActorTemplateOverlayRenderProfile {
     pub default_weapon_template: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct PlayerTemplateRuntimePlan {
     pub actor_guid: u32,
     pub template_name: String,
@@ -1173,6 +1173,46 @@ pub(crate) fn actor_stat_bits(
     }
     let value = modifier_payload_u32_value(actor_modifiers?, modifier_type)? as f32;
     (value.is_finite() && value > 0.0).then_some(value.to_bits())
+}
+
+/// Lays a player profile's stat and soak lines over the template's: each stat is held between
+/// the line's min and max, except blood and mana, which only keep to their min and to the pool
+/// read before them.
+pub(crate) fn apply_player_profile_stats(
+    profile: &re_formats::PlayerProfile,
+    base_stat_bits: &mut Vec<(i32, u32)>,
+    soak_bits: &mut [u32; 10],
+) {
+    let mut stats = base_stat_bits
+        .iter()
+        .map(|&(stat, bits)| (stat, f32::from_bits(bits)))
+        .collect::<BTreeMap<_, _>>();
+    for line in &profile.stats {
+        let value = match line.stat {
+            6 | 17 => {
+                let pool_stat = if line.stat == 6 { 16 } else { 18 };
+                let pool = stats.get(&pool_stat).copied().unwrap_or(0.0);
+                if line.current < line.min {
+                    line.min
+                } else {
+                    line.current.min(pool)
+                }
+            }
+            _ if line.current < line.min => line.min,
+            _ if line.max < line.current => line.max,
+            _ => line.current,
+        };
+        stats.insert(line.stat, value);
+    }
+    *base_stat_bits = stats
+        .into_iter()
+        .map(|(stat, value)| (stat, value.to_bits()))
+        .collect();
+    for &(index, value) in &profile.soaks {
+        if let Some(slot) = soak_bits.get_mut(index) {
+            *slot = value.to_bits();
+        }
+    }
 }
 
 pub(crate) fn actor_archetype(
@@ -2304,10 +2344,19 @@ impl RenderSceneBuildCache {
             &npc_items,
             &mut starting_items,
         )?;
-        let health_bits = actor_stat_bits(thing_type, Some(&flattened), MOD_ACTOR_HEALTH)
+        let mut health_bits = actor_stat_bits(thing_type, Some(&flattened), MOD_ACTOR_HEALTH)
             .unwrap_or_else(|| 100.0f32.to_bits());
-        let max_health_bits =
+        let mut max_health_bits =
             actor_max_health_bits(thing_type, Some(&flattened)).unwrap_or(health_bits);
+        let mut base_stat_bits = actor_base_stat_bits(thing_type, Some(&flattened));
+        let mut soak_bits = actor_soak_bits(thing_type, Some(&flattened));
+        apply_player_profile_stats(&profile, &mut base_stat_bits, &mut soak_bits);
+        if let Some(max_health) = profile.max_health {
+            max_health_bits = max_health.to_bits();
+        }
+        if let Some(health) = profile.health {
+            health_bits = health.to_bits();
+        }
         Ok(Some(PlayerTemplateRuntimePlan {
             actor_guid,
             template_name: template.name.clone(),
@@ -2320,8 +2369,8 @@ impl RenderSceneBuildCache {
             collide_height_bits: metadata.collide_height_bits,
             health_bits,
             max_health_bits,
-            base_stat_bits: actor_base_stat_bits(thing_type, Some(&flattened)),
-            soak_bits: actor_soak_bits(thing_type, Some(&flattened)),
+            base_stat_bits,
+            soak_bits,
             archetype: actor_archetype(thing_type, Some(&flattened)),
             default_weapon_template: modifier_payload_string(&flattened, MOD_ACTOR_DEFAULT_WEAPON),
             starting_items,

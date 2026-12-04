@@ -1702,3 +1702,35 @@ fn render_settings_come_from_the_render_section() {
     let negative = re_config::Settings::parse("[render]\nshadowMaxDist=000080BF00\n");
     assert_eq!(render_nonnegative_float(&negative, "shadowMaxDist"), None);
 }
+
+#[test]
+fn player_profile_stats_lay_over_template_stats() {
+    let profile = re_formats::parse_npc(
+        b"strength 0 100 130\nwits 25 100 20\nbloodpool 0 1000 100\nblood 0 1000 150\n\
+          manapool 0 1000 110\nmana 0 100 110\nsoak_cold 7\n",
+    );
+    let mut base_stat_bits = vec![
+        (0, 20.0f32.to_bits()),
+        (6, 80.0f32.to_bits()),
+        (11, 20.0f32.to_bits()),
+    ];
+    let mut soak_bits = [0; 10];
+    apply_player_profile_stats(&profile, &mut base_stat_bits, &mut soak_bits);
+    let stats = base_stat_bits
+        .iter()
+        .map(|&(stat, bits)| (stat, f32::from_bits(bits)))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        stats,
+        vec![
+            (0, 100.0),
+            (5, 25.0),
+            (6, 100.0),
+            (11, 20.0),
+            (16, 100.0),
+            (17, 110.0),
+            (18, 110.0),
+        ]
+    );
+    assert_eq!(soak_bits[7], 7.0f32.to_bits());
+}
