@@ -9,20 +9,37 @@ pub(crate) struct RainRecord {
 }
 
 impl ParticleEmitterState {
-    pub(crate) fn tick_rain_records(&mut self, delta_ms: f32, origin: [f32; 3]) {
-        if self.rain_records.is_empty() && self.config.max_particles != 0 {
-            let radius = self.config.start_size.max(0.0);
+    /// Where the scene is seen from; rain falls in a box around it.
+    pub fn set_view_position(&mut self, position: Option<[f32; 3]>) {
+        self.view_position = position;
+    }
+
+    /// Rain keeps its drops in a box `startsize` across around where the scene is seen from.
+    /// Drops fall at the emitter's velocity, drift sideways by a random walk and wrap round
+    /// the box. Once stopped, the rain thins by a drop each birth interval.
+    pub(crate) fn tick_rain_records(
+        &mut self,
+        delta_ms: f32,
+        origin: [f32; 3],
+        emission_enabled: bool,
+    ) {
+        let size = self.config.start_size;
+        if emission_enabled && self.rain_stop.take().is_some() {
+            // Rain that starts again falls in full.
+            self.rain_records.clear();
+            self.particles.clear();
+        }
+        if self.rain_records.is_empty() && self.rain_stop.is_none() {
             let count = self.config.max_particles;
             self.rain_records.reserve(count);
             self.particles.reserve(count);
             for _ in 0..count {
                 let id = self.next_particle_id;
                 self.next_particle_id = self.next_particle_id.wrapping_add(1).max(1);
-                let position = [
-                    origin[0] + self.fast_range_f32(-radius, radius),
-                    origin[1] + self.fast_range_f32(-radius, radius),
-                    origin[2] + self.fast_range_f32(-radius, radius),
-                ];
+                let mut position = [0.0; 3];
+                for axis in &mut position {
+                    *axis = (self.rand_unit() - 0.5) * size * 2.0;
+                }
                 let texture_frame = self.spawn_texture_frame();
                 self.rain_records.push(RainRecord {
                     particle_id: id,
@@ -35,7 +52,7 @@ impl ParticleEmitterState {
                     size: self.config.render_width.max(0.0),
                     texture_frame,
                     position,
-                    spawn_anchor_xy: [origin[0], origin[1]],
+                    spawn_anchor_xy: [0.0; 2],
                     velocity_units_per_second: self.config.velocity_units_per_second,
                     game_color_rgba: Some(self.config.start_color_rgba),
                 });
@@ -43,46 +60,58 @@ impl ParticleEmitterState {
         }
 
         let dt_seconds = delta_ms * 0.001;
-        let turbulence = self.config.turbulence.max(0.0);
-        let max_variance = self.config.velocity_variance.max(0.0);
-        let radius = self.config.start_size.max(0.0);
-        let min = [origin[0] - radius, origin[1] - radius, origin[2] - radius];
-        let span = radius * 2.0;
-
-        for index in 0..self.rain_records.len() {
-            let jitter = if turbulence > 0.0 {
-                [
-                    (self.fast_unit() * 2.0 - 1.0) * turbulence * dt_seconds,
-                    (self.fast_unit() * 2.0 - 1.0) * turbulence * dt_seconds,
-                ]
-            } else {
-                [0.0; 2]
-            };
-            let record = &mut self.rain_records[index];
-            record.turbulence_xy[0] += jitter[0];
-            record.turbulence_xy[1] += jitter[1];
-            if max_variance > 0.0 {
-                if record.turbulence_xy[0].abs() > max_variance {
-                    record.turbulence_xy[0] = 0.0;
+        let turbulence_step = self.config.turbulence * dt_seconds;
+        if turbulence_step != 0.0 {
+            let max_turbulence = self.config.velocity_variance;
+            for index in 0..self.rain_records.len() {
+                let x = (self.rand_unit() * 2.0 - 1.0) * turbulence_step;
+                let y = (self.rand_unit() * 2.0 - 1.0) * turbulence_step;
+                let record = &mut self.rain_records[index];
+                record.turbulence_xy[0] += x;
+                record.turbulence_xy[1] += y;
+                for value in &mut record.turbulence_xy {
+                    if value.abs() > max_turbulence {
+                        *value = 0.0;
+                    }
                 }
-                if record.turbulence_xy[1].abs() > max_variance {
-                    record.turbulence_xy[1] = 0.0;
+                let turbulence = record.turbulence_xy;
+                if let Some(particle) = self.particles.get_mut(index) {
+                    particle.position[0] += turbulence[0] * dt_seconds;
+                    particle.position[1] += turbulence[1] * dt_seconds;
                 }
             }
+        }
 
-            let Some(particle) = self.particles.get_mut(index) else {
-                continue;
-            };
-            particle.position[0] +=
-                (self.config.velocity_units_per_second[0] + record.turbulence_xy[0]) * dt_seconds;
-            particle.position[1] +=
-                (self.config.velocity_units_per_second[1] + record.turbulence_xy[1]) * dt_seconds;
-            particle.position[2] += self.config.velocity_units_per_second[2] * dt_seconds;
-            if span > 0.0 {
-                for axis in 0..3 {
-                    particle.position[axis] =
-                        (particle.position[axis] - min[axis]).rem_euclid(span) + min[axis];
+        if !emission_enabled {
+            let (elapsed_ms, next_thin_ms) = self.rain_stop.get_or_insert((0.0, 0.0));
+            *elapsed_ms += delta_ms;
+            let mut count = self.rain_records.len();
+            let interval_ms = self.config.birth_interval_ms.floor();
+            while count > 0 && *next_thin_ms < *elapsed_ms {
+                count -= 1;
+                if interval_ms <= 0.0 {
+                    count = 0;
+                    break;
                 }
+                *next_thin_ms += interval_ms;
+            }
+            self.rain_records.truncate(count);
+            self.particles.truncate(count);
+        }
+
+        let center = self.view_position.unwrap_or(origin);
+        let min = center.map(|axis| axis - size * 0.5);
+        let max = center.map(|axis| axis + size * 0.5);
+        let velocity = self.config.velocity_units_per_second;
+        for particle in &mut self.particles {
+            for axis in 0..3 {
+                let mut value = particle.position[axis] + velocity[axis] * dt_seconds;
+                if value > max[axis] {
+                    value = (value - min[axis]) % size + min[axis];
+                } else if value < min[axis] {
+                    value = max[axis] - (max[axis] - value) % size;
+                }
+                particle.position[axis] = value;
             }
             particle.size = self.config.render_width.max(0.0);
             particle.game_color_rgba = Some(self.config.start_color_rgba);

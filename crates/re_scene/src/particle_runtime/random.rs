@@ -67,6 +67,8 @@ impl ParticleEmitterState {
             magic_records: Vec::new(),
             pad_records: Vec::new(),
             rain_records: Vec::new(),
+            rain_stop: None,
+            view_position: None,
             shock_time_ms: 0.0,
             shock_next_emit_ms: 0.0,
             shock_remaining_spawns,

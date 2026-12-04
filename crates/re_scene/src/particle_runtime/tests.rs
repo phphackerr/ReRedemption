@@ -1144,10 +1144,99 @@ fn rain_uses_persistent_volume_and_streak_geometry() {
     assert!((end[1] - first.center[1] - 2.5).abs() < 0.0001);
     assert!((end[2] - first.center[2] + 25.0).abs() < 0.0001);
     for particle in &state.particles {
-        assert!((-90.0..=110.0).contains(&particle.position[0]));
-        assert!((-80.0..=120.0).contains(&particle.position[1]));
-        assert!((-70.0..=130.0).contains(&particle.position[2]));
+        assert!((-40.0..=60.0).contains(&particle.position[0]));
+        assert!((-30.0..=70.0).contains(&particle.position[1]));
+        assert!((-20.0..=80.0).contains(&particle.position[2]));
     }
+}
+
+fn rain_state(settings: &str) -> ParticleEmitterState {
+    let text = format!(
+        "rain testRain
+  material rainsprite
+{settings}
+end
+"
+    );
+    let plan = emitter_plan(text.as_bytes());
+    ParticleEmitterState::new(ParticleEmitterRuntimeConfig::from_plan(&plan))
+}
+
+#[test]
+fn rain_falls_in_a_box_around_the_view() {
+    let mut state = rain_state(
+        "  maxparticles 50
+  startsize 100
+  width 2
+  velocity (0,0,-500)
+  turbulence 0",
+    );
+    state.set_view_position(Some([1000.0, -2000.0, 300.0]));
+    for _ in 0..10 {
+        state.tick(33.0, [0.0; 3]);
+        for particle in &state.particles {
+            assert!((950.0..=1050.0).contains(&particle.position[0]));
+            assert!((-2050.0..=-1950.0).contains(&particle.position[1]));
+            assert!((250.0..=350.0).contains(&particle.position[2]));
+        }
+    }
+    assert_eq!(state.particles.len(), 50);
+}
+
+#[test]
+fn rain_defaults_fill_a_wide_box() {
+    let state = rain_state("  width 2");
+    assert_eq!(state.config.max_particles, 490);
+    assert_eq!(state.config.start_size, 10_000.0);
+    assert_eq!(state.config.birth_interval_ms, 100.0);
+    assert_eq!(state.config.velocity_units_per_second, [0.0, 0.0, -100.0]);
+}
+
+#[test]
+fn rain_drift_is_dropped_beyond_the_velocity_variance() {
+    let mut state = rain_state(
+        "  maxparticles 8
+  startsize 100000
+  velocity (0,0,0)
+  turbulence 100
+  velocityvar 0",
+    );
+    state.tick(1.0, [0.0; 3]);
+    let before: Vec<_> = state
+        .particles
+        .iter()
+        .map(|particle| particle.position)
+        .collect();
+    state.tick(100.0, [0.0; 3]);
+    // Without room to drift the walk starts over every frame and the drops stay put.
+    for (particle, position) in state.particles.iter().zip(before) {
+        assert_eq!(particle.position, position);
+    }
+    assert!(
+        state
+            .rain_records
+            .iter()
+            .all(|record| record.turbulence_xy == [0.0; 2])
+    );
+}
+
+#[test]
+fn stopped_rain_thins_a_drop_per_birth_interval() {
+    let mut state = rain_state(
+        "  maxparticles 20
+  birthrate 100
+  startsize 100",
+    );
+    state.tick(10.0, [0.0; 3]);
+    assert_eq!(state.particles.len(), 20);
+    state.tick_with_emission(10.0, [0.0; 3], false);
+    assert_eq!(state.particles.len(), 19);
+    state.tick_with_emission(250.0, [0.0; 3], false);
+    assert_eq!(state.particles.len(), 17);
+    state.tick_with_emission(10_000.0, [0.0; 3], false);
+    assert!(state.particles.is_empty());
+    state.tick(10.0, [0.0; 3]);
+    assert_eq!(state.particles.len(), 20);
 }
 
 #[test]

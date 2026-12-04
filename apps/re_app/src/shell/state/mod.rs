@@ -1066,6 +1066,13 @@ impl WindowSceneParticleRuntime {
         }
     }
 
+    /// Where the scene is seen from, for the emitters that follow the view.
+    pub(crate) fn set_view_position(&mut self, position: Option<[f32; 3]>) {
+        for emitter in &mut self.emitters {
+            emitter.state.set_view_position(position);
+        }
+    }
+
     pub(crate) fn advance_and_snapshot(
         &mut self,
         animation_time_ms: u64,

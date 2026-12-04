@@ -106,6 +106,10 @@ pub struct ParticleEmitterState {
     pub(crate) magic_records: Vec<MagicRecord>,
     pub(crate) pad_records: Vec<PadRecord>,
     pub(crate) rain_records: Vec<RainRecord>,
+    /// Since the rain stopped, and when it next thins by a drop; none while it falls.
+    pub(crate) rain_stop: Option<(f32, f32)>,
+    /// Where the scene is seen from, which the rain falls around.
+    pub(crate) view_position: Option<[f32; 3]>,
     pub(crate) shock_time_ms: f32,
     pub(crate) shock_next_emit_ms: f32,
     pub(crate) shock_remaining_spawns: u32,
@@ -294,6 +298,11 @@ pub(crate) fn vector_parameter(
         })
 }
 
+/// Rain without its own settings: drops, the box they fall in, and how they fall.
+const RAIN_DEFAULT_DROPS: usize = 490;
+const RAIN_DEFAULT_BOX_SIZE: f32 = 10_000.0;
+const RAIN_DEFAULT_VELOCITY: [f32; 3] = [0.0, 0.0, -100.0];
+
 pub(crate) fn derive_particle_slots(
     emitter: &ParticleEmitterRuntime,
     birth_interval_ms: f32,
@@ -301,6 +310,9 @@ pub(crate) fn derive_particle_slots(
 ) -> usize {
     if emitter.has_max_particles && emitter.max_particles > 0 {
         return emitter.max_particles as usize;
+    }
+    if emitter.emitter_type == ParticleEmitterType::Rain {
+        return RAIN_DEFAULT_DROPS;
     }
     if matches!(
         emitter.emitter_type,
@@ -416,6 +428,8 @@ impl ParticleEmitterRuntimeConfig {
         let growth_rate = scalar_parameter(emitter, "growthrate").unwrap_or(0.0);
         let start_size = if emitter.has_start_size {
             emitter.start_size
+        } else if emitter.emitter_type == ParticleEmitterType::Rain {
+            RAIN_DEFAULT_BOX_SIZE
         } else {
             1.0
         };
@@ -428,7 +442,10 @@ impl ParticleEmitterRuntimeConfig {
             emitter.birthrate_ms
         } else if emitter.has_min_birthrate && emitter.has_max_birthrate {
             (emitter.min_birthrate_ms + emitter.max_birthrate_ms) * 0.5
-        } else if emitter.emitter_type == ParticleEmitterType::Object {
+        } else if matches!(
+            emitter.emitter_type,
+            ParticleEmitterType::Object | ParticleEmitterType::Rain
+        ) {
             100.0
         } else {
             0.0
@@ -538,7 +555,13 @@ impl ParticleEmitterRuntimeConfig {
             } else {
                 emitter.start_color_argb
             }),
-            velocity_units_per_second: vector_parameter(emitter, "velocity").unwrap_or([0.0; 3]),
+            velocity_units_per_second: vector_parameter(emitter, "velocity").unwrap_or(
+                if emitter.emitter_type == ParticleEmitterType::Rain {
+                    RAIN_DEFAULT_VELOCITY
+                } else {
+                    [0.0; 3]
+                },
+            ),
             velocity_variance: scalar_parameter(emitter, "velocityvar").unwrap_or(0.0),
             rotational_velocity_degrees_per_second: vector_parameter(emitter, "rotvel")
                 .unwrap_or([0.0; 3]),
@@ -748,7 +771,7 @@ impl ParticleEmitterState {
             return;
         }
         if self.config.emitter_type == ParticleEmitterType::Rain {
-            self.tick_rain_records(delta_ms, origin);
+            self.tick_rain_records(delta_ms, origin, emission_enabled);
             return;
         }
         if self.config.emitter_type == ParticleEmitterType::Shock {

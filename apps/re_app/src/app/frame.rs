@@ -104,12 +104,13 @@ impl WindowShell {
 
         let particle_update_start = Instant::now();
         self.sync_runtime_particle_positions();
-        let twinkle_camera_eye = self.camera.as_ref().map(|camera| camera.eye_position());
+        let camera_eye = self.camera.as_ref().map(|camera| camera.eye_position());
         let twinkle_collision = self.player.as_ref().map(|player| &player.collision);
         let twinkle_runtime_collision = self.script_runtime.as_ref();
         if let (Some(renderer), Some(particle_runtime)) =
             (&self.renderer, &mut self.particle_runtime)
         {
+            particle_runtime.set_view_position(camera_eye);
             let mut billboards = particle_runtime.advance_and_snapshot(animation_time_ms);
             if let (Some(script_runtime), Some(game_time_ms), Some(particle_plan)) = (
                 self.script_runtime.as_ref(),
@@ -148,7 +149,7 @@ impl WindowShell {
             }
             billboards.extend(particle_runtime.twinkle_billboards(
                 game_now,
-                twinkle_camera_eye,
+                camera_eye,
                 twinkle_collision,
                 twinkle_runtime_collision,
             ));
