@@ -1499,3 +1499,49 @@ fn full_gas_reuses_its_oldest_slot_and_takes_its_shape() {
         x * x + y * y <= 25.0 * 25.0 + 0.01
     }));
 }
+
+#[test]
+fn ring_following_its_owner_keeps_its_own_spin() {
+    let plan = emitter_plan(
+        b"
+        ring ringOfFlames
+          material fireSprite
+          lifespan 10000
+          startsize 50
+          startheight 20
+          endheight 20
+          rotvel (0,45,0)
+          count 1
+          birthrate 1000
+          numsegs 8
+          flags 0x1
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+    let owner = [100.0, 200.0, 0.0];
+
+    state.tick_with_transform(16.0, owner, [0.0; 3]);
+    let before = state.billboard_snapshot()[0].world_corners.unwrap()[0];
+    for _ in 0..30 {
+        state.tick_with_transform(33.0, owner, [0.0; 3]);
+    }
+    let after = state.billboard_snapshot()[0].world_corners.unwrap()[0];
+
+    let moved = vector_length_squared([
+        after[0] - before[0],
+        after[1] - before[1],
+        after[2] - before[2],
+    ]);
+    assert!(moved > 1.0, "{before:?} -> {after:?}");
+    // Still the ring's radius from the owner's point one unit up.
+    let center = [owner[0], owner[1], owner[2] + 1.0];
+    let distance = vector_length_squared([
+        after[0] - center[0],
+        after[1] - center[1],
+        after[2] - center[2],
+    ])
+    .sqrt();
+    assert!((distance - 50.0).abs() < 0.5, "{distance}");
+}

@@ -333,12 +333,8 @@ impl ParticleEmitterState {
                 self.config.ring_start_color_max_rgba,
                 remaining,
             );
-            let orientation = if self.config.flags & 1 != 0 {
-                self.ring_owner_orientation_degrees
-            } else {
-                record.orientation_degrees
-            };
-            let center = if self.config.flags & 1 != 0 {
+            let follows_owner = self.config.flags & 1 != 0;
+            let center = if follows_owner {
                 [
                     self.ring_owner_origin[0],
                     self.ring_owner_origin[1],
@@ -347,14 +343,33 @@ impl ParticleEmitterState {
             } else {
                 particle.position
             };
+            // The ring keeps its own spin; one that follows its owner is also carried and
+            // turned with the owner, standing one unit up in the owner's frame.
             let transform = |local: [f32; 3]| {
-                let offset = crate::thing_transform_vector_for_orientation(orientation, local)
-                    .unwrap_or(local);
-                [
-                    center[0] + offset[0],
-                    center[1] + offset[1],
-                    center[2] + offset[2],
-                ]
+                let spun = crate::thing_transform_vector_for_orientation(
+                    record.orientation_degrees,
+                    local,
+                )
+                .unwrap_or(local);
+                if follows_owner {
+                    let raised = [spun[0], spun[1], spun[2] + 1.0];
+                    let offset = crate::thing_transform_vector_for_orientation(
+                        self.ring_owner_orientation_degrees,
+                        raised,
+                    )
+                    .unwrap_or(raised);
+                    [
+                        self.ring_owner_origin[0] + offset[0],
+                        self.ring_owner_origin[1] + offset[1],
+                        self.ring_owner_origin[2] + offset[2],
+                    ]
+                } else {
+                    [
+                        center[0] + spun[0],
+                        center[1] + spun[1],
+                        center[2] + spun[2],
+                    ]
+                }
             };
             for segment in 0..segments {
                 let next = segment + 1;
