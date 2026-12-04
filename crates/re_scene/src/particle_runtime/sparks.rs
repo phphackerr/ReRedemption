@@ -517,10 +517,13 @@ impl ParticleEmitterState {
         }
     }
 
+    /// Object emitters make a thing of their template each birth interval, at a point of
+    /// their shape; the thing lasts the emitter's lifespan from when it is made.
     pub(crate) fn tick_object_emitter(
         &mut self,
         delta_ms: f32,
         origin: [f32; 3],
+        orientation_degrees: [f32; 3],
         emission_enabled: bool,
     ) {
         self.object_time_ms += delta_ms;
@@ -530,17 +533,16 @@ impl ParticleEmitterState {
         let Some(template_name) = self.config.template_name.clone() else {
             return;
         };
-        let lifetime_ms = self.config.lifetime_ms.max(0.0);
-        if lifetime_ms <= 0.0 {
-            self.object_next_emit_ms = self.object_time_ms;
+        if self.object_next_emit_ms > self.object_time_ms {
             return;
         }
+        let lifetime_ms = self.config.lifetime_ms.max(0.0);
         if self.object_time_ms - self.object_next_emit_ms > lifetime_ms {
             self.object_next_emit_ms = self.object_time_ms - lifetime_ms;
         }
-        let interval_ms = self.config.birth_interval_ms.max(1.0);
+        let interval_ms = self.config.birth_interval_ms.floor().max(1.0);
         while self.object_next_emit_ms < self.object_time_ms {
-            let position = self.object_spawn_position(origin);
+            let position = self.emit_shape_point(origin, orientation_degrees);
             self.pending_object_spawns.push(ParticleObjectSpawn {
                 emitter_name: self.config.name.clone(),
                 template_name: template_name.clone(),
@@ -549,20 +551,5 @@ impl ParticleEmitterState {
             });
             self.object_next_emit_ms += interval_ms;
         }
-    }
-
-    pub(crate) fn object_spawn_position(&mut self, origin: [f32; 3]) -> [f32; 3] {
-        if self.config.emit_shape != 2 || self.config.emit_radius <= 0.0 {
-            return origin;
-        }
-        let radius = self.config.emit_radius;
-        for _ in 0..64 {
-            let x = self.fast_signed_unit() * radius;
-            let y = self.fast_signed_unit() * radius;
-            if x * x + y * y <= radius * radius {
-                return [origin[0] + x, origin[1] + y, origin[2]];
-            }
-        }
-        origin
     }
 }

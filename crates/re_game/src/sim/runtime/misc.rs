@@ -212,6 +212,21 @@ impl GameRuntime {
         };
         let (new_commands, render_updates) =
             self.apply_new_world_commands_for_session(session_index);
+        // The thing faces the way its owner does.
+        if let Some(orientation) = self
+            .world_state
+            .thing(owner_guid)
+            .and_then(|owner| owner.orientation_bits)
+        {
+            if let Some(thing) = self.world_state.things.get_mut(&thing_guid) {
+                thing.orientation_bits = Some(orientation);
+            }
+            self.sessions[session_index]
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_orientation_bits(thing_guid, orientation);
+        }
         self.seed_thing_position(thing_guid, spawn.position);
         if spawn.lifetime_ms > 0.0 && spawn.lifetime_ms.is_finite() {
             let lifetime_ms = spawn.lifetime_ms.min(u32::MAX as f32) as u32;

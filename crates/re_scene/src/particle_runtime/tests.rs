@@ -540,6 +540,47 @@ fn object_emitter_catchup_is_clamped_to_lifetime_window() {
 }
 
 #[test]
+fn object_emitter_points_turn_with_the_emitter() {
+    let plan = emitter_plan(
+        b"
+        object firestorm
+          template proj_firestorm
+          lifespan 2000
+          birthrate 125
+          emitshape 3
+          emitwidth 50
+          emitheight 20
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut plain = ParticleEmitterState::new(config.clone());
+    let mut turned = ParticleEmitterState::new(config);
+    let origin = [100.0, 200.0, 300.0];
+    let orientation = [0.0, 0.0, 90.0];
+
+    plain.tick_with_transform_and_emission(500.0, origin, [0.0; 3], true);
+    turned.tick_with_transform_and_emission(500.0, origin, orientation, true);
+
+    let plain = plain.drain_object_spawns();
+    let turned = turned.drain_object_spawns();
+    assert_eq!(plain.len(), 4);
+    assert_eq!(turned.len(), 4);
+    for (plain, turned) in plain.iter().zip(&turned) {
+        let local = [
+            plain.position[0] - origin[0],
+            plain.position[1] - origin[1],
+            plain.position[2] - origin[2],
+        ];
+        assert!(local[0].abs() <= 50.0 && local[1].abs() <= 20.0);
+        let expected = crate::thing_transform_vector_for_orientation(orientation, local).unwrap();
+        for axis in 0..3 {
+            assert!((turned.position[axis] - origin[axis] - expected[axis]).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
 fn emitter_state_ticks_and_builds_billboard_snapshot() {
     let plan = emitter_plan(
         b"
