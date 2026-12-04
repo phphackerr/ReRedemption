@@ -8,6 +8,7 @@ pub(crate) fn control_clears_chase_when_pending_attack_target_dies() {
         move_target: Some([10.0, 20.0, 0.0]),
         move_pace: None,
         pending_interactable: None,
+        pending_use_check_at: None,
         pending_teleporter: None,
         pending_pickup_item: None,
         pending_drop_item: None,

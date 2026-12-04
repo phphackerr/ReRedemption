@@ -817,6 +817,98 @@ impl GameRuntime {
         )
     }
 
+    /// Whether `user_guid`, standing at `user_position`, can use `interactable`: the edges of
+    /// their collide shapes are within reach across the floor and the shapes share some
+    /// height.
+    pub fn use_target_in_reach(
+        &self,
+        user_guid: i32,
+        user_position: [f32; 3],
+        interactable: &Interactable,
+    ) -> bool {
+        let thing_guid = i32::try_from(interactable.thing_handle).unwrap_or(0);
+        let thing_position = self
+            .thing_position(thing_guid)
+            .unwrap_or(interactable.position);
+        if self.world_state.thing(thing_guid).is_some() {
+            return self.actor_collision_shapes_overlap_within_range(
+                user_guid,
+                user_position,
+                thing_guid,
+                thing_position,
+                USE_REACH,
+            );
+        }
+        let dx = user_position[0] - thing_position[0];
+        let dy = user_position[1] - thing_position[1];
+        (dx * dx + dy * dy).sqrt() - self.actor_collision_radius(user_guid) <= USE_REACH
+    }
+
+    /// Where `user_guid` walks to use `interactable`: the floor under the thing, or failing
+    /// that the floor just before it on the user's side, then a little further back. `None`
+    /// when no floor is found there (or the thing is an actor standing on none).
+    pub fn use_approach_point(
+        &self,
+        user_guid: i32,
+        user_position: [f32; 3],
+        interactable: &Interactable,
+        collision: &crate::WorldCollisionMesh,
+    ) -> Option<[f32; 3]> {
+        let thing_guid = i32::try_from(interactable.thing_handle).unwrap_or(0);
+        let thing = self
+            .thing_position(thing_guid)
+            .unwrap_or(interactable.position);
+        let thing_state = self.world_state.thing(thing_guid);
+        let floor_below = |x: f32, y: f32, z: f32, depth: f32| {
+            collision
+                .floor_at_xy_near(x, y, z + USE_FLOOR_PROBE_RISE, 0.0, depth)
+                .map(|hit| [x, y, hit.z])
+        };
+        let thing_radius = thing_state
+            .map(|state| f32::from_bits(state.collide_radius_bits))
+            .filter(|radius| radius.is_finite() && *radius >= 0.0)
+            .unwrap_or(0.0);
+        let thing_depth = match thing_state.map(|state| state.collide_type) {
+            Some(THING_COLLIDE_SPHERE) => USE_FLOOR_PROBE_DEPTH + thing_radius,
+            Some(THING_COLLIDE_BBOX) => {
+                let min_z = self
+                    .thing_render_bounds
+                    .get(&thing_guid)
+                    .map(|bounds| bounds.min[2].min(bounds.max[2]))
+                    .unwrap_or(0.0);
+                USE_FLOOR_PROBE_DEPTH - min_z
+            }
+            _ => USE_FLOOR_PROBE_DEPTH,
+        };
+        if let Some(point) = floor_below(thing[0], thing[1], thing[2], thing_depth) {
+            return Some(point);
+        }
+        if matches!(
+            self.thing_game_types.get(&thing_guid),
+            Some(&(THING_TYPE_ACTOR | THING_TYPE_PLAYER))
+        ) {
+            return None;
+        }
+        let to_thing = [thing[0] - user_position[0], thing[1] - user_position[1]];
+        let length = (to_thing[0] * to_thing[0] + to_thing[1] * to_thing[1]).sqrt();
+        if !(length > 0.0) {
+            return None;
+        }
+        let direction = [to_thing[0] / length, to_thing[1] / length];
+        let user_radius = self.actor_collision_radius(user_guid);
+        [
+            thing_radius,
+            thing_radius + user_radius + USE_APPROACH_CLEARANCE,
+        ]
+        .into_iter()
+        .find_map(|back_off| {
+            let x = thing[0] - direction[0] * back_off;
+            let y = thing[1] - direction[1] * back_off;
+            floor_below(x, y, thing[2], USE_FLOOR_PROBE_DEPTH)
+                .or_else(|| floor_below(x, y, user_position[2], USE_FLOOR_PROBE_DEPTH))
+        })
+    }
+
     pub fn activate_interactable(&mut self, interactable: &Interactable) -> InteractionReport {
         let session_index = interactable.session_index;
         let callback_name = if interactable.callbacks.contains("clicked") {

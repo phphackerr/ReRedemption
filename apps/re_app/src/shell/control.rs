@@ -1485,9 +1485,8 @@ impl WindowShell {
     ) {
         match click_target {
             ClickTarget::Interactable(hit) => {
-                let distance_to_player =
-                    interaction_distance(player_position, hit.interactable.position);
-                if distance_to_player <= DEFAULT_INTERACTION_RADIUS {
+                let (in_reach, approach_point) = self.player_use_reach(&hit.interactable);
+                if in_reach {
                     self.game_control = WindowControlState::default();
                     self.stop_player_action();
                     self.stop_player_walk();
@@ -1498,17 +1497,25 @@ impl WindowShell {
                         script_runtime.activate_interactable(&hit.interactable)
                     };
                     self.apply_interaction_report(hit, report);
-                } else {
+                } else if let Some(approach_point) = approach_point {
+                    // Walks to the thing, checking now and then whether it is in reach.
                     self.stop_player_action();
-                    self.game_control.move_target = Some(hit.interactable.position);
+                    self.game_control.move_target = Some(approach_point);
                     self.game_control.pending_interactable =
                         Some(PendingInteract::from_interactable(&hit.interactable));
+                    self.game_control.pending_use_check_at =
+                        Some(re_core::clock::now() + Duration::from_millis(USE_REACH_CHECK_MS));
                     self.game_control.pending_teleporter = None;
                     self.game_control.pending_pickup_item = None;
                     self.game_control.pending_drop_item = None;
                     self.game_control.pending_unstake = None;
                     self.game_control.pending_attack_target = None;
                     self.game_control.pending_discipline_approach = None;
+                } else {
+                    // Nowhere to stand to use it: the player only stops.
+                    self.game_control = WindowControlState::default();
+                    self.stop_player_action();
+                    self.stop_player_walk();
                 }
             }
             ClickTarget::Teleporter(target) => {
@@ -1806,7 +1813,17 @@ impl WindowShell {
                 self.stop_player_action();
                 return;
             };
-            if hit.distance > DEFAULT_INTERACTION_RADIUS {
+            let now = re_core::clock::now();
+            if self
+                .game_control
+                .pending_use_check_at
+                .is_some_and(|check_at| now < check_at)
+            {
+                return;
+            }
+            if !self.player_use_reach(&hit.interactable).0 {
+                self.game_control.pending_use_check_at =
+                    Some(now + Duration::from_millis(USE_REACH_CHECK_MS));
                 return;
             }
             self.game_control = WindowControlState::default();
@@ -1974,6 +1991,25 @@ impl WindowShell {
             ..WindowControlState::default()
         };
         true
+    }
+
+    /// Whether the current player can use `interactable` from where they stand, and where they
+    /// would walk to use it.
+    pub(crate) fn player_use_reach(&self, interactable: &Interactable) -> (bool, Option<[f32; 3]>) {
+        let (Some(runtime), Some(player), Some(position)) = (
+            self.script_runtime.as_ref(),
+            self.player.as_ref(),
+            self.player_position_for_interaction(),
+        ) else {
+            return (false, None);
+        };
+        let player_guid = runtime.current_player_guid();
+        if runtime.use_target_in_reach(player_guid, position, interactable) {
+            return (true, None);
+        }
+        let approach =
+            runtime.use_approach_point(player_guid, position, interactable, &player.collision);
+        (false, approach)
     }
 
     /// The player stands still where they are, as a walk that reached its goal does. Called

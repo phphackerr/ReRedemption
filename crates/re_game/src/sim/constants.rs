@@ -10,6 +10,23 @@ pub(crate) const ACTOR_PICK_RAY_MAX_DISTANCE: f32 = 4096.0;
 
 pub const MOVE_STOP_RADIUS: f32 = 18.0;
 
+/// How close the edges of a user's and a thing's collide shapes must come, across the floor,
+/// for the thing to be used.
+pub const USE_REACH: f32 = 75.0;
+
+/// While walking up to use a thing, how often the user checks whether it is in reach.
+pub const USE_REACH_CHECK_MS: u64 = 250;
+
+/// The floor under a point is looked for from this far above it ...
+pub(crate) const USE_FLOOR_PROBE_RISE: f32 = 50.0;
+
+/// ... down this far.
+pub(crate) const USE_FLOOR_PROBE_DEPTH: f32 = 140.0;
+
+/// Beyond both collide radii, how far back from a thing with no floor under it the user
+/// tries to stand.
+pub(crate) const USE_APPROACH_CLEARANCE: f32 = 45.0;
+
 pub(crate) const CONV_XFLAG_WANTFEEDBACK: i32 = 0x4;
 
 pub(crate) const CONV_XFLAG_ALLOWABORT: i32 = 0x8;

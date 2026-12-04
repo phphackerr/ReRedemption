@@ -87,6 +87,8 @@ pub(crate) struct WindowControlState {
     /// chosen once, when the walk starts.
     pub(crate) move_pace: Option<([f32; 3], bool)>,
     pub(crate) pending_interactable: Option<PendingInteract>,
+    /// When the player walking up to `pending_interactable` next checks whether it is in reach.
+    pub(crate) pending_use_check_at: Option<Instant>,
     pub(crate) pending_teleporter: Option<i32>,
     pub(crate) pending_pickup_item: Option<i32>,
     pub(crate) pending_drop_item: Option<WindowPendingDrop>,

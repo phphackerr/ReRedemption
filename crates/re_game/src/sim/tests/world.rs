@@ -1119,3 +1119,76 @@ pub(crate) fn actors_look_along_their_walk_like_the_player() {
         assert!((orientation[2] - player_yaw).abs() < 1e-4, "{direction:?}");
     }
 }
+
+fn use_test_interactable(thing_handle: u32, position: [f32; 3]) -> Interactable {
+    Interactable {
+        session_index: 0,
+        scene_path: "test".to_owned(),
+        thing_handle,
+        thing_index: 0,
+        class_names: Vec::new(),
+        callbacks: BTreeSet::from(["clicked".to_owned()]),
+        position,
+        trigger_bounds: None,
+        region_volume: None,
+    }
+}
+
+fn use_test_runtime() -> GameRuntime {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_collision_profile(1, THING_COLLIDE_CYL, 20.0f32.to_bits(), 70.0f32.to_bits());
+    world.seed_thing_collision_profile(2, THING_COLLIDE_CYL, 30.0f32.to_bits(), 50.0f32.to_bits());
+    GameRuntime::from_world_state(world)
+}
+
+#[test]
+pub(crate) fn use_reach_counts_from_the_shape_edges_across_the_floor() {
+    let runtime = use_test_runtime();
+    let chest = use_test_interactable(2, [200.0, 0.0, 0.0]);
+
+    // 200 - 20 - 30 = 150 apart; reach is 75.
+    assert!(!runtime.use_target_in_reach(1, [0.0, 0.0, 0.0], &chest));
+    assert!(runtime.use_target_in_reach(1, [75.0, 0.0, 0.0], &chest));
+    assert!(!runtime.use_target_in_reach(1, [74.0, 0.0, 0.0], &chest));
+    // Height does not count, as long as the shapes share some.
+    assert!(runtime.use_target_in_reach(1, [75.0, 0.0, 40.0], &chest));
+    assert!(!runtime.use_target_in_reach(1, [75.0, 0.0, 60.0], &chest));
+}
+
+#[test]
+pub(crate) fn use_approach_goes_to_the_floor_under_the_thing_or_before_it() {
+    let runtime = use_test_runtime();
+    let floor = crate::WorldCollisionMesh::from_indexed_vertices(
+        &[
+            [-100.0, -100.0, 0.0],
+            [150.0, -100.0, 0.0],
+            [-100.0, 100.0, 0.0],
+            [150.0, 100.0, 0.0],
+        ],
+        &[0, 1, 2, 2, 1, 3],
+    );
+
+    let chest = use_test_interactable(2, [100.0, 0.0, 20.0]);
+    assert_eq!(
+        runtime.use_approach_point(1, [0.0, 0.0, 0.0], &chest, &floor),
+        Some([100.0, 0.0, 0.0])
+    );
+
+    // A door in a wall at x = 170 with no floor under it: the player stands in front of
+    // it, its radius back, then further.
+    let door = use_test_interactable(2, [170.0, 0.0, 96.0]);
+    assert_eq!(
+        runtime.use_approach_point(1, [0.0, 0.0, 0.0], &door, &floor),
+        Some([140.0, 0.0, 0.0])
+    );
+    let far_door = use_test_interactable(2, [200.0, 0.0, 96.0]);
+    assert_eq!(
+        runtime.use_approach_point(1, [0.0, 0.0, 0.0], &far_door, &floor),
+        Some([105.0, 0.0, 0.0])
+    );
+    let lost_door = use_test_interactable(2, [400.0, 0.0, 96.0]);
+    assert_eq!(
+        runtime.use_approach_point(1, [0.0, 0.0, 0.0], &lost_door, &floor),
+        None
+    );
+}
