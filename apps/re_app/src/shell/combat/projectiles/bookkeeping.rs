@@ -192,7 +192,7 @@ impl WindowShell {
             launch_position,
             world_velocity,
             shot_direction.to_array(),
-            Instant::now(),
+            re_core::clock::now(),
         );
         true
     }

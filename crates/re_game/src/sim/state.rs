@@ -1759,7 +1759,7 @@ impl GameRuntime {
             conversation_actor_cast_names: BTreeMap::new(),
             live_conversations: Vec::new(),
             world_move_stop_pending: false,
-            started_at: Instant::now(),
+            started_at: re_core::clock::now(),
             initial_render_updates: Vec::new(),
             initial_camera_paths: Vec::new(),
             render_positions: BTreeMap::new(),

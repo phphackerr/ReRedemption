@@ -458,7 +458,7 @@ impl GameRuntime {
     }
 
     pub fn advance_timers(&mut self) -> ScriptAdvanceReport {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let mut report = ScriptAdvanceReport::default();
         let touch_frame_token = self.game_touch_frame_token;
         self.game_touch_frame_token = self.game_touch_frame_token.wrapping_add(1);
@@ -1297,7 +1297,7 @@ impl GameRuntime {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let effect_end_now = Instant::now();
+        let effect_end_now = re_core::clock::now();
         for (actor_guid, effect_guid, effect_type) in ai_effect_removals {
             match effect_type {
                 0x17 => self.restore_actor_from_mesmerized(actor_guid),
@@ -1322,7 +1322,7 @@ impl GameRuntime {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let destroy_now = Instant::now();
+        let destroy_now = re_core::clock::now();
         for master_guid in removed_pet_masters {
             self.destroy_pet_master(master_guid, destroy_now);
         }
@@ -1477,7 +1477,7 @@ impl GameRuntime {
                     append_duration,
                     ..
                 } => {
-                    let now = Instant::now();
+                    let now = re_core::clock::now();
                     let game_time_ms = self.game_time_ms_at(now);
                     if let Some(runtime) = self.actor_effect_runtimes.get_mut(&effect_guid) {
                         if append_duration {
@@ -1608,7 +1608,7 @@ impl GameRuntime {
                     actor_guid,
                     old_state,
                     new_state,
-                    Instant::now(),
+                    re_core::clock::now(),
                 ),
                 crate::RuntimeWorldCommand::ThingSetPosition {
                     thing_guid,
@@ -2084,7 +2084,7 @@ impl GameRuntime {
                 bounce,
                 ..
             } => Some(ScriptRenderUpdate::CameraScreenEffect {
-                start_time_ms: self.game_time_ms_at(Instant::now()),
+                start_time_ms: self.game_time_ms_at(re_core::clock::now()),
                 command: re_scene::CameraScreenEffectCommand::Fade {
                     effect_guid: fade_guid,
                     initial: f32::from_bits(initial_bits),
@@ -2102,7 +2102,7 @@ impl GameRuntime {
                 bounce,
                 ..
             } => Some(ScriptRenderUpdate::CameraScreenEffect {
-                start_time_ms: self.game_time_ms_at(Instant::now()),
+                start_time_ms: self.game_time_ms_at(re_core::clock::now()),
                 command: re_scene::CameraScreenEffectCommand::Flash {
                     effect_guid: flash_guid,
                     initial: f32::from_bits(initial_bits),
@@ -2118,7 +2118,7 @@ impl GameRuntime {
                 color,
                 ..
             } => Some(ScriptRenderUpdate::CameraScreenEffect {
-                start_time_ms: self.game_time_ms_at(Instant::now()),
+                start_time_ms: self.game_time_ms_at(re_core::clock::now()),
                 command: re_scene::CameraScreenEffectCommand::Filter {
                     effect_guid: filter_guid,
                     duration_seconds: f32::from_bits(filter_time_bits),
@@ -2127,7 +2127,7 @@ impl GameRuntime {
             }),
             crate::RuntimeWorldCommand::CameraClearAllEffects { .. } => {
                 Some(ScriptRenderUpdate::CameraScreenEffect {
-                    start_time_ms: self.game_time_ms_at(Instant::now()),
+                    start_time_ms: self.game_time_ms_at(re_core::clock::now()),
                     command: re_scene::CameraScreenEffectCommand::Clear,
                 })
             }

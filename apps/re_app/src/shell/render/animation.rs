@@ -204,7 +204,7 @@ impl WindowShell {
                 &rotations,
             );
         }
-        let now = Instant::now();
+        let now = re_core::clock::now();
         self.sync_runtime_model_alpha(now);
         self.sync_runtime_model_scale(now);
         self.sync_runtime_model_shells(now);

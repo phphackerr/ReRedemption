@@ -127,7 +127,10 @@ impl GameRuntime {
                 new_mode: base_mode,
             });
         self.seed_actor_ai_mode(actor_guid, Some(base_mode));
-        self.set_ai_update_deadline(actor_guid, Instant::now() + Duration::from_millis(100));
+        self.set_ai_update_deadline(
+            actor_guid,
+            re_core::clock::now() + Duration::from_millis(100),
+        );
         self.actor_next_majesty_at.remove(&actor_guid);
     }
 
@@ -179,8 +182,10 @@ impl GameRuntime {
             });
         self.seed_actor_target(recipient_guid, source_guid);
         self.seed_actor_ai_mode(recipient_guid, Some(AI_MODE_RAW_MAJESTY));
-        self.actor_next_majesty_at
-            .insert(recipient_guid, Instant::now() + Duration::from_millis(100));
+        self.actor_next_majesty_at.insert(
+            recipient_guid,
+            re_core::clock::now() + Duration::from_millis(100),
+        );
     }
 
     pub(crate) fn majesty_effect_start_allowed(
@@ -601,7 +606,7 @@ impl GameRuntime {
         swinging_actors: &BTreeSet<i32>,
         discipline_casting_actors: &BTreeSet<i32>,
     ) -> ChaseTick {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let mesmerized_guids = self
             .world_state
             .actors
@@ -819,7 +824,10 @@ impl GameRuntime {
             });
         self.seed_actor_target(actor_guid, 0);
         self.seed_actor_ai_mode(actor_guid, Some(previous_mode));
-        self.set_ai_update_deadline(actor_guid, Instant::now() + Duration::from_millis(100));
+        self.set_ai_update_deadline(
+            actor_guid,
+            re_core::clock::now() + Duration::from_millis(100),
+        );
         self.actor_mesmerized_destinations.remove(&actor_guid);
         self.actor_next_mesmerized_at.remove(&actor_guid);
         self.actor_nav_paths.remove(&actor_guid);
@@ -831,7 +839,7 @@ impl GameRuntime {
         swinging_actors: &BTreeSet<i32>,
         discipline_casting_actors: &BTreeSet<i32>,
     ) -> FrenziedTick {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let frenzied_guids = self
             .world_state
             .actors
@@ -941,7 +949,7 @@ impl GameRuntime {
         dt: f32,
         collision: Option<&crate::WorldCollisionMesh>,
     ) -> ChaseTick {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let actor_guids = self
             .world_state
             .actors
@@ -1084,7 +1092,7 @@ impl GameRuntime {
         collision: Option<&crate::WorldCollisionMesh>,
         multi_variant_fear_foley: &BTreeSet<i32>,
     ) -> ChaseTick {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let actor_guids = self
             .world_state
             .actors
@@ -1620,7 +1628,7 @@ impl GameRuntime {
                 self.apply_afraid_transition(
                     actor_guid,
                     threat_guid,
-                    Instant::now(),
+                    re_core::clock::now(),
                     false,
                     &mut effects,
                 );

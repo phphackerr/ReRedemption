@@ -212,7 +212,7 @@ impl GameRuntime {
             };
         }
 
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let roster = self.world_state.party_player_guids.clone();
         let actor_guids = roster
             .iter()

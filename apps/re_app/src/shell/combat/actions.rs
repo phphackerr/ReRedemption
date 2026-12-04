@@ -28,7 +28,7 @@ impl WindowShell {
                 return;
             };
             script_runtime.advance_majesty_state(
-                Instant::now(),
+                re_core::clock::now(),
                 self.player.as_ref().map(|player| &player.collision),
                 &swinging_actors,
                 &discipline_casting_actors,
@@ -42,7 +42,7 @@ impl WindowShell {
     }
 
     pub(crate) fn advance_pending_motion_restores(&mut self) {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let mut ready = Vec::new();
         let mut pending = Vec::new();
         for restore in self.combat.pending_motion_restores.drain(..) {
@@ -315,7 +315,7 @@ impl WindowShell {
         if actor_guid == 0 {
             return;
         }
-        let restore_at = Instant::now() + delay;
+        let restore_at = re_core::clock::now() + delay;
         self.combat
             .pending_motion_restores
             .retain(|restore| restore.actor_guid != actor_guid);
@@ -438,9 +438,8 @@ impl WindowShell {
     }
 
     pub(crate) fn current_scene_animation_time_ms(&mut self) -> u64 {
-        self.animation_start
-            .get_or_insert_with(Instant::now)
-            .elapsed()
+        let now = re_core::clock::now();
+        now.saturating_duration_since(*self.animation_start.get_or_insert(now))
             .as_millis() as u64
     }
 
@@ -611,7 +610,7 @@ impl WindowShell {
                 return;
             };
             script_runtime.advance_possessing_state(
-                Instant::now(),
+                re_core::clock::now(),
                 self.player.as_ref().map(|player| &player.collision),
             )
         };
@@ -698,14 +697,14 @@ impl WindowShell {
             let Some(script_runtime) = &mut self.script_runtime else {
                 return;
             };
-            script_runtime.advance_stake_timeouts(Instant::now())
+            script_runtime.advance_stake_timeouts(re_core::clock::now())
         };
         self.apply_window_script_effects("combat_unstake_timeout", stake_effects);
         let report = {
             let Some(script_runtime) = &mut self.script_runtime else {
                 return;
             };
-            script_runtime.advance_actor_effects(Instant::now())
+            script_runtime.advance_actor_effects(re_core::clock::now())
         };
         if report.ticks.is_empty()
             && report.script_effects.new_world_commands == 0

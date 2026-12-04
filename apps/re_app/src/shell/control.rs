@@ -551,7 +551,7 @@ impl WindowShell {
                 self.current_request = Some(resolved_request);
                 self.scene_path = Some(loaded.scene_path.clone());
                 self.start_scene_title();
-                self.animation_start = Some(Instant::now());
+                self.animation_start = Some(re_core::clock::now());
                 self.schedule_neighbor_static_preloads();
                 self.console.runtime.print(format!(
                     "loaded {} -> {} load_ms={:.1}",
@@ -1473,7 +1473,7 @@ impl WindowShell {
         self.game_control.pending_attack_target = None;
         self.game_control.pending_discipline_approach = None;
         if let (Some(particle_runtime), Some(hit)) = (&mut self.particle_runtime, floor_click_hit) {
-            particle_runtime.begin_walk_target_pulse(hit, Instant::now());
+            particle_runtime.begin_walk_target_pulse(hit, re_core::clock::now());
         }
         self.stop_player_action();
     }
@@ -1602,7 +1602,7 @@ impl WindowShell {
                     self.game_control.move_target = Some(target.position);
                     self.game_control.pending_unstake = Some(WindowPendingUnstake {
                         target_guid: target.actor_guid,
-                        next_check_at: Instant::now(),
+                        next_check_at: re_core::clock::now(),
                     });
                 }
             }
@@ -1676,7 +1676,7 @@ impl WindowShell {
         };
 
         if let Some(pending) = self.game_control.pending_drop_item {
-            let now = Instant::now();
+            let now = re_core::clock::now();
             if now < pending.next_check_at {
                 return;
             }
@@ -1862,7 +1862,7 @@ impl WindowShell {
         }
 
         if let Some(pending) = self.game_control.pending_unstake {
-            let now = Instant::now();
+            let now = re_core::clock::now();
             if now < pending.next_check_at {
                 return;
             }
@@ -1961,7 +1961,7 @@ impl WindowShell {
             pending_drop_item: Some(WindowPendingDrop {
                 item_guid,
                 target_position,
-                next_check_at: Instant::now(),
+                next_check_at: re_core::clock::now(),
             }),
             ..WindowControlState::default()
         };

@@ -155,6 +155,16 @@ impl WindowShell {
             if self.escape_menu.is_some() {
                 return;
             }
+            if code == KeyCode::Pause && event.state == ElementState::Pressed && !event.repeat {
+                self.pause_requested = !self.pause_requested;
+                self.console
+                    .runtime
+                    .print(format!("game_pause paused={}", self.pause_requested));
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return;
+            }
             if code == KeyCode::KeyH && event.state == ElementState::Pressed && !event.repeat {
                 self.select_current_player_healing_discipline();
                 if let Some(window) = &self.window {

@@ -99,7 +99,8 @@ impl GameRuntime {
         };
         self.world_state.apply_command(&flag_command);
         self.seed_actor_flags(target_guid, new_flags, false);
-        self.actor_staked_at.insert(target_guid, Instant::now());
+        self.actor_staked_at
+            .insert(target_guid, re_core::clock::now());
         self.world_state
             .apply_command(&crate::RuntimeWorldCommand::ActorStopAction {
                 actor_guid: target_guid,

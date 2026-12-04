@@ -721,7 +721,7 @@ impl WindowShell {
                         alpha_bits,
                         ramp_time_bits,
                     },
-                    Instant::now(),
+                    re_core::clock::now(),
                 );
             }
             if let ScriptRenderUpdate::ModelScale {
@@ -729,7 +729,7 @@ impl WindowShell {
                 command,
             } = *update
             {
-                self.start_runtime_model_scale_ramp(thing_guid, command, Instant::now());
+                self.start_runtime_model_scale_ramp(thing_guid, command, re_core::clock::now());
             }
             if let ScriptRenderUpdate::ModelShellSet {
                 source_session_index,
@@ -760,7 +760,7 @@ impl WindowShell {
                     f32::from_bits(start_alpha_bits),
                     f32::from_bits(end_alpha_bits),
                     f32::from_bits(ramp_time_bits),
-                    Instant::now(),
+                    re_core::clock::now(),
                 );
             }
             if let ScriptRenderUpdate::ModelShellClear { thing_guid } = *update {

@@ -422,7 +422,7 @@ impl GameRuntime {
             })
             .map_or(0, |metadata| metadata.3);
         if effect_guid != 0 {
-            let now = Instant::now();
+            let now = re_core::clock::now();
             let game_time_ms = self.game_time_ms_at(now);
             self.actor_effect_runtimes
                 .entry(effect_guid)
@@ -624,7 +624,7 @@ impl GameRuntime {
         }
         let current_player_guid = self.current_player_guid();
         for (actor_guid, killer_guid) in actor_deaths_from_world_commands(&new_commands) {
-            self.mark_actor_corpse_target_window(actor_guid, Instant::now());
+            self.mark_actor_corpse_target_window(actor_guid, re_core::clock::now());
             if actor_guid == current_player_guid
                 && let Some((outcome, invocations)) = self.close_active_buy_sell(true)
             {
@@ -764,7 +764,12 @@ impl GameRuntime {
         if let Some((effect_type, 0)) = effect_type
             && matches!(effect_type, 0x17 | 0x19 | 0x1a)
         {
-            self.apply_mind_effect_started(actor_guid, effect_type, creator_guid, Instant::now());
+            self.apply_mind_effect_started(
+                actor_guid,
+                effect_type,
+                creator_guid,
+                re_core::clock::now(),
+            );
         }
         self.apply_majesty_effect_started(actor_guid, effect_guid, effect_name, creator_guid);
         self.apply_pet_effect_started(
@@ -772,14 +777,14 @@ impl GameRuntime {
             effect_guid,
             effect_type,
             creator_guid,
-            Instant::now(),
+            re_core::clock::now(),
         );
         self.apply_possessing_effect_started(
             actor_guid,
             effect_guid,
             effect_type,
             creator_guid,
-            Instant::now(),
+            re_core::clock::now(),
         );
         let Some(effect_name_string) = self.resolve_optional_string_handle(effect_name) else {
             return;

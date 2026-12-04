@@ -84,12 +84,15 @@ impl WindowShell {
             .last_frame
             .replace(now)
             .map_or(0.0, |last| (now - last).as_secs_f32().min(0.05));
-        if dt == 0.0 || !has_active_camera_keys {
+        if self.player.as_ref().is_some_and(|player| player.enabled) {
+            // The player walks on the game clock and stands still while the game is paused.
+            let dt = self.game_frame_dt;
+            if dt > 0.0 && has_active_camera_keys {
+                self.apply_keyboard_player_motion(dt);
+            }
             return;
         }
-
-        if self.player.as_ref().is_some_and(|player| player.enabled) {
-            self.apply_keyboard_player_motion(dt);
+        if dt == 0.0 || !has_active_camera_keys {
             return;
         }
 

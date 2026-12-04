@@ -13,12 +13,29 @@ impl WindowShell {
         }
     }
 
+    /// The game stands still while the escape menu, a book or note, the map or the
+    /// advancement screen is open, and while the player has paused it. Closing one of those
+    /// screens also ends a pause the player asked for.
+    pub(crate) fn sync_game_pause(&mut self) {
+        let screen_open = self.escape_menu.is_some()
+            || self.read_text.is_some()
+            || self.map.is_some()
+            || self.advancement.is_some();
+        if self.pausing_screen_open && !screen_open {
+            self.pause_requested = false;
+        }
+        self.pausing_screen_open = screen_open;
+        re_core::clock::set_paused(screen_open || self.pause_requested);
+    }
+
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
-        let simulation_dt = self
-            .last_simulation_frame
-            .replace(frame_start)
-            .map_or(0.0, |last| (frame_start - last).as_secs_f32().min(0.05));
+        self.sync_game_pause();
+        // The world moves on by the game clock's step: nothing while the game is paused.
+        let game_step = re_core::clock::tick(frame_start);
+        let game_now = re_core::clock::now();
+        let simulation_dt = game_step.as_secs_f32().min(0.05);
+        self.game_frame_dt = simulation_dt;
         let camera_start = Instant::now();
         self.advance_camera_path(simulation_dt);
         self.apply_keyboard_camera_motion();
@@ -28,15 +45,13 @@ impl WindowShell {
         let camera_ms = elapsed_ms(camera_start);
 
         let scene_update_start = Instant::now();
-        let animation_time_ms = self
-            .animation_start
-            .get_or_insert_with(Instant::now)
-            .elapsed()
+        let animation_time_ms = game_now
+            .saturating_duration_since(*self.animation_start.get_or_insert(game_now))
             .as_millis() as u64;
         let screen_effect_time_ms = self
             .script_runtime
             .as_ref()
-            .map(|runtime| runtime.current_game_time_ms(frame_start));
+            .map(|runtime| runtime.current_game_time_ms(game_now));
         let frozen_model_thing_guids = self
             .script_runtime
             .as_ref()
@@ -78,10 +93,10 @@ impl WindowShell {
         } else {
             Vec::new()
         };
-        self.sync_runtime_model_scale(frame_start);
+        self.sync_runtime_model_scale(game_now);
         self.sync_runtime_model_attachments();
-        self.sync_runtime_model_alpha(frame_start);
-        self.sync_runtime_model_shells(frame_start);
+        self.sync_runtime_model_alpha(game_now);
+        self.sync_runtime_model_shells(game_now);
         self.consume_footstep_animation_events(&crossed_animation_events);
         self.consume_combat_animation_events(&crossed_animation_events);
         self.consume_keytag_animation_events(&crossed_animation_events);
@@ -128,11 +143,11 @@ impl WindowShell {
                     .position(|texture| texture.name.eq_ignore_ascii_case("WalkTarget.tga"))
             {
                 billboards.extend(
-                    particle_runtime.walk_target_billboards(frame_start, walk_target_texture_index),
+                    particle_runtime.walk_target_billboards(game_now, walk_target_texture_index),
                 );
             }
             billboards.extend(particle_runtime.twinkle_billboards(
-                frame_start,
+                game_now,
                 twinkle_camera_eye,
                 twinkle_collision,
                 twinkle_runtime_collision,
@@ -170,7 +185,7 @@ impl WindowShell {
             .map(WindowSceneParticleRuntime::drain_object_spawns)
             .unwrap_or_default();
         if !object_spawns.is_empty() {
-            let now = Instant::now();
+            let now = game_now;
             let mut render_updates = Vec::new();
             if let Some(script_runtime) = &mut self.script_runtime {
                 for object_spawn in &object_spawns {
@@ -217,7 +232,7 @@ impl WindowShell {
         self.advance_actor_combat_targets();
         self.advance_pending_combat_attacks();
         self.advance_active_projectiles(simulation_dt);
-        let explosion_update_now = Instant::now();
+        let explosion_update_now = game_now;
         self.advance_active_explosions(explosion_update_now);
         self.advance_active_nex_things(explosion_update_now);
         self.advance_pending_motion_restores();

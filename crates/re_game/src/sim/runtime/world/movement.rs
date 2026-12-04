@@ -1105,7 +1105,7 @@ impl GameRuntime {
                 from_orientation,
                 rotation_degrees,
                 duration_ms,
-                started_at: Instant::now(),
+                started_at: re_core::clock::now(),
                 last_progress: 0.0,
             },
         );
@@ -1144,7 +1144,7 @@ impl GameRuntime {
             pivot,
             rotation_degrees,
             duration_ms,
-            started_at: Instant::now(),
+            started_at: re_core::clock::now(),
             last_progress: 0.0,
         };
         self.pivot_animations

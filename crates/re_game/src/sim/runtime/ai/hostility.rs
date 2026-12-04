@@ -521,7 +521,7 @@ impl GameRuntime {
         discipline_casting_actors: &BTreeSet<i32>,
         collision: Option<&crate::WorldCollisionMesh>,
     ) -> ChaseTick {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let actor_guids = self
             .world_state
             .actors
@@ -1489,7 +1489,7 @@ impl GameRuntime {
                     self.apply_afraid_transition(
                         target_guid,
                         source_guid,
-                        Instant::now(),
+                        re_core::clock::now(),
                         false,
                         &mut effects,
                     );

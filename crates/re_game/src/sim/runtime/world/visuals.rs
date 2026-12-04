@@ -166,7 +166,7 @@ impl GameRuntime {
                 from,
                 to,
                 duration_ms,
-                started_at: Instant::now(),
+                started_at: re_core::clock::now(),
                 last_progress: 0.0,
             },
         );

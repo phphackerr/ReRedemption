@@ -713,7 +713,7 @@ impl GameRuntime {
                 self.apply_afraid_transition(
                     actor_guid,
                     caster_guid,
-                    Instant::now(),
+                    re_core::clock::now(),
                     false,
                     &mut effects,
                 );

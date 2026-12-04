@@ -714,10 +714,11 @@ impl GameRuntime {
                     talking_actor_guid: None,
                     weapon_enabled_before,
                     playback,
-                    next_advance_at: Instant::now(),
+                    next_advance_at: re_core::clock::now(),
                 });
                 let live_index = self.live_conversations.len() - 1;
-                let (_, _, events) = self.advance_live_conversation_at(live_index, Instant::now());
+                let (_, _, events) =
+                    self.advance_live_conversation_at(live_index, re_core::clock::now());
                 feedback_events.extend(events);
                 continue;
             }

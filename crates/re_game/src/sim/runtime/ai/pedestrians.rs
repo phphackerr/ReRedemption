@@ -127,7 +127,7 @@ impl GameRuntime {
         dt: f32,
         collision: Option<&crate::WorldCollisionMesh>,
     ) -> ChaseTick {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let actor_guids = self
             .world_state
             .actors
@@ -292,7 +292,7 @@ impl GameRuntime {
         dt: f32,
         collision: Option<&crate::WorldCollisionMesh>,
     ) -> ChaseTick {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let actor_guids = self
             .world_state
             .actors

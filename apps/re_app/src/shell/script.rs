@@ -136,7 +136,7 @@ impl WindowShell {
         let Some(effects) = self
             .script_runtime
             .as_mut()
-            .and_then(|runtime| runtime.skip_live_conversation(Instant::now(), false))
+            .and_then(|runtime| runtime.skip_live_conversation(re_core::clock::now(), false))
         else {
             return;
         };
@@ -166,7 +166,7 @@ impl WindowShell {
                 choice_state.script_guid,
                 choice_state.starter_guid,
                 choice_index,
-                Instant::now(),
+                re_core::clock::now(),
             )
         }) else {
             return;

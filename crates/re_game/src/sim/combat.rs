@@ -893,7 +893,7 @@ pub fn load_script_runtime(
             applied_buy_sell_event_count: 0,
             applied_text_event_count: 0,
             applied_console_print_event_count: 0,
-            last_timer_tick: Instant::now(),
+            last_timer_tick: re_core::clock::now(),
         };
         // Exits an earlier layer changed while starting count for this layer's scripts too.
         for (location, exit_num, closed) in &startup_exit_changes {
@@ -1068,7 +1068,7 @@ pub fn load_script_runtime(
         conversation_actor_cast_names,
         live_conversations: Vec::new(),
         world_move_stop_pending: false,
-        started_at: Instant::now(),
+        started_at: re_core::clock::now(),
         initial_render_updates,
         initial_camera_paths,
         render_positions,

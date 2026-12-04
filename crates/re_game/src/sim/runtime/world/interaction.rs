@@ -696,7 +696,7 @@ impl GameRuntime {
                 .seed_actor_target(actor_guid, target_guid);
         }
         if target_state_known && previous_target != next_target {
-            self.mark_ai_update_due(actor_guid, Instant::now());
+            self.mark_ai_update_due(actor_guid, re_core::clock::now());
         }
     }
 

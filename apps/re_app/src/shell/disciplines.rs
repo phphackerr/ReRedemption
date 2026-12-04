@@ -18,7 +18,7 @@ impl WindowShell {
         resource_sufficient: Option<bool>,
         recast_time_ms: i32,
     ) -> bool {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let max_distance = f32::from_bits(max_distance_bits);
         if let Err(reason) = self.discipline_cast_scheduler_gate_with_source(
             actor_guid,
@@ -585,7 +585,7 @@ impl WindowShell {
         if self.active_discipline_casts.is_empty() {
             return;
         }
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let expired = self
             .active_discipline_casts
             .iter()

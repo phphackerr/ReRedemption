@@ -473,7 +473,7 @@ impl WindowShell {
         if !simulation_dt.is_finite() || simulation_dt <= 0.0 {
             return;
         }
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let mut active = Vec::new();
         let projectiles = std::mem::take(&mut self.combat.active_projectiles);
         for mut projectile in projectiles {

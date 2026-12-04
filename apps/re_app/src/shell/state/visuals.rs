@@ -172,6 +172,12 @@ pub(crate) struct WindowShell {
     pub(crate) middle_click: bool,
     /// The discipline being started was cast with Space held, so it does not walk to its target.
     pub(crate) stationary_discipline_cast: bool,
+    /// How far the game clock moved on this frame, in seconds.
+    pub(crate) game_frame_dt: f32,
+    /// The player paused the game with the Pause key.
+    pub(crate) pause_requested: bool,
+    /// A screen that pauses the game was open last frame.
+    pub(crate) pausing_screen_open: bool,
     pub(crate) window_focused: bool,
     pub(crate) cursor_confined: bool,
     pub(crate) player: Option<WindowPlayerState>,
@@ -196,7 +202,6 @@ pub(crate) struct WindowShell {
     pub(crate) touch_input: TouchInputState,
     pub(crate) console: WindowConsoleState,
     pub(crate) animation_start: Option<Instant>,
-    pub(crate) last_simulation_frame: Option<Instant>,
     pub(crate) perf: WindowPerfDiagnostics,
     pub(crate) bitmap_cache: BitmapTextureLoadCache,
     pub(crate) particle_texture_cache: ParticleTextureLoadCache,

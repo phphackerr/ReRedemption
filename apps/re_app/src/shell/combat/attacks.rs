@@ -7,7 +7,7 @@ impl WindowShell {
         let Some(player_position) = self.player_position_for_interaction() else {
             return;
         };
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let actor_action_recovery_deadlines = self
             .combat
             .action_recovery_until
@@ -50,7 +50,7 @@ impl WindowShell {
             collision,
             &swinging_actors,
             &discipline_casting_actors,
-            Instant::now(),
+            re_core::clock::now(),
         );
         let mut reports = script_runtime.prune_invalid_actor_combat_targets(
             player_guid,
@@ -89,7 +89,7 @@ impl WindowShell {
                 metadata.recast_time_ms,
             );
             if let Some(script_runtime) = &mut self.script_runtime {
-                let now = Instant::now();
+                let now = re_core::clock::now();
                 if started {
                     script_runtime.mark_ai_support_discipline_started(request.actor_guid, now);
                 } else {
@@ -117,12 +117,14 @@ impl WindowShell {
             );
             if started {
                 if let Some(script_runtime) = &mut self.script_runtime {
-                    script_runtime
-                        .mark_ai_support_discipline_started(request.actor_guid, Instant::now());
+                    script_runtime.mark_ai_support_discipline_started(
+                        request.actor_guid,
+                        re_core::clock::now(),
+                    );
                 }
             } else if let Some(script_runtime) = &mut self.script_runtime {
                 let effects = script_runtime
-                    .try_party_blood_item_fallback(request.actor_guid, Instant::now());
+                    .try_party_blood_item_fallback(request.actor_guid, re_core::clock::now());
                 self.apply_window_script_effects("ai_party_blood_fallback", effects);
             }
         }
@@ -190,7 +192,7 @@ impl WindowShell {
     }
 
     pub(crate) fn advance_pending_combat_attacks(&mut self) {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let ready_actors = self
             .combat
             .pending_attacks
@@ -233,7 +235,7 @@ impl WindowShell {
     }
 
     pub(crate) fn advance_player_combat(&mut self) {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         // A throw that never got to its release (its shot was cancelled) hands the weapon
         // back as well.
         let unfinished_throw = self.script_runtime.as_ref().and_then(|runtime| {
@@ -794,7 +796,7 @@ impl WindowShell {
     /// fires there at once, hitting whatever lies in the way. Returns whether the active
     /// weapon fires projectiles; when it does not, the click is an ordinary one.
     pub(crate) fn start_player_ground_shot(&mut self, point: [f32; 3], alternate: bool) -> bool {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         let Some(player_position) = self.player_position_for_interaction() else {
             return false;
         };
@@ -890,7 +892,7 @@ impl WindowShell {
     }
 
     pub(crate) fn advance_npc_combat(&mut self) {
-        let now = Instant::now();
+        let now = re_core::clock::now();
         if !self
             .player
             .as_ref()

@@ -35,7 +35,7 @@ impl GameRuntime {
         }
         self.actor_corpse_target_until
             .get(&actor_guid)
-            .is_some_and(|until| *until >= Instant::now())
+            .is_some_and(|until| *until >= re_core::clock::now())
     }
 
     /// Makes `mode` (0 or 1) the attack mode of the actor's active weapon when the weapon's
@@ -549,7 +549,7 @@ impl GameRuntime {
                 new_world_commands += 1;
             }
             self.cancel_actor_move_animation(target.actor_guid);
-            self.mark_actor_corpse_target_window(target.actor_guid, Instant::now());
+            self.mark_actor_corpse_target_window(target.actor_guid, re_core::clock::now());
             self.dispatch_actor_killed(target.actor_guid, killer_guid, &mut effects, 0);
         }
 
