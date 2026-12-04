@@ -218,3 +218,20 @@ pub(crate) fn current_player_runtime_guid_maps_to_synthetic_render_guid() {
         Some(88)
     );
 }
+
+#[test]
+pub(crate) fn world_goes_undrawn_only_with_panes_on_both_sides() {
+    let mut shell = WindowShell::default();
+    assert!(!shell.world_view_hidden());
+    shell.inventory_open = true;
+    assert!(!shell.world_view_hidden());
+    shell.vault_open = true;
+    assert!(shell.world_view_hidden());
+    shell.vault_open = false;
+    shell.character_open = true;
+    assert!(shell.world_view_hidden());
+    shell.inventory_open = false;
+    assert!(!shell.world_view_hidden());
+    shell.discipline_open = true;
+    assert!(shell.world_view_hidden());
+}

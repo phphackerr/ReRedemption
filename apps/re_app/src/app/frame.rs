@@ -28,6 +28,15 @@ impl WindowShell {
         re_core::clock::set_paused(screen_open || self.pause_requested);
     }
 
+    /// Whether the world goes undrawn: while the advancement screen is open, and while panes
+    /// stand on both sides of the view (the vault or the character or quest pane on the left with
+    /// the inventory or discipline pane on the right), leaving no room for it.
+    pub(crate) fn world_view_hidden(&self) -> bool {
+        let left_pane = self.vault_open || self.character_open || self.quest_open;
+        let right_pane = self.inventory_open || self.discipline_open;
+        self.advancement.is_some() || (left_pane && right_pane)
+    }
+
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
         self.sync_game_pause();
@@ -335,11 +344,20 @@ impl WindowShell {
         let console_update_ms = elapsed_ms(console_update_start);
 
         let render_start = Instant::now();
+        let world_hidden = self.world_view_hidden();
         let result = match (
             &mut self.renderer,
             &mut self.scene_renderer,
             self.camera.as_ref(),
         ) {
+            // Screens that cover both sides of the view leave the world undrawn: black behind
+            // their panes.
+            (Some(renderer), Some(_), _) if world_hidden => match self.console_overlay.as_ref() {
+                Some(console_overlay) => {
+                    renderer.render_clear_color_with_console(console_overlay, wgpu::Color::BLACK)
+                }
+                None => renderer.render_clear_color(wgpu::Color::BLACK),
+            },
             (Some(renderer), Some(scene_renderer), Some(camera)) => {
                 match (&mut self.particle_renderer, self.console_overlay.as_ref()) {
                     (Some(particle_renderer), Some(console_overlay)) => renderer

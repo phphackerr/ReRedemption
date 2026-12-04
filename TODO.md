@@ -37,9 +37,11 @@
 
 ## Using things
 
-- **Vault screen leftovers.** The 3D view is not shifted for the two panes, and a click on the
-  inventory pane's art outside its grids still puts a held item down in the world (the vault
-  pane already holds it).
+- **View beside one pane.** With a pane open on one side only, the game draws the world in the
+  other half of the screen (above the status bar) with half the field of view; we draw it full
+  size behind the pane.
+- **Vault screen leftovers.** A click on the inventory pane's art outside its grids still puts a
+  held item down in the world (the vault pane already holds it).
 - **Props and containers without scripts.** A click on any highlighted prop walks up to it, and
   an unopened container is broken open on reaching it (loot spawned, opening motion). We only
   walk up to things with a clicked script; other clicks walk to the floor spot.

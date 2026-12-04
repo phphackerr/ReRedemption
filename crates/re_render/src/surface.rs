@@ -669,12 +669,22 @@ impl SurfaceRenderer {
         &mut self,
         console: &UiOverlayPipeline,
     ) -> Result<SurfaceFrameStatus, RenderBackendError> {
-        let color = wgpu::Color {
-            r: 0.015,
-            g: 0.013,
-            b: 0.017,
-            a: 1.0,
-        };
+        self.render_clear_color_with_console(
+            console,
+            wgpu::Color {
+                r: 0.015,
+                g: 0.013,
+                b: 0.017,
+                a: 1.0,
+            },
+        )
+    }
+
+    pub fn render_clear_color_with_console(
+        &mut self,
+        console: &UiOverlayPipeline,
+        color: wgpu::Color,
+    ) -> Result<SurfaceFrameStatus, RenderBackendError> {
         self.render_frame(|encoder, view| {
             {
                 let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
