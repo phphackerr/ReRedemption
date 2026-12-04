@@ -316,7 +316,7 @@ impl WindowShell {
             .map(|renderer| (renderer.config().width, renderer.config().height));
         let console_frame =
             console_size.map(|(width, height)| self.console_overlay_frame(width, height));
-        if let Some(window) = &self.window {
+        if let Some(window) = self.window.clone() {
             let custom_cursor_visible = console_frame.as_ref().is_some_and(|frame| {
                 frame.held_inventory_item.is_some()
                     || frame
@@ -324,9 +324,21 @@ impl WindowShell {
                         .as_ref()
                         .is_some_and(|pane| pane.drag_cursor.is_some())
             });
+            // While the UI draws its own pointer the system one turns see-through: a hidden
+            // pointer in a window that confines it is pinned to the window's centre.
+            let blank = custom_cursor_visible && self.blank_cursor.is_some();
+            if blank != self.cursor_blanked {
+                match (blank, &self.blank_cursor) {
+                    (true, Some(cursor)) => window.set_cursor(cursor.clone()),
+                    _ => window.set_cursor(winit::window::CursorIcon::Default),
+                }
+                self.cursor_blanked = blank;
+            }
             // The mouse cursor is hidden while a script holds the camera.
             window.set_cursor_visible(
-                !custom_cursor_visible && !self.script_camera_owned && !self.first_person_view,
+                !(custom_cursor_visible && !blank)
+                    && !self.script_camera_owned
+                    && !self.first_person_view,
             );
         }
         if let (Some(renderer), Some(console_overlay)) = (&self.renderer, &mut self.console_overlay)

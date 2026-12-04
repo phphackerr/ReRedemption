@@ -198,6 +198,11 @@ pub(crate) struct WindowShell {
     pub(crate) pausing_screen_open: bool,
     pub(crate) window_focused: bool,
     pub(crate) cursor_confined: bool,
+    /// A see-through pointer, worn while the UI draws its own pointer (a held item, a dragged
+    /// discipline). Hiding the pointer instead would pin it to the window's centre while the
+    /// window confines it.
+    pub(crate) blank_cursor: Option<winit::window::CustomCursor>,
+    pub(crate) cursor_blanked: bool,
     pub(crate) player: Option<WindowPlayerState>,
     pub(crate) combat: WindowCombatState,
     pub(crate) active_discipline_casts: BTreeMap<i32, WindowActiveDisciplineCast>,

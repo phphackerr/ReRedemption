@@ -28,6 +28,9 @@ impl ApplicationHandler for WindowShell {
             .create_window(attrs)
             .expect("winit window creation failed");
         window.set_ime_allowed(false);
+        self.blank_cursor = winit::window::CustomCursor::from_rgba(vec![0; 4], 1, 1, 0, 0)
+            .ok()
+            .map(|source| event_loop.create_custom_cursor(source));
         let window = Arc::new(window);
         let config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
         let renderer =
