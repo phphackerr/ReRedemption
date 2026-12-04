@@ -1435,6 +1435,19 @@ impl WindowShell {
             return;
         }
 
+        // Alt fires a ranged weapon at the spot; Shift (or the middle button) uses the
+        // weapon's second attack mode.
+        if self.desktop_input.keys.alt() {
+            let alternate = self.desktop_input.keys.shift() || self.middle_click;
+            if self.start_player_ground_shot(click_position, alternate) {
+                self.console.runtime.print(format!(
+                    "mouse_ground_shot position=({:.1},{:.1},{:.1})",
+                    click_position[0], click_position[1], click_position[2]
+                ));
+                self.emit_pending_console_output();
+                return;
+            }
+        }
         // Ctrl gathers the party where the player is going.
         if self.desktop_input.keys.control() {
             self.recall_active_party();

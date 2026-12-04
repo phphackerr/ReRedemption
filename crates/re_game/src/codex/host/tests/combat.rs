@@ -515,3 +515,28 @@ fn soak_roll_draws_nothing_without_soak_and_two_rolls_with_soak() {
     );
     assert_eq!(rolls.next(), None);
 }
+
+#[test]
+pub(crate) fn weapon_shot_at_a_point_fires_at_that_position() {
+    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+    let point = [10.0f32, 20.0, 30.0];
+
+    assert_eq!(host.fire_projectile_at_position(0, "arrow", point), None);
+    assert_eq!(host.fire_projectile_at_position(22, " ", point), None);
+    let guid = host
+        .fire_projectile_at_position(22, "arrow", point)
+        .expect("shot at the point");
+
+    assert!(matches!(
+        host.world_commands().last(),
+        Some(RuntimeWorldCommand::ThingFireProjectileAtPos {
+            owner_guid: 22,
+            projectile_guid,
+            template_name: Some(_),
+            target_position_array: None,
+            target_position_bits: Some(bits),
+            fire_offset_array: None,
+            fire_offset_bits: None,
+        }) if *projectile_guid == guid && *bits == point.map(f32::to_bits)
+    ));
+}

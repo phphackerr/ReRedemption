@@ -402,6 +402,10 @@ impl WindowShell {
             );
             return;
         };
+        if source.target.actor_guid == 0 {
+            self.resolve_player_ground_shot(source, attacker_position, started_at, now);
+            return;
+        }
         if !self.script_runtime.as_ref().is_some_and(|script_runtime| {
             script_runtime
                 .actor_current_attack_target_matches(source.player_guid, source.target.actor_guid)
@@ -459,38 +463,13 @@ impl WindowShell {
             }
         }
         if source.weapon_attack_flags & 4 != 0 {
-            let weapon_attack_mode =
-                player_requested_weapon_attack_mode(source.attack_mode).unwrap_or(0);
-            let (ammo_ready, reloaded_ammo_guid) = self
-                .script_runtime
-                .as_mut()
-                .map(|runtime| {
-                    runtime.weapon_projectile_ammo_ready(source.player_guid, weapon_attack_mode)
-                })
-                .unwrap_or((false, None));
-            if let Some(ammo_guid) = reloaded_ammo_guid {
-                let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
-            }
-            if !ammo_ready {
-                let weapon_guid = self
-                    .script_runtime
-                    .as_ref()
-                    .and_then(|runtime| runtime.actor_active_weapon_item(source.player_guid))
-                    .map(|(guid, _)| guid);
-                if let Some(weapon_guid) = weapon_guid {
-                    let _ =
-                        self.consume_thing_foley_rng(weapon_guid, WEAPON_OUT_OF_AMMO_FOLEY_MODE);
-                }
-                self.print_combat_attack_whiff(
-                    source.player_guid,
-                    target.actor_guid,
-                    "player",
-                    "out_of_ammo",
-                    Some(target.distance),
-                    source.range,
-                    started_at,
-                    now,
-                );
+            if !self.player_shot_ammo_ready(
+                &source,
+                target.actor_guid,
+                target.distance,
+                started_at,
+                now,
+            ) {
                 return;
             }
             if source.weapon_attack_flags & 1 == 0 {
@@ -755,6 +734,149 @@ impl WindowShell {
         self.console_print_script_sequence_events(&report.sequence_events);
         self.apply_script_sequence_events(&report.sequence_events);
         self.emit_pending_console_output();
+    }
+
+    /// Reloads the weapon if it needs it; with no ammo left the shot fails with the
+    /// weapon's empty click.
+    fn player_shot_ammo_ready(
+        &mut self,
+        source: &PlayerCombatSource,
+        target_guid: i32,
+        distance: f32,
+        started_at: Instant,
+        now: Instant,
+    ) -> bool {
+        let weapon_attack_mode =
+            player_requested_weapon_attack_mode(source.attack_mode).unwrap_or(0);
+        let (ammo_ready, reloaded_ammo_guid) = self
+            .script_runtime
+            .as_mut()
+            .map(|runtime| {
+                runtime.weapon_projectile_ammo_ready(source.player_guid, weapon_attack_mode)
+            })
+            .unwrap_or((false, None));
+        if let Some(ammo_guid) = reloaded_ammo_guid {
+            let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
+        }
+        if ammo_ready {
+            return true;
+        }
+        let weapon_guid = self
+            .script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.actor_active_weapon_item(source.player_guid))
+            .map(|(guid, _)| guid);
+        if let Some(weapon_guid) = weapon_guid {
+            let _ = self.consume_thing_foley_rng(weapon_guid, WEAPON_OUT_OF_AMMO_FOLEY_MODE);
+        }
+        self.print_combat_attack_whiff(
+            source.player_guid,
+            target_guid,
+            "player",
+            "out_of_ammo",
+            Some(distance),
+            source.range,
+            started_at,
+            now,
+        );
+        false
+    }
+
+    /// Starts a shot at a point on the ground: the player stops, turns to the spot and
+    /// fires there at once, hitting whatever lies in the way. Returns whether the active
+    /// weapon fires projectiles; when it does not, the click is an ordinary one.
+    pub(crate) fn start_player_ground_shot(&mut self, point: [f32; 3], alternate: bool) -> bool {
+        let now = Instant::now();
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return false;
+        };
+        let Some(script_runtime) = self.script_runtime.as_mut() else {
+            return false;
+        };
+        let player_guid = script_runtime.current_player_guid();
+        if player_guid == 0 || !script_runtime.party_combat_enabled() {
+            return false;
+        }
+        script_runtime.select_actor_weapon_attack_mode(player_guid, u32::from(alternate));
+        let Some(source) = script_runtime.player_ground_shot_source(
+            player_guid,
+            player_position,
+            point,
+            MOTION_SWORDSLASH,
+        ) else {
+            return false;
+        };
+        // Still busy with the last attack: the click is used up without a shot.
+        if self.combat.pending_attacks.contains_key(&player_guid)
+            || self
+                .combat
+                .action_recovery_until
+                .get(&player_guid)
+                .is_some_and(|until| now < *until)
+            || self
+                .combat
+                .last_actor_attacks
+                .get(&player_guid)
+                .is_some_and(|last| now.duration_since(*last) < source.cooldown)
+        {
+            return true;
+        }
+        self.game_control.reset();
+        self.stop_player_action();
+        self.combat.last_actor_attacks.insert(player_guid, now);
+        self.start_pending_player_attack(source, now);
+        true
+    }
+
+    fn resolve_player_ground_shot(
+        &mut self,
+        source: PlayerCombatSource,
+        attacker_position: [f32; 3],
+        started_at: Instant,
+        now: Instant,
+    ) {
+        let point = source.target.position;
+        let distance = interaction_distance(attacker_position, point);
+        if !self.player_shot_ammo_ready(&source, 0, distance, started_at, now) {
+            return;
+        }
+        let (launch_position, world_velocity, shot_direction) = self.projectile_launch_state(
+            source.player_guid,
+            source.attack_mode,
+            point,
+            attacker_position,
+            source.projectile_velocity,
+            source.projectile_speed,
+            source.weapon_accuracy,
+        );
+        let projectile_report = {
+            let Some(script_runtime) = &mut self.script_runtime else {
+                return;
+            };
+            script_runtime.fire_projectile_at_position(
+                source.player_guid,
+                source.projectile_template_name.as_deref(),
+                point,
+            )
+        };
+        if let Some(projectile_guid) = projectile_report.projectile_guid {
+            self.launch_active_projectile(
+                WindowProjectileSource::Player(WindowPlayerProjectileSource::from(&source)),
+                projectile_guid,
+                0,
+                distance,
+                projectile_report,
+                launch_position,
+                world_velocity,
+                shot_direction,
+                now,
+            );
+        }
+        if source.weapon_attack_flags & 0x20 != 0
+            && let Some(script_runtime) = &mut self.script_runtime
+        {
+            let _ = script_runtime.consume_active_weapon_item_charge(source.player_guid, 1);
+        }
     }
 
     pub(crate) fn advance_npc_combat(&mut self) {

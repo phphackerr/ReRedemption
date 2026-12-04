@@ -2355,3 +2355,80 @@ pub(crate) fn projectile_capable_flag_is_distinct_from_explicit_recovery_flag() 
         Some(350.0)
     );
 }
+
+#[test]
+pub(crate) fn ground_shot_needs_a_weapon_mode_that_fires_projectiles() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime
+        .actor_weapon_templates
+        .insert(5, "testbow".to_owned());
+    let mut shot = re_scene::WeaponAttackModeCombatStats::default();
+    shot.attack_flags = 5;
+    shot.projectile_template_name = Some("arrow".to_owned());
+    let mut bash = re_scene::WeaponAttackModeCombatStats::default();
+    bash.attack_flags = 0;
+    runtime.weapon_combat_stats.insert(
+        "testbow".to_owned(),
+        re_scene::WeaponTemplateCombatStats {
+            template_name: "testbow".to_owned(),
+            script_class_name: None,
+            min_damage: None,
+            max_damage: None,
+            average_damage: None,
+            attack_modes: [shot, bash],
+            selected_damage: None,
+            selected_damage_type: None,
+            selected_projectile_template_name: None,
+            selected_muzzle_flash_template_name: None,
+            selected_projectile_speed: None,
+            selected_projectile_velocity: None,
+            selected_projectile_flags: None,
+            selected_projectile_damage: None,
+            selected_projectile_damage_type: None,
+            selected_projectile_explosion_template: None,
+            selected_projectile_lifetime_ms: None,
+            selected_projectile_max_distance: None,
+            selected_projectile_physics_flags: None,
+            selected_projectile_restitution: None,
+            selected_projectile_gravity: None,
+            selected_projectile_world_effect: None,
+            recovery_time_ms: None,
+            range_near: None,
+            range_far: None,
+            selected_range: None,
+            selected_accuracy: None,
+            attack_mode: 0,
+            attack_flags: 0,
+            special_action_type: 0,
+            special_action_value: 200.0,
+            special_action_probability: 0.5,
+        },
+    );
+    let point = [0.0, 100.0, 0.0];
+
+    let source = runtime
+        .player_ground_shot_source(5, [0.0; 3], point, MOTION_SWORDSLASH)
+        .expect("the bow shoots at the ground");
+    assert_eq!(source.target.actor_guid, 0);
+    assert_eq!(source.target.position, point);
+    assert_eq!(source.distance, 100.0);
+    assert_eq!(source.projectile_template_name.as_deref(), Some("arrow"));
+    assert_eq!(source.attack_mode, MOTION_SWORDSLASH);
+
+    assert!(
+        runtime
+            .player_ground_shot_source(5, [0.0; 3], point, 1)
+            .is_none()
+    );
+    runtime
+        .world_state
+        .seed_actor_health_profile_bits(5, 0.0f32.to_bits(), 100.0f32.to_bits());
+    assert!(
+        runtime
+            .player_ground_shot_source(5, [0.0; 3], point, MOTION_SWORDSLASH)
+            .is_none()
+    );
+}

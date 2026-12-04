@@ -256,6 +256,38 @@ impl RuntimeCodexHost {
         Some(projectile_guid)
     }
 
+    /// Fires a projectile from `owner_guid` at a point instead of at a thing, as a ranged
+    /// weapon shot at the ground does.
+    pub(crate) fn fire_projectile_at_position(
+        &mut self,
+        owner_guid: i32,
+        template_name: impl AsRef<str>,
+        position: [f32; 3],
+    ) -> Option<i32> {
+        let template_name = template_name.as_ref().trim();
+        if owner_guid == 0
+            || template_name.is_empty()
+            || !position.iter().all(|value| value.is_finite())
+        {
+            return None;
+        }
+        let template_name = Some(self.intern_host_string(template_name));
+        let projectile_guid = self.next_spawned_thing_guid;
+        self.next_spawned_thing_guid = self.next_spawned_thing_guid.saturating_add(1).max(1);
+        self.world_commands
+            .push(RuntimeWorldCommand::ThingFireProjectileAtPos {
+                owner_guid,
+                projectile_guid,
+                template_name,
+                target_position_array: None,
+                target_position_bits: Some(position.map(f32::to_bits)),
+                fire_offset_array: None,
+                fire_offset_bits: None,
+            });
+        self.seed_new_projectile_defaults(projectile_guid, owner_guid, template_name);
+        Some(projectile_guid)
+    }
+
     pub(crate) fn seed_new_projectile_defaults(
         &mut self,
         projectile_guid: i32,

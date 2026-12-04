@@ -822,41 +822,70 @@ impl GameRuntime {
             PLAYER_ATTACK_RANGE,
             PLAYER_ATTACK_COOLDOWN,
         );
-        attack_distance_in_range(distance, attack_profile.min_range, attack_profile.range)
-            .then_some(PlayerCombatSource {
-                player_guid,
-                target,
-                distance,
-                damage: attack_profile.damage,
-                damage_type: attack_profile.damage_type,
-                min_range: attack_profile.min_range,
-                range: attack_profile.range,
-                range_far: attack_profile.range_far,
-                projectile_template_name: attack_profile.projectile_template_name,
-                muzzle_flash_template_name: attack_profile.muzzle_flash_template_name,
-                projectile_speed: attack_profile.projectile_speed,
-                projectile_velocity: attack_profile.projectile_velocity,
-                projectile_flags: attack_profile.projectile_flags,
-                projectile_damage: attack_profile.projectile_damage,
-                projectile_damage_type: attack_profile.projectile_damage_type,
-                projectile_explosion_template: attack_profile.projectile_explosion_template,
-                projectile_lifetime_ms: attack_profile.projectile_lifetime_ms,
-                projectile_max_distance: attack_profile.projectile_max_distance,
-                projectile_physics_flags: attack_profile.projectile_physics_flags,
-                projectile_restitution: attack_profile.projectile_restitution,
-                projectile_gravity: attack_profile.projectile_gravity,
-                projectile_world_effect: attack_profile.projectile_world_effect,
-                weapon_accuracy: attack_profile.weapon_accuracy,
-                weapon_attack_flags: attack_profile.weapon_attack_flags,
-                weapon_special_action_type: attack_profile.weapon_special_action_type,
-                weapon_special_action_value: attack_profile.weapon_special_action_value,
-                weapon_special_action_probability: attack_profile.weapon_special_action_probability,
-                cooldown: attack_profile.cooldown,
-                weapon_template_name: attack_profile.weapon_template_name,
-                weapon_script_class_name: attack_profile.weapon_script_class_name,
-                attack_mode: action.attack_mode,
-                control_mod: action.control_mod,
-            })
+        attack_distance_in_range(distance, attack_profile.min_range, attack_profile.range).then(
+            || {
+                player_combat_source(
+                    player_guid,
+                    target,
+                    distance,
+                    attack_profile,
+                    action.attack_mode,
+                    action.control_mod,
+                )
+            },
+        )
+    }
+
+    /// The shot a ranged weapon fires at a point on the ground (Alt-click): the player
+    /// aims at the spot itself, with no one targeted. `None` unless the weapon's current
+    /// mode fires projectiles.
+    pub fn player_ground_shot_source(
+        &self,
+        player_guid: i32,
+        actor_position: [f32; 3],
+        point: [f32; 3],
+        attack_mode: i32,
+    ) -> Option<PlayerCombatSource> {
+        if player_guid == 0 || !point.iter().all(|value| value.is_finite()) {
+            return None;
+        }
+        self.world_state.actor(player_guid)?;
+        if matches!(
+            self.actor_attack_permission(player_guid),
+            ActorActionPermission::Blocked
+        ) {
+            return None;
+        }
+        let attack_profile = self.actor_attack_profile(
+            player_guid,
+            player_requested_weapon_attack_mode(attack_mode),
+            PLAYER_ATTACK_DAMAGE,
+            PLAYER_ATTACK_RANGE,
+            PLAYER_ATTACK_COOLDOWN,
+        );
+        if attack_profile.weapon_attack_flags & 5 != 5
+            || attack_profile.projectile_template_name.is_none()
+        {
+            return None;
+        }
+        let distance = interaction_distance(actor_position, point);
+        let target = CombatTarget {
+            actor_guid: 0,
+            thing_handle: 0,
+            thing_index: 0,
+            position: point,
+            distance,
+            health: 0.0,
+            flags: 0,
+        };
+        Some(player_combat_source(
+            player_guid,
+            target,
+            distance,
+            attack_profile,
+            attack_mode,
+            0,
+        ))
     }
 
     pub fn actor_current_attack_target_matches(&self, actor_guid: i32, target_guid: i32) -> bool {
@@ -1142,5 +1171,49 @@ impl GameRuntime {
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
             self.collect_new_world_command_effects(session_index, effects, depth);
         }
+    }
+}
+
+fn player_combat_source(
+    player_guid: i32,
+    target: CombatTarget,
+    distance: f32,
+    profile: ActorAttackProfile,
+    attack_mode: i32,
+    control_mod: i32,
+) -> PlayerCombatSource {
+    PlayerCombatSource {
+        player_guid,
+        target,
+        distance,
+        damage: profile.damage,
+        damage_type: profile.damage_type,
+        min_range: profile.min_range,
+        range: profile.range,
+        range_far: profile.range_far,
+        projectile_template_name: profile.projectile_template_name,
+        muzzle_flash_template_name: profile.muzzle_flash_template_name,
+        projectile_speed: profile.projectile_speed,
+        projectile_velocity: profile.projectile_velocity,
+        projectile_flags: profile.projectile_flags,
+        projectile_damage: profile.projectile_damage,
+        projectile_damage_type: profile.projectile_damage_type,
+        projectile_explosion_template: profile.projectile_explosion_template,
+        projectile_lifetime_ms: profile.projectile_lifetime_ms,
+        projectile_max_distance: profile.projectile_max_distance,
+        projectile_physics_flags: profile.projectile_physics_flags,
+        projectile_restitution: profile.projectile_restitution,
+        projectile_gravity: profile.projectile_gravity,
+        projectile_world_effect: profile.projectile_world_effect,
+        weapon_accuracy: profile.weapon_accuracy,
+        weapon_attack_flags: profile.weapon_attack_flags,
+        weapon_special_action_type: profile.weapon_special_action_type,
+        weapon_special_action_value: profile.weapon_special_action_value,
+        weapon_special_action_probability: profile.weapon_special_action_probability,
+        cooldown: profile.cooldown,
+        weapon_template_name: profile.weapon_template_name,
+        weapon_script_class_name: profile.weapon_script_class_name,
+        attack_mode,
+        control_mod,
     }
 }

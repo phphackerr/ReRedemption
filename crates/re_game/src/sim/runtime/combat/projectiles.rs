@@ -402,6 +402,29 @@ impl GameRuntime {
         projectile_template_name: Option<&str>,
         target_guid: i32,
     ) -> ProjectileFireReport {
+        self.fire_owned_projectile(owner_guid, projectile_template_name, |host, template| {
+            host.fire_projectile_at_thing(owner_guid, template, target_guid, None)
+        })
+    }
+
+    /// Fires a projectile at a point on the ground rather than at a thing.
+    pub fn fire_projectile_at_position(
+        &mut self,
+        owner_guid: i32,
+        projectile_template_name: Option<&str>,
+        position: [f32; 3],
+    ) -> ProjectileFireReport {
+        self.fire_owned_projectile(owner_guid, projectile_template_name, |host, template| {
+            host.fire_projectile_at_position(owner_guid, template, position)
+        })
+    }
+
+    fn fire_owned_projectile(
+        &mut self,
+        owner_guid: i32,
+        projectile_template_name: Option<&str>,
+        fire: impl FnOnce(&mut crate::RuntimeCodexHost, &str) -> Option<i32>,
+    ) -> ProjectileFireReport {
         let Some(projectile_template_name) = projectile_template_name
             .map(str::trim)
             .filter(|name| !name.is_empty())
@@ -414,12 +437,13 @@ impl GameRuntime {
         }) else {
             return ProjectileFireReport::default();
         };
-        let Some(projectile_guid) = self.sessions[session_index]
-            .session
-            .script_runtime
-            .host_mut()
-            .fire_projectile_at_thing(owner_guid, projectile_template_name, target_guid, None)
-        else {
+        let Some(projectile_guid) = fire(
+            self.sessions[session_index]
+                .session
+                .script_runtime
+                .host_mut(),
+            projectile_template_name,
+        ) else {
             return ProjectileFireReport::default();
         };
         let (new_commands, render_updates) =
