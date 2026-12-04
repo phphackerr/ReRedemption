@@ -77,8 +77,13 @@ pub(crate) fn world_dynamic_light_uniforms(
 
 impl SceneRenderPipeline {
     /// Moves lights carried by things; see [`GpuSceneStaticResources::move_carried_lights`].
+    /// Shadows pick their lights again from where the lights are at the next animation step.
     pub fn move_carried_lights(&mut self, moves: &[(usize, [f32; 3], [f32; 3])]) -> usize {
-        self.resources.move_carried_lights(moves)
+        let moved_shadow_lights = self.resources.move_carried_lights(moves);
+        if moved_shadow_lights != 0 {
+            self.carried_shadow_lights_moved = true;
+        }
+        moved_shadow_lights
     }
 
     pub fn relight_model_drawables_by_thing_sectors(

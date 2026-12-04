@@ -858,6 +858,7 @@ impl SceneRenderPipeline {
             animation_time_ms: 0,
             hidden_layers: 0,
             animation_last_time_ms: None,
+            carried_shadow_lights_moved: false,
             last_animation_update_timing: SceneAnimationUpdateTiming::default(),
             light_styles,
             current_frustum: None,

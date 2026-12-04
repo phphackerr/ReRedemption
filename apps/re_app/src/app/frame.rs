@@ -50,6 +50,14 @@ impl WindowShell {
                 .and_then(|position| conversation_lipsync_sample(position, &state.shape_timeline));
             (state.speaker_guid, sample)
         });
+        // Torch lights move to where their flames burn before the scene animates, so the
+        // shadows they cast follow them in the same frame.
+        if let (Some(particle_runtime), Some(scene_renderer)) =
+            (&mut self.particle_runtime, &mut self.scene_renderer)
+        {
+            let moves = particle_runtime.advance_carried_lights(animation_time_ms);
+            scene_renderer.move_carried_lights(&moves);
+        }
         let crossed_animation_events = if let (Some(renderer), Some(scene_renderer)) =
             (&self.renderer, &mut self.scene_renderer)
         {
@@ -81,12 +89,6 @@ impl WindowShell {
 
         let particle_update_start = Instant::now();
         self.sync_runtime_particle_positions();
-        if let (Some(particle_runtime), Some(scene_renderer)) =
-            (&mut self.particle_runtime, &mut self.scene_renderer)
-        {
-            let moves = particle_runtime.advance_carried_lights(animation_time_ms);
-            scene_renderer.move_carried_lights(&moves);
-        }
         let twinkle_camera_eye = self.camera.as_ref().map(|camera| camera.eye_position());
         let twinkle_collision = self.player.as_ref().map(|player| &player.collision);
         let twinkle_runtime_collision = self.script_runtime.as_ref();

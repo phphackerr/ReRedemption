@@ -159,13 +159,15 @@ pub(crate) fn _assert_world_vertex_pod(_: &[WorldUploadVertex]) {}
 
 impl GpuSceneStaticResources {
     /// Moves lights carried by things, such as a torch's light swinging with the arm that holds
-    /// it. Each move names the carrying thing, where its light was and where it is now.
+    /// it. Each move names the carrying thing, where its light was and where it is now. Returns
+    /// how many of the lights that cast shadows moved.
     pub fn move_carried_lights(&mut self, moves: &[(usize, [f32; 3], [f32; 3])]) -> usize {
         if moves.is_empty() {
             return 0;
         }
         move_carried_dynamic_lights(&mut self.blueprint.model_lights, moves);
-        move_carried_dynamic_lights(&mut self.blueprint.world_dynamic_lights, moves)
+        move_carried_dynamic_lights(&mut self.blueprint.world_dynamic_lights, moves);
+        move_carried_dynamic_lights(&mut self.blueprint.shadow_lights, moves)
     }
 
     pub fn translate_model_drawables_by_thing_indices(

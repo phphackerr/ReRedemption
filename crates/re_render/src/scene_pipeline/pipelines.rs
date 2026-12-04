@@ -93,6 +93,8 @@ pub struct SceneRenderPipeline {
     /// Scene layers hidden from the image, one bit per [`SceneLayer`].
     pub(crate) hidden_layers: u32,
     pub(crate) animation_last_time_ms: Option<u64>,
+    /// A carried light moved since shadows last picked their lights.
+    pub(crate) carried_shadow_lights_moved: bool,
     pub(crate) last_animation_update_timing: SceneAnimationUpdateTiming,
     pub(crate) light_styles: re_scene::LightStyleRuntime,
     pub(crate) current_frustum: Option<SceneFrustum>,

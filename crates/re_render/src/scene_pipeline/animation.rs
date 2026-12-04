@@ -212,7 +212,7 @@ impl SceneRenderPipeline {
             (self.light_styles.value(index as u32) - previous_light_style_values[index]).abs()
                 > 1.0e-6
         });
-        if light_styles_changed {
+        if light_styles_changed || std::mem::take(&mut self.carried_shadow_lights_moved) {
             let (changed_rough_casters, changed_silhouette_slots) = self
                 .resources
                 .update_rough_shadow_light_styles(queue, &self.light_styles);
