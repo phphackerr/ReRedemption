@@ -39,6 +39,9 @@ pub struct UiOverlayPipeline {
     pub(crate) inventory_skin_vertex_count: u32,
     pub(crate) inventory_icon_texture_names: Vec<String>,
     pub(crate) inventory_pane_visible: bool,
+    /// The vault pane is drawn in the inventory pass, its OK button held down or not.
+    pub(crate) inventory_vault_visible: bool,
+    pub(crate) inventory_vault_ok_pressed: bool,
     pub(crate) status_bar_skin: Option<StatusBarGpuSkin>,
     pub(crate) status_bar_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) status_bar_vertex_capacity: usize,
@@ -293,6 +296,8 @@ impl UiOverlayPipeline {
             inventory_skin_vertex_count: 0,
             inventory_icon_texture_names: Vec::new(),
             inventory_pane_visible: false,
+            inventory_vault_visible: false,
+            inventory_vault_ok_pressed: false,
             status_bar_skin: None,
             status_bar_vertex_buffer: None,
             status_bar_vertex_capacity: 0,
@@ -522,11 +527,26 @@ impl UiOverlayPipeline {
                 height.max(1),
                 frame.inventory.as_ref(),
                 frame.held_inventory_item.as_ref(),
+                self.inventory_skin
+                    .as_ref()
+                    .and_then(|skin| skin.vault.as_ref())
+                    .map(|vault| &vault.layout),
             )
         } else {
             (Vec::new(), Vec::new())
         };
         self.inventory_pane_visible = frame.inventory.is_some();
+        let vault_frame = frame
+            .inventory
+            .as_ref()
+            .and_then(|inventory| inventory.vault.as_ref());
+        self.inventory_vault_visible = inventory_skinned
+            && vault_frame.is_some()
+            && self
+                .inventory_skin
+                .as_ref()
+                .is_some_and(|skin| skin.vault.is_some());
+        self.inventory_vault_ok_pressed = vault_frame.is_some_and(|vault| vault.ok_pressed);
         self.inventory_icon_texture_names = inventory_icon_texture_names;
         self.inventory_skin_vertex_count = inventory_skin_vertices.len() as u32;
         if !inventory_skin_vertices.is_empty() {
@@ -830,6 +850,20 @@ impl UiOverlayPipeline {
             pass.set_pipeline(&self.rollover_texture_pipeline);
             pass.set_vertex_buffer(0, buffer.slice(..));
             let mut vertex_offset = 0u32;
+            if self.inventory_vault_visible
+                && let Some(vault) = skin.vault.as_ref()
+            {
+                for texture in &vault.pane {
+                    pass.set_bind_group(0, &texture.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                    vertex_offset += 6;
+                }
+                if self.inventory_vault_ok_pressed {
+                    pass.set_bind_group(0, &vault.ok_depressed.bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                    vertex_offset += 6;
+                }
+            }
             for texture in &skin.pane {
                 pass.set_bind_group(0, &texture.bind_group, &[]);
                 pass.draw(vertex_offset..vertex_offset + 6, 0..1);

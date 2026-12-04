@@ -854,6 +854,7 @@ impl WindowShell {
                 .collect();
             re_ui::QuestOverlayFrame { rows }
         });
+        let vault = self.vault_overlay();
         let inventory = (self.inventory_open && self.frontend_menu.is_none()).then(|| {
             re_ui::InventoryOverlayFrame {
                 gold: self
@@ -861,11 +862,8 @@ impl WindowShell {
                     .as_ref()
                     .map(GameRuntime::current_player_gold)
                     .unwrap_or(0),
-                items: self
-                    .script_runtime
-                    .as_ref()
-                    .map(inventory_overlay_items)
-                    .unwrap_or_default(),
+                items: self.shown_inventory_items(),
+                vault,
             }
         });
         let character_player_guid = self

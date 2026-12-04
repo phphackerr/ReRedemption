@@ -24,6 +24,7 @@ mod status_bar;
 #[cfg(test)]
 mod tests;
 mod touch;
+mod vault;
 
 pub use advancement::*;
 pub use buy_sell::*;
@@ -43,3 +44,4 @@ pub use read_text::*;
 pub use rollover::*;
 pub use status_bar::*;
 pub use touch::*;
+pub use vault::*;

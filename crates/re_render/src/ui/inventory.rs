@@ -6,6 +6,14 @@ use super::*;
 pub(crate) struct InventoryGpuSkin {
     pub(crate) pane: Vec<RolloverGpuTexture>,
     pub(crate) icons: Vec<(String, RolloverGpuTexture)>,
+    pub(crate) vault: Option<VaultGpuSkin>,
+}
+
+#[derive(Debug)]
+pub(crate) struct VaultGpuSkin {
+    pub(crate) layout: VaultLayout,
+    pub(crate) pane: Vec<RolloverGpuTexture>,
+    pub(crate) ok_depressed: RolloverGpuTexture,
 }
 
 pub(crate) fn build_inventory_skin_vertices(
@@ -13,6 +21,7 @@ pub(crate) fn build_inventory_skin_vertices(
     height: u32,
     frame: Option<&InventoryOverlayFrame>,
     held_item: Option<&InventoryHeldOverlayItem>,
+    vault_layout: Option<&VaultLayout>,
 ) -> (Vec<RolloverTextureVertex>, Vec<String>) {
     const INVENTORY_QUADS: [[f32; 4]; 7] = [
         [384.0, 224.0, 256.0, 256.0],
@@ -37,6 +46,27 @@ pub(crate) fn build_inventory_skin_vertices(
     );
     let mut icon_names = Vec::with_capacity(item_count + usize::from(held_item.is_some()));
     if let Some(frame) = frame {
+        // The vault pane goes first so the items in its grid are drawn over it.
+        if let (Some(vault), Some(layout)) = (frame.vault.as_ref(), vault_layout) {
+            for quad in &layout.pane {
+                push_textured_rect_px(
+                    &mut vertices,
+                    width,
+                    height,
+                    ui_screen_rect(width, height, quad.rect),
+                    [0.0, 0.0, 1.0, 1.0],
+                );
+            }
+            if vault.ok_pressed {
+                push_textured_rect_px(
+                    &mut vertices,
+                    width,
+                    height,
+                    ui_screen_rect(width, height, layout.ok_button),
+                    [0.0, 0.0, 1.0, 1.0],
+                );
+            }
+        }
         for authored in INVENTORY_QUADS {
             push_textured_rect_px(
                 &mut vertices,
@@ -102,6 +132,18 @@ pub(crate) fn push_inventory_overlay_vertices(
         font,
         ui_scale.unwrap_or(height / 480.0),
     );
+    if let Some(vault) = frame.vault.as_ref() {
+        push_advancement_textbox(
+            vertices,
+            width,
+            height,
+            VaultLayout::fallback().owner_name,
+            &vault.character_name,
+            [1.0, 1.0, 1.0, 1.0],
+            font,
+            ui_scale.unwrap_or(height / 480.0),
+        );
+    }
 }
 
 impl UiOverlayPipeline {
@@ -148,6 +190,37 @@ impl UiOverlayPipeline {
                         ))
                     })
                     .collect::<Option<Vec<_>>>()?,
+                vault: assets.vault.as_ref().and_then(|vault| {
+                    if vault.pane.len() != vault.layout.pane.len() {
+                        return None;
+                    }
+                    Some(VaultGpuSkin {
+                        layout: vault.layout.clone(),
+                        pane: vault
+                            .pane
+                            .iter()
+                            .enumerate()
+                            .map(|(index, asset)| {
+                                upload_rollover_texture(
+                                    device,
+                                    queue,
+                                    &self.rollover_texture_bind_group_layout,
+                                    &self.rollover_sampler,
+                                    &format!("ReRedemption vault pane {index}"),
+                                    asset,
+                                )
+                            })
+                            .collect::<Option<Vec<_>>>()?,
+                        ok_depressed: upload_rollover_texture(
+                            device,
+                            queue,
+                            &self.rollover_texture_bind_group_layout,
+                            &self.rollover_sampler,
+                            "ReRedemption vault OK depressed",
+                            &vault.ok_depressed,
+                        )?,
+                    })
+                }),
             })
         });
     }

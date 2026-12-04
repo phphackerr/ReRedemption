@@ -6,6 +6,8 @@ use crate::*;
 pub struct InventoryOverlayFrame {
     pub gold: i32,
     pub items: Vec<InventoryOverlayItem>,
+    /// The vault pane, open beside the inventory.
+    pub vault: Option<VaultOverlayFrame>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,25 +53,35 @@ pub fn inventory_overlay_grid_cell_at(
     height: u32,
     point: [f32; 2],
 ) -> Option<(u32, u32, u32)> {
-    for slot_code in [0x400, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x100] {
-        let authored = inventory_slot_authored_rect(slot_code)?;
-        let rect = ui_screen_rect(width as f32, height as f32, authored);
-        if point[0] < rect[0]
-            || point[1] < rect[1]
-            || point[0] >= rect[0] + rect[2]
-            || point[1] >= rect[1] + rect[3]
-        {
-            continue;
-        }
-        let scale_x = rect[2] / authored[2];
-        let scale_y = rect[3] / authored[3];
-        let grid_x = ((point[0] - rect[0]) / (27.0 * scale_x)).floor().max(0.0) as u32;
-        let grid_y = ((rect[1] + rect[3] - point[1]) / (32.0 * scale_y))
-            .floor()
-            .max(0.0) as u32;
-        return Some((slot_code, grid_x, grid_y));
+    [0x400, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x100]
+        .into_iter()
+        .find_map(|slot_code| inventory_grid_cell_at(slot_code, width, height, point))
+}
+
+/// The cell of the grid `slot_code` under `point`, as `(slot code, column, row)` with rows
+/// counted up from the bottom.
+pub(crate) fn inventory_grid_cell_at(
+    slot_code: u32,
+    width: u32,
+    height: u32,
+    point: [f32; 2],
+) -> Option<(u32, u32, u32)> {
+    let authored = inventory_slot_authored_rect(slot_code)?;
+    let rect = ui_screen_rect(width as f32, height as f32, authored);
+    if point[0] < rect[0]
+        || point[1] < rect[1]
+        || point[0] >= rect[0] + rect[2]
+        || point[1] >= rect[1] + rect[3]
+    {
+        return None;
     }
-    None
+    let scale_x = rect[2] / authored[2];
+    let scale_y = rect[3] / authored[3];
+    let grid_x = ((point[0] - rect[0]) / (27.0 * scale_x)).floor().max(0.0) as u32;
+    let grid_y = ((rect[1] + rect[3] - point[1]) / (32.0 * scale_y))
+        .floor()
+        .max(0.0) as u32;
+    Some((slot_code, grid_x, grid_y))
 }
 
 pub fn inventory_overlay_item_cell_offset_at(
@@ -97,10 +109,12 @@ pub fn inventory_overlay_item_cell_offset_at(
     Some((x.min(columns - 1), y.min(rows - 1)))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct InventorySkinAssets {
     pub pane: Vec<RolloverTextureAsset>,
     pub icons: Vec<(String, RolloverTextureAsset)>,
+    /// The vault pane drawn beside the inventory, when its art could be read.
+    pub vault: Option<VaultSkinAssets>,
 }
 
 pub fn inventory_slot_authored_rect(slot_code: u32) -> Option<[f32; 4]> {
@@ -115,6 +129,7 @@ pub fn inventory_slot_authored_rect(slot_code: u32) -> Option<[f32; 4]> {
         0x0040 => Some([514.0, 320.0, 27.0, 64.0]),
         0x0080 => Some([421.0, 283.0, 27.0, 32.0]),
         0x0100 => Some([514.0, 283.0, 27.0, 32.0]),
+        VAULT_SLOT => Some([26.0, 172.0, 270.0, 288.0]),
         _ => None,
     }
 }

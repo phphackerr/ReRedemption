@@ -36,8 +36,9 @@
 
 ## Using things
 
-- **Vault screen.** The haven chest's script asks for the vault (item storage) screen; we have
-  none, so clicking it only plays its sound.
+- **Vault screen leftovers.** The 3D view is not shifted for the two panes, and a click on the
+  inventory pane's art outside its grids still puts a held item down in the world (the vault
+  pane already holds it).
 - **Props and containers without scripts.** A click on any highlighted prop walks up to it, and
   an unopened container is broken open on reaching it (loot spawned, opening motion). We only
   walk up to things with a clicked script; other clicks walk to the floor spot.

@@ -985,6 +985,10 @@ pub enum RuntimeWorldCommand {
     SequenceAdvance {
         player_guid: i32,
     },
+    /// Opens the vault (item storage) screen for the client `client_guid`.
+    SequenceVault {
+        client_guid: i32,
+    },
     SequenceCreateTeleporter {
         creator_guid: i32,
         in_guid: i32,

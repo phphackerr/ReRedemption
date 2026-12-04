@@ -11,6 +11,7 @@ mod scene_title;
 mod status_bar;
 mod status_heads;
 mod touch;
+mod vault;
 
 pub(crate) use advancement::*;
 #[allow(unused_imports)]
@@ -30,3 +31,5 @@ pub(crate) use status_bar::*;
 pub(crate) use status_heads::*;
 #[allow(unused_imports)]
 pub(crate) use touch::*;
+#[allow(unused_imports)]
+pub(crate) use vault::*;

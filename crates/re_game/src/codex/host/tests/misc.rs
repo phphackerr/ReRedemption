@@ -70,3 +70,30 @@ pub(crate) fn sequence_portal_location_matches_location_validation_and_getter() 
         })
     ));
 }
+
+#[test]
+pub(crate) fn sequence_vault_asks_for_the_vault_screen() {
+    let mut host = RuntimeCodexHost::new(test_catalog(vec![test_native_method(
+        0,
+        "CodexSequence",
+        "Vault",
+        "(I)V",
+        true,
+    )]));
+    assert_eq!(
+        host.call_native(CodexNativeCall {
+            class_name: "CodexSequence",
+            method_name: "Vault",
+            descriptor: "(I)V",
+            static_method: true,
+            args: &[CodexHostValue::Int(9999000)],
+        }),
+        CodexNativeOutcome::Returned(CodexHostValue::Void)
+    );
+    assert!(matches!(
+        host.world_commands().last(),
+        Some(RuntimeWorldCommand::SequenceVault {
+            client_guid: 9999000
+        })
+    ));
+}

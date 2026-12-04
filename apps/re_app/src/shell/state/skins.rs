@@ -275,7 +275,41 @@ pub(crate) fn load_window_inventory_skin(
             Some((name, asset))
         })
         .collect();
-    Some(re_ui::InventorySkinAssets { pane, icons })
+    let vault = load_window_vault_skin(provider);
+    Some(re_ui::InventorySkinAssets { pane, icons, vault })
+}
+
+/// The vault pane's layout and art from `ui\VaultPane.nui`.
+fn load_window_vault_skin(provider: &re_assets::AssetProvider) -> Option<re_ui::VaultSkinAssets> {
+    fn load(
+        provider: &re_assets::AssetProvider,
+        path: &str,
+    ) -> Option<re_ui::RolloverTextureAsset> {
+        let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    }
+
+    let layout_file = provider
+        .open(r"ui\VaultPane.nui", re_assets::AssetClass::UiLookup)
+        .ok()?;
+    let layout = re_ui::VaultLayout::from_layout(&re_ui::UiLayout::from_nui(
+        &re_formats::parse_nui(&layout_file.bytes),
+    ));
+    let pane = layout
+        .pane
+        .iter()
+        .map(|quad| load(provider, &format!(r"ui\Materials\{}.tga", quad.material)))
+        .collect::<Option<Vec<_>>>()?;
+    Some(re_ui::VaultSkinAssets {
+        layout,
+        pane,
+        ok_depressed: load(provider, r"ui\Materials\OKButtonDep.tga")?,
+    })
 }
 
 pub(crate) fn load_window_status_bar_skin(

@@ -287,6 +287,7 @@ impl RuntimeCodexHost {
                 Some(self.sequence_activate_teleporter(call.args))
             }
             ("CodexSequence", "Advance", "(I)V") => Some(self.sequence_advance(call.args)),
+            ("CodexSequence", "Vault", "(I)V") => Some(self.sequence_vault(call.args)),
             ("CodexCamera", "SetupCutscene", "(III)V") => {
                 Some(self.camera_setup_cutscene(call.args))
             }

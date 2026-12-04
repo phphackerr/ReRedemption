@@ -945,7 +945,9 @@ fn inventory_pane_uses_authored_right_hand_skin_and_gold_rect() {
                 grid_width: 2,
                 grid_height: 1,
             }],
+            vault: None,
         }),
+        None,
         None,
     );
     assert_eq!(skin.len(), 8 * 6);
@@ -992,6 +994,7 @@ fn inventory_pane_uses_authored_right_hand_skin_and_gold_rect() {
         inventory: Some(InventoryOverlayFrame {
             gold: 1234,
             items: Vec::new(),
+            vault: None,
         }),
         ..ConsoleOverlayFrame::default()
     };
@@ -1008,7 +1011,7 @@ fn held_inventory_cursor_uses_center_hotspot_without_pane() {
         grid_height: 1,
         cursor: [320, 240],
     };
-    let (vertices, icon_names) = build_inventory_skin_vertices(640, 480, None, Some(&held));
+    let (vertices, icon_names) = build_inventory_skin_vertices(640, 480, None, Some(&held), None);
     assert_eq!(vertices.len(), 6);
     assert_eq!(icon_names, ["heldicon.tga"]);
     let expected = [293.0, 224.0, 54.0, 32.0];
@@ -1022,11 +1025,65 @@ fn held_inventory_cursor_uses_center_hotspot_without_pane() {
         Some(&InventoryOverlayFrame {
             gold: 0,
             items: Vec::new(),
+            vault: None,
         }),
         Some(&held),
+        None,
     );
     assert_eq!(with_pane.len(), 8 * 6);
     assert_eq!(names, ["heldicon.tga"]);
+}
+
+#[test]
+fn the_vault_pane_is_drawn_under_the_inventory_and_its_items() {
+    let layout = VaultLayout {
+        pane: vec![
+            UiLayoutQuad {
+                material: "VaultPane01".to_owned(),
+                rect: [0.0, 224.0, 256.0, 256.0],
+            },
+            UiLayoutQuad {
+                material: "VaultPane02".to_owned(),
+                rect: [256.0, 224.0, 64.0, 256.0],
+            },
+        ],
+        ..VaultLayout::default()
+    };
+    let frame = |ok_pressed| InventoryOverlayFrame {
+        gold: 0,
+        items: vec![InventoryOverlayItem {
+            item_guid: 5,
+            icon: "Stored.tga".to_owned(),
+            slot_code: VAULT_SLOT,
+            grid_x: 0,
+            grid_y: 0,
+            grid_width: 1,
+            grid_height: 1,
+        }],
+        vault: Some(VaultOverlayFrame {
+            character_name: "Christof".to_owned(),
+            ok_pressed,
+        }),
+    };
+    let (vertices, names) =
+        build_inventory_skin_vertices(640, 480, Some(&frame(false)), None, Some(&layout));
+    // Two vault quads, the inventory's seven, then the stored item.
+    assert_eq!(vertices.len(), (2 + 7 + 1) * 6);
+    assert_eq!(names, ["stored.tga"]);
+    let item = &vertices[9 * 6];
+    let cell = ui_screen_rect(640.0, 480.0, [26.0, 172.0, 27.0, 32.0]);
+    assert!((item.position[0] - (cell[0] / 320.0 - 1.0)).abs() < 1.0e-5);
+    let (pressed, _) =
+        build_inventory_skin_vertices(640, 480, Some(&frame(true)), None, Some(&layout));
+    assert_eq!(pressed.len(), (2 + 1 + 7 + 1) * 6);
+    assert_eq!(
+        vault_grid_cell_at(640, 480, [cell[0] + 1.0, cell[1] + 1.0]),
+        Some((VAULT_SLOT, 0, 0))
+    );
+    assert_eq!(
+        inventory_overlay_grid_cell_at(640, 480, [cell[0] + 1.0, cell[1] + 1.0]),
+        None
+    );
 }
 
 #[test]

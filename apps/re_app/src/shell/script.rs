@@ -960,6 +960,11 @@ impl WindowShell {
                         scene.as_deref().unwrap_or("none")
                     ));
                 }
+                ScriptSequenceEvent::Vault { client_guid } => {
+                    self.console
+                        .runtime
+                        .print(format!("script_vault client={client_guid}"));
+                }
                 ScriptSequenceEvent::ChangeChronicle { .. }
                 | ScriptSequenceEvent::TakeExit { .. }
                 | ScriptSequenceEvent::Jump { .. }
@@ -1128,6 +1133,9 @@ impl WindowShell {
                     self.touch_input.look_touch = None;
                     self.touch_input.last_look_position = None;
                 }
+            }
+            if let ScriptSequenceEvent::Vault { .. } = event {
+                self.open_vault();
             }
             if let ScriptSequenceEvent::ConversationUiOpen = event {
                 self.conversation_ui_open = true;
@@ -1639,7 +1647,7 @@ impl WindowShell {
                 location,
                 entrance_num,
             } => self.window_request_for_script_jump(location.as_deref(), *entrance_num),
-            ScriptSequenceEvent::Advance { .. } => Ok(None),
+            ScriptSequenceEvent::Advance { .. } | ScriptSequenceEvent::Vault { .. } => Ok(None),
             ScriptSequenceEvent::TeleporterActivate {
                 destination_guid,
                 destination_location,

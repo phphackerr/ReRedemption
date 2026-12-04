@@ -74,16 +74,15 @@ impl WindowShell {
                     (self.desktop_input.pointer.last_cursor, self.surface_size())
             {
                 let point = [cursor.x as f32, cursor.y as f32];
-                let item_guid = self.script_runtime.as_ref().and_then(|runtime| {
-                    inventory_overlay_items(runtime)
-                        .into_iter()
-                        .rev()
-                        .find(|item| {
-                            re_ui::inventory_overlay_item_rect(width, height, item)
-                                .is_some_and(|rect| point_in_rect(point, rect))
-                        })
-                        .map(|item| item.item_guid)
-                });
+                let item_guid = self
+                    .shown_inventory_items()
+                    .into_iter()
+                    .rev()
+                    .find(|item| {
+                        re_ui::inventory_overlay_item_rect(width, height, item)
+                            .is_some_and(|rect| point_in_rect(point, rect))
+                    })
+                    .map(|item| item.item_guid);
                 if let Some(item_guid) = item_guid
                     && let Some(script_runtime) = &mut self.script_runtime
                 {
@@ -478,19 +477,28 @@ impl WindowShell {
             return;
         }
         if self.inventory_open {
+            if self.vault_ok_pressed {
+                self.vault_ok_pressed = false;
+                if self
+                    .desktop_input
+                    .pointer
+                    .last_cursor
+                    .is_some_and(|cursor| {
+                        self.vault_ok_button_at([cursor.x as f32, cursor.y as f32])
+                    })
+                {
+                    self.close_vault();
+                }
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return;
+            }
             let dragged = self.inventory_drag_item_guid.take();
             let drag_offset = self.inventory_drag_cell_offset.take().unwrap_or((0, 0));
-            let hovered_grid = self
-                .desktop_input
-                .pointer
-                .last_cursor
-                .zip(self.surface_size())
-                .and_then(|(cursor, (width, height))| {
-                    re_ui::inventory_overlay_grid_cell_at(
-                        width,
-                        height,
-                        [cursor.x as f32, cursor.y as f32],
-                    )
+            let hovered_grid =
+                self.desktop_input.pointer.last_cursor.and_then(|cursor| {
+                    self.inventory_grid_cell_at([cursor.x as f32, cursor.y as f32])
                 });
             if let (Some(_item_guid), Some((slot_code, grid_x, grid_y))) = (dragged, hovered_grid)
                 && let (Some(grid_x), Some(grid_y)) = (
@@ -503,7 +511,15 @@ impl WindowShell {
                     .place_current_player_held_inventory_item(slot_code, grid_x, grid_y);
                 self.apply_window_script_effects("inventory_drag", effects);
             }
+            let over_vault = self
+                .desktop_input
+                .pointer
+                .last_cursor
+                .is_some_and(|cursor| {
+                    self.point_over_vault_pane([cursor.x as f32, cursor.y as f32])
+                });
             if hovered_grid.is_none()
+                && !over_vault
                 && let Some(hit) = self.mouse_world_hit()
             {
                 // Alt throws a throwable weapon at the spot instead of putting it down;

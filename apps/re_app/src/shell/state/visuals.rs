@@ -149,6 +149,9 @@ pub(crate) struct WindowShell {
     pub(crate) advancement: Option<WindowAdvancementState>,
     pub(crate) quest_open: bool,
     pub(crate) inventory_open: bool,
+    /// The vault screen is open beside the inventory; its OK button is held down.
+    pub(crate) vault_open: bool,
+    pub(crate) vault_ok_pressed: bool,
     pub(crate) character_open: bool,
     pub(crate) discipline_open: bool,
     pub(crate) discipline_pane: WindowDisciplinePaneState,

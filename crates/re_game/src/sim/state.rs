@@ -1423,6 +1423,10 @@ pub enum ScriptSequenceEvent {
     Advance {
         player_guid: i32,
     },
+    /// The vault screen opens for `client_guid`.
+    Vault {
+        client_guid: i32,
+    },
 }
 
 #[derive(Debug, Clone, Default)]

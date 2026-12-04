@@ -2203,6 +2203,9 @@ impl GameRuntime {
                     crate::RuntimeWorldCommand::SequenceAdvance { player_guid } => {
                         Some(ScriptSequenceEvent::Advance { player_guid })
                     }
+                    crate::RuntimeWorldCommand::SequenceVault { client_guid } => {
+                        Some(ScriptSequenceEvent::Vault { client_guid })
+                    }
                     crate::RuntimeWorldCommand::SequenceActivateTeleporter {
                         teleporter_guid,
                         paired_guid,

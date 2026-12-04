@@ -260,10 +260,13 @@ impl WindowShell {
 }
 
 impl WindowShell {
-    /// Closes the panes the status bar opens: quests, inventory, character and disciplines.
+    /// Closes the panes the status bar opens: quests, inventory (and the vault beside it),
+    /// character and disciplines.
     pub(crate) fn close_status_bar_panes(&mut self) {
         self.quest_open = false;
         self.inventory_open = false;
+        self.vault_open = false;
+        self.vault_ok_pressed = false;
         self.character_open = false;
         self.discipline_open = false;
         self.inventory_drag_item_guid = None;

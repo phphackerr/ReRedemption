@@ -144,6 +144,19 @@ impl WindowShell {
         if self.handle_console_keyboard(event_loop, &event) {
             return;
         }
+        // The vault takes the keyboard: Escape closes it and the game's keys do nothing.
+        if self.vault_open {
+            if let PhysicalKey::Code(code) = event.physical_key {
+                if code == KeyCode::Escape && event.state == ElementState::Pressed && !event.repeat
+                {
+                    self.close_vault();
+                }
+                if event.state == ElementState::Released {
+                    self.desktop_input.keys.release(code);
+                }
+            }
+            return;
+        }
         if let PhysicalKey::Code(code) = event.physical_key {
             if code == KeyCode::Escape && event.state == ElementState::Pressed && !event.repeat {
                 self.toggle_escape_menu();

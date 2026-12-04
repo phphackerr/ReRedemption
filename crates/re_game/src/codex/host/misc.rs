@@ -625,6 +625,18 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Void)
     }
 
+    pub(crate) fn sequence_vault(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
+        if args.len() != 1 {
+            return CodexNativeOutcome::Fault;
+        }
+        let Some(client_guid) = int_arg(args, 0) else {
+            return CodexNativeOutcome::Fault;
+        };
+        self.world_commands
+            .push(RuntimeWorldCommand::SequenceVault { client_guid });
+        CodexNativeOutcome::Returned(CodexHostValue::Void)
+    }
+
     pub(crate) fn preload_model(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;

@@ -52,6 +52,26 @@ impl WindowShell {
 
     /// Status bar: pane toggles, party controls, disciplines and quick-use belt. Returns `true` when the click was consumed.
     pub(crate) fn click_status_bar(&mut self) -> bool {
+        // While the vault is open the bar's pane buttons are off.
+        if self.vault_open
+            && let (Some(cursor), Some((width, height))) =
+                (self.desktop_input.pointer.last_cursor, self.surface_size())
+        {
+            let point = [cursor.x as f32, cursor.y as f32];
+            let layout = self.status_bar_layout();
+            if [
+                layout.inventory_button_rect(width, height),
+                layout.character_button_rect(width, height),
+                layout.quest_button_rect(width, height),
+                layout.discipline_button_rect(width, height),
+                layout.map_button_rect(width, height),
+            ]
+            .into_iter()
+            .any(|rect| point_in_rect(point, rect))
+            {
+                return true;
+            }
+        }
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
@@ -316,13 +336,18 @@ impl WindowShell {
     /// Inventory pane: drag, drop and use. Returns `true` when the click was consumed.
     pub(crate) fn click_inventory_pane(&mut self) -> bool {
         if self.inventory_open {
-            if let (Some(cursor), Some((width, height))) =
-                (self.desktop_input.pointer.last_cursor, self.surface_size())
-                && let Some((slot_code, grid_x, grid_y)) = re_ui::inventory_overlay_grid_cell_at(
-                    width,
-                    height,
-                    [cursor.x as f32, cursor.y as f32],
-                )
+            if let Some(cursor) = self.desktop_input.pointer.last_cursor
+                && self.vault_ok_button_at([cursor.x as f32, cursor.y as f32])
+            {
+                self.vault_ok_pressed = true;
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return true;
+            }
+            if let Some(cursor) = self.desktop_input.pointer.last_cursor
+                && let Some((slot_code, grid_x, grid_y)) =
+                    self.inventory_grid_cell_at([cursor.x as f32, cursor.y as f32])
                 && self
                     .script_runtime
                     .as_ref()
@@ -348,22 +373,20 @@ impl WindowShell {
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             {
                 let point = [cursor.x as f32, cursor.y as f32];
-                self.script_runtime.as_ref().and_then(|runtime| {
-                    inventory_overlay_items(runtime)
-                        .into_iter()
-                        .rev()
-                        .find(|item| {
-                            re_ui::inventory_overlay_item_rect(width, height, item)
-                                .is_some_and(|rect| point_in_rect(point, rect))
-                        })
-                        .map(|item| {
-                            let offset = re_ui::inventory_overlay_item_cell_offset_at(
-                                width, height, &item, point,
-                            )
-                            .unwrap_or((0, 0));
-                            (item.item_guid, offset)
-                        })
-                })
+                self.shown_inventory_items()
+                    .into_iter()
+                    .rev()
+                    .find(|item| {
+                        re_ui::inventory_overlay_item_rect(width, height, item)
+                            .is_some_and(|rect| point_in_rect(point, rect))
+                    })
+                    .map(|item| {
+                        let offset = re_ui::inventory_overlay_item_cell_offset_at(
+                            width, height, &item, point,
+                        )
+                        .unwrap_or((0, 0));
+                        (item.item_guid, offset)
+                    })
             } else {
                 None
             };
