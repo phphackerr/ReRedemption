@@ -798,7 +798,12 @@ impl GameRuntime {
         thing: &crate::RuntimeThingState,
         reference_position: [f32; 3],
     ) -> Option<ItemTarget> {
-        let (_, _, _, position) = self.thing_render_position(thing.guid)?;
+        // An item put down from an inventory was never placed by a scene; it is where the
+        // runtime last put it.
+        let position = self
+            .thing_render_position(thing.guid)
+            .map(|(_, _, _, position)| position)
+            .or_else(|| self.thing_position(thing.guid))?;
         let distance = interaction_distance(reference_position, position);
         let template_name = thing
             .template_name
@@ -1595,15 +1600,23 @@ impl GameRuntime {
                 .world_state
                 .thing(item_guid)
                 .is_some_and(|thing| !thing.in_world && !thing.removed);
-            if detached_but_alive
-                && let Some((_, thing_handle, thing_index, _)) =
+            if detached_but_alive {
+                if let Some((_, thing_handle, thing_index, _)) =
                     self.thing_render_position(item_guid)
-            {
-                effects.render_updates.push(ScriptRenderUpdate::SetHidden {
-                    thing_index,
-                    thing_handle,
-                    hidden: true,
-                });
+                {
+                    effects.render_updates.push(ScriptRenderUpdate::SetHidden {
+                        thing_index,
+                        thing_handle,
+                        hidden: true,
+                    });
+                } else {
+                    effects
+                        .render_updates
+                        .push(ScriptRenderUpdate::DynamicModelSetHidden {
+                            thing_guid: item_guid,
+                            hidden: true,
+                        });
+                }
             }
             return effects;
         }

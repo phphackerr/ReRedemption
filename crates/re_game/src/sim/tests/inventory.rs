@@ -640,6 +640,26 @@ pub(crate) fn held_inventory_world_drop_measures_reach_from_where_the_player_sta
     );
 
     assert_eq!(runtime.thing_position(30), Some([170.0, 0.0, 0.0]));
+    // Clicking it picks it up again.
+    assert!(matches!(
+        runtime.click_target_for_thing(30, [150.0, 0.0, 0.0]),
+        Some(ClickTarget::Item(target)) if target.item_guid == 30 && target.position == [170.0, 0.0, 0.0]
+    ));
+    let effects = runtime.pickup_world_item(30, 5);
+    assert!(
+        runtime
+            .world_state
+            .actor(5)
+            .is_some_and(|actor| actor.inventory.contains(&30))
+    );
+    assert!(
+        effects
+            .render_updates
+            .contains(&ScriptRenderUpdate::DynamicModelSetHidden {
+                thing_guid: 30,
+                hidden: true,
+            })
+    );
 }
 
 #[test]
