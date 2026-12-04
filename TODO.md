@@ -51,6 +51,12 @@
   newest message and lets the player scroll back; we draw neither and cannot scroll back.
 - **Other messages.** Only script prints reach the box; other game messages sent to it are not
   routed there yet.
+- **Blending of the rest of the UI on an sRGB screen.** Text now mixes its stored values, but
+  plain shapes (their colour and translucency) and the soft edges of UI art still mix decoded
+  values, so a half-transparent piece comes out lighter than in the game.
+- **Art pieces wider than their image.** A piece shows its image one texel per unit; the one
+  piece wider than its image (the multiplayer escape menu's right part) is stretched instead,
+  since whether the image repeats there is unchecked.
 
 ## Status bar heads
 
