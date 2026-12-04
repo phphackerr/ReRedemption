@@ -38,6 +38,14 @@ impl KeyboardState {
         self.any_pressed(&[KeyCode::ControlLeft, KeyCode::ControlRight])
     }
 
+    pub fn alt(&self) -> bool {
+        self.any_pressed(&[KeyCode::AltLeft, KeyCode::AltRight])
+    }
+
+    pub fn space(&self) -> bool {
+        self.is_pressed(KeyCode::Space)
+    }
+
     /// `+1` when only `positive` is held, `-1` when only `negative` is held, otherwise `0`.
     pub fn axis(&self, positive: KeyCode, negative: KeyCode) -> f32 {
         let mut value = 0.0;

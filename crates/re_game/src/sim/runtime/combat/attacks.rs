@@ -923,11 +923,54 @@ impl GameRuntime {
         Some(effects)
     }
 
+    /// The player attacks and orders the whole party onto the same target: members drop
+    /// whatever they were fighting, as when the attack is clicked with Ctrl held.
+    pub fn set_player_party_attack_target(
+        &mut self,
+        target_guid: i32,
+        attack_mode: i32,
+    ) -> Option<ScriptEffects> {
+        let player_guid = self.current_player_guid();
+        if player_guid == 0 || target_guid == 0 {
+            return None;
+        }
+        let mut effects = ScriptEffects::default();
+        if !self.set_actor_attack_target(player_guid, target_guid, attack_mode, &mut effects, 0) {
+            return None;
+        }
+        self.set_party_attack_targets_with(
+            player_guid,
+            target_guid,
+            attack_mode,
+            true,
+            &mut effects,
+        );
+        Some(effects)
+    }
+
     pub fn set_party_attack_targets(
         &mut self,
         event_actor_guid: i32,
         target_guid: i32,
         attack_mode: i32,
+        effects: &mut ScriptEffects,
+    ) {
+        self.set_party_attack_targets_with(
+            event_actor_guid,
+            target_guid,
+            attack_mode,
+            false,
+            effects,
+        );
+    }
+
+    /// `commanded` retargets members that are already fighting something else.
+    pub(crate) fn set_party_attack_targets_with(
+        &mut self,
+        event_actor_guid: i32,
+        target_guid: i32,
+        attack_mode: i32,
+        commanded: bool,
         effects: &mut ScriptEffects,
     ) {
         let current_player_guid = self.current_player_guid();
@@ -1007,7 +1050,7 @@ impl GameRuntime {
                 self.seed_actor_target(party_guid, target_guid);
                 continue;
             }
-            if !event_actor_low_health && actor.target_guid.is_some() {
+            if !commanded && !event_actor_low_health && actor.target_guid.is_some() {
                 continue;
             }
             if let Some(event_actor_position) = event_actor_position {

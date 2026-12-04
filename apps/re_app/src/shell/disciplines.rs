@@ -37,6 +37,7 @@ impl WindowShell {
                 .map(GameRuntime::current_player_guid)
                 .unwrap_or(0);
             if reason == "target_out_of_range"
+                && !self.stationary_discipline_cast
                 && actor_guid == current_player_guid
                 && target_guid != 0
                 && flags & DISCIPLINE_TARGET_AREA == 0

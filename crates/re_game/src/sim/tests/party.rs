@@ -629,3 +629,89 @@ pub(crate) fn party_assist_rejects_only_party_flagged_player_targets() {
         None
     );
 }
+
+#[test]
+pub(crate) fn commanded_party_attack_retargets_members_already_fighting() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for actor_guid in [5, 6, 7, 8] {
+        world_state.seed_actor_health_profile_bits(
+            actor_guid,
+            100.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+    }
+    world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
+    for party_guid in [5, 6] {
+        world_state.apply_command(&crate::RuntimeWorldCommand::PlayerAddToParty {
+            player_guid: party_guid,
+        });
+        world_state.seed_actor_ai_mode(party_guid, Some(AI_MODE_RAW_PARTY));
+    }
+    world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
+        actor_guid: 6,
+        target_guid: 8,
+    });
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime.render_positions.insert((0, 5), [0.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 6), [100.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 7), [200.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 8), [100.0, 100.0, 0.0]);
+    let member_attack = |runtime: &GameRuntime| {
+        runtime
+            .world_state
+            .actor(6)
+            .and_then(|actor| actor.action_attack)
+            .map(|attack| attack.target_guid)
+    };
+
+    let mut effects = ScriptEffects::default();
+    runtime.set_party_attack_targets(5, 7, MOTION_SWORDSLASH, &mut effects);
+    assert_eq!(member_attack(&runtime), None);
+
+    runtime.set_party_attack_targets_with(5, 7, MOTION_SWORDSLASH, true, &mut effects);
+    assert_eq!(member_attack(&runtime), Some(7));
+}
+
+#[test]
+pub(crate) fn recalling_the_party_stops_only_members_travelling_with_the_leader() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for player_guid in [5, 6, 10] {
+        world_state.seed_actor_health_profile_bits(
+            player_guid,
+            100.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+        world_state.apply_command(&crate::RuntimeWorldCommand::PlayerAddToParty { player_guid });
+    }
+    world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
+    for actor_guid in [5, 6] {
+        world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetFlags {
+            actor_guid,
+            old_flags: 0,
+            new_flags: THING_AF2_PARTY_ACTIVE,
+            changed_flags: THING_AF2_PARTY_ACTIVE,
+            flags2: true,
+        });
+    }
+    for actor_guid in [5, 6, 10] {
+        world_state.apply_command(&crate::RuntimeWorldCommand::ActorActionAttack {
+            actor_guid,
+            target_guid: 99,
+            attack_mode: 0,
+            control_mod: 0,
+        });
+    }
+    let mut runtime = GameRuntime::from_world_state(world_state);
+
+    assert_eq!(runtime.recall_active_party(), vec![6]);
+    let attack = |guid| {
+        runtime
+            .world_state
+            .actor(guid)
+            .and_then(|actor| actor.action_attack)
+            .map(|attack| attack.target_guid)
+    };
+    assert_eq!(attack(6), None);
+    assert_eq!(attack(5), Some(99));
+    assert_eq!(attack(10), Some(99));
+}

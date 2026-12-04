@@ -192,6 +192,19 @@ impl WindowShell {
                 }
                 return;
             }
+            // Space stops what the player is doing; held, it changes what a click does.
+            if code == KeyCode::Space
+                && event.state == ElementState::Pressed
+                && !event.repeat
+                && !self.console.active
+                && self
+                    .player
+                    .as_ref()
+                    .is_some_and(WindowPlayerState::can_accept_control)
+            {
+                self.game_control.reset();
+                self.stop_player_action();
+            }
             match event.state {
                 ElementState::Pressed => {
                     self.desktop_input.keys.press(code);

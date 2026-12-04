@@ -170,6 +170,8 @@ pub(crate) struct WindowShell {
     /// The click being handled came from the middle button, which acts like a left click
     /// with Shift held.
     pub(crate) middle_click: bool,
+    /// The discipline being started was cast with Space held, so it does not walk to its target.
+    pub(crate) stationary_discipline_cast: bool,
     pub(crate) window_focused: bool,
     pub(crate) cursor_confined: bool,
     pub(crate) player: Option<WindowPlayerState>,

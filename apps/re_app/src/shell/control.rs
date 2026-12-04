@@ -1172,6 +1172,38 @@ impl WindowShell {
         })
     }
 
+    /// Like [`Self::set_game_player_attack_target`], but the whole party switches to the
+    /// target too.
+    pub(crate) fn set_game_player_party_attack_target(
+        &mut self,
+        target_guid: i32,
+        attack_mode: i32,
+    ) -> Option<ScriptEffects> {
+        let player_guid = self
+            .script_runtime
+            .as_ref()
+            .map(|script_runtime| script_runtime.current_player_guid())
+            .unwrap_or(0);
+        self.combat
+            .clear_pending_attack_if_target_differs(player_guid, target_guid);
+        self.script_runtime.as_mut().and_then(|script_runtime| {
+            script_runtime.set_player_party_attack_target(target_guid, attack_mode)
+        })
+    }
+
+    /// Party members travelling with the leader stop what they are doing and follow again.
+    pub(crate) fn recall_active_party(&mut self) {
+        let recalled = self
+            .script_runtime
+            .as_mut()
+            .map(GameRuntime::recall_active_party)
+            .unwrap_or_default();
+        for actor_guid in recalled {
+            self.cancel_actor_discipline_cast(actor_guid, "party_recall");
+            self.combat.clear_pending_attack(actor_guid);
+        }
+    }
+
     pub(crate) fn set_party_assist_attack_target(
         &mut self,
         event_actor_guid: i32,
@@ -1335,7 +1367,11 @@ impl WindowShell {
         let Some(effects) = effects else {
             return;
         };
+        // With Space held a discipline is cast from where the player stands: a target out
+        // of reach is not walked to.
+        self.stationary_discipline_cast = self.desktop_input.keys.space();
         self.apply_window_script_effects("discipline_secondary", effects);
+        self.stationary_discipline_cast = false;
     }
 
     pub(crate) fn handle_left_click(&mut self) {
@@ -1399,6 +1435,22 @@ impl WindowShell {
             return;
         }
 
+        // Ctrl gathers the party where the player is going.
+        if self.desktop_input.keys.control() {
+            self.recall_active_party();
+        }
+        // Space turns the player to face the spot instead of walking there.
+        if self.desktop_input.keys.space() {
+            let player_guid = self
+                .script_runtime
+                .as_ref()
+                .map(GameRuntime::current_player_guid)
+                .unwrap_or(0);
+            if player_guid != 0 {
+                self.face_actor_towards_position(player_guid, click_position);
+            }
+            return;
+        }
         self.game_control.move_target = Some(click_position);
         self.game_control.pending_interactable = None;
         self.game_control.pending_teleporter = None;
@@ -1481,6 +1533,10 @@ impl WindowShell {
                     if let Some(effects) = pickup_effects {
                         self.apply_window_script_effects("script_item_pickup", effects);
                     }
+                } else if self.desktop_input.keys.space() {
+                    // Space only takes what is already within reach.
+                    self.game_control = WindowControlState::default();
+                    self.stop_player_action();
                 } else {
                     self.stop_player_action();
                     self.game_control.move_target = Some(target.position);
@@ -1541,6 +1597,10 @@ impl WindowShell {
                 // Shift (or the middle button) attacks with the weapon's second attack mode;
                 // a plain click uses the first.
                 let alternate = self.desktop_input.keys.shift() || self.middle_click;
+                // Ctrl sends the whole party at the target; Space attacks from where the
+                // player stands instead of closing in.
+                let commanded = self.desktop_input.keys.control();
+                let stationary = self.desktop_input.keys.space();
                 if let Some(script_runtime) = &mut self.script_runtime {
                     let player_guid = script_runtime.current_player_guid();
                     script_runtime
@@ -1557,17 +1617,22 @@ impl WindowShell {
                         )
                     })
                     .unwrap_or(ATTACK_APPROACH_RADIUS);
-                self.game_control.move_target =
-                    (distance_to_player > approach_radius).then_some(target.position);
+                self.game_control.move_target = (!stationary
+                    && distance_to_player > approach_radius)
+                    .then_some(target.position);
                 self.game_control.pending_interactable = None;
                 self.game_control.pending_teleporter = None;
                 self.game_control.pending_pickup_item = None;
                 self.game_control.pending_drop_item = None;
                 self.game_control.pending_unstake = None;
-                self.game_control.pending_attack_target = Some(target.actor_guid);
+                self.game_control.pending_attack_target =
+                    (!stationary).then_some(target.actor_guid);
                 self.game_control.pending_discipline_approach = None;
-                let attack_effects =
-                    self.set_game_player_attack_target(target.actor_guid, MOTION_SWORDSLASH);
+                let attack_effects = if commanded {
+                    self.set_game_player_party_attack_target(target.actor_guid, MOTION_SWORDSLASH)
+                } else {
+                    self.set_game_player_attack_target(target.actor_guid, MOTION_SWORDSLASH)
+                };
                 if let Some(effects) = attack_effects {
                     self.apply_window_script_effects("script_actor_unstill", effects);
                 } else if distance_to_player <= approach_radius {

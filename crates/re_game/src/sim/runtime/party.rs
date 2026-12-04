@@ -496,6 +496,37 @@ impl GameRuntime {
         true
     }
 
+    /// Party members who travel with the leader drop what they are doing so they follow the
+    /// leader again, as when the ground is clicked with Ctrl held. Returns who was recalled.
+    pub fn recall_active_party(&mut self) -> Vec<i32> {
+        let current_player_guid = self.current_player_guid();
+        let party_guids = self.world_state.party_player_guids.clone();
+        let mut recalled = Vec::new();
+        for player_guid in party_guids {
+            if player_guid == current_player_guid
+                || !self
+                    .world_state
+                    .actor(player_guid)
+                    .is_some_and(|actor| actor.flags2 & THING_AF2_PARTY_ACTIVE != 0)
+            {
+                continue;
+            }
+            self.clear_actor_combat_target(player_guid);
+            self.cancel_actor_move_animation(player_guid);
+            self.world_state
+                .apply_command(&crate::RuntimeWorldCommand::ActorStopAction {
+                    actor_guid: player_guid,
+                });
+            self.actor_nav_paths.remove(&player_guid);
+            self.actor_party_follow_destinations.remove(&player_guid);
+            self.actor_next_party_follow_at.remove(&player_guid);
+            self.party_chase_locomotion.remove(&player_guid);
+            self.party_follow_locomotion.remove(&player_guid);
+            recalled.push(player_guid);
+        }
+        recalled
+    }
+
     pub fn regroup_party(&mut self, active: bool) -> Vec<i32> {
         let party_guids = self.world_state.party_player_guids.clone();
         let mut affected = Vec::new();
