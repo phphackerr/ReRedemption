@@ -27,6 +27,8 @@ pub(crate) struct StatusBarHeadsState {
     motions: Vec<StatusBarHeadMotions>,
     /// Members who flinched from a hit since the last frame.
     impacts: Vec<i32>,
+    /// The head model and its motion set each player template names, once looked up.
+    template_heads: BTreeMap<String, Option<(String, Option<String>)>>,
 }
 
 /// What a head plays: a resting loop, and over it a motion its member's state or a moment
@@ -59,33 +61,66 @@ impl WindowShell {
     }
 
     /// The heads of the party the bar shows, in its order.
-    fn status_bar_head_plans(&self) -> (usize, Vec<re_scene::StatusBarHeadPlan>) {
+    fn status_bar_head_plans(&mut self) -> (usize, Vec<re_scene::StatusBarHeadPlan>) {
         let guids = self.status_bar_party_guids();
         let Some(plan) = self.scene_plan.as_ref() else {
             return (guids.len(), Vec::new());
         };
-        let heads = guids
-            .iter()
-            .filter_map(|&guid| {
-                let thing_guid = u32::try_from(guid).ok()?;
-                let instance = plan
-                    .instances
-                    .iter()
-                    .find(|instance| instance.thing_guid == thing_guid)?;
+        let mut heads = Vec::new();
+        for &guid in &guids {
+            let Ok(thing_guid) = u32::try_from(guid) else {
+                continue;
+            };
+            let head = if let Some(instance) = plan
+                .instances
+                .iter()
+                .find(|instance| instance.thing_guid == thing_guid)
+            {
                 // The head the member wears in the world, which follows their armour.
-                let model_name = instance
+                instance
                     .head_drawable_index
                     .and_then(|index| plan.drawables.get(index as usize))
                     .filter(|drawable| drawable.thing_guid == thing_guid)
                     .map(|drawable| drawable.model_name.clone())
-                    .or_else(|| instance.head_model_name.clone())?;
-                Some(re_scene::StatusBarHeadPlan {
+                    .or_else(|| instance.head_model_name.clone())
+                    .map(|model_name| (model_name, instance.head_motion_set_name.clone()))
+            } else {
+                // A player brought into the scene by the Chronicle rather than placed in it
+                // wears the head their template names.
+                plan.drawables
+                    .iter()
+                    .find(|drawable| drawable.thing_guid == thing_guid)
+                    .and_then(|drawable| drawable.template_name.clone())
+                    .and_then(|template_name| {
+                        self.status_bar_heads
+                            .template_heads
+                            .entry(template_name.to_ascii_lowercase())
+                            .or_insert_with(|| {
+                                self.render_build_cache
+                                    .actor_template_overlay_render_profile(
+                                        &self.provider,
+                                        &template_name,
+                                    )
+                                    .ok()
+                                    .flatten()
+                                    .and_then(|profile| {
+                                        Some((
+                                            profile.head_model_name?,
+                                            profile.head_motion_set_name,
+                                        ))
+                                    })
+                            })
+                            .clone()
+                    })
+            };
+            if let Some((model_name, motion_set_name)) = head {
+                heads.push(re_scene::StatusBarHeadPlan {
                     thing_guid,
                     model_name,
-                    motion_set_name: instance.head_motion_set_name.clone(),
-                })
-            })
-            .collect();
+                    motion_set_name,
+                });
+            }
+        }
         (guids.len(), heads)
     }
 
@@ -265,12 +300,14 @@ impl WindowShell {
             party_count,
             &heads,
         );
+        let template_heads = std::mem::take(&mut self.status_bar_heads.template_heads);
         self.status_bar_heads = StatusBarHeadsState {
             party_count,
             heads,
             upload: None,
             motions: Vec::new(),
             impacts: Vec::new(),
+            template_heads,
         };
         let (Some(renderer), Some(console_overlay)) =
             (self.renderer.as_ref(), self.console_overlay.as_mut())
