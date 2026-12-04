@@ -482,7 +482,9 @@ impl WindowShell {
             .keys()
             .copied()
             .collect::<BTreeSet<_>>();
-        // Nothing in the world lights up under the status bar.
+        // A belt or inventory item under the pointer is described instead of the world, and
+        // nothing in the world lights up under the status bar.
+        let ui_item = self.hovered_ui_item_guid();
         let over_status_bar = self
             .desktop_input
             .pointer
@@ -498,7 +500,8 @@ impl WindowShell {
             // Like clicks, hovering only picks world things while the player owns the camera;
             // a script-driven camera (cutscene path or shot) leaves nothing under the cursor.
             (Some(runtime), Some(camera), Some(player), Some(renderer), Some(cursor))
-                if !over_status_bar
+                if ui_item.is_none()
+                    && !over_status_bar
                     && !self.script_camera_owned
                     && !self.desktop_input.pointer.looking
                     && !self.console.active
@@ -517,7 +520,8 @@ impl WindowShell {
             }
             _ => None,
         };
-        let rollover_refresh_generation = target
+        let described = ui_item.or(target);
+        let rollover_refresh_generation = described
             .and_then(|target_guid| {
                 self.script_runtime
                     .as_ref()
@@ -526,11 +530,11 @@ impl WindowShell {
             .unwrap_or(0);
         let cached_rollover_generation = self
             .model_rollover_item_usable
-            .and_then(|(guid, generation, _)| (Some(guid) == target).then_some(generation));
-        if target != self.model_rollover_target
+            .and_then(|(guid, generation, _)| (Some(guid) == described).then_some(generation));
+        if described != self.rollover_described_guid
             || cached_rollover_generation != Some(rollover_refresh_generation)
         {
-            self.model_rollover_item_usable = target.and_then(|target_guid| {
+            self.model_rollover_item_usable = described.and_then(|target_guid| {
                 let runtime = self.script_runtime.as_ref()?;
                 let game_type = runtime.thing_game_types.get(&target_guid).copied()?;
                 if !matches!(
@@ -545,9 +549,10 @@ impl WindowShell {
                         && runtime.item_can_use_after_callbacks(target_guid, player_guid));
                 Some((target_guid, rollover_refresh_generation, usable))
             });
-            if target != self.model_rollover_target
-                && let (Some(target_guid), Some(runtime)) = (target, self.script_runtime.as_ref())
-            {
+            self.rollover_described_guid = described;
+        }
+        if target != self.model_rollover_target {
+            if let (Some(target_guid), Some(runtime)) = (target, self.script_runtime.as_ref()) {
                 self.model_rollover_colors
                     .insert(target_guid, runtime.rollover_highlight_rgb(target_guid));
             }

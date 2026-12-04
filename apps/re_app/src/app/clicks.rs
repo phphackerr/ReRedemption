@@ -292,6 +292,13 @@ impl WindowShell {
             && let Some(cursor) = self.desktop_input.pointer.last_cursor
         {
             let point = [cursor.x as f32, cursor.y as f32];
+            if let Some(slot) = self.belt_slot_at(point) {
+                self.click_belt_slot(slot);
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return true;
+            }
             // The rest of the bar (heads, message box, frame) takes the click so it never
             // reaches the world under it.
             if self.point_over_status_bar(point) {

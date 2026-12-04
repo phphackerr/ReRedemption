@@ -47,6 +47,84 @@ impl WindowShell {
             })
     }
 
+    /// The belt cell under `point` while the bar is shown.
+    pub(crate) fn belt_slot_at(&self, point: [f32; 2]) -> Option<u32> {
+        if !self.status_bar_shown() {
+            return None;
+        }
+        let (width, height) = self.surface_size()?;
+        self.status_bar_layout()
+            .quick_use_slot_at(width, height, point)
+    }
+
+    /// The belt item covering belt cell `slot`, and how many cells into the item that cell is.
+    pub(crate) fn belt_item_at_slot(&self, slot: u32) -> Option<(i32, u32)> {
+        inventory_overlay_items(self.script_runtime.as_ref()?)
+            .into_iter()
+            .find(|item| {
+                item.slot_code == 0x200
+                    && item.grid_x <= slot
+                    && slot < item.grid_x + item.grid_width.max(1)
+            })
+            .map(|item| (item.item_guid, slot - item.grid_x))
+    }
+
+    /// The belt or inventory item under the pointer, which the description box describes
+    /// instead of anything in the world.
+    pub(crate) fn hovered_ui_item_guid(&self) -> Option<i32> {
+        let cursor = self.desktop_input.pointer.last_cursor?;
+        if self.read_text.is_some()
+            || self.buy_sell.is_some()
+            || self.conversation_choices.is_some()
+        {
+            return None;
+        }
+        let point = [cursor.x as f32, cursor.y as f32];
+        if let Some(slot) = self.belt_slot_at(point) {
+            return self.belt_item_at_slot(slot).map(|(item_guid, _)| item_guid);
+        }
+        if !self.inventory_open || !self.status_bar_shown() {
+            return None;
+        }
+        let (width, height) = self.surface_size()?;
+        self.shown_inventory_items()
+            .into_iter()
+            .rev()
+            .find(|item| {
+                re_ui::inventory_overlay_item_rect(width, height, item)
+                    .is_some_and(|rect| point_in_rect(point, rect))
+            })
+            .map(|item| item.item_guid)
+    }
+
+    /// A left click on belt cell `slot`: puts down the item the player holds there, or picks
+    /// up the belt item in it, like a click on an inventory grid.
+    pub(crate) fn click_belt_slot(&mut self, slot: u32) {
+        let belt_item = self.belt_item_at_slot(slot);
+        let Some(runtime) = self.script_runtime.as_mut() else {
+            return;
+        };
+        let holding = runtime
+            .world_state
+            .actor(runtime.current_player_guid())
+            .and_then(|actor| actor.held_item_guid)
+            .is_some();
+        if holding {
+            let effects = runtime.place_current_player_held_inventory_item(0x200, slot, 0);
+            self.apply_window_script_effects("quick_use_held_drop", effects);
+            return;
+        }
+        let Some((item_guid, cell_offset)) = belt_item else {
+            return;
+        };
+        let (started, effects) = runtime.begin_current_player_inventory_drag(item_guid);
+        self.apply_window_script_effects("quick_use_drag_begin", effects);
+        if started {
+            self.inventory_drag_item_guid = Some(item_guid);
+            self.inventory_drag_cell_offset = Some((cell_offset, 0));
+        }
+    }
+
     pub(crate) fn status_bar_party_rows(&self) -> Vec<re_ui::StatusBarPartyOverlayRow> {
         let Some(runtime) = self.script_runtime.as_ref() else {
             return Vec::new();

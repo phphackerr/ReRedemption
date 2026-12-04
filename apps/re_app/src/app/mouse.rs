@@ -495,6 +495,28 @@ impl WindowShell {
             }
             return;
         }
+        // An item picked up from the belt with the inventory closed goes back to the belt cell
+        // it is let go over; anywhere else it stays held.
+        if !self.inventory_open && self.inventory_drag_item_guid.take().is_some() {
+            let drag_offset = self.inventory_drag_cell_offset.take().unwrap_or((0, 0));
+            let belt_cell = self
+                .desktop_input
+                .pointer
+                .last_cursor
+                .and_then(|cursor| self.belt_slot_at([cursor.x as f32, cursor.y as f32]))
+                .and_then(|slot| slot.checked_sub(drag_offset.0));
+            if let Some(slot) = belt_cell
+                && let Some(script_runtime) = &mut self.script_runtime
+            {
+                let effects =
+                    script_runtime.place_current_player_held_inventory_item(0x200, slot, 0);
+                self.apply_window_script_effects("quick_use_drag", effects);
+            }
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+            return;
+        }
         if self.inventory_open {
             if self.vault_ok_pressed {
                 self.vault_ok_pressed = false;

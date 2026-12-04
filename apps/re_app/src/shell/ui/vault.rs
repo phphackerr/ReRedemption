@@ -92,14 +92,17 @@ impl WindowShell {
 }
 
 impl WindowShell {
-    /// The inventory grid cell under `point`: the vault's grid too while the vault is open.
+    /// The inventory grid cell under `point`: the vault's grid too while the vault is open, and
+    /// the belt while the status bar is shown.
     pub(crate) fn inventory_grid_cell_at(&self, point: [f32; 2]) -> Option<(u32, u32, u32)> {
         let (width, height) = self.surface_size()?;
-        re_ui::inventory_overlay_grid_cell_at(width, height, point).or_else(|| {
-            self.vault_open
-                .then(|| re_ui::vault_grid_cell_at(width, height, point))
-                .flatten()
-        })
+        re_ui::inventory_overlay_grid_cell_at(width, height, point)
+            .or_else(|| {
+                self.vault_open
+                    .then(|| re_ui::vault_grid_cell_at(width, height, point))
+                    .flatten()
+            })
+            .or_else(|| self.belt_slot_at(point).map(|slot| (0x200, slot, 0)))
     }
 }
 

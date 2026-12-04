@@ -212,6 +212,9 @@ pub(crate) struct WindowShell {
     pub(crate) actor_shape_shift_foley_names: BTreeMap<i32, String>,
     pub(crate) model_surface_weapon_by_actor: BTreeMap<i32, Option<ModelSurfaceWeaponKey>>,
     pub(crate) model_rollover_target: Option<i32>,
+    /// The thing the description box describes: a belt or inventory item under the pointer,
+    /// else the world thing under it.
+    pub(crate) rollover_described_guid: Option<i32>,
     pub(crate) model_rollover_item_usable: Option<(i32, u64, bool)>,
     pub(crate) model_rollover_intensities: BTreeMap<i32, f32>,
     /// Highlight colour of each thing that is or was under the cursor, chosen when the cursor
