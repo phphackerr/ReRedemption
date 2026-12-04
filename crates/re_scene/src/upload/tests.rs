@@ -481,7 +481,7 @@ fn shadow_selection_uses_collision_extent_not_model_radius() {
 }
 
 #[test]
-fn shadow_light_ranking_retains_strongest_then_processes_weak_first_directional_last() {
+fn shadow_light_ranking_casts_strongest_first_directional_last() {
     let mut ranked = vec![
         (90.0, 0u32),
         (20.0, 0u32),
@@ -493,8 +493,8 @@ fn shadow_light_ranking_retains_strongest_then_processes_weak_first_directional_
     retain_and_order_shadow_lights(&mut ranked, 4, |(_, light_type)| *light_type);
 
     // The four strongest candidates are retained first, dropping 10, then
-    // non-directionals are sorted by ascending strength and type-2 last.
-    assert_eq!(ranked, vec![(20.0, 0), (50.0, 1), (90.0, 0), (70.0, 2)]);
+    // non-directionals are sorted strongest-first and type-2 last.
+    assert_eq!(ranked, vec![(90.0, 0), (50.0, 1), (20.0, 0), (70.0, 2)]);
 }
 
 #[test]
@@ -508,7 +508,7 @@ fn sector_global_light_does_not_displace_full_local_set() {
         |(_, light_type)| *light_type,
     );
 
-    assert_eq!(ranked, vec![(30.0, 0), (40.0, 1)]);
+    assert_eq!(ranked, vec![(40.0, 1), (30.0, 0)]);
 }
 
 #[test]

@@ -956,14 +956,15 @@ pub(crate) fn retain_and_order_shadow_lights_with_global<T>(
         ranked_lights.push(global_light);
     }
 
-    // The sort then processes weak-to-strong, except directional (type 2)
-    // lights are always placed after every other type.
+    // Shadows are cast strongest-first, so the brightest lights fill the
+    // maxThingShadows slots; directional (type 2) lights always come after
+    // every other type, strongest-first among themselves.
     ranked_lights.sort_by(|left, right| {
         let left_directional = light_type(left) == 2;
         let right_directional = light_type(right) == 2;
         left_directional
             .cmp(&right_directional)
-            .then_with(|| left.0.total_cmp(&right.0))
+            .then_with(|| right.0.total_cmp(&left.0))
     });
 }
 
