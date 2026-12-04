@@ -9,6 +9,7 @@ mod player_camera;
 mod rollover;
 mod scene_title;
 mod status_bar;
+mod status_heads;
 mod touch;
 
 pub(crate) use advancement::*;
@@ -25,5 +26,7 @@ pub(crate) use rollover::*;
 pub(crate) use scene_title::*;
 #[allow(unused_imports)]
 pub(crate) use status_bar::*;
+#[allow(unused_imports)]
+pub(crate) use status_heads::*;
 #[allow(unused_imports)]
 pub(crate) use touch::*;

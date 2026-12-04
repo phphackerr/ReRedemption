@@ -16,6 +16,7 @@ mod rollover;
 mod shaders;
 mod skins;
 mod status_bar;
+mod status_heads;
 mod text;
 mod touch;
 
@@ -35,6 +36,7 @@ pub(crate) use rollover::*;
 pub(crate) use shaders::*;
 pub(crate) use skins::*;
 pub(crate) use status_bar::*;
+pub(crate) use status_heads::*;
 pub(crate) use text::*;
 pub(crate) use touch::*;
 

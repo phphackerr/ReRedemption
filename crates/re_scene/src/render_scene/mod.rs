@@ -17,6 +17,7 @@ mod lighting;
 mod materials;
 mod models;
 mod scene;
+mod status_heads;
 
 pub use actors::*;
 pub use animation::*;
@@ -25,6 +26,7 @@ pub use lighting::*;
 pub use materials::*;
 pub use models::*;
 pub use scene::*;
+pub use status_heads::*;
 
 impl Default for RenderSceneVisualPlan {
     fn default() -> Self {

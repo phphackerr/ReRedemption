@@ -262,6 +262,7 @@ impl WindowShell {
         let particle_update_ms = elapsed_ms(particle_update_start);
 
         let console_update_start = Instant::now();
+        self.sync_status_bar_heads();
         let console_size = self
             .renderer
             .as_ref()

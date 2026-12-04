@@ -984,6 +984,7 @@ impl WindowShell {
                 .into_iter()
                 .filter(|item| item.slot_code == 0x200)
                 .collect(),
+            heads_visible: self.status_bar_heads_visible(),
         });
         re_ui::ConsoleOverlayFrame {
             active: self.console.active,

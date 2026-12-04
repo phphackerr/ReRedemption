@@ -551,7 +551,7 @@ impl GameRuntime {
         center_distance.is_finite() && center_distance - actor_radius - target_radius <= range
     }
 
-    pub(crate) fn actor_move_speed_multiplier(&self, actor_guid: i32) -> f32 {
+    pub fn actor_move_speed_multiplier(&self, actor_guid: i32) -> f32 {
         self.actor_effect_type_value(actor_guid, EFFECT_TYPE_MOVESPEED, 0)
             .filter(|value| value.is_finite())
             .unwrap_or(1.0)

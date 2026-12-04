@@ -19,6 +19,7 @@ pub(crate) fn build_status_bar_skin_vertices(
     let show_party_mode = frame.party_mode.is_some_and(|mode| (0..=2).contains(&mode));
     let mut vertices = Vec::with_capacity(
         (layout.pane.len()
+            + usize::from(frame.heads_visible)
             + usize::from(frame.inventory_checked)
             + usize::from(frame.character_checked)
             + usize::from(frame.discipline_checked)
@@ -38,6 +39,15 @@ pub(crate) fn build_status_bar_skin_vertices(
             width,
             height,
             ui_screen_rect(width, height, authored),
+            [0.0, 0.0, 1.0, 1.0],
+        );
+    }
+    if frame.heads_visible {
+        push_textured_rect_px(
+            &mut vertices,
+            width,
+            height,
+            status_bar_heads_screen_rect(width as u32, height as u32),
             [0.0, 0.0, 1.0, 1.0],
         );
     }
@@ -223,6 +233,21 @@ pub(crate) fn build_status_bar_skin_vertices(
 }
 
 impl UiOverlayPipeline {
+    /// Gives the bar the scene its party's heads are drawn with, or takes it away. The scene
+    /// draws into `color_format`.
+    pub fn set_status_bar_heads(
+        &mut self,
+        scene: Option<crate::SceneRenderPipeline>,
+        color_format: wgpu::TextureFormat,
+    ) {
+        self.status_bar_heads = scene.map(|scene| StatusBarHeads::new(scene, color_format));
+    }
+
+    /// The scene the party's heads are drawn with.
+    pub fn status_bar_heads_scene_mut(&mut self) -> Option<&mut crate::SceneRenderPipeline> {
+        self.status_bar_heads.as_mut().map(|heads| &mut heads.scene)
+    }
+
     pub fn set_status_bar_skin(
         &mut self,
         device: &wgpu::Device,

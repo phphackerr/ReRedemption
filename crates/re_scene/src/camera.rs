@@ -305,7 +305,7 @@ pub fn vertical_fov_for_aspect(aspect_ratio: f32) -> f32 {
 
 /// Right-handed perspective projection with a `[0, 1]` depth range and +Y up,
 /// matching wgpu's clip space.
-fn perspective_rh_zero_to_one(
+pub(crate) fn perspective_rh_zero_to_one(
     vertical_fov: f32,
     aspect_ratio: f32,
     z_near: f32,

@@ -16,6 +16,8 @@ pub struct StatusBarOverlayFrame {
     pub discipline_slots: Vec<StatusBarDisciplineOverlaySlot>,
     pub current_discipline: Option<StatusBarDisciplineOverlaySlot>,
     pub quick_use_items: Vec<InventoryOverlayItem>,
+    /// The party's heads are drawn in the strip along the bottom of the bar.
+    pub heads_visible: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -121,6 +123,15 @@ impl Default for StatusBarLayout {
             ],
         }
     }
+}
+
+/// The strip along the bottom of the bar the party's heads are drawn in, on the canvas.
+pub const STATUS_BAR_HEADS_RECT: [f32; 4] = [160.0, 2.0, 320.0, 88.0];
+
+/// The heads strip on a `width` x `height` screen, in whole pixels.
+pub fn status_bar_heads_screen_rect(width: u32, height: u32) -> [f32; 4] {
+    let [x, y, w, h] = ui_screen_rect(width as f32, height as f32, STATUS_BAR_HEADS_RECT);
+    [x.round(), y.round(), w.round(), h.round()]
 }
 
 /// Spacing between party members' indicators.

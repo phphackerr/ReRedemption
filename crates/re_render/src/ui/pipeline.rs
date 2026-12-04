@@ -54,6 +54,9 @@ pub struct UiOverlayPipeline {
     pub(crate) status_bar_party_texture_names: Vec<String>,
     pub(crate) status_bar_discipline_texture_names: Vec<String>,
     pub(crate) status_bar_icon_texture_names: Vec<String>,
+    pub(crate) status_bar_heads: Option<StatusBarHeads>,
+    /// The bar's vertices hold a quad for the heads strip after its art.
+    pub(crate) status_bar_heads_quad: bool,
     pub(crate) map_skin: Option<MapGpuSkin>,
     pub(crate) map_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) map_vertex_capacity: usize,
@@ -303,6 +306,8 @@ impl UiOverlayPipeline {
             status_bar_party_texture_names: Vec::new(),
             status_bar_discipline_texture_names: Vec::new(),
             status_bar_icon_texture_names: Vec::new(),
+            status_bar_heads: None,
+            status_bar_heads_quad: false,
             map_skin: None,
             map_vertex_buffer: None,
             map_vertex_capacity: 0,
@@ -574,6 +579,24 @@ impl UiOverlayPipeline {
         self.status_bar_discipline_texture_names = status_bar_discipline_texture_names;
         self.status_bar_icon_texture_names = status_bar_icon_texture_names;
         self.status_bar_vertex_count = status_bar_vertices.len() as u32;
+        self.status_bar_heads_quad = status_bar_skinned
+            && frame
+                .status_bar
+                .as_ref()
+                .is_some_and(|status| status.heads_visible);
+        if let Some(heads) = self.status_bar_heads.as_mut() {
+            heads.visible = self.status_bar_heads_quad;
+            if heads.visible {
+                heads.prepare(
+                    device,
+                    queue,
+                    &self.rollover_texture_bind_group_layout,
+                    &self.rollover_sampler,
+                    width.max(1),
+                    height.max(1),
+                );
+            }
+        }
         if !status_bar_vertices.is_empty() {
             if status_bar_vertices.len() > self.status_bar_vertex_capacity {
                 let capacity = status_bar_vertices.len().next_power_of_two();
@@ -681,6 +704,11 @@ impl UiOverlayPipeline {
             && self.escape_menu_vertex_count == 0
         {
             return;
+        }
+        if self.status_bar_heads_quad
+            && let Some(heads) = self.status_bar_heads.as_ref()
+        {
+            heads.encode(encoder);
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ReRedemption console overlay pass"),
@@ -833,6 +861,17 @@ impl UiOverlayPipeline {
             for texture in &skin.pane {
                 pass.set_bind_group(0, &texture.bind_group, &[]);
                 pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
+            }
+            if self.status_bar_heads_quad {
+                if let Some(bind_group) = self
+                    .status_bar_heads
+                    .as_ref()
+                    .and_then(StatusBarHeads::bind_group)
+                {
+                    pass.set_bind_group(0, bind_group, &[]);
+                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                }
                 vertex_offset += 6;
             }
             if self.status_bar_inventory_checked
