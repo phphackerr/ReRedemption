@@ -17,6 +17,14 @@
 - **Ball emit shape (emitshape 4).** Its points are not moved to the emitter or turned with it,
   so they land around the world origin. We keep that; only `flameSphere` uses it and it seems
   unused. Revisit if a used emitter turns up with it.
+- **Weapon trails only while attacking.** A trail emitter on a weapon emits only while its
+  wielder attacks (or when its flag 1 is set). We build weapon effect emitters only for static
+  attack animations and have no such gate.
+- **Liquid emitters without an owner.** The game makes liquid births only for an emitter on a
+  thing, from that thing's position, and walks the groups with one turn counter shared by every
+  liquid emitter. We use the emitter's own position and a counter per emitter.
+- **Stopped emitters going away.** A stopped emitter whose last particle is gone (or a rain
+  that has thinned out) is removed in the game; ours stay, empty.
 
 ## Walking
 
