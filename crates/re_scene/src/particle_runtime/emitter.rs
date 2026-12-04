@@ -298,6 +298,12 @@ pub(crate) fn vector_parameter(
         })
 }
 
+/// What an emitter without its own settings starts with: sizes, the time between births and
+/// the reach of its emit shape.
+const DEFAULT_SIZE: f32 = 10.0;
+const DEFAULT_BIRTH_INTERVAL_MS: f32 = 100.0;
+const DEFAULT_EMIT_EXTENT: f32 = 1.0;
+
 /// Rain without its own settings: drops, the box they fall in, and how they fall.
 const RAIN_DEFAULT_DROPS: usize = 490;
 const RAIN_DEFAULT_BOX_SIZE: f32 = 10_000.0;
@@ -370,14 +376,6 @@ pub(crate) fn derive_particle_slots(
     DEFAULT_DERIVED_PARTICLE_SLOTS
 }
 
-pub(crate) fn lifetime_seconds(emitter: &ParticleEmitterRuntime) -> f32 {
-    if emitter.has_lifetime {
-        emitter.lifetime_ms.max(0.0) / 1000.0
-    } else {
-        1.0
-    }
-}
-
 pub(crate) fn normalized_or(vector: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
     let length_squared = vector_length_squared(vector);
     if length_squared <= 0.0001 {
@@ -433,27 +431,20 @@ impl ParticleEmitterRuntimeConfig {
             emitter.start_size
         } else if emitter.emitter_type == ParticleEmitterType::Rain {
             RAIN_DEFAULT_BOX_SIZE
-        } else if emitter.emitter_type == ParticleEmitterType::Liquid {
-            10.0
         } else {
-            1.0
+            DEFAULT_SIZE
         };
         let end_size = if emitter.has_end_size {
             emitter.end_size
         } else {
-            (start_size + growth_rate * lifetime_seconds(emitter)).max(0.0)
+            DEFAULT_SIZE
         };
         let birth_interval_ms = if emitter.has_birthrate {
             emitter.birthrate_ms
         } else if emitter.has_min_birthrate && emitter.has_max_birthrate {
             (emitter.min_birthrate_ms + emitter.max_birthrate_ms) * 0.5
-        } else if matches!(
-            emitter.emitter_type,
-            ParticleEmitterType::Object | ParticleEmitterType::Rain | ParticleEmitterType::Liquid
-        ) {
-            100.0
         } else {
-            0.0
+            DEFAULT_BIRTH_INTERVAL_MS
         };
         let min_birth_interval_ms = if emitter.has_birthrate {
             emitter.birthrate_ms
@@ -616,10 +607,10 @@ impl ParticleEmitterRuntimeConfig {
                 .unwrap_or(0.0)
                 .max(0.0) as u32,
             emit_radius: scalar_parameter(emitter, "emitradius")
-                .unwrap_or(0.0)
+                .unwrap_or(DEFAULT_EMIT_EXTENT)
                 .max(0.0),
-            emit_height: scalar_parameter(emitter, "emitheight").unwrap_or(0.0),
-            emit_width: scalar_parameter(emitter, "emitwidth").unwrap_or(0.0),
+            emit_height: scalar_parameter(emitter, "emitheight").unwrap_or(DEFAULT_EMIT_EXTENT),
+            emit_width: scalar_parameter(emitter, "emitwidth").unwrap_or(DEFAULT_EMIT_EXTENT),
             emit_vector: vector_parameter(emitter, "emitdir").unwrap_or([0.0; 3]),
             birth_interval_variance_ms: default_birth_interval_variance_ms(emitter.emitter_type),
             group_count: scalar_parameter(emitter, "numgroups")

@@ -581,6 +581,25 @@ fn object_emitter_points_turn_with_the_emitter() {
 }
 
 #[test]
+fn emitters_without_settings_start_from_the_shared_defaults() {
+    let plan = emitter_plan(
+        b"
+        pad bare
+          material ankhs
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    assert_eq!(config.start_size, 10.0);
+    assert_eq!(config.end_size, 10.0);
+    assert_eq!(config.birth_interval_ms, 100.0);
+    assert_eq!(config.lifetime_ms, 1000.0);
+    assert_eq!(config.emit_radius, 1.0);
+    assert_eq!(config.emit_height, 1.0);
+    assert_eq!(config.emit_width, 1.0);
+}
+
+#[test]
 fn emitter_state_ticks_and_builds_billboard_snapshot() {
     let plan = emitter_plan(
         b"
