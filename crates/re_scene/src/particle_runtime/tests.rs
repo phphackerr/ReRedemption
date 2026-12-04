@@ -1467,3 +1467,35 @@ fn flames_are_not_pulled_back_to_where_they_rose() {
 
     assert_eq!(state.particles[0].velocity_units_per_second, [0.0; 3]);
 }
+
+#[test]
+fn full_gas_reuses_its_oldest_slot_and_takes_its_shape() {
+    let plan = emitter_plan(
+        b"
+        gas waterdripregion
+          material smokeSprite
+          lifespan 1000
+          birthrate 100
+          startsize 1
+          emitshape 2
+          emitRadius 25
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let slots = config.max_particles;
+    let mut state = ParticleEmitterState::new(config);
+
+    for _ in 0..200 {
+        state.tick(16.0, [0.0; 3]);
+    }
+
+    assert!(state.particles.len() <= slots);
+    let newest = state.next_particle_id - 1;
+    assert!(newest as usize > slots);
+    assert!(state.particles.iter().any(|particle| particle.id == newest));
+    assert!(state.particles.iter().all(|particle| {
+        let [x, y] = particle.spawn_anchor_xy;
+        x * x + y * y <= 25.0 * 25.0 + 0.01
+    }));
+}

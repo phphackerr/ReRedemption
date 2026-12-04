@@ -87,7 +87,7 @@ pub struct ParticleEmitterState {
     pub(crate) emit_accumulator_ms: f32,
     /// Where the emitter was at the end of the last tick.
     pub(crate) previous_origin: Option<[f32; 3]>,
-    /// The particle in each fire or flame slot, filled in turn.
+    /// The particle in each fire, flame or gas slot, filled in turn.
     pub(crate) fire_slot_ids: Vec<u32>,
     pub(crate) fire_slot_index: usize,
     pub(crate) object_time_ms: f32,
@@ -789,12 +789,12 @@ impl ParticleEmitterState {
         }
         if self.config.emitter_type == ParticleEmitterType::Gas {
             self.gas_time_ms += delta_ms;
+            if emission_enabled {
+                self.emit_gas_particles(delta_ms, origin, orientation_degrees);
+            }
             self.tick_gas_records(delta_ms);
             self.particles
                 .retain(|particle| particle.age_ms < particle.lifetime_ms);
-            if emission_enabled {
-                self.emit_gas_particles(origin);
-            }
             return;
         }
         if self.config.emitter_type == ParticleEmitterType::Sparks {
