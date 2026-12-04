@@ -317,6 +317,35 @@ fn spurt_uses_source_groups_and_constant_live_size() {
 }
 
 #[test]
+fn spurt_drops_are_as_old_as_since_they_were_due() {
+    let plan = emitter_plan(
+        b"
+        spurt headBlood
+          material bloodspurt
+          lifespan 3000
+          numgroups 1
+          maxparticles 100
+          minspeed 20.0
+          maxspeed 20.0
+          gravity 0
+          birthrate 500
+          mingroup 1500
+          maxgroup 1500
+        end
+        ",
+    );
+    let mut state = ParticleEmitterState::new(ParticleEmitterRuntimeConfig::from_plan(&plan));
+    // The group is made now and first spurts a frame later.
+    state.tick(1.0, [0.0; 3]);
+    assert!(state.particles.is_empty());
+    state.tick(1.0, [0.0; 3]);
+    assert_eq!(state.particles.len(), 1);
+    assert_eq!(state.particles[0].age_ms, 1.0);
+    state.tick(10.0, [0.0; 3]);
+    assert_eq!(state.particles[0].age_ms, 11.0);
+}
+
+#[test]
 fn fire_emitters_use_drag_default() {
     let plan = emitter_plan(
         b"

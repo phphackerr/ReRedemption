@@ -32,13 +32,16 @@ impl ParticleEmitterState {
                 .map(|_| self.new_spurt_source())
                 .collect();
         }
+        // New particles are already as old as they were due ago.
+        for particle in &mut self.particles {
+            particle.age_ms += delta_ms;
+        }
         if emission_enabled && self.config.max_particles != 0 {
             self.emit_spurt_particles(origin, orientation_degrees);
         }
         // Spurts only fall.
         let dt_seconds = delta_ms * 0.001;
         for particle in &mut self.particles {
-            particle.age_ms += delta_ms;
             if particle.age_ms >= particle.lifetime_ms {
                 continue;
             }
