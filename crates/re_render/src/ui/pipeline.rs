@@ -577,6 +577,9 @@ impl UiOverlayPipeline {
                 self.status_bar_skin
                     .as_ref()
                     .map_or(StatusBarLayout::fallback(), |skin| &skin.layout),
+                self.status_bar_skin
+                    .as_ref()
+                    .map_or(&[][..], |skin| &skin.pane_uv),
                 frame.status_bar.as_ref().expect("status bar frame"),
             )
         } else {

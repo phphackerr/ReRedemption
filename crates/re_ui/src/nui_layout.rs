@@ -24,12 +24,29 @@ pub struct UiLayoutElement {
     pub attributes: std::collections::BTreeMap<String, String>,
 }
 
-/// One art piece: a material stretched over a canvas rectangle.
+/// One art piece: a material laid over a canvas rectangle.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiLayoutQuad {
     pub material: String,
     /// `[x, y, width, height]` on the canvas.
     pub rect: [f32; 4],
+}
+
+/// The part `[u0, v0, u1, v1]` of a `texture_size` image (rows top down) that an art piece
+/// `rect` big shows. The image lies one texel per canvas unit from its bottom-left corner, so
+/// a piece smaller than its image shows the image's bottom-left part; along a side where the
+/// piece is larger, the image is stretched over it.
+pub fn ui_layout_quad_uv(rect: [f32; 4], texture_size: [u32; 2]) -> [f32; 4] {
+    let fraction = |size: f32, texels: u32| {
+        if texels == 0 {
+            1.0
+        } else {
+            (size / texels as f32).clamp(0.0, 1.0)
+        }
+    };
+    let u = fraction(rect[2], texture_size[0]);
+    let v = fraction(rect[3], texture_size[1]);
+    [0.0, 1.0 - v, u, 1.0]
 }
 
 /// One button: its name, canvas rectangle, and the images shown while the cursor is over it

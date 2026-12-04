@@ -6,6 +6,7 @@ pub(crate) fn build_status_bar_skin_vertices(
     width: u32,
     height: u32,
     layout: &StatusBarLayout,
+    pane_uv: &[[f32; 4]],
     frame: &StatusBarOverlayFrame,
 ) -> (
     Vec<RolloverTextureVertex>,
@@ -33,13 +34,13 @@ pub(crate) fn build_status_bar_skin_vertices(
             + frame.quick_use_items.len())
             * 6,
     );
-    for authored in layout.pane.iter().map(|quad| quad.rect) {
+    for (index, quad) in layout.pane.iter().enumerate() {
         push_textured_rect_px(
             &mut vertices,
             width,
             height,
-            ui_screen_rect(width, height, authored),
-            [0.0, 0.0, 1.0, 1.0],
+            ui_screen_rect(width, height, quad.rect),
+            pane_uv.get(index).copied().unwrap_or([0.0, 0.0, 1.0, 1.0]),
         );
     }
     // The heads' strip is always there: black, with the heads over it when the party has any.
@@ -277,6 +278,15 @@ impl UiOverlayPipeline {
                         upload(&format!("ReRedemption status bar {index}"), asset)
                     })
                     .collect::<Option<Vec<_>>>()?,
+                pane_uv: assets
+                    .layout
+                    .pane
+                    .iter()
+                    .zip(&assets.pane)
+                    .map(|(quad, asset)| {
+                        ui_layout_quad_uv(quad.rect, [asset.width, asset.height])
+                    })
+                    .collect(),
                 inventory_checked: upload(
                     "ReRedemption status bar inventory checked",
                     &assets.inventory_checked,

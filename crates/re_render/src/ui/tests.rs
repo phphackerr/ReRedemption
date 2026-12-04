@@ -374,12 +374,14 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
         640,
         480,
         &test_status_bar_layout(),
+        &[],
         &StatusBarOverlayFrame::default(),
     );
     let checked = build_status_bar_skin_vertices(
         640,
         480,
         &test_status_bar_layout(),
+        &[],
         &StatusBarOverlayFrame {
             quest_checked: true,
             ..StatusBarOverlayFrame::default()
@@ -389,6 +391,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
         640,
         480,
         &test_status_bar_layout(),
+        &[],
         &StatusBarOverlayFrame {
             quest_flash_visible: true,
             ..StatusBarOverlayFrame::default()
@@ -398,6 +401,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
         640,
         480,
         &test_status_bar_layout(),
+        &[],
         &StatusBarOverlayFrame {
             character_checked: true,
             ..StatusBarOverlayFrame::default()
@@ -407,6 +411,7 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
         640,
         480,
         &test_status_bar_layout(),
+        &[],
         &StatusBarOverlayFrame {
             discipline_checked: true,
             ..StatusBarOverlayFrame::default()
@@ -463,6 +468,7 @@ fn status_bar_party_command_controls_match_authored_rects_and_overlays() {
         640,
         480,
         &test_status_bar_layout(),
+        &[],
         &StatusBarOverlayFrame {
             party_mode: Some(2),
             regroup_pressed: true,
@@ -505,7 +511,7 @@ fn status_bar_party_indicators_match_centering_and_resource_modes() {
         ..StatusBarOverlayFrame::default()
     };
     let (vertices, party_textures, disciplines, icons) =
-        build_status_bar_skin_vertices(640, 480, &test_status_bar_layout(), &frame);
+        build_status_bar_skin_vertices(640, 480, &test_status_bar_layout(), &[], &frame);
 
     assert!(icons.is_empty());
     assert!(disciplines.is_empty());
@@ -648,6 +654,7 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
         640,
         480,
         &test_status_bar_layout(),
+        &[],
         &StatusBarOverlayFrame {
             quick_use_items: vec![InventoryOverlayItem {
                 item_guid: 30,
@@ -728,6 +735,7 @@ fn status_bar_discipline_strip_matches_authored_slots_and_current_icon() {
         640,
         480,
         &test_status_bar_layout(),
+        &[],
         &StatusBarOverlayFrame {
             discipline_slots: vec![
                 StatusBarDisciplineOverlaySlot {

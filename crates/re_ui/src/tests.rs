@@ -15,3 +15,16 @@ fn truncates_long_lines_with_suffix() {
     assert_eq!(truncate_console_line("abcdef", 4), "a...");
     assert_eq!(truncate_console_line("abc", 4), "abc");
 }
+
+#[test]
+fn art_piece_shorter_than_its_image_shows_the_image_bottom() {
+    // The status bar's top strip: 11 units of a 16 texel tall image.
+    assert_eq!(
+        ui_layout_quad_uv([272.0, 128.0, 128.0, 11.0], [128, 16]),
+        [0.0, 5.0 / 16.0, 1.0, 1.0]
+    );
+    assert_eq!(
+        ui_layout_quad_uv([0.0, 0.0, 256.0, 128.0], [256, 128]),
+        [0.0, 0.0, 1.0, 1.0]
+    );
+}

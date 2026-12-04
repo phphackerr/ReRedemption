@@ -6,6 +6,8 @@ use super::*;
 pub(crate) struct StatusBarGpuSkin {
     pub(crate) layout: StatusBarLayout,
     pub(crate) pane: Vec<RolloverGpuTexture>,
+    /// The part of each art piece's image that shows, by its image's size.
+    pub(crate) pane_uv: Vec<[f32; 4]>,
     pub(crate) inventory_checked: Option<RolloverGpuTexture>,
     pub(crate) character_checked: Option<RolloverGpuTexture>,
     pub(crate) discipline_checked: Option<RolloverGpuTexture>,
