@@ -1057,16 +1057,18 @@ where
     (!candidates.is_empty()).then(|| candidates[game_time_ms as usize % candidates.len()])
 }
 
-pub(crate) fn seed_render_positions_for_script_layer(
+/// Fills in a layer's things that the scene frames left without a value (position or turn) from
+/// what the render plan placed them with, keyed by global render thing index.
+pub(crate) fn seed_render_vectors_for_script_layer(
     session_index: usize,
     thing_index_offset: usize,
     thing_count: usize,
-    render_positions_by_thing_index: &BTreeMap<usize, [f32; 3]>,
-    render_positions: &mut BTreeMap<(usize, u32), [f32; 3]>,
+    render_vectors_by_thing_index: &BTreeMap<usize, [f32; 3]>,
+    render_vectors: &mut BTreeMap<(usize, u32), [f32; 3]>,
 ) {
     for local_thing_index in 0..thing_count {
         let global_thing_index = thing_index_offset.saturating_add(local_thing_index);
-        let Some(position) = render_positions_by_thing_index
+        let Some(value) = render_vectors_by_thing_index
             .get(&global_thing_index)
             .copied()
         else {
@@ -1075,9 +1077,9 @@ pub(crate) fn seed_render_positions_for_script_layer(
         let Ok(thing_handle) = u32::try_from(global_thing_index.saturating_add(1)) else {
             continue;
         };
-        render_positions
+        render_vectors
             .entry((session_index, thing_handle))
-            .or_insert(position);
+            .or_insert(value);
     }
 }
 

@@ -392,6 +392,12 @@ pub fn load_script_runtime(
     sequence_exit_state.seed_runtime_world(&mut world_state);
     let mut render_positions = BTreeMap::new();
     let mut render_orientations = BTreeMap::new();
+    // Things placed without scene frames take their turn from their template record, as the
+    // render plan does.
+    let render_orientations_by_thing_index = instances
+        .iter()
+        .filter_map(|instance| Some((instance.thing_index, instance.first_frame_aux_vector?)))
+        .collect::<BTreeMap<_, _>>();
     let mut initial_render_updates = Vec::new();
     let mut initial_camera_paths = Vec::new();
     let mut authored_template_handles = BTreeMap::<i32, u32>::new();
@@ -771,7 +777,7 @@ pub fn load_script_runtime(
                 render_positions.insert((session_index, *thing_handle), *first_position);
             }
         }
-        seed_render_positions_for_script_layer(
+        seed_render_vectors_for_script_layer(
             session_index,
             thing_index_offset,
             plan.thing_count,
@@ -783,6 +789,13 @@ pub fn load_script_runtime(
                 render_orientations.insert((session_index, *thing_handle), *first_orientation);
             }
         }
+        seed_render_vectors_for_script_layer(
+            session_index,
+            thing_index_offset,
+            plan.thing_count,
+            &render_orientations_by_thing_index,
+            &mut render_orientations,
+        );
         if let (Some(player_guid), Some((position, orientation))) = (
             synthetic_player_guid.and_then(|guid| u32::try_from(guid).ok()),
             synthetic_player_render_transform,

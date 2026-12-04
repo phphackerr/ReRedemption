@@ -240,7 +240,7 @@ pub(crate) fn render_position_seeding_uses_script_layer_offset() {
         BTreeMap::from([(105, [10.0, 20.0, 30.0]), (106, [40.0, 50.0, 60.0])]);
     let mut render_positions = BTreeMap::from([((2, 6), [1.0, 2.0, 3.0])]);
 
-    seed_render_positions_for_script_layer(
+    seed_render_vectors_for_script_layer(
         2,
         100,
         8,
