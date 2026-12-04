@@ -95,7 +95,7 @@ impl UiOverlayPipeline {
     pub fn new(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ReRedemption console overlay shader"),
-            source: wgpu::ShaderSource::Wgsl(CONSOLE_SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(console_shader_source(surface_format).into()),
         });
         let rollover_texture_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ReRedemption rollover texture shader"),

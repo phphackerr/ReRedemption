@@ -27,9 +27,27 @@ fn vs_main(input: VertexIn) -> VertexOut {
     return out;
 }
 
+fn decode_srgb(value: vec3<f32>) -> vec3<f32> {
+    let low = value / 12.92;
+    let high = pow((value + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, value <= vec3<f32>(0.04045));
+}
+
 @fragment
 fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     let coverage = textureSample(glyph_atlas, glyph_sampler, max(input.uv, vec2<f32>(0.0))).r;
-    let alpha = select(coverage, 1.0, input.uv.x < 0.0);
-    return vec4<f32>(input.color.rgb, input.color.a * alpha);
+    let is_shape = input.uv.x < 0.0;
+    if (is_shape) {
+        return input.color;
+    }
+    // Text colours and glyph coverage are meant to mix with what is under them as stored. An
+    // sRGB target mixes decoded values, which lifts a glyph's soft edge towards full strength
+    // and makes the letters look heavy and jagged, so both are decoded here.
+    var rgb = input.color.rgb;
+    var alpha = coverage;
+    if (SRGB_TARGET) {
+        rgb = decode_srgb(rgb);
+        alpha = decode_srgb(vec3<f32>(coverage)).x;
+    }
+    return vec4<f32>(rgb, input.color.a * alpha);
 }
