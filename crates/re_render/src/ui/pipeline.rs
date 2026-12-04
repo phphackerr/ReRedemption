@@ -152,6 +152,11 @@ impl UiOverlayPipeline {
                                 shader_location: 1,
                                 format: wgpu::VertexFormat::Float32x2,
                             },
+                            wgpu::VertexAttribute {
+                                offset: std::mem::offset_of!(RolloverTextureVertex, alpha) as u64,
+                                shader_location: 2,
+                                format: wgpu::VertexFormat::Float32,
+                            },
                         ],
                     })],
                 },
@@ -397,6 +402,12 @@ impl UiOverlayPipeline {
                     .message_box,
                 &status_bar.messages,
                 font,
+                // The description box lies over the message box and hides it as it shows.
+                if frame.rollover.is_some() {
+                    frame.rollover_faded.clamp(0.0, 1.0)
+                } else {
+                    1.0
+                },
             );
         }
         self.advancement_character_only =
@@ -686,12 +697,14 @@ impl UiOverlayPipeline {
             background_vertices.extend(build_rollover_large_background_vertices(
                 width.max(1),
                 height.max(1),
+                1.0 - frame.rollover_large_faded.clamp(0.0, 1.0),
             ));
         }
         if frame.rollover.is_some() && self.rollover_backgrounds.is_some() {
             background_vertices.extend(build_rollover_background_vertices(
                 width.max(1),
                 height.max(1),
+                1.0 - frame.rollover_faded.clamp(0.0, 1.0),
             ));
         }
         self.rollover_background_vertex_count = background_vertices.len() as u32;

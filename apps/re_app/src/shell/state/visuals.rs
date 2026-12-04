@@ -114,6 +114,8 @@ pub(crate) struct WindowShell {
     pub(crate) status_bar_font: Option<re_ui::RolloverBitmapFont>,
     pub(crate) message_log: re_ui::MessageLog,
     pub(crate) scene_title: Option<WindowSceneTitle>,
+    /// The hovered thing's description boxes as they fade in and out.
+    pub(crate) rollover_fade: RolloverFade,
     pub(crate) rollover_large_backgrounds: Option<re_ui::RolloverBackgroundAssets>,
     pub(crate) advancement_skin: Option<re_ui::AdvancementSkinAssets>,
     pub(crate) frontend_menu_skin: Option<re_ui::FrontendMenuSkinAssets>,

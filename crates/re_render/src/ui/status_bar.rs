@@ -365,8 +365,9 @@ pub(crate) fn push_status_bar_message_vertices(
     authored_box: [f32; 4],
     lines: &[MessageLogLine],
     font: &UiFont,
+    alpha: f32,
 ) {
-    if font.bitmap_width == 0 || font.bitmap_height == 0 {
+    if font.bitmap_width == 0 || font.bitmap_height == 0 || alpha <= 0.0 {
         return;
     }
     let [box_x, box_y, box_w, box_h] = ui_screen_rect(width, height, authored_box);
@@ -387,7 +388,8 @@ pub(crate) fn push_status_bar_message_vertices(
                     (glyph.height as f32 + 2.0 * pad) * scale,
                 ];
                 if let Some((rect, uv)) = clip_glyph_rect(rect, font.glyph_uv[code], clip) {
-                    push_glyph_rect_px(vertices, width, height, rect, uv, line.color);
+                    let [r, g, b, a] = line.color;
+                    push_glyph_rect_px(vertices, width, height, rect, uv, [r, g, b, a * alpha]);
                 }
             }
             cursor += glyph.advance.max(0) as f32 * scale;

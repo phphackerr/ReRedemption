@@ -9,6 +9,18 @@ pub(crate) fn push_textured_rect_px(
     rect: [f32; 4],
     uv: [f32; 4],
 ) {
+    push_faded_textured_rect_px(vertices, surface_width, surface_height, rect, uv, 1.0);
+}
+
+/// A textured quad drawn `alpha` opaque.
+pub(crate) fn push_faded_textured_rect_px(
+    vertices: &mut Vec<RolloverTextureVertex>,
+    surface_width: f32,
+    surface_height: f32,
+    rect: [f32; 4],
+    uv: [f32; 4],
+    alpha: f32,
+) {
     let [x, y, w, h] = rect;
     let [u0, v0, u1, v1] = uv;
     let x0 = x_to_ndc(x, surface_width);
@@ -19,26 +31,32 @@ pub(crate) fn push_textured_rect_px(
         RolloverTextureVertex {
             position: [x0, y0],
             uv: [u0, v0],
+            alpha,
         },
         RolloverTextureVertex {
             position: [x0, y1],
             uv: [u0, v1],
+            alpha,
         },
         RolloverTextureVertex {
             position: [x1, y1],
             uv: [u1, v1],
+            alpha,
         },
         RolloverTextureVertex {
             position: [x0, y0],
             uv: [u0, v0],
+            alpha,
         },
         RolloverTextureVertex {
             position: [x1, y1],
             uv: [u1, v1],
+            alpha,
         },
         RolloverTextureVertex {
             position: [x1, y0],
             uv: [u1, v0],
+            alpha,
         },
     ]);
 }

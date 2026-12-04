@@ -7,6 +7,7 @@ mod disciplines;
 mod frame;
 mod player_camera;
 mod rollover;
+mod rollover_fade;
 mod scene_title;
 mod status_bar;
 mod status_heads;
@@ -24,6 +25,7 @@ pub(crate) use frame::*;
 pub(crate) use player_camera::*;
 #[allow(unused_imports)]
 pub(crate) use rollover::*;
+pub(crate) use rollover_fade::*;
 pub(crate) use scene_title::*;
 #[allow(unused_imports)]
 pub(crate) use status_bar::*;

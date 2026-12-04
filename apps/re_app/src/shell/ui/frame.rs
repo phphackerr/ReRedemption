@@ -585,17 +585,33 @@ impl WindowShell {
                 .or(status_hotspot_hint)
                 .or_else(|| self.rollover_description())
         };
-        let rollover = description
-            .as_ref()
-            .map(|description| re_ui::RolloverOverlayFrame {
-                text: description.text.clone(),
-                color: argb_to_rgba(description.argb),
-            });
-        let rollover_large = description.as_ref().and_then(|description| {
-            (!description.large_lines.is_empty()).then(|| re_ui::RolloverLargeOverlayFrame {
-                lines: description.large_lines.clone(),
-            })
-        });
+        // The boxes fade in as the pointer comes over something and out, still showing the
+        // last description, once it leaves.
+        self.rollover_fade
+            .update(description.as_ref(), Instant::now());
+        let (rollover, rollover_faded) =
+            self.rollover_fade
+                .small()
+                .map_or((None, 1.0), |((text, argb), faded)| {
+                    (
+                        Some(re_ui::RolloverOverlayFrame {
+                            text: text.clone(),
+                            color: argb_to_rgba(*argb),
+                        }),
+                        faded,
+                    )
+                });
+        let (rollover_large, rollover_large_faded) =
+            self.rollover_fade
+                .large()
+                .map_or((None, 1.0), |(lines, faded)| {
+                    (
+                        Some(re_ui::RolloverLargeOverlayFrame {
+                            lines: lines.clone(),
+                        }),
+                        faded,
+                    )
+                });
         let conversation = if self.conversation_ui_open {
             Some(re_ui::ConversationOverlayFrame {
                 subtitle: self.conversation_subtitle.clone(),
@@ -1026,6 +1042,8 @@ impl WindowShell {
             touch: self.touch_overlay_frame(width, height),
             rollover,
             rollover_large,
+            rollover_faded,
+            rollover_large_faded,
             advancement: advancement_overlay,
             character,
             discipline,

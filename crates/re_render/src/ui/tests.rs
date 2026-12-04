@@ -12,6 +12,8 @@ fn inactive_overlay_builds_no_vertices() {
         touch: TouchOverlayFrame::default(),
         rollover: None,
         rollover_large: None,
+        rollover_faded: 0.0,
+        rollover_large_faded: 0.0,
         advancement: None,
         character: None,
         discipline: None,
@@ -44,6 +46,8 @@ fn active_overlay_builds_background_and_prompt_vertices() {
         touch: TouchOverlayFrame::default(),
         rollover: None,
         rollover_large: None,
+        rollover_faded: 0.0,
+        rollover_large_faded: 0.0,
         advancement: None,
         character: None,
         discipline: None,
@@ -116,8 +120,29 @@ fn rollover_overlay_uses_desc_small_canvas_position() {
 }
 
 #[test]
+fn rollover_text_and_box_fade_together() {
+    let frame = ConsoleOverlayFrame {
+        rollover: Some(RolloverOverlayFrame {
+            text: "A".to_owned(),
+            color: [1.0, 0.5, 0.5, 0.8],
+        }),
+        rollover_faded: 0.25,
+        ..ConsoleOverlayFrame::default()
+    };
+    let vertices = build_console_overlay_vertices(640, 480, &frame);
+    assert!(!vertices.is_empty());
+    assert!(
+        vertices
+            .iter()
+            .all(|vertex| (vertex.color[3] - 0.6).abs() < 1e-5)
+    );
+    let background = build_rollover_background_vertices(640, 480, 0.75);
+    assert!(background.iter().all(|vertex| vertex.alpha == 0.75));
+}
+
+#[test]
 fn rollover_background_uses_authored_desc_small_texture_crops() {
-    let vertices = build_rollover_background_vertices(640, 480);
+    let vertices = build_rollover_background_vertices(640, 480, 1.0);
     assert_eq!(vertices.len(), 12);
     assert_eq!(vertices[0].uv, [0.0, 0.0]);
     assert_eq!(vertices[2].uv, [1.0, 42.0 / 64.0]);
@@ -127,7 +152,7 @@ fn rollover_background_uses_authored_desc_small_texture_crops() {
 
 #[test]
 fn rollover_large_background_uses_authored_desc_large_sp_crop() {
-    let vertices = build_rollover_large_background_vertices(640, 480);
+    let vertices = build_rollover_large_background_vertices(640, 480, 1.0);
     assert_eq!(vertices.len(), 12);
     assert_eq!(vertices[0].uv, [0.0, 0.0]);
     assert_eq!(vertices[2].uv, [1.0, 88.0 / 128.0]);
@@ -1719,6 +1744,7 @@ fn message_box_glyphs_are_cut_to_the_box() {
         [100.0, 100.0, 50.0, 20.0],
         &[line(5.0)],
         &font,
+        1.0,
     );
     assert_eq!(inside.len(), 6);
     let mut cut = Vec::new();
@@ -1729,6 +1755,7 @@ fn message_box_glyphs_are_cut_to_the_box() {
         [100.0, 100.0, 50.0, 20.0],
         &[line(15.0)],
         &font,
+        1.0,
     );
     assert_eq!(cut.len(), 6);
     let top = cut
@@ -1745,6 +1772,7 @@ fn message_box_glyphs_are_cut_to_the_box() {
         [100.0, 100.0, 50.0, 20.0],
         &[line(40.0)],
         &font,
+        1.0,
     );
     assert!(outside.is_empty());
 }

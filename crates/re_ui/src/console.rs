@@ -40,6 +40,11 @@ pub struct ConsoleOverlayFrame {
     pub touch: TouchOverlayFrame,
     pub rollover: Option<RolloverOverlayFrame>,
     pub rollover_large: Option<RolloverLargeOverlayFrame>,
+    /// How far the hovered thing's description (and its box) has faded out, from 0, fully
+    /// shown, to 1, gone. It covers the status bar's messages as much as it shows.
+    pub rollover_faded: f32,
+    /// The same for the large description.
+    pub rollover_large_faded: f32,
     pub advancement: Option<AdvancementOverlayFrame>,
     pub character: Option<CharacterOverlayFrame>,
     pub discipline: Option<DisciplineOverlayFrame>,

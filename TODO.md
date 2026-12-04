@@ -52,6 +52,8 @@
   newest message and lets the player scroll back; we draw neither and cannot scroll back.
 - **Other messages.** Only script prints reach the box; other game messages sent to it are not
   routed there yet.
+- **Large description delay.** Some hovers show the large description box only 1.5 s after the
+  small one (others at once); we always show it at once, fading in with the small box.
 - **Blending of the rest of the UI on an sRGB screen.** Text now mixes its stored values, but
   plain shapes (their colour and translucency) and the soft edges of UI art still mix decoded
   values, so a half-transparent piece comes out lighter than in the game.

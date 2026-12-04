@@ -7,6 +7,8 @@ use super::*;
 pub(crate) struct RolloverTextureVertex {
     pub(crate) position: [f32; 2],
     pub(crate) uv: [f32; 2],
+    /// How opaque the texture is drawn.
+    pub(crate) alpha: f32,
 }
 
 #[derive(Debug)]
@@ -86,23 +88,26 @@ pub(crate) fn upload_rollover_texture(
 pub(crate) fn build_rollover_background_vertices(
     width: u32,
     height: u32,
+    alpha: f32,
 ) -> Vec<RolloverTextureVertex> {
     let width = width as f32;
     let height = height as f32;
     let mut vertices = Vec::with_capacity(12);
-    push_textured_rect_px(
+    push_faded_textured_rect_px(
         &mut vertices,
         width,
         height,
         ui_screen_rect(width, height, [160.0, 93.0, 256.0, 42.0]),
         [0.0, 0.0, 1.0, 42.0 / 64.0],
+        alpha,
     );
-    push_textured_rect_px(
+    push_faded_textured_rect_px(
         &mut vertices,
         width,
         height,
         ui_screen_rect(width, height, [416.0, 93.0, 57.0, 42.0]),
         [0.0, 0.0, 57.0 / 64.0, 42.0 / 64.0],
+        alpha,
     );
     vertices
 }
@@ -110,23 +115,26 @@ pub(crate) fn build_rollover_background_vertices(
 pub(crate) fn build_rollover_large_background_vertices(
     width: u32,
     height: u32,
+    alpha: f32,
 ) -> Vec<RolloverTextureVertex> {
     let width = width as f32;
     let height = height as f32;
     let mut vertices = Vec::with_capacity(12);
-    push_textured_rect_px(
+    push_faded_textured_rect_px(
         &mut vertices,
         width,
         height,
         ui_screen_rect(width, height, [160.0, 2.0, 256.0, 88.0]),
         [0.0, 0.0, 1.0, 88.0 / 128.0],
+        alpha,
     );
-    push_textured_rect_px(
+    push_faded_textured_rect_px(
         &mut vertices,
         width,
         height,
         ui_screen_rect(width, height, [416.0, 2.0, 64.0, 88.0]),
         [0.0, 0.0, 1.0, 88.0 / 128.0],
+        alpha,
     );
     vertices
 }
@@ -154,7 +162,9 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
             advancement_skinned.then_some(rollover_large_font).flatten(),
         );
         if let Some(rollover) = frame.rollover.as_ref() {
+            let start = vertices.len();
             push_rollover_overlay_vertices(&mut vertices, width, height, rollover, rollover_font);
+            fade_vertices(&mut vertices[start..], frame.rollover_faded);
         }
         return vertices;
     }
@@ -253,6 +263,7 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
 
     if !frame.active {
         if let Some(rollover_large) = frame.rollover_large.as_ref() {
+            let start = vertices.len();
             push_rollover_large_overlay_vertices(
                 &mut vertices,
                 width,
@@ -260,9 +271,12 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
                 rollover_large,
                 rollover_large_font,
             );
+            fade_vertices(&mut vertices[start..], frame.rollover_large_faded);
         }
         if let Some(rollover) = frame.rollover.as_ref() {
+            let start = vertices.len();
             push_rollover_overlay_vertices(&mut vertices, width, height, rollover, rollover_font);
+            fade_vertices(&mut vertices[start..], frame.rollover_faded);
         }
         push_touch_overlay_vertices(&mut vertices, width, height, &frame.touch);
         return vertices;
@@ -321,6 +335,14 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
     );
     push_touch_overlay_vertices(&mut vertices, width, height, &frame.touch);
     vertices
+}
+
+/// Takes `faded` (0 to 1) of the opacity off `vertices`.
+fn fade_vertices(vertices: &mut [ConsoleOverlayVertex], faded: f32) {
+    let shown = 1.0 - faded.clamp(0.0, 1.0);
+    for vertex in vertices {
+        vertex.color[3] *= shown;
+    }
 }
 
 pub(crate) fn push_rollover_overlay_vertices(
