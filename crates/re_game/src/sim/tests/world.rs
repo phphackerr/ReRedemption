@@ -534,6 +534,43 @@ pub(crate) fn walker_is_stopped_by_a_box_shaped_thing_and_cannot_be_sent_into_it
         None
     );
     assert!(!runtime.walk_destination_taken(5, [80.0, 164.0, 0.0]));
+
+    // A walker coming at the bed's corner glances off it; one coming straight at it does not.
+    runtime.world_state.things.get_mut(&30).expect("bed").flags &= !THING_FLAG_DISABLECOLLIDE;
+    assert_eq!(
+        runtime.walker_step_blocker(5, [40.0, 50.0, 0.0], [40.0, 60.0, 0.0]),
+        Some(30)
+    );
+    let glanced = runtime
+        .walker_glance_off(5, [40.0, 50.0, 0.0], [0.0, 1.0, 0.0], 10.0, 30)
+        .expect("glances off the corner");
+    assert!(glanced[0] > 45.0 && glanced[1] > 50.0 && glanced[1] < 60.0);
+    assert!(
+        runtime
+            .walker_glance_off(5, [0.0, 50.0, 0.0], [0.0, 1.0, 0.0], 10.0, 30)
+            .is_none()
+    );
+
+    // Stuck straight in front of it, the walker finds a clear spot to one side.
+    for _ in 0..8 {
+        let aside = runtime
+            .walker_step_aside(5, [0.0, 50.0, 0.0], [0.0, 1.0, 0.0], Some)
+            .expect("a spot beside the way");
+        let distance = (aside[0].powi(2) + (aside[1] - 50.0).powi(2)).sqrt();
+        assert!(
+            [50.0, 70.0, 100.0]
+                .iter()
+                .any(|d| (distance - d).abs() < 0.01)
+        );
+        assert!(aside[0].abs() > 40.0 && aside[1] < 50.0);
+        assert!(!runtime.walk_destination_taken(5, aside));
+    }
+    // With nowhere to go on the level, there is none.
+    assert!(
+        runtime
+            .walker_step_aside(5, [0.0, 50.0, 0.0], [0.0, 1.0, 0.0], |_| None)
+            .is_none()
+    );
 }
 
 #[test]

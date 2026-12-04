@@ -1748,7 +1748,7 @@ impl WindowShell {
                 - glam::Vec3::from_array(player_position))
             .length();
             if distance > 50.0 {
-                self.game_control.move_target = Some(pending.target_position);
+                self.game_control.aim_walk_at(pending.target_position);
                 self.game_control.pending_drop_item = Some(WindowPendingDrop {
                     next_check_at: now + Duration::from_millis(500),
                     ..pending
@@ -1812,7 +1812,7 @@ impl WindowShell {
                 return;
             }
             if distance > max_distance {
-                self.game_control.move_target = Some(target_position);
+                self.game_control.aim_walk_at(target_position);
                 return;
             }
             self.game_control.reset();
@@ -1889,7 +1889,7 @@ impl WindowShell {
                 return;
             };
             if target.distance > DEFAULT_INTERACTION_RADIUS {
-                self.game_control.move_target = Some(target.position);
+                self.game_control.aim_walk_at(target.position);
                 return;
             }
             self.game_control = WindowControlState::default();
@@ -1913,7 +1913,7 @@ impl WindowShell {
                 return;
             };
             if target.distance > DEFAULT_INTERACTION_RADIUS {
-                self.game_control.move_target = Some(target.position);
+                self.game_control.aim_walk_at(target.position);
                 return;
             }
             self.game_control = WindowControlState::default();
@@ -1962,7 +1962,7 @@ impl WindowShell {
                 .map(|runtime| (60.0 - runtime.actor_collision_radius(player_guid)).max(0.0))
                 .unwrap_or(60.0);
             if target.distance > approach_radius {
-                self.game_control.move_target = Some(target.position);
+                self.game_control.aim_walk_at(target.position);
                 self.game_control.pending_unstake = Some(WindowPendingUnstake {
                     target_guid: pending.target_guid,
                     next_check_at: now + Duration::from_millis(250),
@@ -1999,7 +1999,7 @@ impl WindowShell {
                 })
                 .unwrap_or(ATTACK_APPROACH_RADIUS);
             if target.distance > approach_radius {
-                self.game_control.move_target = Some(target.position);
+                self.game_control.aim_walk_at(target.position);
                 return;
             }
             self.game_control.move_target = None;

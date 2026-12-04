@@ -651,9 +651,22 @@ impl GameRuntime {
         from: [f32; 3],
         to: [f32; 3],
     ) -> Option<i32> {
+        let direction =
+            (glam::Vec3::from_array(to) - glam::Vec3::from_array(from)).try_normalize()?;
+        self.walker_blocker_ahead(walker_guid, from, direction, to)
+    }
+
+    /// The nearest thing lying ahead of a walker at `from` going along `direction` that its
+    /// shape would touch at `at`.
+    fn walker_blocker_ahead(
+        &self,
+        walker_guid: i32,
+        from: [f32; 3],
+        direction: glam::Vec3,
+        at: [f32; 3],
+    ) -> Option<i32> {
         const WALKED_THROUGH: i32 = 0x0800_0000;
         let from_at = glam::Vec3::from_array(from);
-        let direction = (glam::Vec3::from_array(to) - from_at).try_normalize()?;
         self.world_state
             .things
             .values()
@@ -676,11 +689,86 @@ impl GameRuntime {
                 let position = self.thing_position(thing.guid)?;
                 let other_at = glam::Vec3::from_array(position);
                 ((other_at - from_at).dot(direction) > 0.0
-                    && self.walker_touches_thing_at(walker_guid, to, thing.guid, position))
+                    && self.walker_touches_thing_at(walker_guid, at, thing.guid, position))
                 .then(|| (thing.guid, other_at.distance(from_at)))
             })
             .min_by(|left, right| left.1.total_cmp(&right.1))
             .map(|(guid, _)| guid)
+    }
+
+    /// Where a walker at `position` heading along `direction` glances off `blocker` instead of
+    /// stopping: when the thing is ahead but not dead ahead, the part of the step that runs
+    /// into it is taken away and the walker moves `step` along what is left. `None` when the
+    /// thing is dead ahead (or behind) or something else stands at that spot.
+    pub fn walker_glance_off(
+        &self,
+        walker_guid: i32,
+        position: [f32; 3],
+        direction: [f32; 3],
+        step: f32,
+        blocker: i32,
+    ) -> Option<[f32; 3]> {
+        let at = glam::Vec3::from_array(position);
+        let heading = glam::Vec3::from_array(direction).try_normalize()?;
+        let other = glam::Vec3::from_array(self.thing_position(blocker)?);
+        let toward = glam::Vec3::new(other.x - at.x, other.y - at.y, 0.0).try_normalize()?;
+        let facing = heading.dot(toward);
+        if !(facing > 0.0 && facing <= 0.95) {
+            return None;
+        }
+        let glance = (heading - toward * (facing + 0.01)).try_normalize()?;
+        let to = (at + glance * step).to_array();
+        self.walker_blocker_ahead(walker_guid, position, heading, to)
+            .is_none()
+            .then_some(to)
+    }
+
+    /// A spot beside the way for a walker at `position` heading along `direction` that is
+    /// stuck behind a thing: up to sixteen tries, each turning the heading by one of a few
+    /// set angles to either side (from just past square to well back) and going 50 to 100
+    /// units that way. A try is kept when nothing stands just off the walker that way nor
+    /// at the spot, and `reachable` allows the spot (and may move it onto the ground).
+    pub fn walker_step_aside(
+        &mut self,
+        walker_guid: i32,
+        position: [f32; 3],
+        direction: [f32; 3],
+        mut reachable: impl FnMut([f32; 3]) -> Option<[f32; 3]>,
+    ) -> Option<[f32; 3]> {
+        const TURNS: [(f32, f32); 10] = [
+            (91.0, 50.0),
+            (-91.0, 50.0),
+            (100.0, 100.0),
+            (-100.0, 100.0),
+            (120.0, 100.0),
+            (-120.0, 100.0),
+            (140.0, 100.0),
+            (95.0, 70.0),
+            (-140.0, 100.0),
+            (-95.0, 70.0),
+        ];
+        let at = glam::Vec3::from_array(position);
+        let heading = glam::Vec3::from_array(direction).try_normalize()?;
+        for _ in 0..16 {
+            let pick = ((self.next_random_i15() as f32 / 32767.0 * 10.0) as usize).min(9);
+            let (degrees, distance) = TURNS[pick];
+            let turned = glam::Quat::from_rotation_z(degrees.to_radians()) * heading;
+            let near = (at + turned).to_array();
+            let spot = (at + turned * distance).to_array();
+            if self
+                .walker_blocker_ahead(walker_guid, position, heading, near)
+                .is_some()
+                || self
+                    .walker_blocker_ahead(walker_guid, position, heading, spot)
+                    .is_some()
+            {
+                continue;
+            }
+            if let Some(spot) = reachable(spot) {
+                return Some(spot);
+            }
+        }
+        None
     }
 
     /// Whether a walker sent to `destination` would stand inside another thing there, in

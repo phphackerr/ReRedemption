@@ -9,6 +9,10 @@ const MOVE_ARRIVE_DISTANCE: f32 = 0.1;
 /// The speed above which the player moves with the running motion.
 const MOVE_RUN_MOTION_SPEED: f32 = 200.0;
 
+fn planar_distance(from: [f32; 3], to: [f32; 3]) -> f32 {
+    (to[0] - from[0]).hypot(to[1] - from[1])
+}
+
 #[cfg(test)]
 #[test]
 pub(crate) fn ui_string_lookup_matches_casefold_and_raw_fallback() {
@@ -225,61 +229,93 @@ impl WindowShell {
                         self.desktop_input.keys.shift(),
                         camera.yaw_radians,
                     )
-                } else if let Some(target) = self.game_control.move_target {
-                    let delta = [
-                        target[0] - player.controller.position[0],
-                        target[1] - player.controller.position[1],
-                    ];
-                    let distance = (delta[0] * delta[0] + delta[1] * delta[1]).sqrt();
-                    // The pace is set when the walk starts: running with Shift (or the
-                    // middle button) or when the spot is far, walking otherwise.
-                    let run = match self.game_control.move_pace {
-                        Some((pace_target, run)) if pace_target == target => run,
-                        _ => {
-                            let height = target[2] - player.controller.position[2];
-                            let run = self.desktop_input.keys.shift()
-                                || self.middle_click
-                                || (distance * distance + height * height).sqrt()
-                                    >= MOVE_RUN_DISTANCE;
+                } else if let Some(mut target) = self.game_control.move_target {
+                    let now = re_core::clock::now();
+                    // Having stepped aside around a thing, the player heads on for the spot
+                    // the walk is for.
+                    if let Some(detour) = self.game_control.move_detour {
+                        if detour.aside != target {
+                            self.game_control.move_detour = None;
+                        } else if planar_distance(player.controller.position, detour.aside)
+                            <= MOVE_ARRIVE_DISTANCE
+                        {
+                            let run = self.game_control.move_pace.is_some_and(|(_, run)| run);
+                            target = detour.goal;
+                            self.game_control.move_target = Some(target);
                             self.game_control.move_pace = Some((target, run));
-                            run
+                            self.game_control.move_detour = None;
                         }
-                    };
-                    // A plain walk ends on the spot; walking up to something stops short of it.
-                    let walking_to_spot = self.game_control.pending_interactable.is_none()
-                        && self.game_control.pending_teleporter.is_none()
-                        && self.game_control.pending_pickup_item.is_none()
-                        && self.game_control.pending_drop_item.is_none()
-                        && self.game_control.pending_unstake.is_none()
-                        && self.game_control.pending_attack_target.is_none()
-                        && self.game_control.pending_discipline_approach.is_none();
-                    let move_stop_radius = self
-                        .game_control
-                        .pending_drop_item
-                        .map(|_| 50.0)
-                        .or_else(|| {
-                            self.game_control
-                                .pending_discipline_approach
-                                .map(|pending| {
-                                    f32::from_bits(pending.max_distance_bits)
-                                        .max(0.0)
-                                        .min(MOVE_STOP_RADIUS)
-                                })
-                        })
-                        .unwrap_or(if walking_to_spot {
-                            MOVE_ARRIVE_DISTANCE
-                        } else {
-                            MOVE_STOP_RADIUS
-                        });
-                    if distance <= move_stop_radius {
-                        self.game_control.move_target = None;
-                        self.game_control.move_pace = None;
-                        sync_camera_to_player(camera, Some(player));
+                    }
+                    let held = matches!(
+                        self.game_control.move_hold,
+                        Some((spot, until)) if spot == target && now < until
+                    );
+                    if held {
                         (0.0, 0.0, false, standing_yaw)
                     } else {
-                        let yaw_radians = movement_yaw_from_direction(delta);
-                        max_distance = Some(distance);
-                        (0.0, 1.0, run, yaw_radians)
+                        let delta = [
+                            target[0] - player.controller.position[0],
+                            target[1] - player.controller.position[1],
+                        ];
+                        let distance = (delta[0] * delta[0] + delta[1] * delta[1]).sqrt();
+                        // The pace is set when the walk starts: running with Shift (or the
+                        // middle button) or when the spot is far, walking otherwise.
+                        let run = match self.game_control.move_pace {
+                            Some((pace_target, run)) if pace_target == target => run,
+                            _ => {
+                                let height = target[2] - player.controller.position[2];
+                                let run = self.desktop_input.keys.shift()
+                                    || self.middle_click
+                                    || (distance * distance + height * height).sqrt()
+                                        >= MOVE_RUN_DISTANCE;
+                                self.game_control.move_pace = Some((target, run));
+                                run
+                            }
+                        };
+                        // A plain walk ends on the spot; walking up to something stops short of it.
+                        let walking_to_spot = self.game_control.pending_interactable.is_none()
+                            && self.game_control.pending_teleporter.is_none()
+                            && self.game_control.pending_pickup_item.is_none()
+                            && self.game_control.pending_drop_item.is_none()
+                            && self.game_control.pending_unstake.is_none()
+                            && self.game_control.pending_attack_target.is_none()
+                            && self.game_control.pending_discipline_approach.is_none();
+                        // The spot beside the way is walked onto, whatever the walk is for.
+                        let stepping_aside = self
+                            .game_control
+                            .move_detour
+                            .is_some_and(|detour| detour.aside == target);
+                        let move_stop_radius = if stepping_aside {
+                            MOVE_ARRIVE_DISTANCE
+                        } else {
+                            self.game_control
+                                .pending_drop_item
+                                .map(|_| 50.0)
+                                .or_else(|| {
+                                    self.game_control
+                                        .pending_discipline_approach
+                                        .map(|pending| {
+                                            f32::from_bits(pending.max_distance_bits)
+                                                .max(0.0)
+                                                .min(MOVE_STOP_RADIUS)
+                                        })
+                                })
+                                .unwrap_or(if walking_to_spot {
+                                    MOVE_ARRIVE_DISTANCE
+                                } else {
+                                    MOVE_STOP_RADIUS
+                                })
+                        };
+                        if distance <= move_stop_radius {
+                            self.game_control.move_target = None;
+                            self.game_control.move_pace = None;
+                            sync_camera_to_player(camera, Some(player));
+                            (0.0, 0.0, false, standing_yaw)
+                        } else {
+                            let yaw_radians = movement_yaw_from_direction(delta);
+                            max_distance = Some(distance);
+                            (0.0, 1.0, run, yaw_radians)
+                        }
                     }
                 } else {
                     (0.0, 0.0, false, standing_yaw)
@@ -300,28 +336,95 @@ impl WindowShell {
                     dt,
                     (!player.noclip).then_some(&player.collision),
                 );
-                // A thing in the way stops the step. Someone standing in the way is waited
-                // for, and the thing being walked up to is reached; anything else ends the
-                // walk.
-                if !player.noclip
-                    && report.moved
-                    && let Some(runtime) = self.script_runtime.as_ref()
-                    && let Some(blocker) = runtime.walker_step_blocker(
-                        runtime.current_player_guid(),
-                        before,
-                        report.position,
-                    )
+                // A thing in the way stops the step. The thing being walked up to is reached
+                // as it is; a walk to a spot glances off a thing that is not dead ahead, waits
+                // once for someone in the way, and otherwise steps aside around it, trying
+                // again a little later when no way aside is found.
+                let blocker = if !player.noclip && report.moved {
+                    self.script_runtime.as_ref().and_then(|runtime| {
+                        runtime.walker_step_blocker(
+                            runtime.current_player_guid(),
+                            before,
+                            report.position,
+                        )
+                    })
+                } else {
+                    None
+                };
+                if let Some(blocker) = blocker
+                    && let Some(runtime) = self.script_runtime.as_mut()
                 {
-                    let keep_walking = self.game_control.approached_thing_guid() == Some(blocker)
-                        || matches!(
-                            runtime.thing_game_types.get(&blocker).copied(),
-                            Some(THING_TYPE_ACTOR | THING_TYPE_PLAYER)
-                        );
+                    let walker = runtime.current_player_guid();
+                    let direction = [
+                        report.position[0] - before[0],
+                        report.position[1] - before[1],
+                        0.0,
+                    ];
+                    let step = planar_distance(before, report.position);
                     player.controller.position = before;
                     report.position = before;
                     report.moved = false;
-                    report.blocked = !keep_walking;
+                    report.blocked = false;
                     report.sector_index = None;
+                    let approached = self.game_control.approached_thing_guid() == Some(blocker);
+                    match self.game_control.move_target {
+                        _ if approached => {}
+                        None => report.blocked = true,
+                        Some(target) => {
+                            let now = re_core::clock::now();
+                            let hold = |ms: u64| now + std::time::Duration::from_millis(ms);
+                            let remaining = glam::Vec3::from_array(target)
+                                .distance(glam::Vec3::from_array(before));
+                            let detour = self
+                                .game_control
+                                .move_detour
+                                .filter(|detour| detour.aside == target);
+                            let glanced = runtime
+                                .walker_glance_off(walker, before, direction, step, blocker)
+                                .and_then(|spot| {
+                                    player.controller.straight_walk_to(&player.collision, spot)
+                                });
+                            if remaining < player.controller.radius {
+                                report.blocked = true;
+                            } else if let Some((spot, sector_index)) = glanced {
+                                player.controller.position = spot;
+                                report.position = spot;
+                                report.moved = true;
+                                report.sector_index = sector_index;
+                                self.game_control.move_waited_for = None;
+                            } else if matches!(
+                                runtime.thing_game_types.get(&blocker).copied(),
+                                Some(THING_TYPE_ACTOR | THING_TYPE_PLAYER)
+                            ) && self.game_control.move_waited_for != Some(target)
+                            {
+                                self.game_control.move_waited_for = Some(target);
+                                self.game_control.move_hold = Some((target, hold(300)));
+                            } else if let Some(detour) = detour {
+                                self.game_control.move_detour = None;
+                                self.game_control.move_target = Some(detour.goal);
+                                self.game_control.move_pace = Some((detour.goal, run));
+                                self.game_control.move_hold = Some((detour.goal, hold(100)));
+                            } else if let Some(aside) =
+                                runtime.walker_step_aside(walker, before, direction, |spot| {
+                                    player
+                                        .controller
+                                        .straight_walk_to(&player.collision, spot)
+                                        .map(|(spot, _)| spot)
+                                })
+                            {
+                                self.game_control.move_detour = Some(MoveDetour {
+                                    aside,
+                                    goal: target,
+                                });
+                                self.game_control.move_target = Some(aside);
+                                self.game_control.move_pace = Some((aside, run));
+                            } else {
+                                self.game_control.move_hold = Some((target, hold(500)));
+                            }
+                        }
+                    }
+                } else if report.moved {
+                    self.game_control.move_waited_for = None;
                 }
                 if let Some(sector_index) = report.sector_index {
                     player.current_sector_index = Some(sector_index);

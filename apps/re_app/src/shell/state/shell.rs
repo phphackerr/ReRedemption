@@ -86,6 +86,14 @@ pub(crate) struct WindowControlState {
     /// The spot the current walk set out for, and whether the player runs there. The pace is
     /// chosen once, when the walk starts.
     pub(crate) move_pace: Option<([f32; 3], bool)>,
+    /// While the player steps aside around a thing in the way: the spot beside the way being
+    /// walked to, and the spot the walk is really for. Holds only while `move_target` is the
+    /// spot beside the way.
+    pub(crate) move_detour: Option<MoveDetour>,
+    /// The walk to this spot stands still until then, before it tries again.
+    pub(crate) move_hold: Option<([f32; 3], Instant)>,
+    /// The walk to this spot has already waited once for someone in the way.
+    pub(crate) move_waited_for: Option<[f32; 3]>,
     pub(crate) pending_interactable: Option<PendingInteract>,
     /// When the player walking up to `pending_interactable` next checks whether it is in reach.
     pub(crate) pending_use_check_at: Option<Instant>,
@@ -95,6 +103,12 @@ pub(crate) struct WindowControlState {
     pub(crate) pending_unstake: Option<WindowPendingUnstake>,
     pub(crate) pending_attack_target: Option<i32>,
     pub(crate) pending_discipline_approach: Option<WindowPendingDisciplineApproach>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct MoveDetour {
+    pub(crate) aside: [f32; 3],
+    pub(crate) goal: [f32; 3],
 }
 
 #[derive(Debug, Clone, Copy)]

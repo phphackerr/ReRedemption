@@ -347,6 +347,15 @@ impl WindowControlState {
         *self = Self::default();
     }
 
+    /// Points the current walk at `spot`. While the player is stepping aside around a thing,
+    /// the walk carries on to the spot beside the way and heads for `spot` from there.
+    pub(crate) fn aim_walk_at(&mut self, spot: [f32; 3]) {
+        match &mut self.move_detour {
+            Some(detour) if self.move_target == Some(detour.aside) => detour.goal = spot,
+            _ => self.move_target = Some(spot),
+        }
+    }
+
     /// The thing the player is walking up to, if any.
     pub(crate) fn approached_thing_guid(&self) -> Option<i32> {
         self.pending_interactable

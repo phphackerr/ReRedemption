@@ -196,6 +196,7 @@ pub(crate) fn control_resets_when_current_player_dies() {
         pending_unstake: None,
         pending_attack_target: Some(7),
         pending_discipline_approach: None,
+        ..WindowControlState::default()
     };
 
     control.clear_for_actor_death(5, 5);
@@ -222,6 +223,7 @@ pub(crate) fn control_pending_action_includes_non_movement_actions() {
         pending_unstake: None,
         pending_attack_target: Some(7),
         pending_discipline_approach: None,
+        ..WindowControlState::default()
     };
     assert!(control.has_pending_action());
 

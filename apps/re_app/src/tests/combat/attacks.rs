@@ -15,6 +15,7 @@ pub(crate) fn control_clears_chase_when_pending_attack_target_dies() {
         pending_unstake: None,
         pending_attack_target: Some(7),
         pending_discipline_approach: None,
+        ..WindowControlState::default()
     };
 
     control.clear_for_actor_death(7, 5);

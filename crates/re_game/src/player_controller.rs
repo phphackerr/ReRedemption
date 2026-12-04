@@ -66,6 +66,26 @@ impl PlayerController {
         Some(hit)
     }
 
+    /// Where the player would stand (and in which sector) after walking straight to `to` with
+    /// nothing but the level in the way, or `None` when a wall or a missing floor stops that
+    /// walk.
+    pub fn straight_walk_to(
+        &self,
+        world: &WorldCollisionMesh,
+        to: [f32; 3],
+    ) -> Option<([f32; 3], Option<u32>)> {
+        let delta = [to[0] - self.position[0], to[1] - self.position[1]];
+        let walk = world.resolve_ground_move_once(
+            self.position,
+            delta,
+            self.radius,
+            self.height,
+            self.step_height,
+            self.snap_down,
+        );
+        (walk.moved && !walk.blocked).then_some((walk.position, walk.sector_index))
+    }
+
     pub fn step(
         &mut self,
         input: PlayerMoveInput,

@@ -28,9 +28,10 @@
 
 ## Walking
 
-- **Blocked walks.** Stop when closer than the collide radius; on a detour: resume toward the goal
-  after 100 ms; otherwise try a detour, failing that pause 500 ms and retry. We wait while
-  someone stands in the way, but end the walk when a thing blocks it.
+- **Blocked walks.** The player glances off, waits for and steps aside around things in the way,
+  but does not check that the spot beside the way still leads on to the goal (a way through the
+  sectors within 5000 units), and other walkers (NPCs) still just stop. A wall in the way of a
+  step aside ends the walk.
 - **Walker shape against spheres.** A walker's cylinder is tested against a sphere as a padded
   segment; the exact test is unchecked.
 
