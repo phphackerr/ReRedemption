@@ -227,11 +227,21 @@ pub(crate) fn load_window_quest_skin(
     let icons = icon_names
         .into_iter()
         .filter_map(|name| {
-            let asset = load(provider, &format!(r"ui\Icons\{name}"))?;
+            let asset = load(provider, &ui_icon_path(&name))?;
             Some((name, asset))
         })
         .collect();
     Some(re_ui::QuestSkinAssets { pane, icons })
+}
+
+/// The file of a UI icon. Item templates and quests name their icons without the `.tga` the
+/// files carry.
+pub(crate) fn ui_icon_path(name: &str) -> String {
+    if std::path::Path::new(name).extension().is_some() {
+        format!(r"ui\Icons\{name}")
+    } else {
+        format!(r"ui\Icons\{name}.tga")
+    }
 }
 
 pub(crate) fn load_window_inventory_skin(
@@ -271,7 +281,7 @@ pub(crate) fn load_window_inventory_skin(
     let icons = icon_names
         .into_iter()
         .filter_map(|name| {
-            let asset = load(provider, &format!(r"ui\Icons\{name}"))?;
+            let asset = load(provider, &ui_icon_path(&name))?;
             Some((name, asset))
         })
         .collect();

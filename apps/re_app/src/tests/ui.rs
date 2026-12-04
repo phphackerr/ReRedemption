@@ -235,3 +235,12 @@ pub(crate) fn world_goes_undrawn_only_with_panes_on_both_sides() {
     shell.discipline_open = true;
     assert!(shell.world_view_hidden());
 }
+
+#[test]
+fn ui_icons_load_with_their_tga_extension() {
+    assert_eq!(
+        ui_icon_path("swordBroadIcon"),
+        r"ui\Icons\swordBroadIcon.tga"
+    );
+    assert_eq!(ui_icon_path("questIcon.tga"), r"ui\Icons\questIcon.tga");
+}
