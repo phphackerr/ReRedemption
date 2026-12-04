@@ -2,7 +2,7 @@
 
 use crate::*;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct StatusBarOverlayFrame {
     pub inventory_checked: bool,
     pub character_checked: bool,
@@ -18,6 +18,8 @@ pub struct StatusBarOverlayFrame {
     pub quick_use_items: Vec<InventoryOverlayItem>,
     /// The party's heads are drawn in the strip along the bottom of the bar.
     pub heads_visible: bool,
+    /// Lines of the message box, placed inside its rectangle.
+    pub messages: Vec<MessageLogLine>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -85,6 +87,9 @@ pub struct StatusBarLayout {
     pub party_checkbox: [f32; 4],
     /// Health, then blood or mana, then frenzy or faith bars.
     pub party_bars: [[f32; 4]; 3],
+    /// The message box and how many messages it keeps.
+    pub message_box: [f32; 4],
+    pub message_limit: usize,
 }
 
 impl Default for StatusBarLayout {
@@ -121,6 +126,8 @@ impl Default for StatusBarLayout {
                 [169.0, 6.0, 52.0, 3.0],
                 [169.0, 3.0, 52.0, 3.0],
             ],
+            message_box: [164.0, 94.0, 308.0, 41.0],
+            message_limit: MESSAGE_LOG_DEFAULT_LIMIT,
         }
     }
 }
@@ -183,6 +190,15 @@ impl StatusBarLayout {
         take(&mut bar.party_bars[0], "statusHealth0");
         take(&mut bar.party_bars[1], "statusBlood0");
         take(&mut bar.party_bars[2], "statusFrenzy0");
+        take(&mut bar.message_box, "sbTextbox");
+        if let Some(limit) = layout
+            .element("sbTextbox")
+            .and_then(|element| element.attributes.get("maxitems"))
+            .and_then(|limit| limit.trim().parse().ok())
+            .filter(|limit| *limit > 0)
+        {
+            bar.message_limit = limit;
+        }
         if let Some(columns) = layout
             .element("sbQuickuse")
             .and_then(|element| element.attributes.get("gridsize"))

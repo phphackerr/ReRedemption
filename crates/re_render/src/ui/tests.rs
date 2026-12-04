@@ -1622,3 +1622,64 @@ fn test_status_bar_layout() -> StatusBarLayout {
         ..StatusBarLayout::default()
     }
 }
+
+#[test]
+fn message_box_glyphs_are_cut_to_the_box() {
+    let font = UiFont::new(RolloverBitmapFont {
+        nominal_height: 10,
+        bitmap_width: 8,
+        bitmap_height: 10,
+        glyphs: std::array::from_fn(|code| RolloverBitmapGlyph {
+            advance: 8,
+            bitmap_offset: if code == b'A' as usize { 0 } else { -1 },
+            bearing_x: 0,
+            bearing_y: 0,
+            width: 8,
+            height: 10,
+        }),
+        bitmap: vec![255; 80],
+    });
+    let line = |baseline| MessageLogLine {
+        text: "A".into(),
+        color: [1.0; 4],
+        x: 0.0,
+        baseline,
+    };
+    // On a 640x480 screen the box [100, 100, 50, 20] spans rows 360..380.
+    let mut inside = Vec::new();
+    push_status_bar_message_vertices(
+        &mut inside,
+        640.0,
+        480.0,
+        [100.0, 100.0, 50.0, 20.0],
+        &[line(5.0)],
+        &font,
+    );
+    assert_eq!(inside.len(), 6);
+    let mut cut = Vec::new();
+    push_status_bar_message_vertices(
+        &mut cut,
+        640.0,
+        480.0,
+        [100.0, 100.0, 50.0, 20.0],
+        &[line(15.0)],
+        &font,
+    );
+    assert_eq!(cut.len(), 6);
+    let top = cut
+        .iter()
+        .map(|vertex| vertex.position[1])
+        .fold(f32::MIN, f32::max);
+    // NDC y of row 360, the box's top edge.
+    assert!((top - (1.0 - 360.0 / 480.0 * 2.0)).abs() < 1e-5);
+    let mut outside = Vec::new();
+    push_status_bar_message_vertices(
+        &mut outside,
+        640.0,
+        480.0,
+        [100.0, 100.0, 50.0, 20.0],
+        &[line(40.0)],
+        &font,
+    );
+    assert!(outside.is_empty());
+}

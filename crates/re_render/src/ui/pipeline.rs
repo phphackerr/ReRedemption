@@ -71,6 +71,8 @@ pub struct UiOverlayPipeline {
     pub(crate) rollover_font: Option<UiFont>,
     pub(crate) rollover_large_font: Option<UiFont>,
     pub(crate) scene_title_font: Option<UiFont>,
+    /// The status bar message box's font.
+    pub(crate) status_bar_font: Option<UiFont>,
     /// The glyph atlas the plain overlay reads text from.
     pub(crate) glyph_atlas: RolloverGpuTexture,
     /// A glyph atlas packed since the last frame, still to be uploaded.
@@ -322,6 +324,7 @@ impl UiOverlayPipeline {
             rollover_font: None,
             rollover_large_font: None,
             scene_title_font: None,
+            status_bar_font: None,
             glyph_atlas,
             pending_glyph_atlas: None,
         }
@@ -372,6 +375,22 @@ impl UiOverlayPipeline {
                 width.max(1) as f32,
                 height.max(1) as f32,
                 title,
+                font,
+            );
+        }
+        if let (Some(status_bar), Some(font)) =
+            (frame.status_bar.as_ref(), self.status_bar_font.as_ref())
+            && status_bar_skinned
+        {
+            push_status_bar_message_vertices(
+                &mut vertices,
+                width.max(1) as f32,
+                height.max(1) as f32,
+                self.status_bar_skin
+                    .as_ref()
+                    .map_or(StatusBarLayout::fallback(), |skin| &skin.layout)
+                    .message_box,
+                &status_bar.messages,
                 font,
             );
         }

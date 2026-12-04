@@ -571,12 +571,18 @@ impl UiOverlayPipeline {
         self.rebuild_glyph_atlas();
     }
 
+    pub fn set_status_bar_font(&mut self, font: Option<RolloverBitmapFont>) {
+        self.status_bar_font = font.map(UiFont::new);
+        self.rebuild_glyph_atlas();
+    }
+
     /// Packs the fonts' glyphs anew; the atlas goes to the GPU with the next frame.
     fn rebuild_glyph_atlas(&mut self) {
         let mut fonts = [
             self.rollover_font.as_mut(),
             self.rollover_large_font.as_mut(),
             self.scene_title_font.as_mut(),
+            self.status_bar_font.as_mut(),
         ]
         .into_iter()
         .flatten()

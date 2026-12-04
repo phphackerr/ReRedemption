@@ -9,6 +9,31 @@ pub(crate) fn localized_ui_string(strings: &BTreeMap<String, String>, key: &str)
         .unwrap_or_else(|| key.to_owned())
 }
 
+impl WindowShell {
+    /// Adds a line to the status bar's message box in `argb`.
+    pub(crate) fn push_status_message(&mut self, text: &str, argb: u32) {
+        let Some(font) = self.status_bar_font.as_ref() else {
+            return;
+        };
+        let [_, _, width, height] = self.status_bar_layout().message_box;
+        self.message_log.push(
+            text,
+            argb_to_rgba(argb),
+            font,
+            [width as i32, height as i32],
+        );
+    }
+
+    /// The lines showing in the status bar's message box.
+    pub(crate) fn status_message_lines(&self) -> Vec<re_ui::MessageLogLine> {
+        let Some(font) = self.status_bar_font.as_ref() else {
+            return Vec::new();
+        };
+        let [_, _, _, height] = self.status_bar_layout().message_box;
+        self.message_log.visible_lines(font, height as i32)
+    }
+}
+
 pub(crate) fn argb_to_rgba(argb: u32) -> [f32; 4] {
     [
         ((argb >> 16) & 0xff) as f32 / 255.0,
@@ -985,6 +1010,7 @@ impl WindowShell {
                 .filter(|item| item.slot_code == 0x200)
                 .collect(),
             heads_visible: self.status_bar_heads_visible(),
+            messages: self.status_message_lines(),
         });
         re_ui::ConsoleOverlayFrame {
             active: self.console.active,

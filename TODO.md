@@ -44,6 +44,13 @@
 - **Use pace.** Walking up to use something runs past 300 away and walks closer, whatever Shift
   says.
 
+## Status bar messages
+
+- **Message box scroll bar.** The box's scroll bar (`sbScrollBar` with its slider) follows the
+  newest message and lets the player scroll back; we draw neither and cannot scroll back.
+- **Other messages.** Only script prints reach the box; other game messages sent to it are not
+  routed there yet.
+
 ## Status bar heads
 
 - **Feed and bite motions** on the bar head (needs feeding).

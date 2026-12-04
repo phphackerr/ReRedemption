@@ -23,6 +23,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     let rollover_backgrounds = load_window_rollover_backgrounds(&provider);
     let rollover_large_font = load_window_bitmap_font(&provider, r"ui\DefaultFont.nfd");
     let scene_title_font = load_window_bitmap_font(&provider, r"ui\morpheus20.nfd");
+    let status_bar_font = load_window_bitmap_font(&provider, r"ui\defaultFont10.nfd");
     let game_settings = re_config::Settings::load_game(&provider);
     let player_camera = re_input::PlayerCameraRig {
         mouse_pitch: game_settings
@@ -40,6 +41,13 @@ pub(crate) fn run_window_shell_with_event_loop(
     let quest_skin = load_window_quest_skin(&provider);
     let inventory_skin = load_window_inventory_skin(&provider);
     let status_bar_skin = load_window_status_bar_skin(&provider);
+    let message_log = re_ui::MessageLog::new(
+        status_bar_skin
+            .as_ref()
+            .map_or(re_ui::MESSAGE_LOG_DEFAULT_LIMIT, |skin| {
+                skin.layout.message_limit
+            }),
+    );
     let escape_menu_skin = load_window_escape_menu_skin(&provider);
     let audio = match AudioRuntime::open() {
         Ok(audio) => Some(audio),
@@ -63,6 +71,8 @@ pub(crate) fn run_window_shell_with_event_loop(
         rollover_large_font,
         rollover_large_backgrounds,
         scene_title_font,
+        status_bar_font,
+        message_log,
         player_camera,
         player_camera_auto_slew,
         advancement_skin,
@@ -100,6 +110,9 @@ pub(crate) struct WindowShell {
     pub(crate) rollover_backgrounds: Option<re_ui::RolloverBackgroundAssets>,
     pub(crate) rollover_large_font: Option<re_ui::RolloverBitmapFont>,
     pub(crate) scene_title_font: Option<re_ui::RolloverBitmapFont>,
+    /// The status bar message box's font and messages.
+    pub(crate) status_bar_font: Option<re_ui::RolloverBitmapFont>,
+    pub(crate) message_log: re_ui::MessageLog,
     pub(crate) scene_title: Option<WindowSceneTitle>,
     pub(crate) rollover_large_backgrounds: Option<re_ui::RolloverBackgroundAssets>,
     pub(crate) advancement_skin: Option<re_ui::AdvancementSkinAssets>,

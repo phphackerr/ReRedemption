@@ -346,3 +346,63 @@ impl UiOverlayPipeline {
         });
     }
 }
+
+/// Draws the message box's lines with `font`, cut to the box `authored_box` on the UI canvas.
+pub(crate) fn push_status_bar_message_vertices(
+    vertices: &mut Vec<ConsoleOverlayVertex>,
+    width: f32,
+    height: f32,
+    authored_box: [f32; 4],
+    lines: &[MessageLogLine],
+    font: &UiFont,
+) {
+    if font.bitmap_width == 0 || font.bitmap_height == 0 {
+        return;
+    }
+    let [box_x, box_y, box_w, box_h] = ui_screen_rect(width, height, authored_box);
+    let clip = [box_x, box_y, box_x + box_w, box_y + box_h];
+    let scale = height.max(1.0) / 480.0;
+    let pad = GLYPH_PAD as f32;
+    for line in lines {
+        let baseline = box_y + box_h - line.baseline * scale;
+        let mut cursor = box_x + line.x * scale;
+        for ch in line.text.chars() {
+            let code = u32::from(ch).try_into().unwrap_or(b'?') as usize;
+            let glyph = font.glyphs[code];
+            if glyph.bitmap_offset >= 0 && glyph.width > 0 && glyph.height > 0 {
+                let rect = [
+                    cursor + (glyph.bearing_x as f32 - pad) * scale,
+                    baseline - (glyph.bearing_y + glyph.height) as f32 * scale - pad * scale,
+                    (glyph.width as f32 + 2.0 * pad) * scale,
+                    (glyph.height as f32 + 2.0 * pad) * scale,
+                ];
+                if let Some((rect, uv)) = clip_glyph_rect(rect, font.glyph_uv[code], clip) {
+                    push_glyph_rect_px(vertices, width, height, rect, uv, line.color);
+                }
+            }
+            cursor += glyph.advance.max(0) as f32 * scale;
+        }
+    }
+}
+
+/// Cuts a glyph quad and its texture coordinates to `[left, top, right, bottom]`; `None` when
+/// nothing of it is left.
+fn clip_glyph_rect(
+    [x, y, w, h]: [f32; 4],
+    [u0, v0, u1, v1]: [f32; 4],
+    [left, top, right, bottom]: [f32; 4],
+) -> Option<([f32; 4], [f32; 4])> {
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let x0 = x.max(left);
+    let x1 = (x + w).min(right);
+    let y0 = y.max(top);
+    let y1 = (y + h).min(bottom);
+    if x0 >= x1 || y0 >= y1 {
+        return None;
+    }
+    let u = |px: f32| u0 + (u1 - u0) * (px - x) / w;
+    let v = |py: f32| v0 + (v1 - v0) * (py - y) / h;
+    Some(([x0, y0, x1 - x0, y1 - y0], [u(x0), v(y0), u(x1), v(y1)]))
+}

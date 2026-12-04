@@ -919,6 +919,14 @@ impl WindowShell {
                         color,
                         message.as_deref().unwrap_or("none"),
                     ));
+                    if let Some(message) = message.as_deref() {
+                        let text = if *localized {
+                            localized_ui_string(&self.localized_strings, message)
+                        } else {
+                            message.to_owned()
+                        };
+                        self.push_status_message(&text, (*color as u32).wrapping_add(0xff00_0000));
+                    }
                 }
                 ScriptSequenceEvent::PartyTeleport {
                     kind,
