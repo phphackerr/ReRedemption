@@ -469,13 +469,15 @@ impl GameRuntime {
             let invocations = {
                 let session = &mut self.sessions[session_index];
                 let elapsed = now
-                    .duration_since(session.last_timer_tick)
+                    .saturating_duration_since(session.last_timer_tick)
                     .as_millis()
                     .min(i32::MAX as u128) as i32;
                 if elapsed <= 0 {
                     0
                 } else {
-                    session.last_timer_tick = now;
+                    // Only whole milliseconds are handed on; the rest of the frame is kept for
+                    // the next one, so script timers keep pace with the world's clock.
+                    session.last_timer_tick += std::time::Duration::from_millis(elapsed as u64);
                     session.session.advance_timers(elapsed).len()
                 }
             };
