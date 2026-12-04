@@ -265,9 +265,11 @@ fn fs_world_lightmap(input: VertexOut) -> @location(0) vec4<f32> {
     return apply_scene_visual(vec4<f32>(lit, 1.0), input.fog_distance, true);
 }
 
-// A light's projected blob on one surface. The surface plane is given by a point on it and two
-// axes; the blob's centre and its distance from the light follow the light where it is now, so
-// a light carried around lights the walls it passes.
+// A light's projected blob on one lightmapped surface. The blob joins the surface's lightmap
+// light, so the surface's own texture tints and darkens it like the rest of its light. The
+// surface plane is given by a point on it and two axes; the blob's centre and its distance from
+// the light follow the light where it is now, so a light carried around lights the walls it
+// passes. The surface texture is bound in the lightmap slot.
 @fragment
 fn fs_world_lightblob(input: VertexOut) -> @location(0) vec4<f32> {
     let light_index = u32(material.lightblob_light_index + 0.5);
@@ -311,7 +313,12 @@ fn fs_world_lightblob(input: VertexOut) -> @location(0) vec4<f32> {
     if (profile <= 0.003) {
         discard;
     }
-    let rgb = blob.rgb
+    let surface = textureSample(lightmap_texture, linear_sampler, input.base_uv);
+    if (surface.a <= 0.003) {
+        discard;
+    }
+    let rgb = linear_to_srgb(surface.rgb)
+        * blob.rgb
         * light.color_intensity.rgb
         * (brightness * WORLD_LIGHTBLOB_ATTENUATION_SCALE);
     return apply_scene_visual(vec4<f32>(rgb, 1.0), input.fog_distance, false);

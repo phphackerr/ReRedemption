@@ -335,7 +335,10 @@ pub(crate) fn build_world_lightblob_uploads(
 
     let mut out = Vec::new();
     for batch in batches {
-        if is_lightblob_blocked_world_material(batch.material_name.as_deref()) {
+        // A light blob joins a surface's lightmap light; surfaces without a lightmap take none.
+        if !batch.uses_lightmap
+            || is_lightblob_blocked_world_material(batch.material_name.as_deref())
+        {
             continue;
         }
         for polygon_offset in 0..batch.polygon_count {
