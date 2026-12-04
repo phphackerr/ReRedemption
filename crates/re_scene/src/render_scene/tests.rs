@@ -1675,14 +1675,18 @@ fn things_play_only_idle_and_ambient_motions_by_themselves() {
 }
 
 #[test]
-fn camera_keeps_an_eighty_degree_horizontal_view() {
+fn camera_sees_eighty_degrees_across_the_four_by_three_frame() {
     use crate::camera::vertical_fov_for_aspect;
     let horizontal =
         |aspect: f32| 2.0 * ((vertical_fov_for_aspect(aspect) * 0.5).tan() * aspect).atan();
+    // Wider windows keep the frame's height of view and see more to the sides.
     for aspect in [4.0 / 3.0, 16.0 / 9.0, 21.0 / 9.0] {
-        assert!((horizontal(aspect).to_degrees() - 80.0).abs() < 1e-3);
+        assert!((vertical_fov_for_aspect(aspect).to_degrees() - 64.366).abs() < 0.01);
     }
-    assert!((vertical_fov_for_aspect(4.0 / 3.0).to_degrees() - 64.366).abs() < 0.01);
+    assert!((horizontal(4.0 / 3.0).to_degrees() - 80.0).abs() < 1e-3);
+    assert!(horizontal(16.0 / 9.0).to_degrees() > 96.0);
+    // Narrower windows keep the frame's width of view.
+    assert!((horizontal(1.0).to_degrees() - 80.0).abs() < 1e-3);
 }
 
 #[test]

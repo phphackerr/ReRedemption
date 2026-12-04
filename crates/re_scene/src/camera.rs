@@ -280,20 +280,27 @@ impl SceneBoundsAccumulator {
     }
 }
 
-/// The camera's field of view across the width of the view. Its height follows the window's
-/// shape, so a wider window shows less above and below rather than more to the sides.
+/// The camera's field of view across the width of the screen's 4:3 frame, the frame the
+/// interface is laid out in. A window wider than 4:3 keeps the frame's full height of view and
+/// shows more to the sides; a narrower one keeps the frame's width and shows more above and
+/// below.
 pub const CAMERA_HORIZONTAL_FOV_DEGREES: f32 = 80.0;
 
-/// Vertical field of view, in radians, that keeps the horizontal one at
-/// [`CAMERA_HORIZONTAL_FOV_DEGREES`] for a view `aspect_ratio` wide per unit of height.
+/// The shape of the screen frame the field of view is measured across.
+const CAMERA_FRAME_ASPECT: f32 = 4.0 / 3.0;
+
+/// Vertical field of view, in radians, for a view `aspect_ratio` wide per unit of height: the
+/// height of view of the 4:3 frame that fits the view, seen [`CAMERA_HORIZONTAL_FOV_DEGREES`]
+/// across.
 pub fn vertical_fov_for_aspect(aspect_ratio: f32) -> f32 {
     let aspect_ratio = if aspect_ratio.is_finite() && aspect_ratio > 0.0 {
         aspect_ratio
     } else {
         1.0
     };
+    let frame_aspect = aspect_ratio.min(CAMERA_FRAME_ASPECT);
     let half_horizontal = (CAMERA_HORIZONTAL_FOV_DEGREES * 0.5).to_radians();
-    2.0 * (half_horizontal.tan() / aspect_ratio).atan()
+    2.0 * (half_horizontal.tan() / frame_aspect).atan()
 }
 
 /// Right-handed perspective projection with a `[0, 1]` depth range and +Y up,
