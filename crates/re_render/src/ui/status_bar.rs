@@ -19,7 +19,7 @@ pub(crate) fn build_status_bar_skin_vertices(
     let show_party_mode = frame.party_mode.is_some_and(|mode| (0..=2).contains(&mode));
     let mut vertices = Vec::with_capacity(
         (layout.pane.len()
-            + usize::from(frame.heads_visible)
+            + 1
             + usize::from(frame.inventory_checked)
             + usize::from(frame.character_checked)
             + usize::from(frame.discipline_checked)
@@ -42,15 +42,14 @@ pub(crate) fn build_status_bar_skin_vertices(
             [0.0, 0.0, 1.0, 1.0],
         );
     }
-    if frame.heads_visible {
-        push_textured_rect_px(
-            &mut vertices,
-            width,
-            height,
-            status_bar_heads_screen_rect(width as u32, height as u32),
-            [0.0, 0.0, 1.0, 1.0],
-        );
-    }
+    // The heads' strip is always there: black, with the heads over it when the party has any.
+    push_textured_rect_px(
+        &mut vertices,
+        width,
+        height,
+        status_bar_heads_screen_rect(width as u32, height as u32),
+        [0.0, 0.0, 1.0, 1.0],
+    );
     if frame.inventory_checked {
         push_textured_rect_px(
             &mut vertices,
@@ -314,6 +313,14 @@ impl UiOverlayPipeline {
                 regroup_depressed: upload(
                     "ReRedemption status bar regroup depressed",
                     &assets.regroup_depressed,
+                ),
+                heads_backdrop: upload(
+                    "ReRedemption status bar heads backdrop",
+                    &RolloverTextureAsset {
+                        width: 1,
+                        height: 1,
+                        rgba_pixels: vec![0, 0, 0, 255],
+                    },
                 ),
                 party_textures: assets
                     .party_textures

@@ -863,17 +863,20 @@ impl UiOverlayPipeline {
                 pass.draw(vertex_offset..vertex_offset + 6, 0..1);
                 vertex_offset += 6;
             }
-            if self.status_bar_heads_quad {
-                if let Some(bind_group) = self
+            if let Some(texture) = skin.heads_backdrop.as_ref() {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+            }
+            if self.status_bar_heads_quad
+                && let Some(bind_group) = self
                     .status_bar_heads
                     .as_ref()
                     .and_then(StatusBarHeads::bind_group)
-                {
-                    pass.set_bind_group(0, bind_group, &[]);
-                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-                }
-                vertex_offset += 6;
+            {
+                pass.set_bind_group(0, bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
             }
+            vertex_offset += 6;
             if self.status_bar_inventory_checked
                 && let Some(texture) = skin.inventory_checked.as_ref()
             {

@@ -16,6 +16,8 @@ pub(crate) struct StatusBarGpuSkin {
     pub(crate) neutral_checked: Option<RolloverGpuTexture>,
     pub(crate) defense_checked: Option<RolloverGpuTexture>,
     pub(crate) regroup_depressed: Option<RolloverGpuTexture>,
+    /// Black, behind the party's heads.
+    pub(crate) heads_backdrop: Option<RolloverGpuTexture>,
     pub(crate) party_textures: Vec<(String, RolloverGpuTexture)>,
     pub(crate) discipline_icons: Vec<(String, RolloverGpuTexture)>,
 }
