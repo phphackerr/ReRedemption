@@ -418,6 +418,8 @@ pub(crate) fn thing_collision_bounds_follow_primary_render_model_only() {
         container_health_bits: 0,
         actor_health_bits: None,
         actor_max_health_bits: None,
+        actor_walk_speed_bits: None,
+        actor_run_speed_bits: None,
         actor_base_stat_bits: Vec::new(),
         actor_soak_bits: [0; 10],
         actor_archetype: None,

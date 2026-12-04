@@ -35,6 +35,16 @@ impl PlayerController {
         }
     }
 
+    /// Sets how fast the player walks and runs, in units per second.
+    pub fn set_move_speeds(&mut self, walk: f32, run: f32) {
+        if walk.is_finite() && walk > 0.0 {
+            self.move_speed = walk;
+            if run.is_finite() && run > 0.0 {
+                self.run_multiplier = run / walk;
+            }
+        }
+    }
+
     pub fn eye_position(&self) -> [f32; 3] {
         [
             self.position[0],
@@ -86,7 +96,16 @@ impl PlayerController {
         }
 
         let vertical = input.up.clamp(-1.0, 1.0) * speed * dt;
-        let delta = [x * speed * dt, y * speed * dt, vertical];
+        let mut delta = [x * speed * dt, y * speed * dt, vertical];
+        // A walk to a spot ends on the spot instead of stepping past it.
+        if let Some(max_distance) = input.max_distance {
+            let ground = (delta[0] * delta[0] + delta[1] * delta[1]).sqrt();
+            if ground > max_distance.max(0.0) && ground > 0.0 {
+                let scale = max_distance.max(0.0) / ground;
+                delta[0] *= scale;
+                delta[1] *= scale;
+            }
+        }
         if !self.collision_enabled || input.noclip || world.is_none() {
             self.position[0] += delta[0];
             self.position[1] += delta[1];
@@ -138,6 +157,8 @@ pub struct PlayerMoveInput {
     pub run: bool,
     pub noclip: bool,
     pub yaw_radians: f32,
+    /// The farthest the player may move along the ground this step.
+    pub max_distance: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

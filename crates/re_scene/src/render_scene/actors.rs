@@ -845,6 +845,8 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         container_health_bits: metadata.container_health_bits,
         actor_health_bits: None,
         actor_max_health_bits: None,
+        actor_walk_speed_bits: None,
+        actor_run_speed_bits: None,
         actor_base_stat_bits: Vec::new(),
         actor_soak_bits: [0; 10],
         actor_archetype: None,
@@ -1182,6 +1184,19 @@ pub(crate) fn actor_archetype(
     }
     let value = modifier_payload_u32_value(actor_modifiers?, MOD_ACTOR_ARCHETYPE)?;
     u8::try_from(value & 0xff).ok().filter(|value| *value <= 2)
+}
+
+/// The actor's `modifier` speed, for actors and players only.
+pub(crate) fn actor_move_speed_bits(
+    thing_type: Option<u32>,
+    modifiers: Option<&[NotModifier]>,
+    modifier: u32,
+) -> Option<u32> {
+    if !is_actor_render_thing_type(thing_type) {
+        return None;
+    }
+    modifier_payload_u32_value(modifiers?, modifier)
+        .filter(|bits| f32::from_bits(*bits).is_finite() && f32::from_bits(*bits) > 0.0)
 }
 
 pub(crate) fn actor_max_health_bits(

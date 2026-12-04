@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// How far a spot must be for the player to run there without being told to.
+const MOVE_RUN_DISTANCE: f32 = 300.0;
+/// How close a plain walk gets to its spot before it ends.
+const MOVE_ARRIVE_DISTANCE: f32 = 0.1;
+/// The speed above which the player moves with the running motion.
+const MOVE_RUN_MOTION_SPEED: f32 = 200.0;
+
 #[cfg(test)]
 #[test]
 pub(crate) fn ui_string_lookup_matches_casefold_and_raw_fallback() {
@@ -166,6 +173,7 @@ impl WindowShell {
                 }
             }
         }
+        let move_speeds = self.current_player_move_speeds();
         let (
             visual_update,
             stop_player_action,
@@ -190,6 +198,9 @@ impl WindowShell {
                     false,
                 )
             } else {
+                if let Some((walk, run)) = move_speeds {
+                    player.controller.set_move_speeds(walk, run);
+                }
                 let stop_player_action = manual_move;
                 // Standing still, the player keeps facing the way they last moved; only the
                 // first-person view turns them with the camera.
@@ -198,6 +209,7 @@ impl WindowShell {
                 } else {
                     player.controller.yaw_radians
                 };
+                let mut max_distance = None;
                 let (local_right, local_forward, run, yaw_radians) = if manual_move {
                     self.game_control.move_target = None;
                     self.game_control.pending_interactable = None;
@@ -219,6 +231,28 @@ impl WindowShell {
                         target[1] - player.controller.position[1],
                     ];
                     let distance = (delta[0] * delta[0] + delta[1] * delta[1]).sqrt();
+                    // The pace is set when the walk starts: running with Shift (or the
+                    // middle button) or when the spot is far, walking otherwise.
+                    let run = match self.game_control.move_pace {
+                        Some((pace_target, run)) if pace_target == target => run,
+                        _ => {
+                            let height = target[2] - player.controller.position[2];
+                            let run = self.desktop_input.keys.shift()
+                                || self.middle_click
+                                || (distance * distance + height * height).sqrt()
+                                    >= MOVE_RUN_DISTANCE;
+                            self.game_control.move_pace = Some((target, run));
+                            run
+                        }
+                    };
+                    // A plain walk ends on the spot; walking up to something stops short of it.
+                    let walking_to_spot = self.game_control.pending_interactable.is_none()
+                        && self.game_control.pending_teleporter.is_none()
+                        && self.game_control.pending_pickup_item.is_none()
+                        && self.game_control.pending_drop_item.is_none()
+                        && self.game_control.pending_unstake.is_none()
+                        && self.game_control.pending_attack_target.is_none()
+                        && self.game_control.pending_discipline_approach.is_none();
                     let move_stop_radius = self
                         .game_control
                         .pending_drop_item
@@ -232,14 +266,20 @@ impl WindowShell {
                                         .min(MOVE_STOP_RADIUS)
                                 })
                         })
-                        .unwrap_or(MOVE_STOP_RADIUS);
+                        .unwrap_or(if walking_to_spot {
+                            MOVE_ARRIVE_DISTANCE
+                        } else {
+                            MOVE_STOP_RADIUS
+                        });
                     if distance <= move_stop_radius {
                         self.game_control.move_target = None;
+                        self.game_control.move_pace = None;
                         sync_camera_to_player(camera, Some(player));
                         (0.0, 0.0, false, standing_yaw)
                     } else {
                         let yaw_radians = movement_yaw_from_direction(delta);
-                        (0.0, 1.0, distance > 192.0, yaw_radians)
+                        max_distance = Some(distance);
+                        (0.0, 1.0, run, yaw_radians)
                     }
                 } else {
                     (0.0, 0.0, false, standing_yaw)
@@ -252,6 +292,7 @@ impl WindowShell {
                     run,
                     noclip: player.noclip,
                     yaw_radians,
+                    max_distance,
                 };
                 let report = player.controller.step(
                     input,
@@ -274,12 +315,16 @@ impl WindowShell {
                     self.game_control.pending_discipline_approach = None;
                 }
                 sync_camera_to_player(camera, Some(player));
+                // The running motion goes with the speed, so a slowed runner walks.
+                let running_motion = move_speeds.map_or(run, |(walk, run_speed)| {
+                    (if run { run_speed } else { walk }) > MOVE_RUN_MOTION_SPEED
+                });
                 (
                     sync_window_player_visual_state_to_controller(player),
                     stop_player_action,
                     true,
                     report.moved,
-                    run,
+                    running_motion,
                 )
             }
         };
@@ -296,6 +341,24 @@ impl WindowShell {
             self.stop_player_action();
         }
         self.advance_pending_mouse_action();
+    }
+
+    /// How fast the current player walks and runs, as their template sets it and their
+    /// state slows it.
+    fn current_player_move_speeds(&self) -> Option<(f32, f32)> {
+        let runtime = self.script_runtime.as_ref()?;
+        let guid = runtime.current_player_guid();
+        let thing_guid = u32::try_from(guid).ok()?;
+        let instance = self
+            .scene_plan
+            .as_ref()?
+            .instances
+            .iter()
+            .find(|instance| instance.thing_guid == thing_guid)?;
+        let walk = f32::from_bits(instance.actor_walk_speed_bits?);
+        let run = instance.actor_run_speed_bits.map_or(walk, f32::from_bits);
+        let multiplier = runtime.actor_move_speed_multiplier(guid);
+        Some((walk * multiplier, run * multiplier))
     }
 
     pub(crate) fn has_active_camera_keys(&self) -> bool {

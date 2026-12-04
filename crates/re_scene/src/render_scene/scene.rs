@@ -588,6 +588,16 @@ pub fn build_render_scene_plan_with_cache(
                 selected_thing_type,
                 selected_flattened_modifiers.as_deref(),
             ),
+            actor_walk_speed_bits: actor_move_speed_bits(
+                selected_thing_type,
+                selected_flattened_modifiers.as_deref(),
+                MOD_ACTOR_WALK_SPEED,
+            ),
+            actor_run_speed_bits: actor_move_speed_bits(
+                selected_thing_type,
+                selected_flattened_modifiers.as_deref(),
+                MOD_ACTOR_RUN_SPEED,
+            ),
             actor_base_stat_bits: actor_base_stat_bits(
                 selected_thing_type,
                 selected_flattened_modifiers.as_deref(),

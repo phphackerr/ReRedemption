@@ -101,6 +101,9 @@ pub struct RenderSceneInstance {
     pub container_health_bits: u32,
     pub actor_health_bits: Option<u32>,
     pub actor_max_health_bits: Option<u32>,
+    /// The actor's walking and running speeds, in units per second.
+    pub actor_walk_speed_bits: Option<u32>,
+    pub actor_run_speed_bits: Option<u32>,
     pub actor_base_stat_bits: Vec<(i32, u32)>,
     pub actor_soak_bits: [u32; 10],
     pub actor_archetype: Option<u8>,

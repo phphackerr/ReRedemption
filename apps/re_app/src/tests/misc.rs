@@ -184,6 +184,7 @@ pub(crate) fn player_control_requires_enabled_positive_finite_health() {
 pub(crate) fn control_resets_when_current_player_dies() {
     let mut control = WindowControlState {
         move_target: Some([10.0, 20.0, 0.0]),
+        move_pace: None,
         pending_interactable: Some(PendingInteract {
             session_index: 1,
             thing_handle: 2,
@@ -211,6 +212,7 @@ pub(crate) fn control_pending_action_includes_non_movement_actions() {
 
     let mut control = WindowControlState {
         move_target: None,
+        move_pace: None,
         pending_interactable: None,
         pending_teleporter: None,
         pending_pickup_item: None,
@@ -473,6 +475,8 @@ pub(crate) fn find_bone_seeding_uses_primary_body_drawable_not_player_head() {
         container_health_bits: 0,
         actor_health_bits: None,
         actor_max_health_bits: None,
+        actor_walk_speed_bits: None,
+        actor_run_speed_bits: None,
         actor_base_stat_bits: Vec::new(),
         actor_soak_bits: [0; 10],
         actor_archetype: None,

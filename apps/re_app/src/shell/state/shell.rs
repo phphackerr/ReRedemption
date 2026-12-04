@@ -83,6 +83,9 @@ pub(crate) struct WindowActiveDisciplineCast {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct WindowControlState {
     pub(crate) move_target: Option<[f32; 3]>,
+    /// The spot the current walk set out for, and whether the player runs there. The pace is
+    /// chosen once, when the walk starts.
+    pub(crate) move_pace: Option<([f32; 3], bool)>,
     pub(crate) pending_interactable: Option<PendingInteract>,
     pub(crate) pending_teleporter: Option<i32>,
     pub(crate) pending_pickup_item: Option<i32>,

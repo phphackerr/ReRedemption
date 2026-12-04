@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The move speed at or below which a player limps instead of walking.
+const PLAYER_LIMP_MOVE_SPEED: f32 = 0.8;
+
 pub(crate) fn arrow_mesh_weapon_reset_needed(
     previous_weapon: Option<Option<ModelSurfaceWeaponKey>>,
     current_weapon: Option<ModelSurfaceWeaponKey>,
@@ -904,6 +907,7 @@ impl WindowShell {
         u32::try_from(actor_guid).ok()
     }
 
+    /// Moves the player's model as they move: standing, walking, limping or running.
     pub(crate) fn update_player_visual_locomotion(
         &mut self,
         moved: bool,
@@ -918,10 +922,18 @@ impl WindowShell {
         if player_guid != 0 && self.combat.pending_attacks.contains_key(&player_guid) {
             return false;
         }
-        let motion_mode = if moved {
-            if run { MOTION_RUN } else { MOTION_WALK }
-        } else {
+        // A player slowed enough to limp walks with the limp.
+        let limping = self.script_runtime.as_ref().is_some_and(|runtime| {
+            runtime.actor_move_speed_multiplier(player_guid) <= PLAYER_LIMP_MOVE_SPEED
+        });
+        let motion_mode = if !moved {
             MOTION_STAND
+        } else if run {
+            MOTION_RUN
+        } else if limping {
+            MOTION_LIMP
+        } else {
+            MOTION_WALK
         };
         self.set_player_visual_motion_mode(motion_mode, animation_speed)
     }
