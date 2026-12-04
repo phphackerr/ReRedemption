@@ -469,3 +469,43 @@ pub(crate) fn find_bone_and_offset_use_seeded_motion_tag_table() {
         CodexNativeOutcome::Returned(CodexHostValue::FloatArray3([0; 3]))
     );
 }
+
+#[test]
+pub(crate) fn actor_type_is_the_actor_archetype() {
+    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+    host.register_thing_kind(22, RuntimeThingKind::Player);
+    host.register_thing_kind(44, RuntimeThingKind::Prop);
+    let call = |host: &mut RuntimeCodexHost, guid: u32, new_type: Option<i32>| {
+        let set_args = [
+            CodexHostValue::Object(guid),
+            CodexHostValue::Int(new_type.unwrap_or(0)),
+        ];
+        let get_args = [CodexHostValue::Object(guid)];
+        host.call_native(CodexNativeCall {
+            class_name: "CodexActor",
+            method_name: if new_type.is_some() {
+                "SetActorType"
+            } else {
+                "GetActorType"
+            },
+            descriptor: if new_type.is_some() { "(I)I" } else { "()I" },
+            static_method: false,
+            args: if new_type.is_some() {
+                &set_args
+            } else {
+                &get_args
+            },
+        })
+    };
+    let int = |value| CodexNativeOutcome::Returned(CodexHostValue::Int(value));
+
+    assert_eq!(call(&mut host, 22, None), int(0));
+    assert_eq!(call(&mut host, 22, Some(2)), int(0));
+    assert_eq!(host.actor_archetype(22), Some(2));
+    assert_eq!(call(&mut host, 22, None), int(2));
+    assert_eq!(call(&mut host, 22, Some(4)), int(-1));
+    assert_eq!(call(&mut host, 22, Some(0)), int(2));
+    assert_eq!(host.actor_archetype(22), Some(0));
+    assert_eq!(call(&mut host, 44, Some(2)), int(-1));
+    assert_eq!(call(&mut host, 44, None), int(-1));
+}

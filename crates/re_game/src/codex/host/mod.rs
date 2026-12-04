@@ -187,7 +187,6 @@ pub struct RuntimeCodexHost {
     actor_ai_mode_locked_by_guid: BTreeMap<i32, bool>,
     actor_mind_flags_by_guid: BTreeMap<i32, i32>,
     actor_pet_slots_by_master: BTreeMap<i32, [i32; 4]>,
-    actor_types_by_guid: BTreeMap<i32, i32>,
     actor_shape_shift_templates_by_guid: BTreeMap<i32, Option<u32>>,
     actor_shape_shift_original_templates_by_guid: BTreeMap<i32, Option<u32>>,
     player_head_models_by_guid: BTreeMap<i32, Option<u32>>,

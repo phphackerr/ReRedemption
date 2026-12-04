@@ -134,6 +134,8 @@ pub(crate) fn world_state_test_catalog() -> CodexNativeCatalog {
         test_native_method(11, "CodexSequence", "ToggleChronicleFlag", "(I)Z", true),
         test_native_method(12, "CodexCamera", "AddFade", "(IFFFZ)I", true),
         test_native_method(399, "CodexCamera", "AddFilter", "(IFI)I", true),
+        test_native_method(400, "CodexActor", "GetActorType", "()I", false),
+        test_native_method(401, "CodexActor", "SetActorType", "(I)I", false),
         test_native_method(13, "CodexActor", "GetActorHealth", "()F", false),
         test_native_method(14, "CodexActor", "GetActorMaxHealth", "()F", false),
         test_native_method(15, "CodexActor", "SetActorMaxHealth", "(F)F", false),

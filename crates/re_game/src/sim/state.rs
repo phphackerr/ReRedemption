@@ -36,6 +36,8 @@ pub struct PersistentPlayerRpgState {
     pub discipline_levels: BTreeMap<String, i32>,
     pub unspent_experience: i32,
     pub total_experience: i32,
+    /// The player's kind (vampire, ghoul, human), which scripts may change mid-chronicle.
+    pub archetype: Option<u8>,
 }
 
 impl PersistentRpgState {
@@ -95,6 +97,13 @@ impl PersistentRpgState {
                         .unwrap_or_default(),
                     unspent_experience: player.unspent_experience,
                     total_experience: player.total_experience_awarded,
+                    archetype: runtime.sessions.iter().find_map(|session| {
+                        session
+                            .session
+                            .script_runtime
+                            .host()
+                            .actor_archetype(player_guid)
+                    }),
                 },
             );
         }
@@ -124,6 +133,9 @@ impl PersistentRpgState {
                 .map(|(name, &level)| (name.clone(), level))
                 .collect::<Vec<_>>();
             host.replace_actor_discipline_levels_named(player_guid, &disciplines);
+            if let Some(archetype) = progress.archetype {
+                host.seed_actor_archetype(player_guid, archetype);
+            }
         }
     }
 

@@ -614,6 +614,7 @@ impl RuntimeCodexHost {
                 Some(self.actor_set_discipline_slot(call.args))
             }
             ("CodexActor", "SetActorType", "(I)I") => Some(self.actor_set_type(call.args)),
+            ("CodexActor", "GetActorType", "()I") => Some(self.actor_get_type(call.args)),
             ("CodexActor", "ActorShapeShift", "(Ljava/lang/String;I)Z") => {
                 Some(self.actor_shape_shift(call.args))
             }

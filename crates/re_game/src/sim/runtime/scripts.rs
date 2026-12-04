@@ -1418,6 +1418,21 @@ impl GameRuntime {
                     actor_guid,
                     target_guid,
                 } => self.seed_actor_target(actor_guid, target_guid),
+                crate::RuntimeWorldCommand::ActorSetType {
+                    actor_guid,
+                    new_type,
+                    ..
+                } => {
+                    if let Ok(archetype) = u8::try_from(new_type) {
+                        for session in &mut self.sessions {
+                            session
+                                .session
+                                .script_runtime
+                                .host_mut()
+                                .seed_actor_archetype(actor_guid, archetype);
+                        }
+                    }
+                }
                 crate::RuntimeWorldCommand::ActorActionAttack {
                     actor_guid,
                     target_guid,

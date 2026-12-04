@@ -120,7 +120,7 @@ impl RuntimeCodexHost {
     }
 
     pub(crate) fn seed_actor_archetype(&mut self, actor_guid: i32, archetype: u8) {
-        if actor_guid == 0 || archetype > 2 {
+        if actor_guid == 0 || archetype > 3 {
             return;
         }
         self.actor_archetypes_by_guid.insert(actor_guid, archetype);
@@ -628,6 +628,17 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(old_state))
     }
 
+    fn is_actor_or_player_guid(&self, guid: i32) -> bool {
+        guid != 0
+            && ((self.current_player_guid != 0 && guid == self.current_player_guid)
+                || self
+                    .thing_kinds_by_guid
+                    .get(&guid)
+                    .is_some_and(|kind| kind.matches_query(RuntimeThingKind::Actor)))
+    }
+
+    /// Sets the actor's kind (0 vampire, 1 ghoul, 2 human, 3 other), returning the old one, or -1
+    /// when the receiver is no actor or the kind is out of range.
     pub(crate) fn actor_set_type(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 2 {
             return CodexNativeOutcome::Fault;
@@ -636,22 +647,31 @@ impl RuntimeCodexHost {
         let Some(new_type) = int_arg(args, 1) else {
             return CodexNativeOutcome::Fault;
         };
-        let old_type = self
-            .actor_types_by_guid
-            .get(&actor_guid)
-            .copied()
-            .unwrap_or(0);
-        if actor_guid == 0 || new_type == 0 {
-            self.actor_types_by_guid.remove(&actor_guid);
-        } else {
-            self.actor_types_by_guid.insert(actor_guid, new_type);
+        if !self.is_actor_or_player_guid(actor_guid) || !(0..4).contains(&new_type) {
+            return CodexNativeOutcome::Returned(CodexHostValue::Int(-1));
         }
+        let old_type = i32::from(self.actor_archetype(actor_guid).unwrap_or(0));
+        self.actor_archetypes_by_guid
+            .insert(actor_guid, new_type as u8);
         self.world_commands.push(RuntimeWorldCommand::ActorSetType {
             actor_guid,
             old_type,
             new_type,
         });
         CodexNativeOutcome::Returned(CodexHostValue::Int(old_type))
+    }
+
+    pub(crate) fn actor_get_type(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
+        if args.len() != 1 {
+            return CodexNativeOutcome::Fault;
+        }
+        let actor_guid = receiver_guid(args).unwrap_or(0);
+        let actor_type = if self.is_actor_or_player_guid(actor_guid) {
+            i32::from(self.actor_archetype(actor_guid).unwrap_or(0))
+        } else {
+            -1
+        };
+        CodexNativeOutcome::Returned(CodexHostValue::Int(actor_type))
     }
 
     pub(crate) fn actor_shape_shift(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
