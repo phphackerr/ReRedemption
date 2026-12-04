@@ -224,6 +224,12 @@ impl GameRuntime {
             return ScriptEffects::default();
         };
         let target_worn = slot_code & 0x1ff != 0;
+        // A worn slot holds one item, whichever of its cells the item is let go over.
+        let (grid_x, grid_y) = if target_worn {
+            (0, 0)
+        } else {
+            (grid_x, grid_y)
+        };
         let source_session = self.sessions.iter().position(|session| {
             session
                 .session

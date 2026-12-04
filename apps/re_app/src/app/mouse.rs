@@ -569,6 +569,13 @@ impl WindowShell {
                 self.desktop_input.pointer.last_cursor.and_then(|cursor| {
                     self.inventory_grid_cell_at([cursor.x as f32, cursor.y as f32])
                 });
+            // A worn slot takes the item whichever of its cells it is let go over.
+            let drag_offset =
+                if hovered_grid.is_some_and(|(slot_code, _, _)| slot_code & 0x1ff != 0) {
+                    (0, 0)
+                } else {
+                    drag_offset
+                };
             if let (Some(_item_guid), Some((slot_code, grid_x, grid_y))) = (dragged, hovered_grid)
                 && let (Some(grid_x), Some(grid_y)) = (
                     grid_x.checked_sub(drag_offset.0),

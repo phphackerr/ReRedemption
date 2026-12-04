@@ -107,6 +107,23 @@ impl WindowShell {
 }
 
 impl WindowShell {
+    /// Where a click at `point` puts the held item: in the worn slot under the pointer, or on
+    /// a grid where its icon, drawn centred on the pointer, lies.
+    pub(crate) fn held_item_drop_cell(&self, point: [f32; 2]) -> Option<(u32, u32, u32)> {
+        let cell = self.inventory_grid_cell_at(point)?;
+        if cell.0 & 0x1ff != 0 {
+            return Some(cell);
+        }
+        let (_, height) = self.surface_size()?;
+        let held = held_inventory_overlay_item(self.script_runtime.as_ref()?, [0, 0])?;
+        let corner = held_item_corner_cell_point(
+            point,
+            [held.grid_width, held.grid_height],
+            height.max(1) as f32 / 480.0,
+        );
+        Some(self.inventory_grid_cell_at(corner).unwrap_or(cell))
+    }
+
     /// Whether `point` is on the open vault pane, the screen's left side above the status
     /// bar; nothing held is put down in the world there.
     pub(crate) fn point_over_vault_pane(&self, point: [f32; 2]) -> bool {
@@ -117,4 +134,37 @@ impl WindowShell {
                 point[0] < x + w && point[1] >= y && point[1] < y + h
             })
     }
+}
+
+/// The middle of the bottom-left cell of a held item `cells` big whose icon is centred on
+/// `point`, on a screen `scale` pixels per canvas unit (rows run down the screen).
+pub(crate) fn held_item_corner_cell_point(
+    point: [f32; 2],
+    cells: [u32; 2],
+    scale: f32,
+) -> [f32; 2] {
+    [
+        point[0] - (cells[0].max(1) as f32 - 1.0) * 27.0 * 0.5 * scale,
+        point[1] + (cells[1].max(1) as f32 - 1.0) * 32.0 * 0.5 * scale,
+    ]
+}
+
+#[cfg(test)]
+#[test]
+pub(crate) fn held_item_lands_where_its_icon_is_drawn() {
+    // A 1x1 item lands in the cell under the pointer.
+    assert_eq!(
+        held_item_corner_cell_point([100.0, 100.0], [1, 1], 1.0),
+        [100.0, 100.0]
+    );
+    // A 2x3 sword centred on the pointer: its bottom-left cell is half a cell left and a cell
+    // down.
+    assert_eq!(
+        held_item_corner_cell_point([100.0, 100.0], [2, 3], 1.0),
+        [86.5, 132.0]
+    );
+    assert_eq!(
+        held_item_corner_cell_point([100.0, 100.0], [2, 3], 2.0),
+        [73.0, 164.0]
+    );
 }

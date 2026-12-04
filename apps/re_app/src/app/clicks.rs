@@ -365,18 +365,9 @@ impl WindowShell {
                 return true;
             }
             if let Some(cursor) = self.desktop_input.pointer.last_cursor
+                && self.current_player_holds_item()
                 && let Some((slot_code, grid_x, grid_y)) =
-                    self.inventory_grid_cell_at([cursor.x as f32, cursor.y as f32])
-                && self
-                    .script_runtime
-                    .as_ref()
-                    .and_then(|runtime| {
-                        runtime
-                            .world_state
-                            .actor(runtime.current_player_guid())
-                            .and_then(|actor| actor.held_item_guid)
-                    })
-                    .is_some()
+                    self.held_item_drop_cell([cursor.x as f32, cursor.y as f32])
             {
                 if let Some(script_runtime) = &mut self.script_runtime {
                     let effects = script_runtime
