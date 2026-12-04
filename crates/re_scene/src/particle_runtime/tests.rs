@@ -931,16 +931,19 @@ fn liquid_uses_source_groups_and_cohesion_spawn_gate() {
 
     state.tick(1.0, [1.0, 2.0, 3.0]);
 
+    // Groups leave along where the emitter faces.
     assert_eq!(state.liquid_sources.len(), 2);
-    assert_eq!(state.liquid_sources[0].direction, [0.0, 0.0, 1.0]);
+    assert_eq!(state.liquid_sources[0].direction, [0.0, 1.0, 0.0]);
     assert_eq!(state.liquid_sources[0].remaining_emits, 1);
     assert_eq!(state.liquid_source_index, 1);
     assert_eq!(state.particles.len(), 1);
     let particle = &state.particles[0];
     assert_eq!(particle.size, 2.0);
     assert_eq!(particle.age_ms, 1.0);
-    assert_eq!(particle.velocity_units_per_second, [0.0, 0.0, 100.0]);
-    assert!((particle.position[2] - 13.1).abs() < 0.0001);
+    assert_eq!(particle.velocity_units_per_second, [0.0, 100.0, 0.0]);
+    // Born at the group's point and moved for this frame only.
+    assert!((particle.position[1] - 12.1).abs() < 0.0001);
+    assert_eq!(particle.position[2], 3.0);
     assert!(particle.lifetime_ms >= 100.0 && particle.lifetime_ms <= 1099.0);
     assert!(state.liquid_next_emit_ms >= 8.0 && state.liquid_next_emit_ms <= 27.0);
 }
@@ -976,7 +979,7 @@ fn liquid_source_reset_consumes_fast_and_c_rand_streams() {
         fast_random.clone(),
     );
 
-    let source = state.new_liquid_source();
+    let source = state.new_liquid_source([0.0; 3]);
 
     assert!(vector_length_squared(source.direction) > 0.999);
     assert!(source.remaining_emits >= 2 && source.remaining_emits < 5);
@@ -1014,58 +1017,79 @@ fn liquid_live_spawn_uses_fast_frame_lifetime_and_c_rand_size() {
         remaining_emits: 1,
     };
 
-    state.spawn_liquid_particle([10.0, 20.0, 30.0], source, 0.0);
+    let particle = state.spawn_liquid_particle([10.0, 20.0, 30.0], source, 0.0);
 
-    let particle = &state.particles[0];
     assert_eq!(particle.texture_frame, 3);
     assert_eq!(particle.lifetime_ms, 862.0);
     let signed_size_unit = (41.0 / 32767.0) * 2.0 - 1.0;
     assert!((particle.size - (10.0 + signed_size_unit * 5.0)).abs() < 0.0001);
     assert_eq!(particle.position, [11.0, 22.0, 33.0]);
+    assert_eq!(particle.age_ms, 0.0);
     assert_eq!(fast_random.next_u32(), 0xd1cc_f6e9);
     assert_eq!(game_random.next_i15(), 18467);
 }
 
 #[test]
-fn liquid_failed_cohesion_roll_still_consumes_fast_schedule_steps() {
+fn liquid_failed_cohesion_roll_passes_the_turn_without_a_birth() {
     let plan = emitter_plan(
         b"
         liquid waterspray
           material fireSprite
-          maxparticles 4
-          lifespan 100
+          maxparticles 1000
+          lifespan 100000
           birthrate 8
           startsize 2
-          numgroups 1
-          mingroup 2
-          maxgroup 2
-          groupcohesion 0
+          numgroups 3
+          mingroup 1000
+          maxgroup 1000
+          groupcohesion 0.5
           gravity 0
         end
         ",
     );
-    let game_random = re_core::rng::SharedRandom::default();
-    let fast_random = re_core::rng::SharedFastRandom::default();
-    let mut state = ParticleEmitterState::new_with_random_streams(
-        ParticleEmitterRuntimeConfig::from_plan(&plan),
-        game_random.clone(),
-        fast_random.clone(),
+    let mut state = ParticleEmitterState::new(ParticleEmitterRuntimeConfig::from_plan(&plan));
+    state.tick(2000.0, [0.0; 3]);
+    let used: u32 = state
+        .liquid_sources
+        .iter()
+        .map(|source| 1000 - source.remaining_emits)
+        .sum();
+    // Each birth takes one from its group; the rolls that failed took nothing.
+    assert!(state.particles.len() > 50);
+    assert_eq!(used as usize, state.particles.len());
+}
+
+#[test]
+fn liquid_drops_keep_their_size_and_start_colour() {
+    let plan = emitter_plan(
+        b"
+        liquid blood
+          material fireSprite
+          lifespan 1000
+          birthrate 10
+          startsize 4
+          endsize 40
+          startcolor 0xff800000
+          endcolor 0x00000000
+          numgroups 1
+          mingroup 5
+          maxgroup 5
+          groupcohesion 1
+          minspeed 10
+          gravity 0
+        end
+        ",
     );
-    state.liquid_sources.push(LiquidSource {
-        offset: [0.0; 3],
-        direction: [0.0, 0.0, 1.0],
-        velocity: [0.0; 3],
-        remaining_emits: 2,
-    });
-    state.liquid_time_ms = 1.0;
-
-    state.emit_liquid_particles([0.0; 3]);
-
-    assert!(state.particles.is_empty());
-    assert_eq!(state.liquid_sources[0].remaining_emits, 1);
-    // Two fast steps feed the cohesion roll; the third feeds birth jitter.
-    assert_eq!(fast_random.next_u32(), 0xaaf9_5334);
-    assert_eq!(game_random.next_i15(), 41);
+    let mut state = ParticleEmitterState::new(ParticleEmitterRuntimeConfig::from_plan(&plan));
+    // Without maxparticles there are twice as many slots as live drops.
+    assert_eq!(state.config.max_particles, 200);
+    state.tick(500.0, [0.0; 3]);
+    let billboards = state.billboard_snapshot();
+    assert!(!billboards.is_empty());
+    for billboard in billboards {
+        assert_eq!(billboard.size, 4.0);
+        assert_eq!(billboard.color_rgba, state.config.start_color_rgba);
+    }
 }
 
 #[test]

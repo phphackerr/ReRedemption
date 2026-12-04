@@ -150,10 +150,23 @@ impl ParticleEmitterState {
             .max(1.0)
     }
 
-    pub(crate) fn tick_liquid_records(&mut self, delta_ms: f32) {
-        let dt_seconds = delta_ms * 0.001;
+    /// Births due by now first, then every drop falls.
+    pub(crate) fn tick_liquid_emitter(
+        &mut self,
+        delta_ms: f32,
+        origin: [f32; 3],
+        orientation_degrees: [f32; 3],
+        emission_enabled: bool,
+    ) {
+        self.liquid_time_ms += delta_ms;
         for particle in &mut self.particles {
             particle.age_ms += delta_ms;
+        }
+        if emission_enabled {
+            self.emit_liquid_particles(origin, orientation_degrees);
+        }
+        let dt_seconds = delta_ms * 0.001;
+        for particle in &mut self.particles {
             if particle.age_ms >= particle.lifetime_ms {
                 continue;
             }
@@ -163,64 +176,66 @@ impl ParticleEmitterState {
             particle.position[1] += particle.velocity_units_per_second[1] * dt_seconds;
             particle.position[2] += particle.velocity_units_per_second[2] * dt_seconds;
         }
+        self.particles
+            .retain(|particle| particle.age_ms < particle.lifetime_ms);
     }
 
-    pub(crate) fn emit_liquid_particles(&mut self, origin: [f32; 3]) {
+    /// Births due by now, taking the groups in turn. A group whose roll fails the group
+    /// cohesion passes the turn on without a birth.
+    pub(crate) fn emit_liquid_particles(
+        &mut self,
+        origin: [f32; 3],
+        orientation_degrees: [f32; 3],
+    ) {
         if self.config.max_particles == 0 || self.config.group_count == 0 {
             return;
         }
         if self.liquid_sources.len() != self.config.group_count {
-            self.liquid_sources.clear();
-            self.liquid_sources.resize(
-                self.config.group_count,
-                LiquidSource {
-                    offset: [0.0; 3],
-                    direction: [0.0, 0.0, 1.0],
-                    velocity: [0.0; 3],
-                    remaining_emits: 0,
-                },
-            );
+            self.liquid_sources = (0..self.config.group_count)
+                .map(|_| self.new_liquid_source(orientation_degrees))
+                .collect();
             self.liquid_source_index = 0;
         }
-
-        let lifetime_window_ms = self.config.lifetime_ms.max(0.0) + 999.0;
-        if self.liquid_time_ms - self.liquid_next_emit_ms > lifetime_window_ms {
-            self.liquid_next_emit_ms = self.liquid_time_ms - lifetime_window_ms;
+        if self.liquid_next_emit_ms > self.liquid_time_ms {
+            return;
         }
-
-        let birthrate_ms = self.config.birth_interval_ms.max(0.0);
-        if birthrate_ms <= 0.0 {
+        let lifetime_ms = self.config.lifetime_ms.max(0.0);
+        if self.liquid_time_ms - self.liquid_next_emit_ms > lifetime_ms {
+            self.liquid_next_emit_ms = self.liquid_time_ms - lifetime_ms;
+        }
+        let birth_interval_ms = self.config.birth_interval_ms.max(0.0).floor();
+        let group_cohesion = self.config.group_cohesion;
+        if group_cohesion <= 0.0 {
+            // No roll can pass: nothing is ever born.
             return;
         }
         while self.liquid_next_emit_ms < self.liquid_time_ms {
-            let source_index = self.liquid_source_index % self.liquid_sources.len();
-            if self.liquid_sources[source_index].remaining_emits == 0 {
-                self.liquid_sources[source_index] = self.new_liquid_source();
+            let index = self.liquid_source_index % self.liquid_sources.len();
+            if self.liquid_sources[index].remaining_emits == 0 {
+                self.liquid_sources[index] = self.new_liquid_source(orientation_degrees);
             }
-
-            // The global fast stream is advanced once without using the value, then
-            // the following state is converted through the mantissa float path for
-            // the group-cohesion roll.
             let _ = self.fast_next_u32();
-            let cohesion_roll = self.fast_mantissa_unit();
-            if cohesion_roll < self.config.group_cohesion.clamp(0.0, 1.0) {
-                let source = self.liquid_sources[source_index];
-                let backdate_ms = (self.liquid_time_ms - self.liquid_next_emit_ms).max(0.0);
-                self.spawn_liquid_particle(origin, source, backdate_ms);
+            if self.fast_mantissa_unit() < group_cohesion {
+                let source = self.liquid_sources[index];
+                let emit_time_ms = self.liquid_next_emit_ms;
+                let particle = self.spawn_liquid_particle(origin, source, emit_time_ms);
+                self.store_slot_particle(particle);
+                self.liquid_next_emit_ms += (self.fast_next_u32() % 20) as f32 + birth_interval_ms;
+                self.liquid_sources[index].remaining_emits =
+                    self.liquid_sources[index].remaining_emits.wrapping_sub(1);
             }
-
-            self.liquid_sources[source_index].remaining_emits = self.liquid_sources[source_index]
-                .remaining_emits
-                .saturating_sub(1);
-            self.liquid_source_index = (source_index + 1) % self.liquid_sources.len();
-            self.liquid_next_emit_ms += birthrate_ms + (self.fast_next_u32() % 20) as f32;
-            if self.particles.len() >= self.config.max_particles {
-                break;
-            }
+            self.liquid_source_index = (index + 1) % self.liquid_sources.len();
         }
     }
 
-    pub(crate) fn new_liquid_source(&mut self) -> LiquidSource {
+    /// A liquid group: a direction near where the emitter faces (the cohesion says how near),
+    /// a point out along it and a velocity along it, fixed in the world from now on, for a
+    /// random number of births.
+    pub(crate) fn new_liquid_source(&mut self, orientation_degrees: [f32; 3]) -> LiquidSource {
+        let forward =
+            crate::thing_transform_vector_for_orientation(orientation_degrees, [0.0, 1.0, 0.0])
+                .unwrap_or([0.0, 1.0, 0.0]);
+        let forward = normalized_or(forward, [0.0, 1.0, 0.0]);
         let random = normalized_or(
             [
                 self.fast_mantissa_signed_unit(),
@@ -229,86 +244,64 @@ impl ParticleEmitterState {
             ],
             [0.0, 0.0, 1.0],
         );
-        let cohesion = self.config.cohesion.clamp(0.0, 1.0);
-        let spread = 1.0 - cohesion;
+        let spread = 1.0 - self.config.cohesion;
         let direction = normalized_or(
             [
-                random[0] * spread,
-                random[1] * spread,
-                1.0 + random[2] * spread,
+                spread * random[0] + forward[0],
+                spread * random[1] + forward[1],
+                spread * random[2] + forward[2],
             ],
-            [0.0, 0.0, 1.0],
+            forward,
         );
-        let max_distance = self.config.max_distance.max(self.config.min_distance);
         let min_distance = self.config.min_distance;
-        let distance_range = max_distance - min_distance;
-        let offset_scale = [
-            min_distance + self.fast_mantissa_unit() * distance_range,
-            min_distance + self.fast_mantissa_unit() * distance_range,
-            min_distance + self.fast_mantissa_unit() * distance_range,
-        ];
-        let max_speed = self.config.max_speed.max(self.config.min_speed);
+        let distance_range = self.config.max_distance - min_distance;
+        let mut offset = [0.0; 3];
+        for (axis, value) in offset.iter_mut().enumerate() {
+            *value = (self.fast_mantissa_unit() * distance_range + min_distance) * direction[axis];
+        }
         let min_speed = self.config.min_speed;
-        let speed = min_speed + self.rand_unit() * (max_speed - min_speed);
-        let min_group = self.config.min_group_ms.max(1.0) as u32;
-        let max_group = self.config.max_group_ms.max(min_group as f32) as u32;
-        let remaining_emits = if max_group > min_group {
-            min_group + (self.fast_mantissa_unit() * (max_group - min_group) as f32).floor() as u32
-        } else {
-            let _ = self.fast_mantissa_unit();
-            min_group
-        };
+        let speed = (self.config.max_speed - min_speed) * self.rand_unit() + min_speed;
+        let min_group = self.config.min_group_ms as i64;
+        let max_group = self.config.max_group_ms as i64;
+        let extra = (self.fast_mantissa_unit() * (max_group - min_group) as f32) as i64;
         LiquidSource {
-            offset: [
-                direction[0] * offset_scale[0],
-                direction[1] * offset_scale[1],
-                direction[2] * offset_scale[2],
-            ],
+            offset,
             direction,
-            velocity: [
-                direction[0] * speed,
-                direction[1] * speed,
-                direction[2] * speed,
-            ],
-            remaining_emits,
+            velocity: direction.map(|axis| axis * speed),
+            remaining_emits: (min_group + extra) as u32,
         }
     }
 
+    /// A drop of `source` due at `emit_time_ms`: it leaves the group's point by the emitter as
+    /// it now stands, its age counted from when it was due but not moved on for it.
     pub(crate) fn spawn_liquid_particle(
         &mut self,
         origin: [f32; 3],
         source: LiquidSource,
-        backdate_ms: f32,
-    ) {
-        if self.particles.len() >= self.config.max_particles {
-            return;
-        }
+        emit_time_ms: f32,
+    ) -> ParticleInstance {
         let texture_frame = (self.fast_next_u32() & 3) as u8;
         let lifetime_ms = self.config.lifetime_ms.max(0.0) + (self.fast_next_u32() % 1000) as f32;
         let size_random = self.rand_unit() * 2.0 - 1.0;
-        let size = self.config.start_size
-            + size_random * self.config.size_variance.max(0.0) * self.config.start_size;
-        let age_ms = backdate_ms.clamp(0.0, lifetime_ms);
-        let age_seconds = age_ms * 0.001;
-        let mut velocity = source.velocity;
-        velocity[2] -= self.config.gravity_units_per_second2 * age_seconds;
+        let size = size_random * self.config.size_variance * self.config.start_size
+            + self.config.start_size;
         let position = [
-            origin[0] + source.offset[0] + velocity[0] * age_seconds,
-            origin[1] + source.offset[1] + velocity[1] * age_seconds,
-            origin[2] + source.offset[2] + velocity[2] * age_seconds,
+            origin[0] + source.offset[0],
+            origin[1] + source.offset[1],
+            origin[2] + source.offset[2],
         ];
         let id = self.next_particle_id;
         self.next_particle_id = self.next_particle_id.wrapping_add(1).max(1);
-        self.particles.push(ParticleInstance {
+        ParticleInstance {
             id,
-            age_ms,
+            age_ms: (self.liquid_time_ms - emit_time_ms).max(0.0),
             lifetime_ms,
             size,
             texture_frame,
             position,
-            spawn_anchor_xy: [origin[0], origin[1]],
-            velocity_units_per_second: velocity,
-            game_color_rgba: None,
-        });
+            spawn_anchor_xy: [position[0], position[1]],
+            velocity_units_per_second: source.velocity,
+            game_color_rgba: Some(self.config.start_color_rgba),
+        }
     }
 }

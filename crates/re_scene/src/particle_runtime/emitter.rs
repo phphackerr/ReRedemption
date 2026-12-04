@@ -332,7 +332,10 @@ pub(crate) fn derive_particle_slots(
     }
     if matches!(
         emitter.emitter_type,
-        ParticleEmitterType::Gas | ParticleEmitterType::Fire | ParticleEmitterType::Flame
+        ParticleEmitterType::Gas
+            | ParticleEmitterType::Fire
+            | ParticleEmitterType::Flame
+            | ParticleEmitterType::Liquid
     ) && birth_interval_ms > 0.0
     {
         let game_lifetime_ms = if emitter.has_lifetime {
@@ -430,6 +433,8 @@ impl ParticleEmitterRuntimeConfig {
             emitter.start_size
         } else if emitter.emitter_type == ParticleEmitterType::Rain {
             RAIN_DEFAULT_BOX_SIZE
+        } else if emitter.emitter_type == ParticleEmitterType::Liquid {
+            10.0
         } else {
             1.0
         };
@@ -444,7 +449,7 @@ impl ParticleEmitterRuntimeConfig {
             (emitter.min_birthrate_ms + emitter.max_birthrate_ms) * 0.5
         } else if matches!(
             emitter.emitter_type,
-            ParticleEmitterType::Object | ParticleEmitterType::Rain
+            ParticleEmitterType::Object | ParticleEmitterType::Rain | ParticleEmitterType::Liquid
         ) {
             100.0
         } else {
@@ -831,13 +836,7 @@ impl ParticleEmitterState {
             return;
         }
         if self.config.emitter_type == ParticleEmitterType::Liquid {
-            self.liquid_time_ms += delta_ms;
-            self.tick_liquid_records(delta_ms);
-            self.particles
-                .retain(|particle| particle.age_ms < particle.lifetime_ms);
-            if emission_enabled {
-                self.emit_liquid_particles(origin);
-            }
+            self.tick_liquid_emitter(delta_ms, origin, orientation_degrees, emission_enabled);
             return;
         }
         if self.config.emitter_type == ParticleEmitterType::Magic {
@@ -962,6 +961,7 @@ impl ParticleEmitterState {
                     self.config.emitter_type,
                     ParticleEmitterType::Gas
                         | ParticleEmitterType::Spurt
+                        | ParticleEmitterType::Liquid
                         | ParticleEmitterType::Pad
                         | ParticleEmitterType::Shock
                         | ParticleEmitterType::Rain
