@@ -717,6 +717,10 @@ impl WindowShell {
             {
                 return false;
             }
+            self.console.runtime.print(format!(
+                "actor_weapon_model_cleared actor={} drawable={}",
+                actor_guid, drawable_index
+            ));
             self.restart_actor_motion_after_weapon_change(actor_guid, render_actor_guid);
             return true;
         };
@@ -768,14 +772,37 @@ impl WindowShell {
         let Some(motion) = motion else {
             return;
         };
+        // The body keeps the pace it was playing at. The stored speed is not always in script
+        // frames per second (the player's own walking stores a plain rate), so reading it back
+        // that way could slow the clip to a near stop.
+        let weapon_drawable_index = self
+            .scene_plan
+            .as_ref()
+            .and_then(|plan| re_scene::actor_weapon_drawable_index(plan, render_actor_guid));
+        let playing_speed = self.scene_renderer.as_ref().and_then(|scene_renderer| {
+            scene_renderer
+                .model_animation_snapshots()
+                .into_iter()
+                .find(|snapshot| {
+                    snapshot.thing_guid == render_actor_guid
+                        && Some(snapshot.drawable_index) != weapon_drawable_index
+                })
+                .map(|snapshot| snapshot.animation_speed)
+        });
+        let speed = playing_speed
+            .unwrap_or_else(|| script_motion_render_speed(f32::from_bits(motion.speed_bits)));
         let resolution =
             self.resolve_render_thing_motion_mode(render_actor_guid, motion.motion_set_mode);
-        let _ = self.apply_render_thing_motion_mode(
+        let started = self.apply_render_thing_motion_mode(
             render_actor_guid,
             &resolution,
-            script_motion_render_speed(f32::from_bits(motion.speed_bits)),
+            speed,
             motion.motion,
         );
+        self.console.runtime.print(format!(
+            "actor_weapon_motion_restart actor={} mode={} clip={} speed={:.3} started={}",
+            actor_guid, motion.motion_set_mode, resolution.animation_name, speed, started
+        ));
     }
 
     pub(crate) fn sync_runtime_actor_weapon_visibility(&mut self, actor_guid: i32) -> bool {
@@ -825,6 +852,10 @@ impl WindowShell {
             {
                 return false;
             }
+            self.console.runtime.print(format!(
+                "actor_weapon_model_cleared actor={} drawable={}",
+                actor_guid, drawable_index
+            ));
             self.restart_actor_motion_after_weapon_change(actor_guid, render_actor_guid);
             return true;
         };
