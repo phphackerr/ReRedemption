@@ -48,6 +48,9 @@ impl ParticleEmitterState {
             game_random,
             game_fast_random,
             emit_accumulator_ms: 0.0,
+            previous_origin: None,
+            fire_slot_ids: Vec::new(),
+            fire_slot_index: 0,
             object_time_ms: 0.0,
             object_next_emit_ms: 0.0,
             pending_object_spawns: Vec::new(),
@@ -110,6 +113,7 @@ impl ParticleEmitterState {
         )
     }
 
+    /// A direction picked evenly: points in the cube outside the unit ball are drawn again.
     pub(crate) fn rand_unit_vector(&mut self) -> [f32; 3] {
         for _ in 0..64 {
             let candidate = [
@@ -117,7 +121,8 @@ impl ParticleEmitterState {
                 self.rand_unit() * 2.0 - 1.0,
                 self.rand_unit() * 2.0 - 1.0,
             ];
-            if vector_length_squared(candidate) > 0.0001 {
+            let length_squared = vector_length_squared(candidate);
+            if length_squared > 0.0001 && length_squared <= 1.0 {
                 return normalized_or(candidate, [0.0, 0.0, 1.0]);
             }
         }

@@ -1231,3 +1231,239 @@ fn magic_uses_orbit_speed_growth_and_remaining_life() {
     assert!((billboard.size - 9.9).abs() < 0.0001);
     assert!((billboard.color_rgba[3] - 0.99).abs() < 0.01);
 }
+
+#[test]
+fn fire_births_wait_a_jittered_interval() {
+    let plan = emitter_plan(
+        b"
+        fire flameLarge
+          material fireSprite2
+          maxparticles 100
+          birthrate 100
+          lifespan 1000
+          startsize 1
+          minspeed 0
+          maxspeed 0
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    assert_eq!(config.birth_interval_variance_ms, 20);
+    let mut state = ParticleEmitterState::new(config);
+
+    state.tick(1000.0, [0.0; 3]);
+
+    // One birth at once, then one every 100 to 119 ms.
+    let born = state.next_particle_id - 1;
+    assert!((9..=11).contains(&born), "born {born}");
+}
+
+#[test]
+fn fire_catches_up_on_at_most_a_lifespan() {
+    let plan = emitter_plan(
+        b"
+        fire flameLarge
+          material fireSprite2
+          maxparticles 100
+          birthrate 100
+          lifespan 500
+          startsize 1
+          minspeed 0
+          maxspeed 0
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+
+    state.tick_step(10_000.0, [0.0; 3], [0.0; 3], true);
+
+    let born = state.next_particle_id - 1;
+    assert!((4..=6).contains(&born), "born {born}");
+}
+
+#[test]
+fn full_fire_reuses_its_oldest_slot() {
+    let plan = emitter_plan(
+        b"
+        fire flameLarge
+          material fireSprite2
+          maxparticles 2
+          birthrate 10
+          lifespan 1000
+          startsize 1
+          minspeed 0
+          maxspeed 0
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+
+    for _ in 0..20 {
+        state.tick(16.0, [0.0; 3]);
+    }
+
+    assert!(state.particles.len() <= 2);
+    let newest = state.next_particle_id - 1;
+    assert!(newest > 2);
+    assert!(state.particles.iter().any(|particle| particle.id == newest));
+}
+
+#[test]
+fn fire_line_shape_spreads_births_along_the_emit_direction() {
+    let plan = emitter_plan(
+        b"
+        fire flameLine
+          material fireSprite
+          maxparticles 200
+          lifespan 1000
+          birthrate 5
+          startsize 1
+          mindist 0
+          maxdist 0
+          minspeed 0
+          maxspeed 0
+          emitshape 1
+          emitDir (100,0,0)
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+
+    for _ in 0..50 {
+        let point = state.emit_shape_point([5.0, 6.0, 7.0], [0.0; 3]);
+        assert!((5.0..=105.0).contains(&point[0]), "{point:?}");
+        assert!((point[1] - 6.0).abs() < 0.0001);
+        assert!((point[2] - 7.0).abs() < 0.0001);
+    }
+}
+
+#[test]
+fn fire_disc_shape_stays_within_its_radius() {
+    let plan = emitter_plan(
+        b"
+        fire flameDisc
+          material fireSprite
+          lifespan 1000
+          birthrate 10
+          startsize 1
+          emitshape 2
+          emitRadius 40
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+
+    for _ in 0..50 {
+        let point = state.emit_shape_point([0.0, 0.0, 3.0], [0.0; 3]);
+        assert!(point[0] * point[0] + point[1] * point[1] <= 40.0 * 40.0 + 0.01);
+        assert!((point[2] - 3.0).abs() < 0.0001);
+    }
+}
+
+#[test]
+fn moving_fire_is_born_along_the_way() {
+    let plan = emitter_plan(
+        b"
+        fire flameLarge
+          material fireSprite2
+          maxparticles 100
+          birthrate 10
+          lifespan 1000
+          startsize 1
+          mindist 0
+          maxdist 0
+          minspeed 0
+          maxspeed 0
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+    state.tick(16.0, [0.0; 3]);
+    state.particles.clear();
+
+    state.tick(30.0, [30.0, 0.0, 0.0]);
+
+    assert!(!state.particles.is_empty());
+    assert!(
+        state
+            .particles
+            .iter()
+            .all(|particle| particle.spawn_anchor_xy[0] < 30.0 - 0.0001)
+    );
+}
+
+#[test]
+fn flames_leave_along_their_velocity_and_grow() {
+    let plan = emitter_plan(
+        b"
+        flame throwerFlame
+          material fireSprite3
+          lifespan 800
+          birthrate 10
+          startsize 3.0
+          endsize 50.0
+          velocity (0.0,400.0,0.0)
+          drag -50.0
+          gravity 0
+          turbulence 0.0
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    assert_eq!(config.drag_per_second, -0.5);
+    let mut state = ParticleEmitterState::new(config);
+
+    state.emit_fire_particles(1.0, [0.0; 3], [0.0; 3]);
+
+    assert_eq!(state.particles.len(), 1);
+    let velocity = state.particles[0].velocity_units_per_second;
+    assert_eq!(velocity[0], 0.0);
+    assert_eq!(velocity[2], 0.0);
+    assert!((300.0..=500.0).contains(&velocity[1]), "{velocity:?}");
+
+    // A negative drag speeds the flame up.
+    state.tick_fire_records(100.0);
+    assert!(state.particles[0].velocity_units_per_second[1] > velocity[1]);
+
+    state.particles[0].age_ms = 400.0;
+    let billboards = state.billboard_snapshot();
+    assert!((billboards[0].size - 26.5).abs() < 0.001);
+}
+
+#[test]
+fn flames_are_not_pulled_back_to_where_they_rose() {
+    let plan = emitter_plan(
+        b"
+        flame flame
+          material smokeSprite
+          lifespan 1000
+          birthrate 10
+          velocity (0,0,0)
+          gravity 0
+          drag 0
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+    state.particles.push(ParticleInstance {
+        id: 1,
+        age_ms: 0.0,
+        lifetime_ms: 1000.0,
+        size: 1.0,
+        texture_frame: 0,
+        position: [10.0, 0.0, 0.0],
+        spawn_anchor_xy: [0.0, 0.0],
+        velocity_units_per_second: [0.0; 3],
+        game_color_rgba: None,
+    });
+
+    state.tick_fire_records(100.0);
+
+    assert_eq!(state.particles[0].velocity_units_per_second, [0.0; 3]);
+}

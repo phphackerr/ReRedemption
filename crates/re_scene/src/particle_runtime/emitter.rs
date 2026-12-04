@@ -58,6 +58,12 @@ pub struct ParticleEmitterRuntimeConfig {
     pub max_growth: f32,
     pub emit_shape: u32,
     pub emit_radius: f32,
+    pub emit_height: f32,
+    pub emit_width: f32,
+    /// The emit direction as written, unnormalised: the length of a line shape.
+    pub emit_vector: [f32; 3],
+    /// Up to this many milliseconds are added at random to each birth interval.
+    pub birth_interval_variance_ms: u32,
     pub group_count: usize,
     pub min_group_ms: f32,
     pub max_group_ms: f32,
@@ -79,6 +85,11 @@ pub struct ParticleEmitterState {
     pub(crate) game_random: Option<re_core::rng::SharedRandom>,
     pub(crate) game_fast_random: Option<re_core::rng::SharedFastRandom>,
     pub(crate) emit_accumulator_ms: f32,
+    /// Where the emitter was at the end of the last tick.
+    pub(crate) previous_origin: Option<[f32; 3]>,
+    /// The particle in each fire or flame slot, filled in turn.
+    pub(crate) fire_slot_ids: Vec<u32>,
+    pub(crate) fire_slot_index: usize,
     pub(crate) object_time_ms: f32,
     pub(crate) object_next_emit_ms: f32,
     pub(crate) pending_object_spawns: Vec<ParticleObjectSpawn>,
@@ -247,6 +258,13 @@ pub(crate) fn default_size_variance(emitter_type: ParticleEmitterType) -> f32 {
     match emitter_type {
         ParticleEmitterType::Gas | ParticleEmitterType::Fire | ParticleEmitterType::Flame => 0.25,
         _ => 0.0,
+    }
+}
+
+pub(crate) fn default_birth_interval_variance_ms(emitter_type: ParticleEmitterType) -> u32 {
+    match emitter_type {
+        ParticleEmitterType::Gas | ParticleEmitterType::Fire | ParticleEmitterType::Flame => 20,
+        _ => 0,
     }
 }
 
@@ -572,6 +590,10 @@ impl ParticleEmitterRuntimeConfig {
             emit_radius: scalar_parameter(emitter, "emitradius")
                 .unwrap_or(0.0)
                 .max(0.0),
+            emit_height: scalar_parameter(emitter, "emitheight").unwrap_or(0.0),
+            emit_width: scalar_parameter(emitter, "emitwidth").unwrap_or(0.0),
+            emit_vector: vector_parameter(emitter, "emitdir").unwrap_or([0.0; 3]),
+            birth_interval_variance_ms: default_birth_interval_variance_ms(emitter.emitter_type),
             group_count: scalar_parameter(emitter, "numgroups")
                 .unwrap_or(1.0)
                 .max(0.0) as usize,
@@ -594,6 +616,12 @@ impl ParticleEmitterRuntimeConfig {
                 .map(|drag| {
                     if emitter.emitter_type == ParticleEmitterType::Gas {
                         normalize_gas_drag(drag)
+                    } else if matches!(
+                        emitter.emitter_type,
+                        ParticleEmitterType::Fire | ParticleEmitterType::Flame
+                    ) {
+                        // Fire and flame take any drag, a negative one speeding them up.
+                        drag * 0.01
                     } else {
                         normalize_particle_drag(drag)
                     }
@@ -690,12 +718,22 @@ impl ParticleEmitterState {
             return;
         }
 
-        let mut remaining_ms = delta_ms;
-        while remaining_ms > 0.0 {
-            let step_ms = remaining_ms.min(33.334);
-            self.tick_step(step_ms, origin, orientation_degrees, emission_enabled);
-            remaining_ms -= step_ms;
+        // Long ticks run in steps, the emitter moving along between them.
+        let start = self.previous_origin.unwrap_or(origin);
+        let mut elapsed_ms = 0.0;
+        while elapsed_ms < delta_ms {
+            let step_ms = (delta_ms - elapsed_ms).min(33.334);
+            elapsed_ms += step_ms;
+            let t = (elapsed_ms / delta_ms).min(1.0);
+            let step_origin = [
+                start[0] + (origin[0] - start[0]) * t,
+                start[1] + (origin[1] - start[1]) * t,
+                start[2] + (origin[2] - start[2]) * t,
+            ];
+            self.tick_step(step_ms, step_origin, orientation_degrees, emission_enabled);
+            self.previous_origin = Some(step_origin);
         }
+        self.previous_origin = Some(origin);
     }
 
     pub(crate) fn tick_step(
@@ -796,7 +834,7 @@ impl ParticleEmitterState {
         }
         if self.uses_fire_record_update() {
             if emission_enabled {
-                self.emit_particles(delta_ms, origin, true);
+                self.emit_fire_particles(delta_ms, origin, orientation_degrees);
             }
             self.tick_fire_records(delta_ms);
             self.particles
@@ -892,7 +930,10 @@ impl ParticleEmitterState {
             })
             .map(|particle| {
                 let age_fraction = (particle.age_ms / particle.lifetime_ms).clamp(0.0, 1.0);
-                let size = if self.uses_fire_record_update() {
+                let size = if self.config.emitter_type == ParticleEmitterType::Flame {
+                    // Flames grow from the start size to the end size, whatever their own.
+                    lerp(self.config.start_size, self.config.end_size, age_fraction)
+                } else if self.uses_fire_record_update() {
                     particle.size * (1.0 - age_fraction)
                 } else if matches!(
                     self.config.emitter_type,
