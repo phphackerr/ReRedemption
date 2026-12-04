@@ -27,6 +27,29 @@ pub(crate) fn status_party_rollover_substitutes_health_resource_secondary_tokens
     );
 }
 
+/// Whether the pointer went far enough from where an item was picked up for letting go to
+/// count as a drag rather than a click.
+pub(crate) fn inventory_drag_moved(
+    press: PhysicalPosition<f64>,
+    cursor: PhysicalPosition<f64>,
+) -> bool {
+    right_click_drag_threshold_exceeded(press, cursor)
+}
+
+#[cfg(test)]
+#[test]
+pub(crate) fn inventory_click_without_moving_is_not_a_drag() {
+    let press = PhysicalPosition::new(100.0, 100.0);
+    assert!(!inventory_drag_moved(
+        press,
+        PhysicalPosition::new(101.0, 102.0)
+    ));
+    assert!(inventory_drag_moved(
+        press,
+        PhysicalPosition::new(130.0, 100.0)
+    ));
+}
+
 impl WindowShell {
     /// The bar is up during play; a script holding the camera (a camera path or a scripted
     /// shot) hides it until it releases the camera.
@@ -122,6 +145,17 @@ impl WindowShell {
         if started {
             self.inventory_drag_item_guid = Some(item_guid);
             self.inventory_drag_cell_offset = Some((cell_offset, 0));
+            self.inventory_drag_press_cursor = self.desktop_input.pointer.last_cursor;
+        }
+    }
+
+    /// Whether the pointer moved a drag's worth since the dragged item was picked up; forgets
+    /// where it was picked up.
+    pub(crate) fn take_inventory_drag_moved(&mut self) -> bool {
+        let press = self.inventory_drag_press_cursor.take();
+        match (press, self.desktop_input.pointer.last_cursor) {
+            (Some(press), Some(cursor)) => inventory_drag_moved(press, cursor),
+            _ => true,
         }
     }
 

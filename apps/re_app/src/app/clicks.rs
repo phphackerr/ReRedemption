@@ -420,6 +420,7 @@ impl WindowShell {
                 if started {
                     self.inventory_drag_item_guid = Some(item_guid);
                     self.inventory_drag_cell_offset = dragged_item.map(|value| value.1);
+                    self.inventory_drag_press_cursor = self.desktop_input.pointer.last_cursor;
                 }
             }
             if let Some(window) = &self.window {

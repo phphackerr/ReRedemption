@@ -495,14 +495,16 @@ impl WindowShell {
             }
             return;
         }
-        // An item picked up from the belt with the inventory closed goes back to the belt cell
-        // it is let go over; anywhere else it stays held.
+        // An item dragged from the belt with the inventory closed goes to the belt cell it is
+        // let go over; anywhere else, or after a plain click, it stays held.
         if !self.inventory_open && self.inventory_drag_item_guid.take().is_some() {
             let drag_offset = self.inventory_drag_cell_offset.take().unwrap_or((0, 0));
+            let moved = self.take_inventory_drag_moved();
             let belt_cell = self
                 .desktop_input
                 .pointer
                 .last_cursor
+                .filter(|_| moved)
                 .and_then(|cursor| self.belt_slot_at([cursor.x as f32, cursor.y as f32]))
                 .and_then(|slot| slot.checked_sub(drag_offset.0));
             if let Some(slot) = belt_cell
@@ -537,6 +539,14 @@ impl WindowShell {
             }
             let dragged = self.inventory_drag_item_guid.take();
             let drag_offset = self.inventory_drag_cell_offset.take().unwrap_or((0, 0));
+            // A plain click picks the item up and leaves it held; only a drag puts it down
+            // where it is let go.
+            if dragged.is_some() && !self.take_inventory_drag_moved() {
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return;
+            }
             let hovered_grid =
                 self.desktop_input.pointer.last_cursor.and_then(|cursor| {
                     self.inventory_grid_cell_at([cursor.x as f32, cursor.y as f32])
