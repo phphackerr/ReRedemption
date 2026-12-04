@@ -294,11 +294,35 @@ impl WindowShell {
                     yaw_radians,
                     max_distance,
                 };
-                let report = player.controller.step(
+                let before = player.controller.position;
+                let mut report = player.controller.step(
                     input,
                     dt,
                     (!player.noclip).then_some(&player.collision),
                 );
+                // A thing in the way stops the step. Someone standing in the way is waited
+                // for, and the thing being walked up to is reached; anything else ends the
+                // walk.
+                if !player.noclip
+                    && report.moved
+                    && let Some(runtime) = self.script_runtime.as_ref()
+                    && let Some(blocker) = runtime.walker_step_blocker(
+                        runtime.current_player_guid(),
+                        before,
+                        report.position,
+                    )
+                {
+                    let keep_walking = self.game_control.approached_thing_guid() == Some(blocker)
+                        || matches!(
+                            runtime.thing_game_types.get(&blocker).copied(),
+                            Some(THING_TYPE_ACTOR | THING_TYPE_PLAYER)
+                        );
+                    player.controller.position = before;
+                    report.position = before;
+                    report.moved = false;
+                    report.blocked = !keep_walking;
+                    report.sector_index = None;
+                }
                 if let Some(sector_index) = report.sector_index {
                     player.current_sector_index = Some(sector_index);
                 } else if player.noclip {

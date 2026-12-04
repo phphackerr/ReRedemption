@@ -1500,6 +1500,12 @@ impl WindowShell {
             }
             return;
         }
+        // A spot where the player would stand inside another thing is refused.
+        if let Some(runtime) = self.script_runtime.as_ref()
+            && runtime.walk_destination_taken(runtime.current_player_guid(), click_position)
+        {
+            return;
+        }
         self.game_control.move_target = Some(click_position);
         self.game_control.pending_interactable = None;
         self.game_control.pending_teleporter = None;

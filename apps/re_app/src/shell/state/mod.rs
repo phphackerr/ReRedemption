@@ -347,6 +347,19 @@ impl WindowControlState {
         *self = Self::default();
     }
 
+    /// The thing the player is walking up to, if any.
+    pub(crate) fn approached_thing_guid(&self) -> Option<i32> {
+        self.pending_interactable
+            .and_then(|pending| i32::try_from(pending.thing_handle).ok())
+            .or(self.pending_teleporter)
+            .or(self.pending_pickup_item)
+            .or(self.pending_unstake.map(|pending| pending.target_guid))
+            .or(self.pending_attack_target)
+            .or(self
+                .pending_discipline_approach
+                .map(|pending| pending.target_guid))
+    }
+
     pub(crate) fn has_pending_action(&self) -> bool {
         self.move_target.is_some()
             || self.pending_interactable.is_some()

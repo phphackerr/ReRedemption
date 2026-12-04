@@ -551,6 +551,160 @@ impl GameRuntime {
         center_distance.is_finite() && center_distance - actor_radius - target_radius <= range
     }
 
+    /// Whether a walker standing at `walker_position` would touch `other`'s collide shape.
+    ///
+    /// The walker's shape is its cylinder (or sphere) taken as a vertical segment from its
+    /// radius above its feet to its radius below its top, padded by its radius. Against a
+    /// cylinder the two must overlap in height and their centres be within both radii on the
+    /// ground; against a sphere the segment must come within both radii of its centre;
+    /// against a box the padded segment must overlap the box along each of the box's own axes.
+    pub(crate) fn walker_touches_thing_at(
+        &self,
+        walker_guid: i32,
+        walker_position: [f32; 3],
+        other_guid: i32,
+        other_position: [f32; 3],
+    ) -> bool {
+        let Some(walker) = self.world_state.thing(walker_guid) else {
+            return false;
+        };
+        let Some(other) = self.world_state.thing(other_guid) else {
+            return false;
+        };
+        let radius = f32::from_bits(walker.collide_radius_bits);
+        let height = match walker.collide_type {
+            THING_COLLIDE_SPHERE => 2.0 * radius,
+            THING_COLLIDE_CYL => f32::from_bits(walker.collide_height_bits),
+            _ => return false,
+        };
+        let other_radius = f32::from_bits(other.collide_radius_bits);
+        let other_height = f32::from_bits(other.collide_height_bits);
+        if ![radius, height, other_radius, other_height]
+            .iter()
+            .all(|value| value.is_finite())
+            || radius < 0.0
+        {
+            return false;
+        }
+        let feet = if walker.collide_type == THING_COLLIDE_SPHERE {
+            walker_position[2] - radius
+        } else {
+            walker_position[2]
+        };
+        let low = glam::Vec3::new(walker_position[0], walker_position[1], feet + radius);
+        let high = glam::Vec3::new(
+            walker_position[0],
+            walker_position[1],
+            feet + height - radius,
+        );
+        let other_at = glam::Vec3::from_array(other_position);
+        match other.collide_type {
+            THING_COLLIDE_SPHERE => {
+                let segment = high - low;
+                let along = if segment.length_squared() > 0.0 {
+                    ((other_at - low).dot(segment) / segment.length_squared()).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (low + segment * along).distance(other_at) <= radius + other_radius
+            }
+            THING_COLLIDE_CYL => {
+                other_at.z <= feet + height
+                    && feet <= other_at.z + other_height
+                    && glam::Vec2::new(low.x - other_at.x, low.y - other_at.y).length()
+                        <= radius + other_radius
+            }
+            THING_COLLIDE_BBOX => {
+                let Some(bounds) = self.thing_render_bounds.get(&other_guid).copied() else {
+                    return false;
+                };
+                let orientation = other
+                    .orientation_bits
+                    .map(|bits| frame_position_from_bits(&bits))
+                    .unwrap_or([0.0; 3]);
+                let to_local = |point: glam::Vec3| {
+                    re_scene::thing_inverse_transform_vector_for_orientation(
+                        orientation,
+                        (point - other_at).to_array(),
+                    )
+                };
+                let (Some(low), Some(high)) = (to_local(low), to_local(high)) else {
+                    return false;
+                };
+                (0..3).all(|axis| {
+                    let near = low[axis].min(high[axis]) - radius;
+                    let far = low[axis].max(high[axis]) + radius;
+                    near <= bounds.max[axis] && bounds.min[axis] <= far
+                })
+            }
+            _ => false,
+        }
+    }
+
+    /// The thing a walker stepping from `from` to `to` bumps into, if any: the nearest thing
+    /// ahead of it whose shape it would touch at `to`. Items, weapons, armour and missiles do
+    /// not stop a walker, nor do things set not to collide, things set to be walked through
+    /// and dead actors.
+    pub fn walker_step_blocker(
+        &self,
+        walker_guid: i32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Option<i32> {
+        const WALKED_THROUGH: i32 = 0x0800_0000;
+        let from_at = glam::Vec3::from_array(from);
+        let direction = (glam::Vec3::from_array(to) - from_at).try_normalize()?;
+        self.world_state
+            .things
+            .values()
+            .filter(|thing| thing.guid != walker_guid && !thing.removed && thing.in_world)
+            .filter(|thing| thing.flags & (THING_FLAG_DISABLECOLLIDE | WALKED_THROUGH) == 0)
+            .filter(|thing| {
+                !matches!(
+                    self.thing_game_types.get(&thing.guid).copied(),
+                    Some(
+                        THING_TYPE_ITEM
+                            | THING_TYPE_PROJECTILE
+                            | THING_TYPE_WEAPON
+                            | THING_TYPE_ARMOR
+                            | 10
+                    )
+                )
+            })
+            .filter(|thing| !self.thing_is_dead_actor(thing.guid))
+            .filter_map(|thing| {
+                let position = self.thing_position(thing.guid)?;
+                let other_at = glam::Vec3::from_array(position);
+                ((other_at - from_at).dot(direction) > 0.0
+                    && self.walker_touches_thing_at(walker_guid, to, thing.guid, position))
+                .then(|| (thing.guid, other_at.distance(from_at)))
+            })
+            .min_by(|left, right| left.1.total_cmp(&right.1))
+            .map(|(guid, _)| guid)
+    }
+
+    /// Whether a walker sent to `destination` would stand inside another thing there, in
+    /// which case the walk is refused. Any thing set to collide counts but dead actors.
+    pub fn walk_destination_taken(&self, walker_guid: i32, destination: [f32; 3]) -> bool {
+        self.world_state
+            .things
+            .values()
+            .filter(|thing| thing.guid != walker_guid && !thing.removed && thing.in_world)
+            .filter(|thing| thing.flags & THING_FLAG_DISABLECOLLIDE == 0)
+            .filter(|thing| !self.thing_is_dead_actor(thing.guid))
+            .any(|thing| {
+                self.thing_position(thing.guid).is_some_and(|position| {
+                    self.walker_touches_thing_at(walker_guid, destination, thing.guid, position)
+                })
+            })
+    }
+
+    fn thing_is_dead_actor(&self, guid: i32) -> bool {
+        self.world_state
+            .actor(guid)
+            .is_some_and(|actor| actor.flags & THING_AF_DEAD != 0)
+    }
+
     pub fn actor_move_speed_multiplier(&self, actor_guid: i32) -> f32 {
         self.actor_effect_type_value(actor_guid, EFFECT_TYPE_MOVESPEED, 0)
             .filter(|value| value.is_finite())

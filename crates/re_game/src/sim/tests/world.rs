@@ -471,6 +471,72 @@ pub(crate) fn click_reaches_a_thing_with_a_shape_only_through_that_shape() {
 }
 
 #[test]
+pub(crate) fn walker_is_stopped_by_a_box_shaped_thing_and_cannot_be_sent_into_it() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.seed_thing_collision_profile(
+        5,
+        THING_COLLIDE_CYL,
+        16.0f32.to_bits(),
+        72.0f32.to_bits(),
+    );
+    // A bed: a box 136 wide and 184 long, turned half round.
+    world_state.seed_thing_collision_profile(
+        30,
+        THING_COLLIDE_BBOX,
+        82.0f32.to_bits(),
+        56.0f32.to_bits(),
+    );
+    let bed = world_state.things.get_mut(&30).expect("bed");
+    bed.position_bits = Some([0.0f32, 164.0, 0.0].map(f32::to_bits));
+    bed.orientation_bits = Some([0.0f32, 0.0, 180.0].map(f32::to_bits));
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime.thing_game_types.insert(30, THING_TYPE_PROP);
+    runtime.thing_render_bounds.insert(
+        30,
+        TriggerBounds {
+            min: [-68.0, -92.0, -3.0],
+            max: [68.0, 92.0, 42.0],
+        },
+    );
+
+    // Walking up to the bed's foot stops where the walker would touch it.
+    assert_eq!(
+        runtime.walker_step_blocker(5, [0.0, 40.0, 0.0], [0.0, 60.0, 0.0]),
+        Some(30)
+    );
+    assert_eq!(
+        runtime.walker_step_blocker(5, [0.0, 30.0, 0.0], [0.0, 50.0, 0.0]),
+        None
+    );
+    // Stepping away from it is never stopped by it.
+    assert_eq!(
+        runtime.walker_step_blocker(5, [0.0, 60.0, 0.0], [0.0, 40.0, 0.0]),
+        None
+    );
+    // The floor beside the bed, close enough to stand in it, is refused; farther off is not.
+    assert!(runtime.walk_destination_taken(5, [80.0, 164.0, 0.0]));
+    assert!(!runtime.walk_destination_taken(5, [100.0, 164.0, 0.0]));
+
+    // An item in the way does not stop a walker, but nobody may be sent to stand in it.
+    runtime.thing_game_types.insert(30, THING_TYPE_ITEM);
+    assert_eq!(
+        runtime.walker_step_blocker(5, [0.0, 40.0, 0.0], [0.0, 60.0, 0.0]),
+        None
+    );
+    assert!(runtime.walk_destination_taken(5, [80.0, 164.0, 0.0]));
+
+    // Nor does a thing set not to collide.
+    runtime.thing_game_types.insert(30, THING_TYPE_PROP);
+    runtime.world_state.things.get_mut(&30).expect("bed").flags |= THING_FLAG_DISABLECOLLIDE;
+    assert_eq!(
+        runtime.walker_step_blocker(5, [0.0, 40.0, 0.0], [0.0, 60.0, 0.0]),
+        None
+    );
+    assert!(!runtime.walk_destination_taken(5, [80.0, 164.0, 0.0]));
+}
+
+#[test]
 pub(crate) fn rollover_candidate_respects_highlight_secret_and_start_hidden_flags() {
     let mut world_state = crate::RuntimeWorldState::default();
     world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());

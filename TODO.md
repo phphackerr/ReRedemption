@@ -28,11 +28,11 @@
 
 ## Walking
 
-- **Refuse a destination taken by another thing.** Test the walker's collide shape at the
-  clicked spot; if another thing overlaps it, the order is refused.
-- **Blocked walks.** Stop when closer than the collide radius; blocked by an actor: pause 300 ms
-  and retry; on a detour: resume toward the goal after 100 ms; otherwise try a detour, failing
-  that pause 500 ms and retry. We stop when blocked and not moving.
+- **Blocked walks.** Stop when closer than the collide radius; on a detour: resume toward the goal
+  after 100 ms; otherwise try a detour, failing that pause 500 ms and retry. We wait while
+  someone stands in the way, but end the walk when a thing blocks it.
+- **Walker shape against spheres.** A walker's cylinder is tested against a sphere as a padded
+  segment; the exact test is unchecked.
 
 ## Using things
 
