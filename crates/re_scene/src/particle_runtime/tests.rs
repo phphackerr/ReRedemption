@@ -1614,3 +1614,36 @@ fn spurt_groups_follow_their_emitter() {
         assert!(particle.position[2] > 0.0 && particle.position[2] <= 100.0 * 0.016 + 0.001);
     }
 }
+
+#[test]
+fn full_sparks_replace_their_oldest_sparks() {
+    let plan = emitter_plan(
+        b"
+        sparks blueSparks
+          material fireSprite
+          maxparticles 20
+          lifespan 1000
+          minbirthrate 50
+          maxbirthrate 500
+          startsize 0.5
+          count 10
+          velocity (0.0,0.0,100.0)
+          velocityvar 120.0
+          gravity 280.0
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+
+    let mut newest_seen = Vec::new();
+    for _ in 0..120 {
+        state.tick(16.0, [0.0; 3]);
+        assert!(state.particles.len() <= 20);
+        newest_seen.push(state.next_particle_id);
+    }
+
+    // Births never stop for want of room.
+    let late = &newest_seen[60..];
+    assert!(late.last() > late.first());
+}

@@ -50,7 +50,12 @@ impl ParticleEmitterState {
         }
     }
 
-    pub(crate) fn emit_sparks_particles(&mut self, origin: [f32; 3], frame_delta_ms: f32) {
+    pub(crate) fn emit_sparks_particles(
+        &mut self,
+        origin: [f32; 3],
+        orientation_degrees: [f32; 3],
+        frame_delta_ms: f32,
+    ) {
         if self.config.max_particles == 0 || self.config.lifetime_ms <= 0.0 {
             return;
         }
@@ -58,15 +63,25 @@ impl ParticleEmitterState {
         if self.sparks_time_ms - self.sparks_next_emit_ms > lifetime_ms {
             self.sparks_next_emit_ms = self.sparks_time_ms - lifetime_ms;
         }
+        let start = self.previous_origin.unwrap_or(origin);
+        let moved = [
+            origin[0] - start[0],
+            origin[1] - start[1],
+            origin[2] - start[2],
+        ];
         while self.sparks_next_emit_ms < self.sparks_time_ms {
-            let max_burst = self.config.emission_count_hint.max(1);
-            let burst = (self.fast_next_u32() % max_burst).saturating_add(1) as usize;
             let backdate_ms = (self.sparks_time_ms - self.sparks_next_emit_ms).max(0.0);
-            self.spawn_sparks_burst(origin, burst, backdate_ms, frame_delta_ms);
+            // Each burst leaves where the emitter was when it was due.
+            let back = backdate_ms / frame_delta_ms.max(0.001);
+            let point = self.emit_shape_point(origin, orientation_degrees);
+            let point = [
+                point[0] - moved[0] * back,
+                point[1] - moved[1] * back,
+                point[2] - moved[2] * back,
+            ];
+            let burst = (self.rand_unit() * self.config.emission_count_hint as f32) as usize + 1;
+            self.spawn_sparks_burst(point, burst, backdate_ms, frame_delta_ms);
             self.sparks_next_emit_ms += self.sparks_birth_interval_ms();
-            if self.particles.len() >= self.config.max_particles {
-                break;
-            }
         }
     }
 
@@ -88,13 +103,9 @@ impl ParticleEmitterState {
         backdate_ms: f32,
         frame_delta_ms: f32,
     ) {
-        let available = self
-            .config
-            .max_particles
-            .saturating_sub(self.particles.len());
-        for _ in 0..available.min(count) {
-            let direction = self.fast_random_unit_vector();
-            let variance_speed = self.fast_unit() * self.config.velocity_variance.max(0.0);
+        for _ in 0..count {
+            let variance_speed = self.rand_unit() * self.config.velocity_variance;
+            let direction = self.rand_unit_vector();
             let mut velocity = [
                 self.config.velocity_units_per_second[0] + direction[0] * variance_speed,
                 self.config.velocity_units_per_second[1] + direction[1] * variance_speed,
@@ -111,7 +122,7 @@ impl ParticleEmitterState {
             position[0] += velocity[0] * frame_dt_seconds;
             position[1] += velocity[1] * frame_dt_seconds;
             position[2] += velocity[2] * frame_dt_seconds;
-            let color_t = self.fast_unit();
+            let color_t = self.rand_unit();
             let game_color_rgba = Some(lerp_color(
                 self.config.start_color_min_rgba,
                 self.config.start_color_max_rgba,
@@ -122,7 +133,7 @@ impl ParticleEmitterState {
             let texture_frame = self.spawn_texture_frame();
             // Catch-up advances spawn position but still assigns death from the
             // current absolute game time, so the particle starts at age zero here.
-            self.particles.push(ParticleInstance {
+            self.store_slot_particle(ParticleInstance {
                 id,
                 age_ms: 0.0,
                 lifetime_ms: self.config.lifetime_ms.max(0.0),

@@ -803,7 +803,7 @@ impl ParticleEmitterState {
             self.particles
                 .retain(|particle| particle.age_ms < particle.lifetime_ms);
             if emission_enabled {
-                self.emit_sparks_particles(origin, delta_ms);
+                self.emit_sparks_particles(origin, orientation_degrees, delta_ms);
             }
             return;
         }
