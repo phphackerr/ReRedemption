@@ -1566,6 +1566,25 @@ fn advancement_overlay_keeps_generic_rollover_text_visible() {
 }
 
 #[test]
+fn inventory_pane_keeps_rollover_text_visible() {
+    let base = ConsoleOverlayFrame {
+        inventory: Some(re_ui::InventoryOverlayFrame::default()),
+        ..ConsoleOverlayFrame::default()
+    };
+    let base_vertices = build_console_overlay_vertices(640, 480, &base);
+    let with_hint = ConsoleOverlayFrame {
+        rollover: Some(RolloverOverlayFrame {
+            text: "SWORD".to_owned(),
+            color: [1.0; 4],
+        }),
+        ..base
+    };
+    let hinted_vertices = build_console_overlay_vertices(640, 480, &with_hint);
+
+    assert!(hinted_vertices.len() > base_vertices.len());
+}
+
+#[test]
 fn buy_sell_overlay_draws_rows_and_exposes_hit_rects() {
     let frame = ConsoleOverlayFrame {
         buy_sell: Some(BuySellOverlayFrame {

@@ -139,6 +139,34 @@ pub(crate) fn build_rollover_large_background_vertices(
     vertices
 }
 
+/// The description boxes for what is under the pointer, and the touch overlay above them.
+fn push_rollover_boxes(
+    vertices: &mut Vec<ConsoleOverlayVertex>,
+    width: f32,
+    height: f32,
+    frame: &ConsoleOverlayFrame,
+    rollover_font: Option<&UiFont>,
+    rollover_large_font: Option<&UiFont>,
+) {
+    if let Some(rollover_large) = frame.rollover_large.as_ref() {
+        let start = vertices.len();
+        push_rollover_large_overlay_vertices(
+            vertices,
+            width,
+            height,
+            rollover_large,
+            rollover_large_font,
+        );
+        fade_vertices(&mut vertices[start..], frame.rollover_large_faded);
+    }
+    if let Some(rollover) = frame.rollover.as_ref() {
+        let start = vertices.len();
+        push_rollover_overlay_vertices(vertices, width, height, rollover, rollover_font);
+        fade_vertices(&mut vertices[start..], frame.rollover_faded);
+    }
+    push_touch_overlay_vertices(vertices, width, height, &frame.touch);
+}
+
 pub(crate) fn build_console_overlay_vertices_with_rollover_font(
     width: u32,
     height: u32,
@@ -215,6 +243,15 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
         side_pane_visible = true;
     }
     if side_pane_visible {
+        // What is under the pointer is described over the panes too.
+        push_rollover_boxes(
+            &mut vertices,
+            width,
+            height,
+            frame,
+            rollover_font,
+            rollover_large_font,
+        );
         return vertices;
     }
 
@@ -262,23 +299,14 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
     }
 
     if !frame.active {
-        if let Some(rollover_large) = frame.rollover_large.as_ref() {
-            let start = vertices.len();
-            push_rollover_large_overlay_vertices(
-                &mut vertices,
-                width,
-                height,
-                rollover_large,
-                rollover_large_font,
-            );
-            fade_vertices(&mut vertices[start..], frame.rollover_large_faded);
-        }
-        if let Some(rollover) = frame.rollover.as_ref() {
-            let start = vertices.len();
-            push_rollover_overlay_vertices(&mut vertices, width, height, rollover, rollover_font);
-            fade_vertices(&mut vertices[start..], frame.rollover_faded);
-        }
-        push_touch_overlay_vertices(&mut vertices, width, height, &frame.touch);
+        push_rollover_boxes(
+            &mut vertices,
+            width,
+            height,
+            frame,
+            rollover_font,
+            rollover_large_font,
+        );
         return vertices;
     }
 
