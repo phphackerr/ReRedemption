@@ -907,6 +907,8 @@ pub struct PlayerCombatSource {
     pub cooldown: Duration,
     pub weapon_template_name: Option<String>,
     pub weapon_script_class_name: Option<String>,
+    /// Which of the weapon's two attack modes the attack uses.
+    pub weapon_attack_mode: u32,
     pub attack_mode: i32,
     pub control_mod: i32,
 }

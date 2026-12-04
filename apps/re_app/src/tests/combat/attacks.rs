@@ -80,6 +80,7 @@ pub(crate) fn test_pending_player_attack(
             cooldown: Duration::from_millis(500),
             weapon_template_name: None,
             weapon_script_class_name: None,
+            weapon_attack_mode: 0,
             attack_mode: 0,
             control_mod: 0,
         }),

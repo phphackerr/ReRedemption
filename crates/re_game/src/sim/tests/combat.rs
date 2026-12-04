@@ -2356,20 +2356,28 @@ pub(crate) fn projectile_capable_flag_is_distinct_from_explicit_recovery_flag() 
     );
 }
 
-#[test]
-pub(crate) fn ground_shot_needs_a_weapon_mode_that_fires_projectiles() {
-    let mut world_state = crate::RuntimeWorldState::default();
-    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
-    world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
-    let mut runtime = GameRuntime::from_world_state(world_state);
+/// Player 5 holding worn weapon 100 ("testbow") whose two attack modes are given.
+fn runtime_with_test_weapon(modes: [re_scene::WeaponAttackModeCombatStats; 2]) -> GameRuntime {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(5, crate::RuntimeThingKind::Player);
+    world.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
+    world.seed_starting_inventory_item(
+        5,
+        100,
+        None,
+        crate::RuntimeThingKind::Weapon,
+        ITEM_FLAG_BEINGWORN,
+        0x400,
+        0,
+        0,
+        0,
+        &[],
+    );
+    let mut runtime = GameRuntime::from_world_state(world);
     runtime
         .actor_weapon_templates
         .insert(5, "testbow".to_owned());
-    let mut shot = re_scene::WeaponAttackModeCombatStats::default();
-    shot.attack_flags = 5;
-    shot.projectile_template_name = Some("arrow".to_owned());
-    let mut bash = re_scene::WeaponAttackModeCombatStats::default();
-    bash.attack_flags = 0;
     runtime.weapon_combat_stats.insert(
         "testbow".to_owned(),
         re_scene::WeaponTemplateCombatStats {
@@ -2378,7 +2386,7 @@ pub(crate) fn ground_shot_needs_a_weapon_mode_that_fires_projectiles() {
             min_damage: None,
             max_damage: None,
             average_damage: None,
-            attack_modes: [shot, bash],
+            attack_modes: modes,
             selected_damage: None,
             selected_damage_type: None,
             selected_projectile_template_name: None,
@@ -2407,6 +2415,26 @@ pub(crate) fn ground_shot_needs_a_weapon_mode_that_fires_projectiles() {
             special_action_probability: 0.5,
         },
     );
+    runtime
+}
+
+fn test_weapon_mode(
+    attack_flags: u32,
+    projectile: Option<&str>,
+) -> re_scene::WeaponAttackModeCombatStats {
+    let mut mode = re_scene::WeaponAttackModeCombatStats::default();
+    mode.attack_flags = attack_flags;
+    mode.damage = Some(10.0);
+    mode.projectile_template_name = projectile.map(str::to_owned);
+    mode
+}
+
+#[test]
+pub(crate) fn ground_shot_needs_a_weapon_mode_that_fires_projectiles() {
+    let mut runtime = runtime_with_test_weapon([
+        test_weapon_mode(5, Some("arrow")),
+        test_weapon_mode(0, None),
+    ]);
     let point = [0.0, 100.0, 0.0];
 
     let source = runtime
@@ -2418,11 +2446,13 @@ pub(crate) fn ground_shot_needs_a_weapon_mode_that_fires_projectiles() {
     assert_eq!(source.projectile_template_name.as_deref(), Some("arrow"));
     assert_eq!(source.attack_mode, MOTION_SWORDSLASH);
 
+    assert!(runtime.select_actor_weapon_attack_mode(5, 1));
     assert!(
         runtime
-            .player_ground_shot_source(5, [0.0; 3], point, 1)
+            .player_ground_shot_source(5, [0.0; 3], point, MOTION_SWORDSLASH)
             .is_none()
     );
+    assert!(runtime.select_actor_weapon_attack_mode(5, 0));
     runtime
         .world_state
         .seed_actor_health_profile_bits(5, 0.0f32.to_bits(), 100.0f32.to_bits());
@@ -2430,5 +2460,30 @@ pub(crate) fn ground_shot_needs_a_weapon_mode_that_fires_projectiles() {
         runtime
             .player_ground_shot_source(5, [0.0; 3], point, MOTION_SWORDSLASH)
             .is_none()
+    );
+}
+
+#[test]
+pub(crate) fn attacks_use_the_mode_picked_on_the_weapon() {
+    let mut runtime = runtime_with_test_weapon([
+        test_weapon_mode(5, Some("arrow")),
+        test_weapon_mode(5, Some("fire_arrow")),
+    ]);
+    let point = [0.0, 100.0, 0.0];
+    let shot = |runtime: &GameRuntime| {
+        runtime
+            .player_ground_shot_source(5, [0.0; 3], point, MOTION_SWORDSLASH)
+            .expect("ranged shot")
+    };
+
+    let first = shot(&runtime);
+    assert_eq!(first.weapon_attack_mode, 0);
+    assert_eq!(first.projectile_template_name.as_deref(), Some("arrow"));
+    assert!(runtime.select_actor_weapon_attack_mode(5, 1));
+    let second = shot(&runtime);
+    assert_eq!(second.weapon_attack_mode, 1);
+    assert_eq!(
+        second.projectile_template_name.as_deref(),
+        Some("fire_arrow")
     );
 }

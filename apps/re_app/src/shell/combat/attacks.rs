@@ -612,8 +612,7 @@ impl WindowShell {
             )
         };
         if melee_hit_margin <= 0 {
-            let weapon_attack_mode =
-                player_requested_weapon_attack_mode(source.attack_mode).unwrap_or(0);
+            let weapon_attack_mode = source.weapon_attack_mode;
             self.consume_melee_finish_foley_rng(source.player_guid, weapon_attack_mode);
             self.print_combat_attack_whiff(
                 source.player_guid,
@@ -688,8 +687,7 @@ impl WindowShell {
                 ),
             )
         };
-        let weapon_attack_mode =
-            player_requested_weapon_attack_mode(source.attack_mode).unwrap_or(0);
+        let weapon_attack_mode = source.weapon_attack_mode;
         self.consume_melee_finish_foley_rng(source.player_guid, weapon_attack_mode);
         if report.killed
             && let Some(script_runtime) = &mut self.script_runtime
@@ -746,8 +744,7 @@ impl WindowShell {
         started_at: Instant,
         now: Instant,
     ) -> bool {
-        let weapon_attack_mode =
-            player_requested_weapon_attack_mode(source.attack_mode).unwrap_or(0);
+        let weapon_attack_mode = source.weapon_attack_mode;
         let (ammo_ready, reloaded_ammo_guid) = self
             .script_runtime
             .as_mut()

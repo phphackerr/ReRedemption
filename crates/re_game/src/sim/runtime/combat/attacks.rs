@@ -146,8 +146,17 @@ impl GameRuntime {
         let stats = template_name
             .as_ref()
             .and_then(|name| self.weapon_combat_stats.get(&name.to_ascii_lowercase()));
+        // The mode picked on the weapon itself (Shift-click, a script's attack order)
+        // wins over the template's default.
         let selected_attack_mode = attack_mode
             .filter(|mode| *mode <= 1)
+            .or_else(|| {
+                self.actor_active_weapon_item(actor_guid)
+                    .and_then(|(weapon_guid, _)| {
+                        self.weapon_active_attack_modes.get(&weapon_guid).copied()
+                    })
+                    .map(|mode| mode.min(1))
+            })
             .or_else(|| stats.map(|stats| stats.attack_mode.min(1)))
             .unwrap_or(0);
         let mode_stats = stats.and_then(|stats| {
@@ -1213,6 +1222,7 @@ fn player_combat_source(
         cooldown: profile.cooldown,
         weapon_template_name: profile.weapon_template_name,
         weapon_script_class_name: profile.weapon_script_class_name,
+        weapon_attack_mode: profile.attack_mode,
         attack_mode,
         control_mod,
     }

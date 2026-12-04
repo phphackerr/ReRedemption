@@ -130,8 +130,7 @@ impl From<&PlayerCombatSource> for WindowPlayerProjectileSource {
             projectile_world_effect: source.projectile_world_effect.clone(),
             weapon_template_name: source.weapon_template_name.clone(),
             weapon_script_class_name: source.weapon_script_class_name.clone(),
-            weapon_attack_mode: player_requested_weapon_attack_mode(source.attack_mode)
-                .unwrap_or(0),
+            weapon_attack_mode: source.weapon_attack_mode,
         }
     }
 }
