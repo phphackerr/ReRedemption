@@ -23,59 +23,61 @@ impl ParticleEmitterState {
         &mut self,
         delta_ms: f32,
         origin: [f32; 3],
+        orientation_degrees: [f32; 3],
         emission_enabled: bool,
     ) {
-        self.tick_generic_particles(delta_ms);
-        self.particles
-            .retain(|particle| particle.age_ms < particle.lifetime_ms);
         self.spurt_time_ms += delta_ms;
-        if !emission_enabled || self.config.group_count == 0 || self.config.max_particles == 0 {
-            return;
+        if self.config.group_count != 0 && self.spurt_sources.len() != self.config.group_count {
+            self.spurt_sources = (0..self.config.group_count)
+                .map(|_| self.new_spurt_source())
+                .collect();
         }
-
-        if self.spurt_sources.len() != self.config.group_count {
-            self.spurt_sources.clear();
-            self.spurt_sources.resize(
-                self.config.group_count,
-                SpurtSource {
-                    position: origin,
-                    direction: [0.0, 0.0, 1.0],
-                    next_emit_ms: 0.0,
-                    expires_ms: 0.0,
-                },
-            );
+        if emission_enabled && self.config.max_particles != 0 {
+            self.emit_spurt_particles(origin, orientation_degrees);
         }
-
-        for source_index in 0..self.spurt_sources.len() {
-            if self.spurt_sources[source_index].expires_ms <= self.spurt_time_ms {
-                self.spurt_sources[source_index] = self.new_spurt_source(origin);
-            }
-
-            let lifetime_ms = self.config.lifetime_ms.max(0.0);
-            if lifetime_ms <= 0.0 {
+        // Spurts only fall.
+        let dt_seconds = delta_ms * 0.001;
+        for particle in &mut self.particles {
+            particle.age_ms += delta_ms;
+            if particle.age_ms >= particle.lifetime_ms {
                 continue;
             }
-            if self.spurt_time_ms - self.spurt_sources[source_index].next_emit_ms > lifetime_ms {
-                self.spurt_sources[source_index].next_emit_ms = self.spurt_time_ms - lifetime_ms;
-            }
+            particle.velocity_units_per_second[2] -=
+                self.config.gravity_units_per_second2 * dt_seconds;
+            particle.position[0] += particle.velocity_units_per_second[0] * dt_seconds;
+            particle.position[1] += particle.velocity_units_per_second[1] * dt_seconds;
+            particle.position[2] += particle.velocity_units_per_second[2] * dt_seconds;
+        }
+        self.particles
+            .retain(|particle| particle.age_ms < particle.lifetime_ms);
+    }
 
-            while self.spurt_sources[source_index].next_emit_ms < self.spurt_time_ms {
-                let source = self.spurt_sources[source_index];
-                let emit_time_ms = source.next_emit_ms;
-                self.spawn_spurt_particle(source, emit_time_ms);
-                let interval_ms = self.spurt_birth_interval_ms();
-                self.spurt_sources[source_index].next_emit_ms += interval_ms;
-                if interval_ms <= 0.0 {
-                    break;
-                }
+    /// Each group's births due by now, from the group's point and direction as the emitter now
+    /// stands and faces.
+    fn emit_spurt_particles(&mut self, origin: [f32; 3], orientation_degrees: [f32; 3]) {
+        let lifetime_ms = self.config.lifetime_ms.max(0.0);
+        for index in 0..self.spurt_sources.len() {
+            if self.spurt_sources[index].expires_ms <= self.spurt_time_ms {
+                self.spurt_sources[index] = self.new_spurt_source();
             }
+            let source = self.spurt_sources[index];
+            let mut next_ms = source.next_emit_ms.max(self.spurt_time_ms - lifetime_ms);
+            while next_ms < self.spurt_time_ms {
+                let particle =
+                    self.spawn_spurt_particle(source, origin, orientation_degrees, next_ms);
+                self.store_slot_particle(particle);
+                next_ms += self.spurt_birth_interval_ms();
+            }
+            self.spurt_sources[index].next_emit_ms = next_ms;
         }
     }
 
-    pub(crate) fn new_spurt_source(&mut self, origin: [f32; 3]) -> SpurtSource {
-        let position = self.object_spawn_position(origin);
-        let random_direction = self.fast_random_unit_vector();
-        let velocity_variance = self.config.velocity_variance.max(0.0);
+    /// A spurt group: a point of the emit shape and a direction, both in the emitter's own
+    /// frame, spurting from now until a random group time has passed.
+    pub(crate) fn new_spurt_source(&mut self) -> SpurtSource {
+        let position = self.emit_shape_point([0.0; 3], [0.0; 3]);
+        let random_direction = self.rand_unit_vector();
+        let velocity_variance = self.config.velocity_variance;
         let base = self.config.velocity_units_per_second;
         let direction = normalized_or(
             [
@@ -87,11 +89,7 @@ impl ParticleEmitterState {
         );
         let min_group_ms = self.config.min_group_ms.max(0.0);
         let max_group_ms = self.config.max_group_ms.max(min_group_ms);
-        let group_ms = if max_group_ms > min_group_ms {
-            self.fast_range_f32(min_group_ms, max_group_ms)
-        } else {
-            min_group_ms
-        };
+        let group_ms = (min_group_ms + self.rand_unit() * (max_group_ms - min_group_ms)).floor();
         SpurtSource {
             position,
             direction,
@@ -100,62 +98,56 @@ impl ParticleEmitterState {
         }
     }
 
-    pub(crate) fn spawn_spurt_particle(&mut self, source: SpurtSource, emit_time_ms: f32) {
-        if self.particles.len() >= self.config.max_particles {
-            return;
-        }
-        let min_speed = self.config.min_speed.max(0.0);
-        let max_speed = self.config.max_speed.max(min_speed);
-        let speed = if max_speed > min_speed {
-            self.fast_range_f32(min_speed, max_speed)
-        } else {
-            min_speed
-        };
-        let min_size = self.config.min_start_size.max(0.0);
-        let max_size = self.config.max_start_size.max(min_size);
-        let size = if max_size > min_size {
-            self.fast_range_f32(min_size, max_size)
-        } else {
-            min_size
-        };
-        let lifetime_ms = self.config.lifetime_ms.max(0.0);
-        let age_ms = (self.spurt_time_ms - emit_time_ms).clamp(0.0, lifetime_ms);
-        let age_seconds = age_ms / 1000.0;
-        let mut velocity = [
-            source.direction[0] * speed,
-            source.direction[1] * speed,
-            source.direction[2] * speed,
-        ];
-        velocity[2] -= self.config.gravity_units_per_second2 * age_seconds;
+    /// A particle of `source` due at `emit_time_ms`: it leaves the group's point as the
+    /// emitter now stands, its age counted from when it was due but not moved on for it.
+    pub(crate) fn spawn_spurt_particle(
+        &mut self,
+        source: SpurtSource,
+        origin: [f32; 3],
+        orientation_degrees: [f32; 3],
+        emit_time_ms: f32,
+    ) -> ParticleInstance {
+        let size = self.config.min_start_size
+            + self.rand_unit() * (self.config.max_start_size - self.config.min_start_size);
+        let direction =
+            crate::thing_transform_vector_for_orientation(orientation_degrees, source.direction)
+                .unwrap_or(source.direction);
+        let speed = self.config.min_speed
+            + self.rand_unit() * (self.config.max_speed - self.config.min_speed);
+        let offset =
+            crate::thing_transform_vector_for_orientation(orientation_degrees, source.position)
+                .unwrap_or(source.position);
         let position = [
-            source.position[0] + velocity[0] * age_seconds,
-            source.position[1] + velocity[1] * age_seconds,
-            source.position[2] + velocity[2] * age_seconds,
+            origin[0] + offset[0],
+            origin[1] + offset[1],
+            origin[2] + offset[2],
         ];
         let id = self.next_particle_id;
         self.next_particle_id = self.next_particle_id.wrapping_add(1).max(1);
         let texture_frame = self.spawn_texture_frame();
-        self.particles.push(ParticleInstance {
+        ParticleInstance {
             id,
-            age_ms,
-            lifetime_ms,
+            age_ms: (self.spurt_time_ms - emit_time_ms).max(0.0),
+            lifetime_ms: self.config.lifetime_ms.max(0.0),
             size,
             texture_frame,
             position,
-            spawn_anchor_xy: [source.position[0], source.position[1]],
-            velocity_units_per_second: velocity,
+            spawn_anchor_xy: [position[0], position[1]],
+            velocity_units_per_second: [
+                direction[0] * speed,
+                direction[1] * speed,
+                direction[2] * speed,
+            ],
             game_color_rgba: None,
-        });
+        }
     }
 
     pub(crate) fn spurt_birth_interval_ms(&mut self) -> f32 {
-        let min_ms = self.config.min_birth_interval_ms.max(0.0);
-        let max_ms = self.config.max_birth_interval_ms.max(min_ms);
-        if max_ms > min_ms {
-            self.fast_range_f32(min_ms, max_ms).max(1.0)
-        } else {
-            min_ms.max(1.0)
-        }
+        let min_ms = self.config.min_birth_interval_ms;
+        let max_ms = self.config.max_birth_interval_ms;
+        (min_ms + self.rand_unit() * (max_ms - min_ms))
+            .floor()
+            .max(1.0)
     }
 
     pub(crate) fn tick_liquid_records(&mut self, delta_ms: f32) {

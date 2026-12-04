@@ -784,7 +784,7 @@ impl ParticleEmitterState {
             return;
         }
         if self.config.emitter_type == ParticleEmitterType::Spurt {
-            self.tick_spurt_emitter(delta_ms, origin, emission_enabled);
+            self.tick_spurt_emitter(delta_ms, origin, orientation_degrees, emission_enabled);
             return;
         }
         if self.config.emitter_type == ParticleEmitterType::Gas {

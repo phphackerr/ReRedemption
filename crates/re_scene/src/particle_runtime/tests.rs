@@ -1573,3 +1573,44 @@ fn beam_width_changes_only_when_the_beam_takes_a_new_shape() {
     assert_eq!(state.beam_records[0].width, 10.0);
     assert!(state.beam_records[0].remaining_life_fraction < 0.5);
 }
+
+#[test]
+fn spurt_groups_follow_their_emitter() {
+    let plan = emitter_plan(
+        b"
+        spurt neckBlood
+          material bloodspurt
+          lifespan 3000
+          numgroups 1
+          maxparticles 6000
+          minspeed 100.0
+          maxspeed 100.0
+          velocity (0.0,0.0,1.0)
+          gravity 0.0
+          velocityvar 0.0
+          emitshape 2
+          emitRadius 5
+          birthrate 10
+          minstartsize 1.0
+          maxstartsize 1.0
+          mingroup 100000
+          maxgroup 100000
+        end
+        ",
+    );
+    let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
+    let mut state = ParticleEmitterState::new(config);
+
+    state.tick(16.0, [0.0; 3]);
+    state.tick(16.0, [0.0; 3]);
+    state.particles.clear();
+    state.tick(16.0, [500.0, 0.0, 0.0]);
+
+    assert!(!state.particles.is_empty());
+    for particle in &state.particles {
+        // Born at the group's point by the emitter where it now is, then rising for one tick.
+        assert!((particle.position[0] - 500.0).abs() <= 5.01, "{particle:?}");
+        assert_eq!(particle.velocity_units_per_second, [0.0, 0.0, 100.0]);
+        assert!(particle.position[2] > 0.0 && particle.position[2] <= 100.0 * 0.016 + 0.001);
+    }
+}
