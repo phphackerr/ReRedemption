@@ -533,6 +533,7 @@ impl UiOverlayPipeline {
             }
         }
         let (inventory_skin_vertices, inventory_icon_texture_names) = if inventory_skinned {
+            let icon_sizes = self.inventory_skin.as_ref().map(|skin| &skin.icon_sizes);
             build_inventory_skin_vertices(
                 width.max(1),
                 height.max(1),
@@ -542,6 +543,7 @@ impl UiOverlayPipeline {
                     .as_ref()
                     .and_then(|skin| skin.vault.as_ref())
                     .map(|vault| &vault.layout),
+                &|name| icon_sizes.and_then(|sizes| sizes.get(name).copied()),
             )
         } else {
             (Vec::new(), Vec::new())

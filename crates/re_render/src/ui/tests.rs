@@ -982,6 +982,7 @@ fn inventory_pane_uses_authored_right_hand_skin_and_gold_rect() {
         }),
         None,
         None,
+        &|_| None,
     );
     assert_eq!(skin.len(), 8 * 6);
     assert_eq!(icon_names, ["testicon.tga"]);
@@ -1044,7 +1045,8 @@ fn held_inventory_cursor_uses_center_hotspot_without_pane() {
         grid_height: 1,
         cursor: [320, 240],
     };
-    let (vertices, icon_names) = build_inventory_skin_vertices(640, 480, None, Some(&held), None);
+    let (vertices, icon_names) =
+        build_inventory_skin_vertices(640, 480, None, Some(&held), None, &|_| None);
     assert_eq!(vertices.len(), 6);
     assert_eq!(icon_names, ["heldicon.tga"]);
     let expected = [293.0, 224.0, 54.0, 32.0];
@@ -1062,6 +1064,7 @@ fn held_inventory_cursor_uses_center_hotspot_without_pane() {
         }),
         Some(&held),
         None,
+        &|_| None,
     );
     assert_eq!(with_pane.len(), 8 * 6);
     assert_eq!(names, ["heldicon.tga"]);
@@ -1099,7 +1102,9 @@ fn the_vault_pane_is_drawn_under_the_inventory_and_its_items() {
         }),
     };
     let (vertices, names) =
-        build_inventory_skin_vertices(640, 480, Some(&frame(false)), None, Some(&layout));
+        build_inventory_skin_vertices(640, 480, Some(&frame(false)), None, Some(&layout), &|_| {
+            None
+        });
     // Two vault quads, the inventory's seven, then the stored item.
     assert_eq!(vertices.len(), (2 + 7 + 1) * 6);
     assert_eq!(names, ["stored.tga"]);
@@ -1107,7 +1112,7 @@ fn the_vault_pane_is_drawn_under_the_inventory_and_its_items() {
     let cell = ui_screen_rect(640.0, 480.0, [26.0, 172.0, 27.0, 32.0]);
     assert!((item.position[0] - (cell[0] / 320.0 - 1.0)).abs() < 1.0e-5);
     let (pressed, _) =
-        build_inventory_skin_vertices(640, 480, Some(&frame(true)), None, Some(&layout));
+        build_inventory_skin_vertices(640, 480, Some(&frame(true)), None, Some(&layout), &|_| None);
     assert_eq!(pressed.len(), (2 + 1 + 7 + 1) * 6);
     assert_eq!(
         vault_grid_cell_at(640, 480, [cell[0] + 1.0, cell[1] + 1.0]),
@@ -1775,4 +1780,22 @@ fn message_box_glyphs_are_cut_to_the_box() {
         1.0,
     );
     assert!(outside.is_empty());
+}
+
+#[test]
+fn inventory_icons_draw_one_texel_per_unit_cut_to_their_cells() {
+    // A 2x3 sword over a 64x128 image shows its 54x96 corner.
+    assert_eq!(
+        inventory_icon_extent([54.0, 96.0], Some([64.0, 128.0])),
+        ([54.0, 96.0], [0.0, 0.0, 54.0 / 64.0, 0.75])
+    );
+    // A small image over larger cells keeps its own size.
+    assert_eq!(
+        inventory_icon_extent([27.0, 64.0], Some([32.0, 32.0])),
+        ([27.0, 32.0], [0.0, 0.0, 27.0 / 32.0, 1.0])
+    );
+    assert_eq!(
+        inventory_icon_extent([27.0, 32.0], None),
+        ([27.0, 32.0], [0.0, 0.0, 1.0, 1.0])
+    );
 }

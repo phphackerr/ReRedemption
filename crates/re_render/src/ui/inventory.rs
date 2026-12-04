@@ -6,7 +6,28 @@ use super::*;
 pub(crate) struct InventoryGpuSkin {
     pub(crate) pane: Vec<RolloverGpuTexture>,
     pub(crate) icons: Vec<(String, RolloverGpuTexture)>,
+    /// Each icon's image size in texels, by lowercase name.
+    pub(crate) icon_sizes: std::collections::BTreeMap<String, [f32; 2]>,
     pub(crate) vault: Option<VaultGpuSkin>,
+}
+
+/// An icon over `cells` (in authored units) is drawn one texel per unit from its image's
+/// corner, cut to the cells: the image is padded out to a power of two around the art.
+pub(crate) fn inventory_icon_extent(
+    cells: [f32; 2],
+    image_size: Option<[f32; 2]>,
+) -> ([f32; 2], [f32; 4]) {
+    match image_size {
+        Some([image_width, image_height]) if image_width > 0.0 && image_height > 0.0 => {
+            let width = cells[0].min(image_width);
+            let height = cells[1].min(image_height);
+            (
+                [width, height],
+                [0.0, 0.0, width / image_width, height / image_height],
+            )
+        }
+        _ => (cells, [0.0, 0.0, 1.0, 1.0]),
+    }
 }
 
 #[derive(Debug)]
@@ -22,6 +43,7 @@ pub(crate) fn build_inventory_skin_vertices(
     frame: Option<&InventoryOverlayFrame>,
     held_item: Option<&InventoryHeldOverlayItem>,
     vault_layout: Option<&VaultLayout>,
+    icon_size: &dyn Fn(&str) -> Option<[f32; 2]>,
 ) -> (Vec<RolloverTextureVertex>, Vec<String>) {
     const INVENTORY_QUADS: [[f32; 4]; 7] = [
         [384.0, 224.0, 256.0, 256.0],
@@ -80,36 +102,44 @@ pub(crate) fn build_inventory_skin_vertices(
             let Some(slot) = inventory_slot_authored_rect(item.slot_code) else {
                 continue;
             };
-            let grid_width = item.grid_width.max(1) as f32;
-            let grid_height = item.grid_height.max(1) as f32;
+            let icon = item.icon.to_ascii_lowercase();
+            let cells = [
+                item.grid_width.max(1) as f32 * 27.0,
+                item.grid_height.max(1) as f32 * 32.0,
+            ];
+            let ([icon_width, icon_height], uv) = inventory_icon_extent(cells, icon_size(&icon));
             let authored = [
                 slot[0] + item.grid_x as f32 * 27.0,
                 slot[1] + item.grid_y as f32 * 32.0,
-                grid_width * 27.0,
-                grid_height * 32.0,
+                icon_width,
+                icon_height,
             ];
             push_textured_rect_px(
                 &mut vertices,
                 width,
                 height,
                 ui_screen_rect(width, height, authored),
-                [0.0, 0.0, 1.0, 1.0],
+                uv,
             );
-            icon_names.push(item.icon.to_ascii_lowercase());
+            icon_names.push(icon);
         }
     }
     if let Some(item) = held_item {
         let scale = (height.max(1.0) / 480.0).max(f32::EPSILON);
-        let cursor_width = item.grid_width.max(1) as f32 * 27.0 * scale;
-        let cursor_height = item.grid_height.max(1) as f32 * 32.0 * scale;
-        let rect = [
-            item.cursor[0] as f32 - cursor_width * 0.5,
-            item.cursor[1] as f32 - cursor_height * 0.5,
-            cursor_width,
-            cursor_height,
+        let icon = item.icon.to_ascii_lowercase();
+        let cells = [
+            item.grid_width.max(1) as f32 * 27.0,
+            item.grid_height.max(1) as f32 * 32.0,
         ];
-        push_textured_rect_px(&mut vertices, width, height, rect, [0.0, 0.0, 1.0, 1.0]);
-        icon_names.push(item.icon.to_ascii_lowercase());
+        let ([icon_width, icon_height], uv) = inventory_icon_extent(cells, icon_size(&icon));
+        let rect = [
+            item.cursor[0] as f32 - cells[0] * scale * 0.5,
+            item.cursor[1] as f32 - cells[1] * scale * 0.5,
+            icon_width * scale,
+            icon_height * scale,
+        ];
+        push_textured_rect_px(&mut vertices, width, height, rect, uv);
+        icon_names.push(icon);
     }
     (vertices, icon_names)
 }
@@ -190,6 +220,16 @@ impl UiOverlayPipeline {
                         ))
                     })
                     .collect::<Option<Vec<_>>>()?,
+                icon_sizes: assets
+                    .icons
+                    .iter()
+                    .map(|(name, asset)| {
+                        (
+                            name.to_ascii_lowercase(),
+                            [asset.width as f32, asset.height as f32],
+                        )
+                    })
+                    .collect(),
                 vault: assets.vault.as_ref().and_then(|vault| {
                     if vault.pane.len() != vault.layout.pane.len() {
                         return None;
