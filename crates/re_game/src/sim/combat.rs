@@ -452,6 +452,16 @@ pub fn load_script_runtime(
         effective_starting_items.extend(plan.starting_items.iter().cloned());
         player_profiles.insert(player_guid, plan.profile.clone());
     }
+    // Starting items are things of their template's type, like any item made later; the UI
+    // describes them by it.
+    for (item_index, item) in effective_starting_items.iter().enumerate() {
+        if let Ok(item_offset) = i32::try_from(item_index) {
+            effective_thing_types.insert(
+                STARTING_ITEM_GUID_BASE.saturating_add(item_offset),
+                item.thing_type.unwrap_or(THING_TYPE_ITEM),
+            );
+        }
+    }
     let player_clan_definitions = load_player_clan_definitions(provider, &player_profiles);
     let (discipline_group_order, discipline_group_definitions) =
         load_discipline_group_definitions(provider);
