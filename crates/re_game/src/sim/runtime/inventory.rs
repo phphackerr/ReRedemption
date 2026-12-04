@@ -2,17 +2,11 @@
 
 use super::*;
 
+/// The cells an item's icon covers, the same the item takes in an inventory grid (an unknown
+/// size covers one cell).
 pub(crate) fn inventory_icon_grid_size(code: Option<u32>) -> (u32, u32) {
-    match code.unwrap_or(0).min(7) {
-        0 => (1, 1),
-        1 => (1, 2),
-        2 => (1, 3),
-        3 => (1, 4),
-        4 => (2, 1),
-        5 => (2, 2),
-        6 => (2, 3),
-        _ => (2, 4),
-    }
+    code.and_then(crate::codex::host::item_icon_grid_dimensions)
+        .unwrap_or((1, 1))
 }
 
 impl GameRuntime {

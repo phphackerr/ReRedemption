@@ -9,10 +9,11 @@ pub(crate) fn inventory_icon_size_codes_match_grid_dimensions() {
     assert_eq!(inventory_icon_grid_size(Some(1)), (1, 2));
     assert_eq!(inventory_icon_grid_size(Some(2)), (1, 3));
     assert_eq!(inventory_icon_grid_size(Some(3)), (1, 4));
-    assert_eq!(inventory_icon_grid_size(Some(4)), (2, 1));
-    assert_eq!(inventory_icon_grid_size(Some(5)), (2, 2));
-    assert_eq!(inventory_icon_grid_size(Some(6)), (2, 3));
-    assert_eq!(inventory_icon_grid_size(Some(7)), (2, 4));
+    assert_eq!(inventory_icon_grid_size(Some(4)), (2, 2));
+    assert_eq!(inventory_icon_grid_size(Some(5)), (2, 3));
+    assert_eq!(inventory_icon_grid_size(Some(6)), (2, 4));
+    assert_eq!(inventory_icon_grid_size(Some(7)), (2, 1));
+    assert_eq!(inventory_icon_grid_size(Some(8)), (1, 1));
 }
 
 #[test]
