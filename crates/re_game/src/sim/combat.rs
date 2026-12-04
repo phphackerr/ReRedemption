@@ -40,15 +40,19 @@ pub(crate) fn is_actor_instance(instance: &re_scene::RenderSceneInstance) -> boo
     matches!(instance.thing_type, Some(0 | 7))
 }
 
+/// Combat stats for the weapons the scene's actors hold, `punch`, and the other weapon
+/// templates named.
 pub fn build_weapon_combat_stats(
     provider: &re_assets::AssetProvider,
     weapon_fx: &[re_scene::RenderSceneWeaponFxPlan],
+    weapon_template_names: impl IntoIterator<Item = String>,
     render_build_cache: &mut re_scene::RenderSceneBuildCache,
 ) -> Result<BTreeMap<String, re_scene::WeaponTemplateCombatStats>> {
     let mut template_names = weapon_fx
         .iter()
         .map(|fx| fx.weapon_template_name.clone())
         .collect::<BTreeSet<_>>();
+    template_names.extend(weapon_template_names);
     template_names.insert("punch".to_owned());
 
     let mut stats = BTreeMap::new();

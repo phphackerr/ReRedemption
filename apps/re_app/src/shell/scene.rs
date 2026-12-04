@@ -570,12 +570,22 @@ pub(crate) fn load_window_plan_pipeline(
                 .flatten()
         })
         .collect::<BTreeSet<_>>();
-    let weapon_combat_stats =
-        build_weapon_combat_stats(provider, &plan.weapon_fx, render_build_cache)
-            .with_context(|| format!("building weapon combat stats for {loaded_path}"))?;
     let item_template_metadata = render_build_cache
         .thing_template_metadata_catalog(provider)
         .with_context(|| format!("building thing template metadata for {loaded_path}"))?;
+    // Every weapon a player may come to hold needs its combat stats, not only the ones the
+    // scene's actors start with.
+    let weapon_template_names = item_template_metadata
+        .iter()
+        .filter(|(_, metadata)| metadata.thing_type == Some(5))
+        .map(|(name, _)| name.clone());
+    let weapon_combat_stats = build_weapon_combat_stats(
+        provider,
+        &plan.weapon_fx,
+        weapon_template_names,
+        render_build_cache,
+    )
+    .with_context(|| format!("building weapon combat stats for {loaded_path}"))?;
     let synthetic_player_render_transform = synthetic_player_plan.as_ref().and_then(|_| {
         player.as_ref().and_then(|player| {
             player

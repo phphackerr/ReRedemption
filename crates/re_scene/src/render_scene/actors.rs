@@ -2445,7 +2445,13 @@ impl RenderSceneBuildCache {
         provider: &AssetProvider,
         template_name: &str,
     ) -> Result<Option<WeaponTemplateCombatStats>, DataError> {
+        let key = template_name.to_ascii_lowercase();
+        if let Some(stats) = self.weapon_combat_stats.get(&key) {
+            return Ok(stats.clone());
+        }
         let template_files = self.template_files(provider)?;
-        weapon_template_combat_stats_from_templates(&template_files, template_name)
+        let stats = weapon_template_combat_stats_from_templates(&template_files, template_name)?;
+        self.weapon_combat_stats.insert(key, stats.clone());
+        Ok(stats)
     }
 }

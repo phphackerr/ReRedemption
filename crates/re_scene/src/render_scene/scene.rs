@@ -155,6 +155,7 @@ pub struct RenderSceneBuildCache {
     pub(crate) level_material_plans: BTreeMap<String, RenderLevelMaterialPlan>,
     pub(crate) model_material_plans: BTreeMap<String, RenderModelMaterialPlan>,
     pub(crate) material_definition_stats: BTreeMap<String, MaterialDefinitionStats>,
+    pub(crate) weapon_combat_stats: BTreeMap<String, Option<WeaponTemplateCombatStats>>,
 }
 
 pub fn build_render_scene_plan(
