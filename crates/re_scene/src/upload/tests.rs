@@ -667,7 +667,7 @@ fn shadow_light_pool_preserves_sector_membership_while_model_pool_deduplicates()
         local_lights: lights,
         ..crate::RenderScenePlan::default()
     };
-    let shadow = build_shadow_light_uploads(&plan);
+    let shadow = build_shadow_light_uploads(&plan, &[]);
 
     assert_eq!(model.len(), 1);
     assert_eq!(shadow.len(), 2);
@@ -732,7 +732,7 @@ fn dynamic_shadow_light_inherits_owner_sector_membership() {
         ..crate::RenderScenePlan::default()
     };
 
-    let shadow = build_shadow_light_uploads(&plan);
+    let shadow = build_shadow_light_uploads(&plan, &[]);
 
     assert_eq!(shadow.len(), 1);
     assert_eq!(shadow[0].sector_index, Some(9));

@@ -130,16 +130,25 @@ pub struct SilhouetteShadowSourceRangeUpload {
 
 pub(crate) fn build_shadow_light_uploads(
     plan: &crate::RenderScenePlan,
+    shadow_caster_bases: &[WorldShadowCaster],
 ) -> Vec<WorldDynamicLightUpload> {
     plan.local_lights
         .iter()
         .filter_map(model_light_upload)
         .map(|mut light| {
             if light.sector_index.is_none() && light.thing_index != usize::MAX {
+                // A thing's light sits in its owner's sector; owners placed by position
+                // rather than by a sector link take the sector their shadow caster found.
                 light.sector_index = plan
                     .instances
                     .get(light.thing_index)
-                    .and_then(|instance| instance.sector_links.first().copied());
+                    .and_then(|instance| instance.sector_links.first().copied())
+                    .or_else(|| {
+                        shadow_caster_bases
+                            .iter()
+                            .find(|caster| caster.thing_index == light.thing_index)
+                            .and_then(|caster| caster.sector_index)
+                    });
             }
             light
         })
