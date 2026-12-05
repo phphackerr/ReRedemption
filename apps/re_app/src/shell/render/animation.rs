@@ -122,13 +122,23 @@ impl WindowShell {
                 .print_error("dynamic model rebuild GPU upload failed");
             return false;
         };
-        let mut scene_renderer = re_render::SceneRenderPipeline::new(
-            renderer.device(),
-            renderer.queue(),
-            renderer.scene_format(),
-            resources,
-            bounds,
-        );
+        // Shaders and pipelines do not depend on the scene: the previous renderer's are kept so
+        // the rebuild does not stall a frame compiling them again.
+        let mut scene_renderer = match self.scene_renderer.as_ref() {
+            Some(previous) => previous.rebuilt_with_resources(
+                renderer.device(),
+                renderer.queue(),
+                resources,
+                bounds,
+            ),
+            None => re_render::SceneRenderPipeline::new(
+                renderer.device(),
+                renderer.queue(),
+                renderer.scene_format(),
+                resources,
+                bounds,
+            ),
+        };
         if let Some(runtime) = self.script_runtime.as_ref() {
             scene_renderer.set_random_stream(runtime.random_stream());
         }

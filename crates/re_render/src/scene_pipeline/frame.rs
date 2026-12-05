@@ -141,49 +141,52 @@ pub(crate) fn fit_bounds_matrix(bounds: SceneBounds, width: u32, height: u32) ->
     SceneDebugCamera::from_bounds(Some(bounds)).view_projection_matrix(width, height)
 }
 
-impl SceneRenderPipeline {
-    pub fn set_random_stream(&mut self, random: re_core::rng::SharedRandom) {
-        self.light_styles.set_random_stream(random);
-    }
+/// The shaders, layouts and pipelines the scene is drawn with. They do not depend on the scene,
+/// so a renderer rebuilt for a changed scene takes them over instead of compiling them again.
+#[derive(Clone, Debug)]
+pub(crate) struct ScenePipelineSet {
+    pub(crate) globals_bind_group_layout: wgpu::BindGroupLayout,
+    pub(crate) material_bind_group_layout: wgpu::BindGroupLayout,
+    pub(crate) pipeline_layout: wgpu::PipelineLayout,
+    pub(crate) shell_alpha_bind_group_layout: wgpu::BindGroupLayout,
+    pub(crate) world_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_subtractive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_subtractive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_mod_plus_dest_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_mod_plus_dest_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_saturate_decal_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_fully_lit_saturate_decal_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_lightmap_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_lightmap_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_light_layer_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_shadowblob_pipeline: wgpu::RenderPipeline,
+    pub(crate) silhouette_shadow_receiver_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_lightblob_pipeline: wgpu::RenderPipeline,
+    pub(crate) sky_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_subtractive_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_mod_plus_dest_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_shell_saturate_decal_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_additive_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_subtractive_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_modulate_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_mod_plus_dest_pipeline: wgpu::RenderPipeline,
+    pub(crate) model_saturate_decal_pipeline: wgpu::RenderPipeline,
+    pub(crate) screen_effect_bind_group_layout: wgpu::BindGroupLayout,
+    pub(crate) screen_flash_pipeline: wgpu::RenderPipeline,
+    pub(crate) screen_fade_pipeline: wgpu::RenderPipeline,
+}
 
-    pub fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        surface_format: wgpu::TextureFormat,
-        resources: GpuSceneStaticResources,
-        bounds: Option<SceneBounds>,
-    ) -> Self {
-        let draw_plan = build_scene_draw_pass_plan(&resources.blueprint);
-        let visual = visual_uniform_params(&resources.blueprint.visual);
-        let light_styles = re_scene::LightStyleRuntime::default();
-        let (world_lights, world_light_count) =
-            world_dynamic_light_uniforms(&resources.blueprint.world_dynamic_lights, &light_styles);
-        let globals = SceneGlobalsUniform {
-            view_proj: identity_matrix(),
-            sky_view_proj: identity_matrix(),
-            camera_position_gamma: [0.0, 0.0, 0.0, visual.gamma],
-            camera_forward: [0.0, 1.0, 0.0, 0.0],
-            fog_color_mode: [
-                visual.fog_color_rgb[0],
-                visual.fog_color_rgb[1],
-                visual.fog_color_rgb[2],
-                visual.fog_mode as f32,
-            ],
-            fog_params: [
-                visual.fog_start_or_density,
-                visual.fog_end,
-                if visual.fog_enabled { 1.0 } else { 0.0 },
-                visual.fog_far_clip,
-            ],
-            sky_bones: identity_sky_bones(),
-            world_light_count_time: [world_light_count as f32, 0.0, 0.0, 0.0],
-            world_lights,
-        };
-        let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ReRedemption scene globals"),
-            contents: bytemuck::bytes_of(&globals),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+impl ScenePipelineSet {
+    pub(crate) fn create(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
         let globals_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("ReRedemption scene globals layout"),
@@ -198,14 +201,6 @@ impl SceneRenderPipeline {
                     count: None,
                 }],
             });
-        let globals_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ReRedemption scene globals bind group"),
-            layout: &globals_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals_buffer.as_entire_binding(),
-            }],
-        });
 
         let material_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -700,6 +695,163 @@ impl SceneRenderPipeline {
             "ReRedemption screen fade pipeline",
             subtractive_blend_state(),
         );
+        Self {
+            globals_bind_group_layout,
+            material_bind_group_layout,
+            pipeline_layout,
+            shell_alpha_bind_group_layout,
+            world_pipeline,
+            world_fully_lit_pipeline,
+            world_additive_pipeline,
+            world_fully_lit_additive_pipeline,
+            world_subtractive_pipeline,
+            world_fully_lit_subtractive_pipeline,
+            world_modulate_pipeline,
+            world_fully_lit_modulate_pipeline,
+            world_mod_plus_dest_pipeline,
+            world_fully_lit_mod_plus_dest_pipeline,
+            world_saturate_decal_pipeline,
+            world_fully_lit_saturate_decal_pipeline,
+            world_lightmap_modulate_pipeline,
+            world_lightmap_additive_pipeline,
+            world_light_layer_pipeline,
+            world_shadowblob_pipeline,
+            silhouette_shadow_receiver_pipeline,
+            world_lightblob_pipeline,
+            sky_pipeline,
+            model_pipeline,
+            model_shell_pipeline,
+            model_shell_additive_pipeline,
+            model_shell_subtractive_pipeline,
+            model_shell_modulate_pipeline,
+            model_shell_mod_plus_dest_pipeline,
+            model_shell_saturate_decal_pipeline,
+            model_additive_pipeline,
+            model_subtractive_pipeline,
+            model_modulate_pipeline,
+            model_mod_plus_dest_pipeline,
+            model_saturate_decal_pipeline,
+            screen_effect_bind_group_layout,
+            screen_flash_pipeline,
+            screen_fade_pipeline,
+        }
+    }
+}
+
+impl SceneRenderPipeline {
+    pub fn set_random_stream(&mut self, random: re_core::rng::SharedRandom) {
+        self.light_styles.set_random_stream(random);
+    }
+
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        surface_format: wgpu::TextureFormat,
+        resources: GpuSceneStaticResources,
+        bounds: Option<SceneBounds>,
+    ) -> Self {
+        let pipeline_set = ScenePipelineSet::create(device, surface_format);
+        Self::with_pipeline_set(device, queue, pipeline_set, resources, bounds)
+    }
+
+    /// A renderer for a changed scene that keeps this one's shaders and pipelines, so it is
+    /// ready without compiling them again.
+    pub fn rebuilt_with_resources(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        resources: GpuSceneStaticResources,
+        bounds: Option<SceneBounds>,
+    ) -> Self {
+        Self::with_pipeline_set(device, queue, self.pipeline_set.clone(), resources, bounds)
+    }
+
+    fn with_pipeline_set(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipeline_set: ScenePipelineSet,
+        resources: GpuSceneStaticResources,
+        bounds: Option<SceneBounds>,
+    ) -> Self {
+        let draw_plan = build_scene_draw_pass_plan(&resources.blueprint);
+        let visual = visual_uniform_params(&resources.blueprint.visual);
+        let light_styles = re_scene::LightStyleRuntime::default();
+        let (world_lights, world_light_count) =
+            world_dynamic_light_uniforms(&resources.blueprint.world_dynamic_lights, &light_styles);
+        let globals = SceneGlobalsUniform {
+            view_proj: identity_matrix(),
+            sky_view_proj: identity_matrix(),
+            camera_position_gamma: [0.0, 0.0, 0.0, visual.gamma],
+            camera_forward: [0.0, 1.0, 0.0, 0.0],
+            fog_color_mode: [
+                visual.fog_color_rgb[0],
+                visual.fog_color_rgb[1],
+                visual.fog_color_rgb[2],
+                visual.fog_mode as f32,
+            ],
+            fog_params: [
+                visual.fog_start_or_density,
+                visual.fog_end,
+                if visual.fog_enabled { 1.0 } else { 0.0 },
+                visual.fog_far_clip,
+            ],
+            sky_bones: identity_sky_bones(),
+            world_light_count_time: [world_light_count as f32, 0.0, 0.0, 0.0],
+            world_lights,
+        };
+        let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ReRedemption scene globals"),
+            contents: bytemuck::bytes_of(&globals),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let ScenePipelineSet {
+            globals_bind_group_layout,
+            material_bind_group_layout,
+            pipeline_layout,
+            shell_alpha_bind_group_layout,
+            world_pipeline,
+            world_fully_lit_pipeline,
+            world_additive_pipeline,
+            world_fully_lit_additive_pipeline,
+            world_subtractive_pipeline,
+            world_fully_lit_subtractive_pipeline,
+            world_modulate_pipeline,
+            world_fully_lit_modulate_pipeline,
+            world_mod_plus_dest_pipeline,
+            world_fully_lit_mod_plus_dest_pipeline,
+            world_saturate_decal_pipeline,
+            world_fully_lit_saturate_decal_pipeline,
+            world_lightmap_modulate_pipeline,
+            world_lightmap_additive_pipeline,
+            world_light_layer_pipeline,
+            world_shadowblob_pipeline,
+            silhouette_shadow_receiver_pipeline,
+            world_lightblob_pipeline,
+            sky_pipeline,
+            model_pipeline,
+            model_shell_pipeline,
+            model_shell_additive_pipeline,
+            model_shell_subtractive_pipeline,
+            model_shell_modulate_pipeline,
+            model_shell_mod_plus_dest_pipeline,
+            model_shell_saturate_decal_pipeline,
+            model_additive_pipeline,
+            model_subtractive_pipeline,
+            model_modulate_pipeline,
+            model_mod_plus_dest_pipeline,
+            model_saturate_decal_pipeline,
+            screen_effect_bind_group_layout,
+            screen_flash_pipeline,
+            screen_fade_pipeline,
+        } = pipeline_set.clone();
+        let globals_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ReRedemption scene globals bind group"),
+            layout: &globals_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals_buffer.as_entire_binding(),
+            }],
+        });
         let screen_flash_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ReRedemption screen flash uniform"),
             contents: bytemuck::bytes_of(&ScreenEffectUniform { color: [0.0; 4] }),
@@ -797,6 +949,7 @@ impl SceneRenderPipeline {
             .collect::<Vec<_>>();
 
         Self {
+            pipeline_set,
             resources,
             draw_plan,
             bounds,

@@ -31,6 +31,7 @@ pub struct SceneRenderPipelineStats {
 
 #[derive(Debug)]
 pub struct SceneRenderPipeline {
+    pub(crate) pipeline_set: super::frame::ScenePipelineSet,
     pub(crate) resources: GpuSceneStaticResources,
     pub(crate) draw_plan: SceneDrawPassPlan,
     pub(crate) bounds: Option<SceneBounds>,
