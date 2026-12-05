@@ -66,7 +66,50 @@ impl WindowShell {
         let Some(render_thing_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
             return WindowMotionModeResolution::new(motion_set_mode);
         };
-        self.resolve_render_thing_motion_mode(render_thing_guid, motion_set_mode)
+        let motion_class = self.actor_locomotion_motion_class(actor_guid);
+        self.resolve_render_thing_locomotion_mode(render_thing_guid, motion_set_mode, motion_class)
+    }
+
+    /// The weapon's motion group for an actor's walking, running and standing. Only the
+    /// player's is followed for now: other actors carry it only while they have no order or
+    /// are fighting, which is not told apart here.
+    pub(crate) fn actor_locomotion_motion_class(&self, actor_guid: i32) -> i32 {
+        self.script_runtime
+            .as_ref()
+            .filter(|runtime| runtime.current_player_guid() == actor_guid)
+            .map_or(0, |runtime| runtime.actor_weapon_motion_class(actor_guid))
+    }
+
+    /// Walking, running, standing and limping follow the weapon carried (`motion_class` added
+    /// to the mode). A motion set without that motion falls back to the plain mode, then to
+    /// walking with the weapon, then to walking.
+    pub(crate) fn resolve_render_thing_locomotion_mode(
+        &self,
+        render_thing_guid: u32,
+        motion_set_mode: i32,
+        motion_class: i32,
+    ) -> WindowMotionModeResolution {
+        if motion_class <= 0
+            || !matches!(
+                motion_set_mode,
+                MOTION_WALK | MOTION_RUN | MOTION_STAND | MOTION_LIMP
+            )
+        {
+            return self.resolve_render_thing_motion_mode(render_thing_guid, motion_set_mode);
+        }
+        let candidates = [
+            motion_set_mode + motion_class,
+            motion_set_mode,
+            MOTION_WALK + motion_class,
+            MOTION_WALK,
+        ];
+        candidates
+            .into_iter()
+            .map(|mode| self.resolve_render_thing_motion_mode(render_thing_guid, mode))
+            .find(|resolution| resolution.animation_name != "none")
+            .unwrap_or_else(|| {
+                self.resolve_render_thing_motion_mode(render_thing_guid, motion_set_mode)
+            })
     }
 
     pub(crate) fn resolve_render_thing_motion_mode(

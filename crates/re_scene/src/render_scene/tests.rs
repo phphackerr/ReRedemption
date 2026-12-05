@@ -436,6 +436,7 @@ fn weapon_combat_stats_reads_damage_modifiers() {
                     not_modifier_u32(MOD_THING_TYPE, THING_TYPE_WEAPON),
                     not_modifier_string(MOD_TEMPLATE_SCRIPT_CLASS, "ItemWeaponDread"),
                     not_modifier_u32(MOD_WEAPON_DAMAGE_MIN, 30),
+                    not_modifier_i32(MOD_WEAPON_MOTION_CLASS, 1),
                     not_modifier_u32(MOD_WEAPON_DAMAGE_MAX, 40),
                     not_modifier_u32(MOD_WEAPON_ATTACK0_DAMAGE_TYPE, 2),
                     not_modifier_string(MOD_WEAPON_ATTACK0_PROJECTILE_TEMPLATE, "bolt"),
@@ -478,6 +479,7 @@ fn weapon_combat_stats_reads_damage_modifiers() {
     assert_eq!(stats.template_name, "broadsword");
     assert_eq!(stats.script_class_name.as_deref(), Some("ItemWeaponDread"));
     assert_eq!(stats.min_damage, Some(30.0));
+    assert_eq!(stats.motion_class, 1);
     assert_eq!(stats.max_damage, Some(40.0));
     assert_eq!(stats.average_damage, Some(35.0));
     assert_eq!(stats.selected_damage, Some(30.0));

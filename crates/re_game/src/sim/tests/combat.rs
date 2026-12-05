@@ -2158,6 +2158,7 @@ pub(crate) fn weapon_projectile_ammo_consumption_shares_modes_and_auto_reloads_s
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,
+            motion_class: 0,
         },
     );
 
@@ -2290,6 +2291,7 @@ pub(crate) fn weapon_projectile_ammo_consumption_skips_non_player_owner() {
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,
+            motion_class: 0,
         },
     );
     assert_eq!(runtime.consume_weapon_projectile_ammo(6, 0), None);
@@ -2340,6 +2342,7 @@ pub(crate) fn player_attack_approach_radius_uses_active_weapon_range() {
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,
+            motion_class: 0,
         },
     );
 
@@ -2432,6 +2435,7 @@ fn runtime_with_test_weapon(modes: [re_scene::WeaponAttackModeCombatStats; 2]) -
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,
+            motion_class: 0,
         },
     );
     runtime

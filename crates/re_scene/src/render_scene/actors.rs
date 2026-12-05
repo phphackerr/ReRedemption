@@ -72,6 +72,9 @@ pub const ITEM_EFFECT_SLOT_COUNT: usize = 10;
 pub(crate) const MOD_WEAPON_FLAGS: u32 = 0x27;
 
 pub(crate) const MOD_WEAPON_DAMAGE_MIN: u32 = 0x2b;
+/// Which of an actor's motion groups the weapon is carried with (0 bare hands, 1 one hand,
+/// 2 two-handed axe, ...): added to the walk / run / stand / limp motion modes.
+pub(crate) const MOD_WEAPON_MOTION_CLASS: u32 = 0x28;
 
 pub(crate) const MOD_WEAPON_DAMAGE_MAX: u32 = 0x2c;
 
@@ -266,6 +269,8 @@ pub struct WeaponTemplateCombatStats {
     pub special_action_type: u32,
     pub special_action_value: f32,
     pub special_action_probability: f32,
+    /// Offset of the weapon's motion group from the bare-handed motion modes.
+    pub motion_class: i32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -2236,6 +2241,7 @@ pub fn weapon_template_combat_stats_from_templates(
         special_action_type,
         special_action_value,
         special_action_probability,
+        motion_class: modifier_payload_i32_value(&modifiers, MOD_WEAPON_MOTION_CLASS).unwrap_or(0),
     }))
 }
 

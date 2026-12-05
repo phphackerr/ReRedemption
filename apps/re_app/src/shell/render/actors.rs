@@ -791,8 +791,12 @@ impl WindowShell {
         });
         let speed = playing_speed
             .unwrap_or_else(|| script_motion_render_speed(f32::from_bits(motion.speed_bits)));
-        let resolution =
-            self.resolve_render_thing_motion_mode(render_actor_guid, motion.motion_set_mode);
+        let motion_class = self.actor_locomotion_motion_class(actor_guid);
+        let resolution = self.resolve_render_thing_locomotion_mode(
+            render_actor_guid,
+            motion.motion_set_mode,
+            motion_class,
+        );
         let started = self.apply_render_thing_motion_mode(
             render_actor_guid,
             &resolution,

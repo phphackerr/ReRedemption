@@ -41,6 +41,14 @@ impl GameRuntime {
             .map(ModelSurfaceWeaponKey::Inventory)
     }
 
+    /// How far the actor's weapon moves its walk / run / stand / limp motions from the
+    /// bare-handed ones (1 one hand, 2 two-handed axe, ...); 0 with no weapon.
+    pub fn actor_weapon_motion_class(&self, actor_guid: i32) -> i32 {
+        self.actor_active_weapon_template_name(actor_guid)
+            .and_then(|name| self.weapon_combat_stats.get(&name.to_ascii_lowercase()))
+            .map_or(0, |stats| stats.motion_class)
+    }
+
     pub(crate) fn actor_active_weapon_template_name(&self, actor_guid: i32) -> Option<String> {
         if let Some(template_name) = self.actor_shape_shift_weapon_templates.get(&actor_guid) {
             return template_name.clone().or_else(|| Some("punch".to_owned()));

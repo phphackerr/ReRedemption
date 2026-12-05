@@ -2276,7 +2276,9 @@ impl WindowShell {
         if player_guid != 0 {
             self.sync_moving_foley(player_guid, motion_mode);
         }
-        let resolution = self.resolve_render_thing_motion_mode(visual_thing_guid, motion_mode);
+        let motion_class = self.actor_locomotion_motion_class(player_guid);
+        let resolution =
+            self.resolve_render_thing_locomotion_mode(visual_thing_guid, motion_mode, motion_class);
         let started =
             self.apply_render_thing_motion_mode(visual_thing_guid, &resolution, speed, true);
         if started {
