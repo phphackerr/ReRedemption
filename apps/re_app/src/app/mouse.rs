@@ -558,8 +558,9 @@ impl WindowShell {
             let dragged = self.inventory_drag_item_guid.take();
             let drag_offset = self.inventory_drag_cell_offset.take().unwrap_or((0, 0));
             // A plain click picks the item up and leaves it held; only a drag puts it down
-            // where it is let go.
-            if dragged.is_some() && !self.take_inventory_drag_moved() {
+            // where it is let go. Letting go of a click that started no drag (one that took
+            // an item from the world into the hand) leaves the hand alone.
+            if dragged.is_none() || !self.take_inventory_drag_moved() {
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
