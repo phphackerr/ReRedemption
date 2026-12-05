@@ -1692,7 +1692,7 @@ fn camera_sees_eighty_degrees_across_the_four_by_three_frame() {
 }
 
 #[test]
-fn beside_a_side_pane_the_world_is_seen_across_half_the_view_in_the_other_half() {
+fn the_world_is_seen_in_the_part_of_the_screen_panes_and_the_status_bar_leave_free() {
     use crate::camera::{CameraViewHalf, SceneDebugCamera};
     let mut camera = SceneDebugCamera::from_bounds(None);
     camera.target = [0.0, 0.0, 0.0];
@@ -1728,6 +1728,20 @@ fn beside_a_side_pane_the_world_is_seen_across_half_the_view_in_the_other_half()
     let full_scale = 1.0 / 40f32.to_radians().tan();
     let half_scale = 1.0 / 20f32.to_radians().tan() * 0.5;
     assert!((left_above / full_above - half_scale / full_scale).abs() < 1e-3);
+
+    // Above the status bar the view's centre rises to the middle of the 364 rows over it, at
+    // the same scale.
+    camera.above_status_bar = true;
+    let centre = 1.0 - 364.0 / 480.0;
+    assert!((ndc(&camera, ahead) - glam::Vec2::new(0.0, centre)).length() < 1e-4);
+    assert!((ndc(&camera, above).y - centre - full_above).abs() < 1e-4);
+    assert_eq!(camera.view_rect(640, 480), Some([0, 0, 640, 364]));
+    camera.view_half = Some(CameraViewHalf::Right);
+    assert_eq!(camera.view_rect(640, 480), Some([320, 0, 320, 364]));
+    assert!((ndc(&camera, ahead) - glam::Vec2::new(0.5, centre)).length() < 1e-4);
+    camera.view_half = None;
+    camera.above_status_bar = false;
+    assert_eq!(camera.view_rect(640, 480), None);
 }
 
 #[test]

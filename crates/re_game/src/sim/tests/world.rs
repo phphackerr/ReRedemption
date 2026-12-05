@@ -271,6 +271,7 @@ pub(crate) fn screen_pick_visibility_rejects_world_occluder() {
         max_distance: 1000.0,
         move_speed: 25.0,
         view_half: None,
+        above_status_bar: false,
     };
     let wall = crate::WorldCollisionMesh::from_indexed_vertices(
         &[

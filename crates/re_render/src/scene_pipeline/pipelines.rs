@@ -77,8 +77,8 @@ pub struct SceneRenderPipeline {
     pub(crate) screen_fade_buffer: wgpu::Buffer,
     pub(crate) screen_flash_bind_group: wgpu::BindGroup,
     pub(crate) screen_fade_bind_group: wgpu::BindGroup,
-    pub(crate) _covered_half_buffer: wgpu::Buffer,
-    pub(crate) covered_half_bind_group: wgpu::BindGroup,
+    pub(crate) _outside_view_buffer: wgpu::Buffer,
+    pub(crate) outside_view_bind_group: wgpu::BindGroup,
     pub(crate) screen_effects: CameraScreenEffectRuntime,
     pub(crate) _fallback_texture: wgpu::Texture,
     pub(crate) _fallback_view: wgpu::TextureView,
@@ -102,9 +102,9 @@ pub struct SceneRenderPipeline {
     pub(crate) light_styles: re_scene::LightStyleRuntime,
     pub(crate) current_frustum: Option<SceneFrustum>,
     pub(crate) current_camera_position: Option<[f32; 3]>,
-    /// The half of the screen the world is drawn in, with the screen size, while a side pane
-    /// covers the other half.
-    pub(crate) view_half: Option<(re_scene::CameraViewHalf, u32, u32)>,
+    /// The pixel rectangle the world is drawn in, with the screen size, when that is not the
+    /// whole screen.
+    pub(crate) view_rect: Option<([u32; 4], u32, u32)>,
     pub(crate) current_active_sectors: BTreeSet<u32>,
     pub(crate) hidden_model_thing_indices: BTreeSet<usize>,
     pub(crate) hidden_model_drawable_indices: BTreeSet<usize>,

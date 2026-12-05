@@ -878,19 +878,19 @@ impl SceneRenderPipeline {
                 resource: screen_fade_buffer.as_entire_binding(),
             }],
         });
-        // Taking white away from the screen leaves it black: the fade pass blacks out the half
-        // of the screen a side pane covers.
-        let covered_half_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ReRedemption covered half uniform"),
+        // Taking white away from the screen leaves it black: the fade pass blacks out the
+        // screen outside the world's view.
+        let outside_view_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ReRedemption outside view uniform"),
             contents: bytemuck::bytes_of(&ScreenEffectUniform { color: [1.0; 4] }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let covered_half_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ReRedemption covered half bind group"),
+        let outside_view_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ReRedemption outside view bind group"),
             layout: &screen_effect_bind_group_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: covered_half_buffer.as_entire_binding(),
+                resource: outside_view_buffer.as_entire_binding(),
             }],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -1010,8 +1010,8 @@ impl SceneRenderPipeline {
             screen_fade_buffer,
             screen_flash_bind_group,
             screen_fade_bind_group,
-            _covered_half_buffer: covered_half_buffer,
-            covered_half_bind_group,
+            _outside_view_buffer: outside_view_buffer,
+            outside_view_bind_group,
             screen_effects: CameraScreenEffectRuntime::default(),
             _fallback_texture: fallback_texture,
             _fallback_view: fallback_view,
@@ -1033,7 +1033,7 @@ impl SceneRenderPipeline {
             light_styles,
             current_frustum: None,
             current_camera_position: None,
-            view_half: None,
+            view_rect: None,
             current_active_sectors: BTreeSet::new(),
             hidden_model_thing_indices: BTreeSet::new(),
             hidden_model_drawable_indices: BTreeSet::new(),
@@ -1115,7 +1115,7 @@ impl SceneRenderPipeline {
         // state for this dormant path.
         let draw_flash = output.flash_intensity > 0.0;
         let draw_fade = output.fade_intensity < 255.0;
-        if !draw_flash && !draw_fade && self.view_half.is_none() {
+        if !draw_flash && !draw_fade && self.view_rect.is_none() {
             return;
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1144,14 +1144,21 @@ impl SceneRenderPipeline {
             pass.set_bind_group(0, &self.screen_fade_bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
-        // The half a side pane covers is black, past the pane's own art on a wide screen too.
-        if let Some((half, width, height)) = self.view_half {
-            let (x, columns) = half.covered_columns(width);
-            if columns != 0 && height != 0 {
-                pass.set_scissor_rect(x, 0, columns, height);
-                pass.set_pipeline(&self.screen_fade_pipeline);
-                pass.set_bind_group(0, &self.covered_half_bind_group, &[]);
-                pass.draw(0..3, 0..1);
+        // The screen outside the world's view is black: the half a side pane covers, past the
+        // pane's own art on a wide screen too, and the rows under the status bar.
+        if let Some(([x, y, columns, rows], width, height)) = self.view_rect {
+            let covered = [
+                [0, 0, x, height],
+                [x + columns, 0, width.saturating_sub(x + columns), height],
+                [0, y + rows, width, height.saturating_sub(y + rows)],
+            ];
+            pass.set_pipeline(&self.screen_fade_pipeline);
+            pass.set_bind_group(0, &self.outside_view_bind_group, &[]);
+            for [x, y, columns, rows] in covered {
+                if columns != 0 && rows != 0 {
+                    pass.set_scissor_rect(x, y, columns, rows);
+                    pass.draw(0..3, 0..1);
+                }
             }
         }
     }
@@ -1419,7 +1426,9 @@ impl SceneRenderPipeline {
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
         self.current_frustum = SceneFrustum::from_view_projection(globals.view_proj);
         self.current_camera_position = Some(camera.eye_position());
-        self.view_half = camera.view_half.map(|half| (half, width, height));
+        self.view_rect = camera
+            .view_rect(width, height)
+            .map(|rect| (rect, width, height));
         self.update_model_lod_for_camera(queue, &camera);
         let active_sectors = portal_visible_sector_set(
             &self.resources.blueprint.sector_topology,
@@ -1482,7 +1491,7 @@ impl SceneRenderPipeline {
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
         self.current_frustum = SceneFrustum::from_view_projection(view_proj);
         self.current_camera_position = None;
-        self.view_half = None;
+        self.view_rect = None;
     }
 
     pub fn update_camera_view(
@@ -1507,7 +1516,9 @@ impl SceneRenderPipeline {
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
         self.current_frustum = SceneFrustum::from_view_projection(globals.view_proj);
         self.current_camera_position = Some(camera.eye_position());
-        self.view_half = camera.view_half.map(|half| (half, width, height));
+        self.view_rect = camera
+            .view_rect(width, height)
+            .map(|rect| (rect, width, height));
         self.update_model_lod_for_camera(queue, camera);
         self.update_silhouette_shadows_for_camera(
             queue,
@@ -1599,10 +1610,9 @@ impl SceneRenderPipeline {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        // Beside a side pane only the other half of the screen shows the world.
-        if let Some((half, width, height)) = self.view_half {
-            let (x, columns) = half.columns(width);
-            pass.set_scissor_rect(x, 0, columns.max(1), height.max(1));
+        // Beside a side pane and above the status bar only part of the screen shows the world.
+        if let Some(([x, y, columns, rows], _, _)) = self.view_rect {
+            pass.set_scissor_rect(x, y, columns.max(1), rows.max(1));
         }
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
 

@@ -65,8 +65,10 @@ impl WindowShell {
         self.apply_keyboard_camera_motion();
         self.advance_player_camera();
         let view_half = self.world_view_half();
+        let above_status_bar = self.status_bar_shown();
         if let Some(camera) = &mut self.camera {
             camera.view_half = view_half;
+            camera.above_status_bar = above_status_bar;
         }
         self.sync_cursor_confinement();
         self.sync_spatial_audio();

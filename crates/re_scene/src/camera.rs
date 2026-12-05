@@ -49,14 +49,6 @@ impl CameraViewHalf {
             Self::Right => (half, width - half),
         }
     }
-
-    /// The other half's pixel columns: the one the pane covers.
-    pub fn covered_columns(self, width: u32) -> (u32, u32) {
-        match self {
-            Self::Left => Self::Right.columns(width),
-            Self::Right => Self::Left.columns(width),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,6 +64,8 @@ pub struct SceneDebugCamera {
     /// Set while a side pane covers half of the screen: the world is drawn in the other half
     /// only, seen across half the field of view.
     pub view_half: Option<CameraViewHalf>,
+    /// Set while the status bar is up: the world is drawn above it, centred there.
+    pub above_status_bar: bool,
 }
 
 impl SceneDebugCamera {
@@ -87,6 +81,7 @@ impl SceneDebugCamera {
                 max_distance: 10_000.0,
                 move_speed: 25.0,
                 view_half: None,
+                above_status_bar: false,
             };
         };
         let min = glam::Vec3::from_array(bounds.min);
@@ -108,6 +103,7 @@ impl SceneDebugCamera {
             max_distance: (radius * 40.0).max(distance),
             move_speed: (radius * 0.28).max(12.0),
             view_half: None,
+            above_status_bar: false,
         }
     }
 
@@ -146,6 +142,7 @@ impl SceneDebugCamera {
             max_distance: (bounds_radius * 40.0).max(distance * 4.0),
             move_speed: (bounds_radius * 0.035).clamp(18.0, 120.0),
             view_half: None,
+            above_status_bar: false,
         }
     }
 
@@ -159,7 +156,6 @@ impl SceneDebugCamera {
         height: u32,
         far_clip: Option<f32>,
     ) -> [[f32; 4]; 4] {
-        let aspect = width.max(1) as f32 / height.max(1) as f32;
         let near = (self.distance * 0.0008).clamp(0.05, 10.0);
         let default_far = (self.max_distance + self.distance * 2.0).max(near + 1.0);
         let far = far_clip
@@ -172,52 +168,79 @@ impl SceneDebugCamera {
             .and_then(|up| glam::Vec3::from_array(up).try_normalize())
             .unwrap_or(glam::Vec3::Z);
         let view = glam::camera::rh::view::look_at_mat4(eye, target, up);
-        let projection = self.projection(aspect, near, far);
+        let projection = self.projection(width, height, near, far);
 
         (projection * view).to_cols_array_2d()
     }
 
     pub fn sky_view_projection_matrix(&self, width: u32, height: u32) -> [[f32; 4]; 4] {
-        let aspect = width.max(1) as f32 / height.max(1) as f32;
         let forward = self.forward_vector();
         let up = self
             .up_direction
             .and_then(|up| glam::Vec3::from_array(up).try_normalize())
             .unwrap_or(glam::Vec3::Z);
         let view = glam::camera::rh::view::look_at_mat4(glam::Vec3::ZERO, forward, up);
-        let projection = self.projection(aspect, 0.05, 1_000_000.0);
+        let projection = self.projection(width, height, 0.05, 1_000_000.0);
 
         (projection * view).to_cols_array_2d()
     }
 
-    /// The projection onto a screen `aspect` wide per unit of height. With a pane over half of
-    /// the screen the world is seen across half the field of view in the other half: that
-    /// half's view, squeezed into it.
-    fn projection(&self, aspect: f32, near: f32, far: f32) -> glam::Mat4 {
-        let Some(half) = self.view_half else {
-            return perspective_rh_zero_to_one(vertical_fov_for_aspect(aspect), aspect, near, far);
+    /// The pixel rectangle `[x, y, width, height]` of a `width` by `height` screen the world is
+    /// drawn in, when that is not the whole screen: the half a side pane leaves free, and above
+    /// the status bar while it is up.
+    pub fn view_rect(&self, width: u32, height: u32) -> Option<[u32; 4]> {
+        if self.view_half.is_none() && !self.above_status_bar {
+            return None;
+        }
+        let (x, columns) = self
+            .view_half
+            .map_or((0, width), |half| half.columns(width));
+        let rows = if self.above_status_bar {
+            (height as f32 * STATUS_BAR_VIEW_HEIGHT_FRACTION).round() as u32
+        } else {
+            height
         };
-        let half_aspect = aspect * 0.5;
-        let projection = perspective_rh_zero_to_one(
-            vertical_fov_for_view(
-                half_aspect,
-                CAMERA_HORIZONTAL_FOV_DEGREES * 0.5,
-                CAMERA_FRAME_ASPECT * 0.5,
+        Some([x, 0, columns, rows.min(height)])
+    }
+
+    /// The projection onto a `width` by `height` screen. The world is seen across the 4:3
+    /// frame's width at [`CAMERA_HORIZONTAL_FOV_DEGREES`], centred in the part of the screen it
+    /// is drawn in. With a pane over half of the screen it is seen across half the field of
+    /// view in the other half; above the status bar its centre rises with the view's bottom,
+    /// at the same scale.
+    fn projection(&self, width: u32, height: u32, near: f32, far: f32) -> glam::Mat4 {
+        let (width, height) = (width.max(1) as f32, height.max(1) as f32);
+        let frame_width = width.min(height * CAMERA_FRAME_ASPECT);
+        let (pixels_per_unit, center_x) = match self.view_half {
+            None => (
+                frame_width * 0.5 / (CAMERA_HORIZONTAL_FOV_DEGREES * 0.5).to_radians().tan(),
+                width * 0.5,
             ),
-            half_aspect,
-            near,
-            far,
-        );
-        let offset = match half {
-            CameraViewHalf::Left => -0.5,
-            CameraViewHalf::Right => 0.5,
+            Some(half) => (
+                frame_width * 0.25 / (CAMERA_HORIZONTAL_FOV_DEGREES * 0.25).to_radians().tan(),
+                match half {
+                    CameraViewHalf::Left => width * 0.25,
+                    CameraViewHalf::Right => width * 0.75,
+                },
+            ),
         };
+        let bottom = if self.above_status_bar {
+            height * STATUS_BAR_VIEW_HEIGHT_FRACTION
+        } else {
+            height
+        };
+        let center_y = bottom * 0.5;
+        let x_scale = 2.0 * pixels_per_unit / width;
+        let y_scale = 2.0 * pixels_per_unit / height;
+        let x_offset = 2.0 * center_x / width - 1.0;
+        let y_offset = 1.0 - 2.0 * center_y / height;
+        let r = far / (near - far);
         glam::Mat4::from_cols(
-            glam::Vec4::new(0.5, 0.0, 0.0, 0.0),
-            glam::Vec4::Y,
-            glam::Vec4::Z,
-            glam::Vec4::new(offset, 0.0, 0.0, 1.0),
-        ) * projection
+            glam::Vec4::new(x_scale, 0.0, 0.0, 0.0),
+            glam::Vec4::new(0.0, y_scale, 0.0, 0.0),
+            glam::Vec4::new(-x_offset, -y_offset, r, -1.0),
+            glam::Vec4::new(0.0, 0.0, r * near, 0.0),
+        )
     }
 
     pub fn billboard_axes(&self) -> ([f32; 3], [f32; 3]) {
@@ -349,27 +372,22 @@ pub const CAMERA_HORIZONTAL_FOV_DEGREES: f32 = 80.0;
 /// The shape of the screen frame the field of view is measured across.
 const CAMERA_FRAME_ASPECT: f32 = 4.0 / 3.0;
 
+/// The part of the screen's height, from the top, the world is drawn in while the status bar
+/// is up: 364 of the frame's 480 rows.
+pub const STATUS_BAR_VIEW_HEIGHT_FRACTION: f32 = 364.0 / 480.0;
+
 /// Vertical field of view, in radians, for a view `aspect_ratio` wide per unit of height: the
 /// height of view of the 4:3 frame that fits the view, seen [`CAMERA_HORIZONTAL_FOV_DEGREES`]
 /// across.
+#[cfg(test)]
 pub fn vertical_fov_for_aspect(aspect_ratio: f32) -> f32 {
-    vertical_fov_for_view(
-        aspect_ratio,
-        CAMERA_HORIZONTAL_FOV_DEGREES,
-        CAMERA_FRAME_ASPECT,
-    )
-}
-
-/// Vertical field of view, in radians, for a view `aspect_ratio` wide per unit of height that
-/// sees `horizontal_fov_degrees` across a frame `frame_aspect` wide per unit of height.
-fn vertical_fov_for_view(aspect_ratio: f32, horizontal_fov_degrees: f32, frame_aspect: f32) -> f32 {
     let aspect_ratio = if aspect_ratio.is_finite() && aspect_ratio > 0.0 {
         aspect_ratio
     } else {
         1.0
     };
-    let frame_aspect = aspect_ratio.min(frame_aspect);
-    let half_horizontal = (horizontal_fov_degrees * 0.5).to_radians();
+    let frame_aspect = aspect_ratio.min(CAMERA_FRAME_ASPECT);
+    let half_horizontal = (CAMERA_HORIZONTAL_FOV_DEGREES * 0.5).to_radians();
     2.0 * (half_horizontal.tan() / frame_aspect).atan()
 }
 
