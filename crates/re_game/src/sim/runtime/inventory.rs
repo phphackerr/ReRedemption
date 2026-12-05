@@ -1558,6 +1558,18 @@ impl GameRuntime {
             .or_else(|| {
                 self.thing_render_position(item_guid)
                     .map(|(session_index, _, _, _)| session_index)
+            })
+            // An item put down from an inventory belongs to no scene; it goes back through a
+            // session that knows it, so it is given a place in the grids.
+            .or_else(|| {
+                self.sessions.iter().position(|session| {
+                    session
+                        .session
+                        .script_runtime
+                        .host()
+                        .thing_template_metadata(item_guid)
+                        .is_some()
+                })
             });
         if self.dispatch_item_pickup(item_guid, picker_guid, &mut effects, 0) {
             return effects;
