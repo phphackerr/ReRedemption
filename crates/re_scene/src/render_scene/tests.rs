@@ -1692,6 +1692,45 @@ fn camera_sees_eighty_degrees_across_the_four_by_three_frame() {
 }
 
 #[test]
+fn beside_a_side_pane_the_world_is_seen_across_half_the_view_in_the_other_half() {
+    use crate::camera::{CameraViewHalf, SceneDebugCamera};
+    let mut camera = SceneDebugCamera::from_bounds(None);
+    camera.target = [0.0, 0.0, 0.0];
+    camera.up_direction = None;
+    camera.yaw_radians = std::f32::consts::PI;
+    camera.pitch_radians = 0.0;
+    camera.distance = 100.0;
+    let eye = glam::Vec3::from_array(camera.eye_position());
+    let forward = glam::Vec3::from_array(camera.forward_direction());
+    let right = forward.cross(glam::Vec3::Z).normalize();
+    let ndc = |camera: &SceneDebugCamera, point: glam::Vec3| {
+        let clip = glam::Mat4::from_cols_array_2d(&camera.view_projection_matrix(640, 480))
+            * point.extend(1.0);
+        glam::Vec2::new(clip.x / clip.w, clip.y / clip.w)
+    };
+    let ahead = eye + forward * 50.0;
+    // Twenty degrees to the right: the edge of a half's forty-degree view.
+    let edge = eye + (forward + right * 20f32.to_radians().tan()) * 50.0;
+    let above = eye + (forward + glam::Vec3::Z * 0.3) * 50.0;
+
+    camera.view_half = Some(CameraViewHalf::Left);
+    assert!((ndc(&camera, ahead) - glam::Vec2::new(-0.5, 0.0)).length() < 1e-4);
+    assert!((ndc(&camera, edge).x - 0.0).abs() < 1e-4);
+    let left_above = ndc(&camera, above).y;
+
+    camera.view_half = Some(CameraViewHalf::Right);
+    assert!((ndc(&camera, ahead) - glam::Vec2::new(0.5, 0.0)).length() < 1e-4);
+    assert!((ndc(&camera, edge).x - 1.0).abs() < 1e-4);
+
+    // Up and down the view is a little closer than the full screen's, as it is across.
+    camera.view_half = None;
+    let full_above = ndc(&camera, above).y;
+    let full_scale = 1.0 / 40f32.to_radians().tan();
+    let half_scale = 1.0 / 20f32.to_radians().tan() * 0.5;
+    assert!((left_above / full_above - half_scale / full_scale).abs() < 1e-3);
+}
+
+#[test]
 fn render_settings_come_from_the_render_section() {
     let settings = re_config::Settings::parse(
         "[render]\ngamma=3333B33F58\nshadowMaxDist=0080BB4580\n[renderCustom]\ngamma=0000803FBF\n",

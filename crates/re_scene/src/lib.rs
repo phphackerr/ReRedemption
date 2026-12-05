@@ -23,7 +23,7 @@ pub use animation::{
     ModelLipsyncSample, NAD_ANIMATION_FRAMES_PER_SECOND, codex_motion_mode_name,
     mat34_transform_point, motion_mode_matches, sample_model_animation_motion_tag_position,
 };
-pub use camera::{SceneBounds, SceneDebugCamera};
+pub use camera::{CameraViewHalf, SceneBounds, SceneDebugCamera};
 pub use chronicle::{
     CHRONICLE_EXIT_FLAG_CLOSED, CHRONICLE_EXIT_FLAG_ONEWAY, CHRONICLE_LOCATION_FLAG_ABYSS,
     CHRONICLE_LOCATION_FLAG_HAVEN, CHRONICLE_LOCATION_FLAG_MAP_VISIBLE, ChronicleExit,

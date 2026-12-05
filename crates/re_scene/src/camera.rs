@@ -33,6 +33,32 @@ impl SceneBounds {
     }
 }
 
+/// The half of the screen the world is drawn in while a side pane covers the other half.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CameraViewHalf {
+    Left,
+    Right,
+}
+
+impl CameraViewHalf {
+    /// The view's pixel columns on a screen `width` pixels wide: `(x, width)`.
+    pub fn columns(self, width: u32) -> (u32, u32) {
+        let half = width / 2;
+        match self {
+            Self::Left => (0, half),
+            Self::Right => (half, width - half),
+        }
+    }
+
+    /// The other half's pixel columns: the one the pane covers.
+    pub fn covered_columns(self, width: u32) -> (u32, u32) {
+        match self {
+            Self::Left => Self::Right.columns(width),
+            Self::Right => Self::Left.columns(width),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SceneDebugCamera {
     pub target: [f32; 3],
@@ -43,6 +69,9 @@ pub struct SceneDebugCamera {
     pub min_distance: f32,
     pub max_distance: f32,
     pub move_speed: f32,
+    /// Set while a side pane covers half of the screen: the world is drawn in the other half
+    /// only, seen across half the field of view.
+    pub view_half: Option<CameraViewHalf>,
 }
 
 impl SceneDebugCamera {
@@ -57,6 +86,7 @@ impl SceneDebugCamera {
                 min_distance: 1.0,
                 max_distance: 10_000.0,
                 move_speed: 25.0,
+                view_half: None,
             };
         };
         let min = glam::Vec3::from_array(bounds.min);
@@ -77,6 +107,7 @@ impl SceneDebugCamera {
             min_distance: (radius * 0.05).max(0.25),
             max_distance: (radius * 40.0).max(distance),
             move_speed: (radius * 0.28).max(12.0),
+            view_half: None,
         }
     }
 
@@ -114,6 +145,7 @@ impl SceneDebugCamera {
             min_distance: 0.25,
             max_distance: (bounds_radius * 40.0).max(distance * 4.0),
             move_speed: (bounds_radius * 0.035).clamp(18.0, 120.0),
+            view_half: None,
         }
     }
 
@@ -140,8 +172,7 @@ impl SceneDebugCamera {
             .and_then(|up| glam::Vec3::from_array(up).try_normalize())
             .unwrap_or(glam::Vec3::Z);
         let view = glam::camera::rh::view::look_at_mat4(eye, target, up);
-        let projection =
-            perspective_rh_zero_to_one(vertical_fov_for_aspect(aspect), aspect, near, far);
+        let projection = self.projection(aspect, near, far);
 
         (projection * view).to_cols_array_2d()
     }
@@ -154,10 +185,39 @@ impl SceneDebugCamera {
             .and_then(|up| glam::Vec3::from_array(up).try_normalize())
             .unwrap_or(glam::Vec3::Z);
         let view = glam::camera::rh::view::look_at_mat4(glam::Vec3::ZERO, forward, up);
-        let projection =
-            perspective_rh_zero_to_one(vertical_fov_for_aspect(aspect), aspect, 0.05, 1_000_000.0);
+        let projection = self.projection(aspect, 0.05, 1_000_000.0);
 
         (projection * view).to_cols_array_2d()
+    }
+
+    /// The projection onto a screen `aspect` wide per unit of height. With a pane over half of
+    /// the screen the world is seen across half the field of view in the other half: that
+    /// half's view, squeezed into it.
+    fn projection(&self, aspect: f32, near: f32, far: f32) -> glam::Mat4 {
+        let Some(half) = self.view_half else {
+            return perspective_rh_zero_to_one(vertical_fov_for_aspect(aspect), aspect, near, far);
+        };
+        let half_aspect = aspect * 0.5;
+        let projection = perspective_rh_zero_to_one(
+            vertical_fov_for_view(
+                half_aspect,
+                CAMERA_HORIZONTAL_FOV_DEGREES * 0.5,
+                CAMERA_FRAME_ASPECT * 0.5,
+            ),
+            half_aspect,
+            near,
+            far,
+        );
+        let offset = match half {
+            CameraViewHalf::Left => -0.5,
+            CameraViewHalf::Right => 0.5,
+        };
+        glam::Mat4::from_cols(
+            glam::Vec4::new(0.5, 0.0, 0.0, 0.0),
+            glam::Vec4::Y,
+            glam::Vec4::Z,
+            glam::Vec4::new(offset, 0.0, 0.0, 1.0),
+        ) * projection
     }
 
     pub fn billboard_axes(&self) -> ([f32; 3], [f32; 3]) {
@@ -293,13 +353,23 @@ const CAMERA_FRAME_ASPECT: f32 = 4.0 / 3.0;
 /// height of view of the 4:3 frame that fits the view, seen [`CAMERA_HORIZONTAL_FOV_DEGREES`]
 /// across.
 pub fn vertical_fov_for_aspect(aspect_ratio: f32) -> f32 {
+    vertical_fov_for_view(
+        aspect_ratio,
+        CAMERA_HORIZONTAL_FOV_DEGREES,
+        CAMERA_FRAME_ASPECT,
+    )
+}
+
+/// Vertical field of view, in radians, for a view `aspect_ratio` wide per unit of height that
+/// sees `horizontal_fov_degrees` across a frame `frame_aspect` wide per unit of height.
+fn vertical_fov_for_view(aspect_ratio: f32, horizontal_fov_degrees: f32, frame_aspect: f32) -> f32 {
     let aspect_ratio = if aspect_ratio.is_finite() && aspect_ratio > 0.0 {
         aspect_ratio
     } else {
         1.0
     };
-    let frame_aspect = aspect_ratio.min(CAMERA_FRAME_ASPECT);
-    let half_horizontal = (CAMERA_HORIZONTAL_FOV_DEGREES * 0.5).to_radians();
+    let frame_aspect = aspect_ratio.min(frame_aspect);
+    let half_horizontal = (horizontal_fov_degrees * 0.5).to_radians();
     2.0 * (half_horizontal.tan() / frame_aspect).atan()
 }
 

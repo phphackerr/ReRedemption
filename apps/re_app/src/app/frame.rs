@@ -37,6 +37,21 @@ impl WindowShell {
         self.advancement.is_some() || (left_pane && right_pane)
     }
 
+    /// The half of the screen the world is drawn in while the status bar is up with a single
+    /// side pane open: the half the pane leaves free.
+    pub(crate) fn world_view_half(&self) -> Option<re_scene::CameraViewHalf> {
+        if !self.status_bar_shown() {
+            return None;
+        }
+        let left_pane = self.vault_open || self.character_open || self.quest_open;
+        let right_pane = self.inventory_open || self.discipline_open;
+        match (left_pane, right_pane) {
+            (true, false) => Some(re_scene::CameraViewHalf::Right),
+            (false, true) => Some(re_scene::CameraViewHalf::Left),
+            _ => None,
+        }
+    }
+
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
         self.sync_game_pause();
@@ -49,6 +64,10 @@ impl WindowShell {
         self.advance_camera_path(simulation_dt);
         self.apply_keyboard_camera_motion();
         self.advance_player_camera();
+        let view_half = self.world_view_half();
+        if let Some(camera) = &mut self.camera {
+            camera.view_half = view_half;
+        }
         self.sync_cursor_confinement();
         self.sync_spatial_audio();
         let camera_ms = elapsed_ms(camera_start);
