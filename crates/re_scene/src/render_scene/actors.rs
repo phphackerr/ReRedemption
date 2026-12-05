@@ -2255,6 +2255,31 @@ pub(crate) fn template_record_payload_f32(
 }
 
 impl RenderSceneBuildCache {
+    /// The walk and run speeds an actor or player template sets (running falls back to the
+    /// walking speed).
+    pub fn actor_template_move_speeds(
+        &mut self,
+        provider: &AssetProvider,
+        template_name: &str,
+    ) -> Option<(f32, f32)> {
+        let key = template_name.to_ascii_lowercase();
+        if let Some(speeds) = self.actor_move_speeds.get(&key) {
+            return *speeds;
+        }
+        let speeds = (|| {
+            let template_files = self.template_files(provider).ok()?;
+            let template = find_not_template(&template_files, template_name)?;
+            let flattened = flatten_not_template_modifiers(&template_files, template).ok()?;
+            let thing_type = crate::templates::find_template_thing_type(&flattened);
+            let walk = actor_move_speed_bits(thing_type, Some(&flattened), MOD_ACTOR_WALK_SPEED)?;
+            let run = actor_move_speed_bits(thing_type, Some(&flattened), MOD_ACTOR_RUN_SPEED)
+                .unwrap_or(walk);
+            Some((f32::from_bits(walk), f32::from_bits(run)))
+        })();
+        self.actor_move_speeds.insert(key, speeds);
+        speeds
+    }
+
     pub fn template_files(
         &mut self,
         provider: &AssetProvider,

@@ -471,20 +471,30 @@ impl WindowShell {
     }
 
     /// How fast the current player walks and runs, as their template sets it and their
-    /// state slows it.
-    fn current_player_move_speeds(&self) -> Option<(f32, f32)> {
+    /// state slows it. A player made from the chronicle's template has no scene thing, so
+    /// the speeds are read from that template.
+    fn current_player_move_speeds(&mut self) -> Option<(f32, f32)> {
         let runtime = self.script_runtime.as_ref()?;
         let guid = runtime.current_player_guid();
         let thing_guid = u32::try_from(guid).ok()?;
-        let instance = self
-            .scene_plan
-            .as_ref()?
-            .instances
-            .iter()
-            .find(|instance| instance.thing_guid == thing_guid)?;
-        let walk = f32::from_bits(instance.actor_walk_speed_bits?);
-        let run = instance.actor_run_speed_bits.map_or(walk, f32::from_bits);
+        let instance_speeds = self.scene_plan.as_ref().and_then(|plan| {
+            let instance = plan
+                .instances
+                .iter()
+                .find(|instance| instance.thing_guid == thing_guid)?;
+            let walk = f32::from_bits(instance.actor_walk_speed_bits?);
+            let run = instance.actor_run_speed_bits.map_or(walk, f32::from_bits);
+            Some((walk, run))
+        });
         let multiplier = runtime.actor_move_speed_multiplier(guid);
+        let (walk, run) = match instance_speeds {
+            Some(speeds) => speeds,
+            None => {
+                let template_name = runtime.thing_template_name(guid)?;
+                self.render_build_cache
+                    .actor_template_move_speeds(&self.provider, &template_name)?
+            }
+        };
         Some((walk * multiplier, run * multiplier))
     }
 

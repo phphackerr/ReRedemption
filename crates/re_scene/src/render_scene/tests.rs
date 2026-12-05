@@ -1736,3 +1736,45 @@ fn player_profile_stats_lay_over_template_stats() {
     );
     assert_eq!(soak_bits[7], 7.0f32.to_bits());
 }
+
+#[test]
+fn player_template_move_speeds_fall_back_to_walking_for_running() {
+    let files = vec![re_formats::NotTemplateFile {
+        name: "test".to_owned(),
+        magic: 0,
+        version: 1,
+        templates: vec![
+            re_formats::NotTemplate {
+                name: "walker".to_owned(),
+                modifier_offset: 0,
+                modifiers: vec![
+                    not_modifier_u32(MOD_THING_TYPE, THING_TYPE_PLAYER),
+                    not_modifier_u32(MOD_ACTOR_WALK_SPEED, 115.0f32.to_bits()),
+                ],
+            },
+            re_formats::NotTemplate {
+                name: "runner".to_owned(),
+                modifier_offset: 0,
+                modifiers: vec![
+                    not_modifier_u32(MOD_THING_TYPE, THING_TYPE_PLAYER),
+                    not_modifier_u32(MOD_ACTOR_WALK_SPEED, 115.0f32.to_bits()),
+                    not_modifier_u32(MOD_ACTOR_RUN_SPEED, 250.0f32.to_bits()),
+                ],
+            },
+        ],
+    }];
+    let provider = AssetProvider::new();
+    let mut cache = RenderSceneBuildCache {
+        template_files: Some(files),
+        ..RenderSceneBuildCache::default()
+    };
+    assert_eq!(
+        cache.actor_template_move_speeds(&provider, "Runner"),
+        Some((115.0, 250.0))
+    );
+    assert_eq!(
+        cache.actor_template_move_speeds(&provider, "walker"),
+        Some((115.0, 115.0))
+    );
+    assert_eq!(cache.actor_template_move_speeds(&provider, "missing"), None);
+}
