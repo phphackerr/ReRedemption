@@ -2,6 +2,10 @@
 
 use crate::*;
 
+/// The inventory pane's area on the canvas, the right half above the status bar; to its right
+/// only the widescreen fill.
+pub const INVENTORY_PANE_RECT: [f32; 4] = [320.0, 128.0, 320.0, 352.0];
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InventoryOverlayFrame {
     pub gold: i32,

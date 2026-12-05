@@ -592,7 +592,8 @@ impl WindowShell {
                 .pointer
                 .last_cursor
                 .is_some_and(|cursor| {
-                    self.point_over_vault_pane([cursor.x as f32, cursor.y as f32])
+                    let point = [cursor.x as f32, cursor.y as f32];
+                    self.point_over_vault_pane(point) || self.point_over_inventory_pane(point)
                 });
             let over_status_bar = self
                 .desktop_input

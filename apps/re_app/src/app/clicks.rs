@@ -400,6 +400,19 @@ impl WindowShell {
             } else {
                 None
             };
+            // Off the panes the click goes to the world, where it can take an item into the
+            // hand.
+            let over_panes = self
+                .desktop_input
+                .pointer
+                .last_cursor
+                .is_some_and(|cursor| {
+                    let point = [cursor.x as f32, cursor.y as f32];
+                    self.point_over_inventory_pane(point) || self.point_over_vault_pane(point)
+                });
+            if dragged_item.is_none() && !over_panes {
+                return false;
+            }
             self.inventory_drag_item_guid = None;
             self.inventory_drag_cell_offset = None;
             if let Some((item_guid, _)) = dragged_item

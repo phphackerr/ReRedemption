@@ -124,6 +124,17 @@ impl WindowShell {
         Some(self.inventory_grid_cell_at(corner).unwrap_or(cell))
     }
 
+    /// Whether `point` is on the open inventory pane, the screen's right side above the status
+    /// bar; clicks there stay with the pane.
+    pub(crate) fn point_over_inventory_pane(&self, point: [f32; 2]) -> bool {
+        self.inventory_open
+            && self.surface_size().is_some_and(|(width, height)| {
+                let [x, y, _, h] =
+                    re_ui::ui_screen_rect(width as f32, height as f32, re_ui::INVENTORY_PANE_RECT);
+                point[0] >= x && point[1] >= y && point[1] < y + h
+            })
+    }
+
     /// Whether `point` is on the open vault pane, the screen's left side above the status
     /// bar; nothing held is put down in the world there.
     pub(crate) fn point_over_vault_pane(&self, point: [f32; 2]) -> bool {
