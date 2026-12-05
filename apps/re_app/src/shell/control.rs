@@ -1591,13 +1591,7 @@ impl WindowShell {
                     self.game_control = WindowControlState::default();
                     self.stop_player_action();
                     self.stop_player_walk();
-                    let pickup_effects = self.script_runtime.as_mut().map(|script_runtime| {
-                        let player_guid = script_runtime.current_player_guid();
-                        script_runtime.pickup_world_item(target.item_guid, player_guid)
-                    });
-                    if let Some(effects) = pickup_effects {
-                        self.apply_window_script_effects("script_item_pickup", effects);
-                    }
+                    self.pick_up_world_item(target.item_guid);
                 } else if self.desktop_input.keys.space() {
                     // Space only takes what is already within reach.
                     self.game_control = WindowControlState::default();
@@ -1921,13 +1915,7 @@ impl WindowShell {
             }
             self.game_control = WindowControlState::default();
             self.stop_player_walk();
-            let pickup_effects = self.script_runtime.as_mut().map(|script_runtime| {
-                let player_guid = script_runtime.current_player_guid();
-                script_runtime.pickup_world_item(item_guid, player_guid)
-            });
-            if let Some(effects) = pickup_effects {
-                self.apply_window_script_effects("script_item_pickup", effects);
-            }
+            self.pick_up_world_item(item_guid);
             return;
         }
 
@@ -2029,6 +2017,22 @@ impl WindowShell {
     /// Puts the item in hand down at the world spot under the pointer: the player walks there
     /// first. Alt throws a throwable weapon at the spot instead (Shift, or the middle button,
     /// with its second mode); Space drops it at once.
+    /// The player takes a world item within reach: into the hand while the inventory is open,
+    /// so it can be put where wanted, otherwise straight into the inventory.
+    pub(crate) fn pick_up_world_item(&mut self, item_guid: i32) {
+        let inventory_open = self.inventory_open;
+        let Some(script_runtime) = self.script_runtime.as_mut() else {
+            return;
+        };
+        let player_guid = script_runtime.current_player_guid();
+        let effects = if inventory_open {
+            script_runtime.pickup_world_item_into_hand(item_guid, player_guid)
+        } else {
+            script_runtime.pickup_world_item(item_guid, player_guid)
+        };
+        self.apply_window_script_effects("script_item_pickup", effects);
+    }
+
     pub(crate) fn put_held_item_in_world(&mut self) -> bool {
         let Some(hit) = self.mouse_world_hit() else {
             return false;

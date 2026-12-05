@@ -486,6 +486,60 @@ pub(crate) fn blood_item_selection_matches_resource_subtype_and_belt_weighting()
 }
 
 #[test]
+pub(crate) fn world_item_pickup_into_hand_holds_it_and_hides_it() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.apply_command(&crate::RuntimeWorldCommand::ThingSpawn {
+        owner_guid: 0,
+        spawned_guid: 30,
+        template_name: None,
+        near_distance_bits: None,
+        near_flags: None,
+    });
+    world_state.things.get_mut(&30).expect("spawned item").kind = crate::RuntimeThingKind::Item;
+
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    let effects = runtime.pickup_world_item_into_hand(30, 5);
+
+    let actor = runtime.world_state.actor(5).expect("picker");
+    assert_eq!(actor.held_item_guid, Some(30));
+    assert!(actor.inventory.is_empty());
+    let item = runtime.world_state.thing(30).expect("held item");
+    assert!(!item.in_world);
+    assert_ne!(item.render_flags & THING_RENDERFLAG_DONTRENDER, 0);
+    assert!(
+        effects
+            .render_updates
+            .contains(&ScriptRenderUpdate::DynamicModelSetHidden {
+                thing_guid: 30,
+                hidden: true,
+            })
+    );
+    // A full hand takes nothing more.
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ThingSpawn {
+            owner_guid: 0,
+            spawned_guid: 31,
+            template_name: None,
+            near_distance_bits: None,
+            near_flags: None,
+        });
+    runtime
+        .world_state
+        .things
+        .get_mut(&31)
+        .expect("second item")
+        .kind = crate::RuntimeThingKind::Item;
+    let _ = runtime.pickup_world_item_into_hand(31, 5);
+    assert_eq!(
+        runtime.world_state.actor(5).expect("picker").held_item_guid,
+        Some(30)
+    );
+    assert!(runtime.world_state.thing(31).expect("second item").in_world);
+}
+
+#[test]
 pub(crate) fn world_item_pickup_detaches_only_after_pickup_gate_accepts() {
     let mut world_state = crate::RuntimeWorldState::default();
     world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());

@@ -1548,6 +1548,65 @@ impl GameRuntime {
         rejected
     }
 
+    /// Takes a world item straight into the picker's hand, as a click on it does while the
+    /// inventory is open; it is put away from there like any held item. Nothing happens while
+    /// the hand is full or a script turns the pickup down.
+    pub fn pickup_world_item_into_hand(
+        &mut self,
+        item_guid: i32,
+        picker_guid: i32,
+    ) -> ScriptEffects {
+        let mut effects = ScriptEffects::default();
+        if item_guid == 0
+            || picker_guid == 0
+            || self
+                .world_state
+                .actor(picker_guid)
+                .is_none_or(|actor| actor.held_item_guid.is_some())
+        {
+            return effects;
+        }
+        if self.dispatch_item_pickup(item_guid, picker_guid, &mut effects, 0) {
+            return effects;
+        }
+        effects
+            .sequence_events
+            .push(ScriptSequenceEvent::ThingFoley {
+                thing_guid: item_guid,
+                mode: 0x13,
+            });
+        let old_render_flags = self
+            .world_state
+            .thing(item_guid)
+            .map(|thing| thing.render_flags)
+            .unwrap_or(0);
+        let hide_command = crate::RuntimeWorldCommand::ThingSetRenderFlags {
+            thing_guid: item_guid,
+            old_flags: old_render_flags,
+            new_flags: old_render_flags | THING_RENDERFLAG_DONTRENDER,
+            changed_flags: THING_RENDERFLAG_DONTRENDER,
+        };
+        self.world_state.apply_command(&hide_command);
+        self.seed_thing_render_flags(item_guid, old_render_flags | THING_RENDERFLAG_DONTRENDER);
+        effects.new_world_commands += 1;
+        self.hold_item_from_inventory(picker_guid, item_guid, &mut effects);
+        if let Some((_, thing_handle, thing_index, _)) = self.thing_render_position(item_guid) {
+            effects.render_updates.push(ScriptRenderUpdate::SetHidden {
+                thing_index,
+                thing_handle,
+                hidden: true,
+            });
+        } else {
+            effects
+                .render_updates
+                .push(ScriptRenderUpdate::DynamicModelSetHidden {
+                    thing_guid: item_guid,
+                    hidden: true,
+                });
+        }
+        effects
+    }
+
     pub fn pickup_world_item(&mut self, item_guid: i32, picker_guid: i32) -> ScriptEffects {
         let mut effects = ScriptEffects::default();
         if item_guid == 0 || picker_guid == 0 {
