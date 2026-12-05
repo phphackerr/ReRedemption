@@ -71,6 +71,8 @@ pub struct UiOverlayPipeline {
     pub(crate) rollover_background_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) rollover_background_vertex_capacity: usize,
     pub(crate) rollover_background_vertex_count: u32,
+    /// The rollover background vertices start with the large description's art.
+    pub(crate) rollover_large_background_shown: bool,
     pub(crate) vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) vertex_capacity: usize,
     pub(crate) vertex_count: u32,
@@ -332,6 +334,7 @@ impl UiOverlayPipeline {
             rollover_background_vertex_buffer: None,
             rollover_background_vertex_capacity: 0,
             rollover_background_vertex_count: 0,
+            rollover_large_background_shown: false,
             vertex_buffer: None,
             vertex_capacity: 0,
             vertex_count: 0,
@@ -707,7 +710,9 @@ impl UiOverlayPipeline {
             }
         }
         let mut background_vertices = Vec::new();
-        if frame.rollover_large.is_some() && self.rollover_large_backgrounds.is_some() {
+        self.rollover_large_background_shown =
+            frame.rollover_large.is_some() && self.rollover_large_backgrounds.is_some();
+        if self.rollover_large_background_shown {
             background_vertices.extend(build_rollover_large_background_vertices(
                 width.max(1),
                 height.max(1),
@@ -755,6 +760,27 @@ impl UiOverlayPipeline {
         if let Some(buffer) = &self.vertex_buffer {
             queue.write_buffer(buffer, 0, bytemuck::cast_slice(&vertices));
         }
+    }
+
+    /// Draws the large description's art when it is shown. Leaves the rollover background
+    /// buffer bound; returns whether it drew.
+    fn draw_rollover_large_background<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) -> bool {
+        let (Some(buffer), Some(backgrounds)) = (
+            self.rollover_background_vertex_buffer.as_ref(),
+            self.rollover_large_backgrounds.as_ref(),
+        ) else {
+            return false;
+        };
+        if !self.rollover_large_background_shown || self.rollover_background_vertex_count < 12 {
+            return false;
+        }
+        pass.set_pipeline(&self.rollover_texture_pipeline);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.set_bind_group(0, &backgrounds[0].bind_group, &[]);
+        pass.draw(0..6, 0..1);
+        pass.set_bind_group(0, &backgrounds[1].bind_group, &[]);
+        pass.draw(6..12, 0..1);
+        true
     }
 
     pub fn encode_overlay_pass(
@@ -912,21 +938,25 @@ impl UiOverlayPipeline {
                 vertex_offset += 6;
             }
         }
-        // Rollover backgrounds sit behind the status bar so its frame stays on top.
+        // The small description's art sits behind the status bar so its frame stays on top.
+        // The large description covers the heads strip, so its art goes over the heads (see
+        // below): the heads fade out as it fades in.
+        let status_bar_drawn = self.status_bar_vertex_count != 0
+            && self.status_bar_vertex_buffer.is_some()
+            && self.status_bar_skin.is_some();
+        let large_background_vertices = if self.rollover_large_background_shown {
+            12
+        } else {
+            0
+        };
         if self.rollover_background_vertex_count != 0
             && let Some(buffer) = self.rollover_background_vertex_buffer.as_ref()
         {
             pass.set_pipeline(&self.rollover_texture_pipeline);
             pass.set_vertex_buffer(0, buffer.slice(..));
-            let mut vertex_offset = 0;
-            if let Some(backgrounds) = self.rollover_large_backgrounds.as_ref()
-                && self.rollover_background_vertex_count >= 12
-            {
-                pass.set_bind_group(0, &backgrounds[0].bind_group, &[]);
-                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-                pass.set_bind_group(0, &backgrounds[1].bind_group, &[]);
-                pass.draw(vertex_offset + 6..vertex_offset + 12, 0..1);
-                vertex_offset += 12;
+            let vertex_offset = large_background_vertices;
+            if !status_bar_drawn {
+                self.draw_rollover_large_background(&mut pass);
             }
             if let Some(backgrounds) = self.rollover_backgrounds.as_ref()
                 && self.rollover_background_vertex_count >= vertex_offset + 12
@@ -961,6 +991,10 @@ impl UiOverlayPipeline {
             {
                 pass.set_bind_group(0, bind_group, &[]);
                 pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+            }
+            if self.draw_rollover_large_background(&mut pass) {
+                pass.set_pipeline(&self.rollover_texture_pipeline);
+                pass.set_vertex_buffer(0, buffer.slice(..));
             }
             vertex_offset += 6;
             if self.status_bar_inventory_checked
