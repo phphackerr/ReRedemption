@@ -28,3 +28,24 @@ fn art_piece_shorter_than_its_image_shows_the_image_bottom() {
         [0.0, 0.0, 1.0, 1.0]
     );
 }
+
+#[test]
+fn a_pointed_at_item_shows_its_outlined_icon_when_there_is_one() {
+    assert_eq!(hovered_icon_name("SwordIcon"), "SwordIcon_R");
+    assert_eq!(hovered_icon_name("swordicon.tga"), "swordicon_R.tga");
+    let item = InventoryOverlayItem {
+        icon: "SwordIcon".to_owned(),
+        hovered: true,
+        ..InventoryOverlayItem::default()
+    };
+    assert_eq!(
+        inventory_item_icon_name(&item, |name| name == "swordicon_r"),
+        "swordicon_r"
+    );
+    assert_eq!(inventory_item_icon_name(&item, |_| false), "swordicon");
+    let resting = InventoryOverlayItem {
+        hovered: false,
+        ..item
+    };
+    assert_eq!(inventory_item_icon_name(&resting, |_| true), "swordicon");
+}

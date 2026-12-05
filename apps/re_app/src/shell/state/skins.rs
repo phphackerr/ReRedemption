@@ -278,8 +278,10 @@ pub(crate) fn load_window_inventory_skin(
         .iter()
         .filter_map(|(_, metadata)| metadata.item_icon_name().map(str::to_owned))
         .collect::<std::collections::BTreeSet<_>>();
+    // Each icon comes with the outlined art shown while the pointer is over the item.
     let icons = icon_names
         .into_iter()
+        .flat_map(|name| [re_ui::hovered_icon_name(&name), name])
         .filter_map(|name| {
             let asset = load(provider, &ui_icon_path(&name))?;
             Some((name, asset))

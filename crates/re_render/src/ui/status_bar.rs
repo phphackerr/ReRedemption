@@ -221,7 +221,7 @@ pub(crate) fn build_status_bar_skin_vertices(
     let [belt_x, belt_y, belt_width, belt_height] = layout.quick_use;
     let cell_width = (belt_width / layout.quick_use_columns.max(1) as f32).floor();
     for item in quick_use_items {
-        let icon = item.icon.to_ascii_lowercase();
+        let icon = inventory_item_icon_name(item, |name| icon_size(name).is_some());
         let ([icon_width, icon_height], uv) =
             inventory_icon_extent([cell_width, belt_height], icon_size(&icon));
         let authored = [

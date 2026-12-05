@@ -695,6 +695,7 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
                 grid_y: 0,
                 grid_width: 1,
                 grid_height: 1,
+                hovered: false,
             }],
             ..StatusBarOverlayFrame::default()
         },
@@ -726,6 +727,7 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
                 grid_y: 0,
                 grid_width: 1,
                 grid_height: 1,
+                hovered: false,
             }],
             ..StatusBarOverlayFrame::default()
         },
@@ -1020,6 +1022,7 @@ fn inventory_pane_uses_authored_right_hand_skin_and_gold_rect() {
                 grid_y: 1,
                 grid_width: 2,
                 grid_height: 1,
+                hovered: false,
             }],
             vault: None,
         }),
@@ -1058,6 +1061,7 @@ fn inventory_pane_uses_authored_right_hand_skin_and_gold_rect() {
                 grid_y: 1,
                 grid_width: 2,
                 grid_height: 1,
+                hovered: false,
             },
             [
                 expected[0] + expected[2] * 0.5,
@@ -1138,6 +1142,7 @@ fn the_vault_pane_is_drawn_under_the_inventory_and_its_items() {
             grid_y: 0,
             grid_width: 1,
             grid_height: 1,
+            hovered: false,
         }],
         vault: Some(VaultOverlayFrame {
             character_name: "Christof".to_owned(),

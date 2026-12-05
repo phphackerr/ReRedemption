@@ -104,7 +104,7 @@ pub(crate) fn build_inventory_skin_vertices(
             let Some(slot) = inventory_slot_authored_rect(item.slot_code) else {
                 continue;
             };
-            let icon = item.icon.to_ascii_lowercase();
+            let icon = inventory_item_icon_name(item, |name| icon_size(name).is_some());
             let cells = [
                 item.grid_width.max(1) as f32 * 27.0,
                 item.grid_height.max(1) as f32 * 32.0,

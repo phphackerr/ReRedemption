@@ -11,6 +11,7 @@ pub(crate) fn inventory_overlay_item(view: InventoryItemView) -> re_ui::Inventor
         grid_y: view.grid_y,
         grid_width: view.grid_width,
         grid_height: view.grid_height,
+        hovered: false,
     }
 }
 

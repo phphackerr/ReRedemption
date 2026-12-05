@@ -23,6 +23,35 @@ pub struct InventoryOverlayItem {
     pub grid_y: u32,
     pub grid_width: u32,
     pub grid_height: u32,
+    /// The pointer is over the item: it shows its outlined icon.
+    pub hovered: bool,
+}
+
+/// The icon an item shows while the pointer is over it: its own with `_R` added to the name,
+/// the same art outlined in red.
+pub fn hovered_icon_name(icon: &str) -> String {
+    match icon.len().checked_sub(4) {
+        Some(stem) if icon.is_char_boundary(stem) && icon[stem..].eq_ignore_ascii_case(".tga") => {
+            format!("{}_R{}", &icon[..stem], &icon[stem..])
+        }
+        _ => format!("{icon}_R"),
+    }
+}
+
+/// The icon to draw for `item`: the outlined one while it is pointed at, when that art is
+/// there (`has_icon` tells which icons are loaded).
+pub fn inventory_item_icon_name(
+    item: &InventoryOverlayItem,
+    has_icon: impl Fn(&str) -> bool,
+) -> String {
+    let icon = item.icon.to_ascii_lowercase();
+    if item.hovered {
+        let outlined = hovered_icon_name(&icon).to_ascii_lowercase();
+        if has_icon(&outlined) {
+            return outlined;
+        }
+    }
+    icon
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

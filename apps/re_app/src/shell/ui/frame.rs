@@ -871,6 +871,7 @@ impl WindowShell {
             re_ui::QuestOverlayFrame { rows }
         });
         let vault = self.vault_overlay();
+        let hovered_item = self.hovered_ui_item_guid();
         let inventory = (self.inventory_open && self.frontend_menu.is_none()).then(|| {
             re_ui::InventoryOverlayFrame {
                 gold: self
@@ -878,7 +879,7 @@ impl WindowShell {
                     .as_ref()
                     .map(GameRuntime::current_player_gold)
                     .unwrap_or(0),
-                items: self.shown_inventory_items(),
+                items: mark_hovered_items(self.shown_inventory_items(), hovered_item),
                 vault,
             }
         });
@@ -1010,14 +1011,16 @@ impl WindowShell {
                 party_rows: self.status_bar_party_rows(),
                 discipline_slots: status_discipline_slots,
                 current_discipline: status_current_discipline,
-                quick_use_items: self
-                    .script_runtime
-                    .as_ref()
-                    .map(inventory_overlay_items)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|item| item.slot_code == 0x200)
-                    .collect(),
+                quick_use_items: mark_hovered_items(
+                    self.script_runtime
+                        .as_ref()
+                        .map(inventory_overlay_items)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|item| item.slot_code == 0x200)
+                        .collect(),
+                    hovered_item,
+                ),
                 heads_visible: self.status_bar_heads_visible(),
                 messages: self.status_message_lines(),
             });
@@ -1140,4 +1143,15 @@ impl WindowShell {
             &player.collision,
         )
     }
+}
+
+/// Marks the item the pointer is over, which shows its outlined icon.
+fn mark_hovered_items(
+    mut items: Vec<re_ui::InventoryOverlayItem>,
+    hovered_item: Option<i32>,
+) -> Vec<re_ui::InventoryOverlayItem> {
+    for item in &mut items {
+        item.hovered = Some(item.item_guid) == hovered_item;
+    }
+    items
 }
