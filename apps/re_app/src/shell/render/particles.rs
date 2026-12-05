@@ -137,9 +137,9 @@ impl WindowShell {
                 let offset = offset_bits
                     .map(|bits| frame_position_from_bits(&bits))
                     .unwrap_or([0.0; 3]);
-                let particle_changed = self.particle_runtime.as_mut().is_some_and(|runtime| {
-                    runtime.set_runtime_emitter_attachment(child_guid, parent_guid, offset)
-                });
+                // The attachment keeps the thing itself on the parent's bone, and its emitter
+                // follows the thing. Only when that cannot be set up does the emitter ride along
+                // at the parent's origin.
                 let model_changed = self.register_model_attachment(
                     child_guid,
                     parent_guid,
@@ -147,6 +147,13 @@ impl WindowShell {
                     offset,
                     flags,
                 );
+                let particle_changed = self.particle_runtime.as_mut().is_some_and(|runtime| {
+                    if model_changed {
+                        runtime.clear_runtime_emitter_attachment(child_guid, parent_guid)
+                    } else {
+                        runtime.set_runtime_emitter_attachment(child_guid, parent_guid, offset)
+                    }
+                });
                 particle_changed || model_changed
             }
             ScriptRenderUpdate::ParticleDetached {
