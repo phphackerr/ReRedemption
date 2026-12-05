@@ -616,13 +616,13 @@ impl WindowSceneParticleRuntime {
         appended
     }
 
-    pub(crate) fn append_torch_flame_emitters(
+    /// Hangs each carried torch's light where its flame burns, to swing with it. The flame itself
+    /// is the torch script's: a flame thing it spawns and attaches to the bearer's hand.
+    pub(crate) fn append_carried_torch_lights(
         &mut self,
         render_plan: &re_scene::RenderScenePlan,
-        configs: &[re_scene::ParticleEmitterRuntimeConfig],
-        warmup_ms: f32,
     ) -> usize {
-        // The torch's light hangs where its flame burns and swings with it.
+        let before = self.carried_lights.len();
         for drawable in render_plan
             .drawables
             .iter()
@@ -640,52 +640,7 @@ impl WindowSceneParticleRuntime {
                 position,
             });
         }
-
-        let Some(config) = find_particle_config(configs, TORCH_FLAME_EMITTER)
-            .or_else(|| find_particle_config(configs, TORCH_FLAME_FALLBACK_EMITTER))
-        else {
-            return 0;
-        };
-
-        let mut appended = 0usize;
-        for drawable in render_plan
-            .drawables
-            .iter()
-            .filter(|drawable| is_torch_weapon_drawable(drawable))
-        {
-            let Some(attachment) = torch_flame_particle_attachment(drawable) else {
-                continue;
-            };
-            let origin = particle_attachment_position(&attachment, 0).unwrap_or_else(|| {
-                attachment.frame_position.unwrap_or([
-                    attachment.local_offset[0],
-                    attachment.local_offset[1],
-                    attachment.local_offset[2],
-                ])
-            });
-            let mut state = Self::new_emitter_state(
-                config.clone(),
-                self.game_random.as_ref(),
-                self.game_fast_random.as_ref(),
-            );
-            state.tick_with_transform(
-                warmup_ms.max(state.initial_warmup_ms()),
-                origin,
-                attachment.frame_aux_vector.unwrap_or([0.0; 3]),
-            );
-            self.emitters.push(WindowSceneParticleEmitter {
-                thing_guid: None,
-                position: origin,
-                orientation_degrees: attachment.frame_aux_vector.unwrap_or([0.0; 3]),
-                second_frame_position: None,
-                enabled: true,
-                runtime_attachment: None,
-                attachment: Some(attachment),
-                state,
-            });
-            appended += 1;
-        }
-        appended
+        self.carried_lights.len() - before
     }
 
     pub(crate) fn empty() -> Self {

@@ -352,10 +352,6 @@ pub(crate) struct WindowParticleObjectSpawn {
     pub(crate) spawn: re_scene::ParticleObjectSpawn,
 }
 
-pub(crate) const TORCH_FLAME_EMITTER: &str = "flametest";
-
-pub(crate) const TORCH_FLAME_FALLBACK_EMITTER: &str = "flame";
-
 pub(crate) fn weapon_fx_animation_allows_runtime_overlay(
     animation: &re_scene::RenderModelAnimationPlan,
 ) -> bool {
@@ -375,16 +371,6 @@ pub(crate) fn is_torch_weapon_drawable(drawable: &re_scene::RenderSceneDrawable)
     let template_leaf = template_name.rsplit(':').next().unwrap_or(template_name);
     template_leaf.eq_ignore_ascii_case("weapTorch")
         || drawable.model_name.eq_ignore_ascii_case("torch_0")
-}
-
-pub(crate) fn find_particle_config(
-    configs: &[re_scene::ParticleEmitterRuntimeConfig],
-    name: &str,
-) -> Option<re_scene::ParticleEmitterRuntimeConfig> {
-    configs
-        .iter()
-        .find(|config| config.name.eq_ignore_ascii_case(name))
-        .cloned()
 }
 
 /// Keyboard and mouse state of the desktop frontend.
