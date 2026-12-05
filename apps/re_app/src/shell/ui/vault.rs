@@ -124,6 +124,30 @@ impl WindowShell {
         Some(self.inventory_grid_cell_at(corner).unwrap_or(cell))
     }
 
+    /// Whether `point` is on an open side pane: the vault, character or quest pane on the
+    /// left, the inventory or discipline pane on the right. The world under them is not
+    /// pointed at.
+    pub(crate) fn point_over_side_pane(&self, point: [f32; 2]) -> bool {
+        let Some((width, height)) = self.surface_size() else {
+            return false;
+        };
+        let (width, height) = (width as f32, height as f32);
+        let left_open = self.vault_open || self.character_open || self.quest_open;
+        let right_open = self.inventory_open || self.discipline_open;
+        let [left_x, left_y, left_w, left_h] =
+            re_ui::ui_screen_rect(width, height, re_ui::VAULT_PANE_RECT);
+        let [right_x, right_y, _, right_h] =
+            re_ui::ui_screen_rect(width, height, re_ui::INVENTORY_PANE_RECT);
+        (left_open
+            && point[0] < left_x + left_w
+            && point[1] >= left_y
+            && point[1] < left_y + left_h)
+            || (right_open
+                && point[0] >= right_x
+                && point[1] >= right_y
+                && point[1] < right_y + right_h)
+    }
+
     /// Whether `point` is on the open inventory pane, the screen's right side above the status
     /// bar; clicks there stay with the pane.
     pub(crate) fn point_over_inventory_pane(&self, point: [f32; 2]) -> bool {

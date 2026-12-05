@@ -510,13 +510,16 @@ impl WindowShell {
             .copied()
             .collect::<BTreeSet<_>>();
         // A belt or inventory item under the pointer is described instead of the world, and
-        // nothing in the world lights up under the status bar.
+        // nothing in the world lights up under the status bar or an open side pane.
         let ui_item = self.hovered_ui_item_guid();
         let over_status_bar = self
             .desktop_input
             .pointer
             .last_cursor
-            .is_some_and(|cursor| self.point_over_status_bar([cursor.x as f32, cursor.y as f32]));
+            .is_some_and(|cursor| {
+                let point = [cursor.x as f32, cursor.y as f32];
+                self.point_over_status_bar(point) || self.point_over_side_pane(point)
+            });
         let target = match (
             self.script_runtime.as_ref(),
             self.camera.as_ref(),
