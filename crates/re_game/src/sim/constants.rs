@@ -249,6 +249,8 @@ pub(crate) const MOTION_LISTEN: i32 = 118;
 
 pub const MOTION_LIMP: i32 = 195;
 
+pub const MOTION_CLAW: i32 = 65;
+
 pub const MOTION_SWORDSLASH: i32 = 66;
 
 pub const COMBAT_MOTION_SPEED: f32 = 1.0;

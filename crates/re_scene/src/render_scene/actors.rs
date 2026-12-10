@@ -78,6 +78,12 @@ pub(crate) const MOD_WEAPON_MOTION_CLASS: u32 = 0x28;
 
 pub(crate) const MOD_WEAPON_DAMAGE_MAX: u32 = 0x2c;
 
+/// Which attack motion the first attack mode plays, counted from the claw motion.
+pub(crate) const MOD_WEAPON_ATTACK0_MOTION: u32 = 0x29;
+
+/// Which attack motion the second attack mode plays, counted from the claw motion.
+pub(crate) const MOD_WEAPON_ATTACK1_MOTION: u32 = 0xe2;
+
 pub(crate) const MOD_WEAPON_ATTACK0_RECOVERY_TIME: u32 = 0x2f;
 
 pub(crate) const MOD_WEAPON_ATTACK0_RANGE_FAR: u32 = 0x30;
@@ -196,6 +202,14 @@ pub struct RenderSceneWeaponFxPlan {
     pub overlay_rotation: [f32; 3],
 }
 
+/// The weapon an actor of the scene holds from the start, as its template names it: a
+/// sword, or a creature's own claws or fists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderSceneActorWeaponPlan {
+    pub thing_guid: u32,
+    pub weapon_template_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderSceneActorAiPlan {
     pub thing_index: usize,
@@ -301,6 +315,8 @@ pub struct WeaponAttackModeCombatStats {
     pub selected_range: Option<f32>,
     pub accuracy: Option<f32>,
     pub attack_flags: u32,
+    /// The attack motion the mode plays, counted from the claw motion.
+    pub motion_index: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -2109,6 +2125,7 @@ pub(crate) fn weapon_attack_mode_stats(
                 selected_range: range_far,
                 accuracy,
                 attack_flags: weapon_attack_flags_for_mode(modifiers, 1),
+                motion_index: modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_MOTION),
             }
         }
         _ => {
@@ -2178,6 +2195,7 @@ pub(crate) fn weapon_attack_mode_stats(
                 selected_range: range_far.or(range_near),
                 accuracy,
                 attack_flags: weapon_attack_flags_for_mode(modifiers, 0),
+                motion_index: modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_MOTION),
             }
         }
     }

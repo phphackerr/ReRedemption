@@ -310,8 +310,9 @@ impl WindowShell {
         self.cancel_actor_discipline_cast(source.player_guid, "attack_started");
         let (turn_updates, turned_drawables) =
             self.face_actor_towards_position(source.player_guid, source.target.position);
-        let motion_mode = combat_attack_motion_mode(source.attack_mode);
-        let motion_resolution = self.resolve_actor_motion_mode(source.player_guid, motion_mode);
+        let motion_resolution =
+            self.resolve_actor_attack_motion_mode(source.player_guid, source.motion_mode);
+        let motion_mode = motion_resolution.motion_set_mode;
         let attack_animation =
             self.load_actor_motion_animation(source.player_guid, &motion_resolution);
         let release_delay = attack_animation
@@ -547,7 +548,7 @@ impl WindowShell {
                 .unwrap_or(target.position);
             let (launch_position, world_velocity, shot_direction) = self.projectile_launch_state(
                 source.player_guid,
-                source.attack_mode,
+                source.motion_mode,
                 projectile_target_position,
                 attacker_position,
                 source.projectile_velocity,
@@ -852,7 +853,7 @@ impl WindowShell {
         }
         let (launch_position, world_velocity, shot_direction) = self.projectile_launch_state(
             source.player_guid,
-            source.attack_mode,
+            source.motion_mode,
             point,
             attacker_position,
             source.projectile_velocity,
@@ -949,8 +950,9 @@ impl WindowShell {
                 self.face_actor_towards_position(source.actor_guid, target_position)
             })
             .unwrap_or((0, 0));
-        let motion_mode = combat_attack_motion_mode(source.attack_mode as i32);
-        let motion_resolution = self.resolve_actor_motion_mode(source.actor_guid, motion_mode);
+        let motion_resolution =
+            self.resolve_actor_attack_motion_mode(source.actor_guid, source.motion_mode);
+        let motion_mode = motion_resolution.motion_set_mode;
         let attack_animation =
             self.load_actor_motion_animation(source.actor_guid, &motion_resolution);
         let release_delay = attack_animation
@@ -1244,7 +1246,7 @@ impl WindowShell {
                 let (launch_position, world_velocity, shot_direction) = self
                     .projectile_launch_state(
                         source.actor_guid,
-                        source.attack_mode as i32,
+                        source.motion_mode,
                         projectile_target_position,
                         actor_position,
                         source.projectile_velocity,
@@ -1643,7 +1645,7 @@ impl WindowShell {
                 .unwrap_or(target.position);
             let (launch_position, world_velocity, shot_direction) = self.projectile_launch_state(
                 source.actor_guid,
-                source.attack_mode as i32,
+                source.motion_mode,
                 projectile_target_position,
                 actor_position,
                 source.projectile_velocity,

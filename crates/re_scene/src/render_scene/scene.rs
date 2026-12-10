@@ -74,6 +74,7 @@ pub struct RenderScenePlan {
     pub appended_thing_collisions: BTreeMap<u32, ThingCollisionShapePlan>,
     pub drawables: Vec<RenderSceneDrawable>,
     pub weapon_fx: Vec<RenderSceneWeaponFxPlan>,
+    pub actor_weapons: Vec<RenderSceneActorWeaponPlan>,
     pub actor_ai: Vec<RenderSceneActorAiPlan>,
     pub starting_items: Vec<RenderSceneStartingItemPlan>,
     pub local_lights: Vec<RenderLocalLightPlan>,
@@ -232,6 +233,7 @@ pub fn build_render_scene_plan_with_cache(
     let mut instances = Vec::with_capacity(scene.things.len());
     let mut drawables = Vec::new();
     let mut weapon_fx = Vec::new();
+    let mut actor_weapons = Vec::new();
     let mut actor_ai = Vec::new();
     let mut starting_items = Vec::new();
     let mut local_lights = Vec::new();
@@ -319,6 +321,14 @@ pub fn build_render_scene_plan_with_cache(
                 size: twinkle.size,
                 color_argb: twinkle.color_argb,
                 render_flags: render_refs.render_flags.unwrap_or(0),
+            });
+        }
+        if is_actor_render_thing_type(selected_thing_type)
+            && let Some(weapon_template_name) = actor_equipment.current_weapon_template.clone()
+        {
+            actor_weapons.push(RenderSceneActorWeaponPlan {
+                thing_guid,
+                weapon_template_name,
             });
         }
         append_actor_weapon_fx_plan(
@@ -725,6 +735,7 @@ pub fn build_render_scene_plan_with_cache(
         appended_thing_collisions: BTreeMap::new(),
         drawables,
         weapon_fx,
+        actor_weapons,
         actor_ai,
         starting_items,
         local_lights,

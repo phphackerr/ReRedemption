@@ -2066,6 +2066,20 @@ pub(crate) fn attack_mode_helpers_keep_codex_motion_ids_out_of_weapon_modes() {
 }
 
 #[test]
+pub(crate) fn a_weapon_attack_plays_the_motion_its_mode_names() {
+    // Counted from the claw motion: a creature's fist and claw, a sword's slash, a bow.
+    assert_eq!(weapon_attack_motion_mode(true, Some(24)), 89);
+    assert_eq!(weapon_attack_motion_mode(true, Some(0)), MOTION_CLAW);
+    assert_eq!(weapon_attack_motion_mode(true, Some(1)), MOTION_SWORDSLASH);
+    assert_eq!(weapon_attack_motion_mode(true, Some(7)), 72);
+    assert_eq!(weapon_attack_motion_mode(true, None), MOTION_CLAW);
+    assert_eq!(weapon_attack_motion_mode(false, None), MOTION_SWORDSLASH);
+    // A script naming a motion outright keeps it.
+    assert_eq!(script_or_weapon_attack_motion_mode(72, 89), 72);
+    assert_eq!(script_or_weapon_attack_motion_mode(1, 89), 89);
+}
+
+#[test]
 pub(crate) fn weapon_projectile_ammo_consumption_shares_modes_and_auto_reloads_smallest_stack() {
     let mut world = crate::RuntimeWorldState::default();
     world.seed_thing_kind(5, crate::RuntimeThingKind::Player);

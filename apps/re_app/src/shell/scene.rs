@@ -556,7 +556,7 @@ pub(crate) fn load_window_plan_pipeline(
             &[(visual.thing_index, sector_index)],
         );
     }
-    let actor_weapon_templates = build_window_actor_weapon_templates(&plan.weapon_fx);
+    let actor_weapon_templates = build_window_actor_weapon_templates(&plan.actor_weapons);
     let actor_ai_profiles = build_window_actor_ai_profiles(&plan.actor_ai);
     let actor_mind_flags = build_window_actor_mind_flags(&plan.actor_ai);
     let actor_health_bits = build_actor_health_bits(&plan.instances);

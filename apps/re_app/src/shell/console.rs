@@ -696,6 +696,11 @@ pub(crate) fn merge_render_scene_layers(
         fx.thing_guid = rebase_guid(fx.thing_guid);
     }
 
+    let mut overlay_actor_weapons = overlay.actor_weapons;
+    for weapon in &mut overlay_actor_weapons {
+        weapon.thing_guid = rebase_guid(weapon.thing_guid);
+    }
+
     // Both layers usually sit on the same level, so the level's own lights (not owned by a
     // thing) arrive twice; keep one copy or every actor is lit and shadowed twice by them.
     let mut overlay_local_lights = overlay.local_lights;
@@ -727,6 +732,7 @@ pub(crate) fn merge_render_scene_layers(
     base.instances.extend(overlay_instances);
     base.drawables.extend(overlay_drawables);
     base.weapon_fx.extend(overlay_weapon_fx);
+    base.actor_weapons.extend(overlay_actor_weapons);
     base.local_lights.extend(overlay_local_lights);
     base.actor_ai.extend(overlay_actor_ai);
     base.twinkles.extend(overlay_twinkles);

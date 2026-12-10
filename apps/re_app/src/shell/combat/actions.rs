@@ -70,6 +70,20 @@ impl WindowShell {
         self.resolve_render_thing_locomotion_mode(render_thing_guid, motion_set_mode, motion_class)
     }
 
+    /// Finds the clip of an attack motion on an actor; a motion set without it swings the
+    /// sword instead.
+    pub(crate) fn resolve_actor_attack_motion_mode(
+        &self,
+        actor_guid: i32,
+        motion_mode: i32,
+    ) -> WindowMotionModeResolution {
+        let resolution = self.resolve_actor_motion_mode(actor_guid, motion_mode);
+        if resolution.animation_name != "none" || motion_mode == MOTION_SWORDSLASH {
+            return resolution;
+        }
+        self.resolve_actor_motion_mode(actor_guid, MOTION_SWORDSLASH)
+    }
+
     /// The weapon's motion group for an actor's walking, running and standing. Only the
     /// player's is followed for now: other actors carry it only while they have no order or
     /// are fighting, which is not told apart here.

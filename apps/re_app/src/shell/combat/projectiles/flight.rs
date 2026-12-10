@@ -598,8 +598,8 @@ impl WindowShell {
         // resolved target before it builds the shot basis. This matters when the
         // target moved during the attack windup: the attacker re-faces at release.
         let _ = self.face_actor_towards_position(actor_guid, target_position);
-        let motion_mode = combat_attack_motion_mode(attack_mode);
-        let motion_resolution = self.resolve_actor_motion_mode(actor_guid, motion_mode);
+        let motion_resolution = self
+            .resolve_actor_attack_motion_mode(actor_guid, combat_attack_motion_mode(attack_mode));
         let animation = self.load_actor_motion_animation(actor_guid, &motion_resolution);
         let (frame_position, frame_aux_vector) = self
             .script_runtime

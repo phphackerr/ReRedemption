@@ -981,13 +981,13 @@ pub(crate) fn rotate_window_model_vector(
 }
 
 pub(crate) fn build_window_actor_weapon_templates(
-    weapon_fx: &[re_scene::RenderSceneWeaponFxPlan],
+    actor_weapons: &[re_scene::RenderSceneActorWeaponPlan],
 ) -> BTreeMap<i32, String> {
-    weapon_fx
+    actor_weapons
         .iter()
-        .filter_map(|fx| {
-            let actor_guid = i32::try_from(fx.thing_guid).ok()?;
-            Some((actor_guid, fx.weapon_template_name.clone()))
+        .filter_map(|weapon| {
+            let actor_guid = i32::try_from(weapon.thing_guid).ok()?;
+            Some((actor_guid, weapon.weapon_template_name.clone()))
         })
         .collect()
 }

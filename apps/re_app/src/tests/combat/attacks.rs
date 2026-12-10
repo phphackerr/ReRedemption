@@ -85,6 +85,7 @@ pub(crate) fn test_pending_player_attack(
             weapon_script_class_name: None,
             weapon_attack_mode: 0,
             attack_mode: 0,
+            motion_mode: MOTION_SWORDSLASH,
             control_mod: 0,
         }),
     }

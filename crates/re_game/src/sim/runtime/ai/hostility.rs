@@ -101,6 +101,7 @@ impl GameRuntime {
                         ai_break_distance: ai_profile.map(|profile| profile.break_distance),
                         weapon_template_name: attack_profile.weapon_template_name,
                         weapon_script_class_name: attack_profile.weapon_script_class_name,
+                        motion_mode: attack_profile.motion_mode,
                         player_target: target.current_player,
                     })
             })

@@ -2048,6 +2048,30 @@ pub fn player_requested_weapon_attack_mode(action_attack_mode: i32) -> Option<u3
         .filter(|mode| *mode <= 1)
 }
 
+/// The motion a weapon's attack mode plays: the claw motion moved on by the mode's motion
+/// index. With no weapon to say, the sword slash.
+pub(crate) fn weapon_attack_motion_mode(has_weapon: bool, motion_index: Option<u32>) -> i32 {
+    if !has_weapon {
+        return MOTION_SWORDSLASH;
+    }
+    let index = motion_index
+        .and_then(|index| i32::try_from(index).ok())
+        .unwrap_or(0);
+    MOTION_CLAW.saturating_add(index)
+}
+
+/// An attack's motion: a motion a script named outright, else the weapon's.
+pub(crate) fn script_or_weapon_attack_motion_mode(
+    action_attack_mode: i32,
+    weapon_motion: i32,
+) -> i32 {
+    if action_attack_mode > 1 {
+        action_attack_mode
+    } else {
+        weapon_motion
+    }
+}
+
 pub fn combat_attack_motion_mode(action_attack_mode: i32) -> i32 {
     if action_attack_mode > 1 {
         action_attack_mode

@@ -312,6 +312,10 @@ impl GameRuntime {
             })
             .unwrap_or(fallback_cooldown);
         let script_class_name = stats.and_then(|stats| stats.script_class_name.clone());
+        let motion_mode = weapon_attack_motion_mode(
+            stats.is_some(),
+            mode_stats.as_ref().and_then(|mode| mode.motion_index),
+        );
         ActorAttackProfile {
             attack_mode: selected_attack_mode,
             damage,
@@ -341,6 +345,7 @@ impl GameRuntime {
             cooldown,
             weapon_template_name: template_name,
             weapon_script_class_name: script_class_name,
+            motion_mode,
         }
     }
 
@@ -1242,6 +1247,7 @@ fn player_combat_source(
         weapon_script_class_name: profile.weapon_script_class_name,
         weapon_attack_mode: profile.attack_mode,
         attack_mode,
+        motion_mode: script_or_weapon_attack_motion_mode(attack_mode, profile.motion_mode),
         control_mod,
     }
 }

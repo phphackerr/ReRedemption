@@ -883,6 +883,8 @@ pub struct NpcCombatSource {
     pub ai_break_distance: Option<f32>,
     pub weapon_template_name: Option<String>,
     pub weapon_script_class_name: Option<String>,
+    /// The motion the attack plays, the weapon's for its attack mode.
+    pub motion_mode: i32,
     pub player_target: bool,
 }
 
@@ -937,6 +939,8 @@ pub struct PlayerCombatSource {
     /// Which of the weapon's two attack modes the attack uses.
     pub weapon_attack_mode: u32,
     pub attack_mode: i32,
+    /// The motion the attack plays: the one a script asked for, else the weapon's.
+    pub motion_mode: i32,
     pub control_mod: i32,
 }
 
@@ -970,6 +974,8 @@ pub(crate) struct ActorAttackProfile {
     pub cooldown: Duration,
     pub weapon_template_name: Option<String>,
     pub weapon_script_class_name: Option<String>,
+    /// The motion the weapon's attack mode plays.
+    pub motion_mode: i32,
 }
 
 #[derive(Debug, Clone)]
