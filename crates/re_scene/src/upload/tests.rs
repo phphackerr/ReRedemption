@@ -272,6 +272,7 @@ fn moving_rough_shadow_rebuilds_receiver_membership_and_skips_blocked_surfaces()
             vertex_count: 4,
             bounds_min: [250.0, -50.0, 0.0],
             bounds_max: [350.0, 50.0, 0.0],
+            plane: [0.0, 0.0, 1.0, 0.0],
             rough_shadow_allowed: true,
         },
         WorldShadowReceiverUpload {
@@ -281,6 +282,7 @@ fn moving_rough_shadow_rebuilds_receiver_membership_and_skips_blocked_surfaces()
             vertex_count: 4,
             bounds_min: [250.0, -50.0, 0.0],
             bounds_max: [350.0, 50.0, 0.0],
+            plane: [0.0, 0.0, 1.0, 0.0],
             rough_shadow_allowed: false,
         },
     ];
@@ -2154,6 +2156,7 @@ fn test_level_floor() -> crate::RenderLevelPlan {
                 sector_index: 0,
                 surface_index: 0,
                 plane_index: 0,
+                plane: [0.0, 0.0, 1.0, 0.0],
                 path_node_index_raw: 0,
                 first_vertex: 0,
                 vertex_count: 4,

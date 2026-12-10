@@ -36,6 +36,53 @@ pub(crate) fn shadow_distance_allows(
         && center.distance_squared(camera) <= max_distance * max_distance
 }
 
+/// The corners of a full shadow's frame, pushed back towards the light by twice the frame's
+/// width (four collide radii) - the box the shadow is cast from. `None` for a shadow without
+/// the collision-sized frame.
+pub(crate) fn full_shadow_frame_corners(
+    shadow: &SilhouetteShadowUpload,
+) -> Option<[glam::Vec3; 4]> {
+    if shadow.receiver_extent <= 0.0 {
+        return None;
+    }
+    let center = glam::Vec3::from_array(shadow.projection_center);
+    let direction = glam::Vec3::from_array(shadow.projection_direction).try_normalize()?;
+    let u_axis = glam::Vec3::from_array(shadow.projection_u_axis);
+    let v_axis = glam::Vec3::from_array(shadow.projection_v_axis);
+    let [half_width, half_height] = shadow.projection_half_extents;
+    // The frame is four collide radii wide.
+    let back = center - direction * (half_width * 2.0);
+    let corners = [
+        back - u_axis * half_width - v_axis * half_height,
+        back + u_axis * half_width - v_axis * half_height,
+        back + u_axis * half_width + v_axis * half_height,
+        back - u_axis * half_width + v_axis * half_height,
+    ];
+    corners
+        .iter()
+        .all(|corner| corner.is_finite())
+        .then_some(corners)
+}
+
+/// Whether a full shadow is cast on a surface at all: the light must face the surface and the
+/// whole box the shadow is cast from must lie in front of it (within 10000). A surface failing
+/// either gets none of the shadow, rather than a part of it cut off.
+pub(crate) fn full_shadow_falls_on_receiver(
+    corners: &[glam::Vec3; 4],
+    direction: glam::Vec3,
+    plane: [f32; 4],
+) -> bool {
+    let normal = glam::Vec3::new(plane[0], plane[1], plane[2]);
+    if direction.dot(normal) >= 0.0 {
+        return false;
+    }
+    corners.iter().all(|corner| {
+        let distance = corner.dot(normal) - plane[3];
+        // Within the test's tolerance a corner on the plane counts as on it.
+        distance.abs() <= 0.00001 || (0.0..=10000.0).contains(&distance)
+    })
+}
+
 pub(crate) fn silhouette_shadow_receiver_ranges(
     shadow: &SilhouetteShadowUpload,
     receivers: &[WorldShadowReceiverUpload],
@@ -54,6 +101,8 @@ pub(crate) fn silhouette_shadow_receiver_ranges(
         return Vec::new();
     }
     let radius_sq = query_radius * query_radius;
+    let frame_corners = full_shadow_frame_corners(shadow);
+    let direction = glam::Vec3::from_array(shadow.projection_direction);
     let mut selected = receivers
         .iter()
         .filter(|receiver| {
@@ -64,6 +113,11 @@ pub(crate) fn silhouette_shadow_receiver_ranges(
             }
             let nearest = center.clamp(min, max);
             nearest.distance_squared(center) <= radius_sq
+        })
+        .filter(|receiver| {
+            frame_corners.is_none_or(|corners| {
+                full_shadow_falls_on_receiver(&corners, direction, receiver.plane)
+            })
         })
         .take(FULL_SHADOW_MAX_RECEIVERS)
         .map(|receiver| (receiver.first_index, receiver.index_count))

@@ -10,6 +10,8 @@ pub struct WorldShadowReceiverUpload {
     pub vertex_count: u32,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
+    /// The surface's plane `[nx, ny, nz, d]`: in front where `n . p - d > 0`.
+    pub plane: [f32; 4],
     pub rough_shadow_allowed: bool,
 }
 
@@ -325,6 +327,7 @@ pub(crate) fn build_world_shadow_receiver_uploads(
                 vertex_count: polygon.vertex_count,
                 bounds_min: min.to_array(),
                 bounds_max: max.to_array(),
+                plane: polygon.plane,
                 rough_shadow_allowed,
             })
         })

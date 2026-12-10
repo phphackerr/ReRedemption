@@ -843,6 +843,15 @@ pub(crate) fn append_level_surface(
         sector_index,
         surface_index,
         plane_index: surface.plane_index,
+        plane: {
+            let plane = &sector.surface_planes[surface.plane_index as usize];
+            [
+                plane.normal.x,
+                plane.normal.y,
+                plane.normal.z,
+                plane.distance,
+            ]
+        },
         path_node_index_raw: surface.path_node_index_raw,
         first_vertex: checked_u32(geometry.vertices.len(), "first vertex")?,
         vertex_count: u32::from(surface.vertex_count),

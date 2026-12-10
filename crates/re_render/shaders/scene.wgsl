@@ -353,7 +353,6 @@ fn fs_world_shadowblob(input: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_world_full_shadow(input: VertexOut) -> @location(0) vec4<f32> {
-    let radius = max(material.lightblob_center_distance.w, 0.001);
     let center = material.lightblob_center_distance.xyz;
     let u_scaled_axis = material.lightblob_u_axis.xyz;
     let v_scaled_axis = material.lightblob_v_axis.xyz;
@@ -364,8 +363,10 @@ fn fs_world_full_shadow(input: VertexOut) -> @location(0) vec4<f32> {
     // Point lights project like directional ones: the frame is pushed onto receivers along the
     // single light-to-caster direction, not along diverging rays from the light, which keeps
     // shadows from stretching without bound as the caster nears the light's height.
+    // Only surfaces the whole cast box lies in front of are drawn on (chosen on the CPU), so
+    // the shadow is never cut short on the light's side of the caster.
     let along = dot(input.world_position - center, projection_direction);
-    if (along < -radius || along > max_distance) {
+    if (along > max_distance) {
         discard;
     }
     let projected = input.world_position - projection_direction * along;

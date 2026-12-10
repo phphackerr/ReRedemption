@@ -611,6 +611,7 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             vertex_count: 4,
             bounds_min: [-2.0, -2.0, -1.0],
             bounds_max: [2.0, 2.0, 1.0],
+            plane: [0.0, 0.0, 1.0, 0.0],
             rough_shadow_allowed: true,
         },
         WorldShadowReceiverUpload {
@@ -620,6 +621,7 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             vertex_count: 4,
             bounds_min: [5.0, -2.0, -1.0],
             bounds_max: [8.0, 2.0, 1.0],
+            plane: [0.0, 0.0, 1.0, 0.0],
             rough_shadow_allowed: true,
         },
         WorldShadowReceiverUpload {
@@ -629,6 +631,7 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             vertex_count: 4,
             bounds_min: [100.0, 100.0, 100.0],
             bounds_max: [110.0, 110.0, 110.0],
+            plane: [0.0, 0.0, 1.0, 0.0],
             rough_shadow_allowed: true,
         },
     ];
@@ -981,4 +984,46 @@ fn held_model_animation_stays_on_its_first_frame_without_events() {
     assert!(
         model_animation_event_crossings(&drawable.animation, 0, 1.0, true, 0, 5_000).is_empty()
     );
+}
+
+#[test]
+fn a_full_shadow_falls_only_on_surfaces_the_light_faces_and_the_cast_box_lies_before() {
+    // Light straight above, a caster of radius 10 standing on the floor at z = 0.
+    let shadow = SilhouetteShadowUpload {
+        projection_center: [0.0, 0.0, 20.0],
+        projection_direction: [0.0, 0.0, -1.0],
+        projection_u_axis: [1.0, 0.0, 0.0],
+        projection_v_axis: [0.0, 1.0, 0.0],
+        projection_half_extents: [20.0, 15.0],
+        receiver_extent: 20.0,
+        ..SilhouetteShadowUpload::default()
+    };
+    let corners = full_shadow_frame_corners(&shadow).expect("frame");
+    let direction = glam::Vec3::NEG_Z;
+    // The floor below, facing up: the box (pushed 40 up) is in front of it.
+    assert!(full_shadow_falls_on_receiver(
+        &corners,
+        direction,
+        [0.0, 0.0, 1.0, 0.0]
+    ));
+    // A ceiling above the light's push: the box is behind it.
+    assert!(!full_shadow_falls_on_receiver(
+        &corners,
+        direction,
+        [0.0, 0.0, -1.0, -50.0]
+    ));
+    // A floor seen from below (facing down) is not lit by this light.
+    assert!(!full_shadow_falls_on_receiver(
+        &corners,
+        direction,
+        [0.0, 0.0, -1.0, 100.0]
+    ));
+    // A wall the box straddles gets none of it.
+    assert!(!full_shadow_falls_on_receiver(
+        &corners,
+        glam::Vec3::NEG_X,
+        [1.0, 0.0, 0.0, 0.0]
+    ));
+    // Without the collision-sized frame nothing is tested.
+    assert!(full_shadow_frame_corners(&SilhouetteShadowUpload::default()).is_none());
 }

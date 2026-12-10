@@ -156,11 +156,13 @@ pub struct RenderLevelVertex {
     pub payload_words: [u32; 4],
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderLevelPolygon {
     pub sector_index: u32,
     pub surface_index: u32,
     pub plane_index: u16,
+    /// The surface's plane `[nx, ny, nz, d]`: in front where `n . p - d > 0`.
+    pub plane: [f32; 4],
     pub path_node_index_raw: u32,
     pub first_vertex: u32,
     pub vertex_count: u32,
