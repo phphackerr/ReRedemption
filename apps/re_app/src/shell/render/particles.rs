@@ -196,7 +196,7 @@ impl WindowShell {
         if guids.is_empty() {
             return;
         }
-        let positions = self
+        let mut positions = self
             .script_runtime
             .as_ref()
             .map(|runtime| {
@@ -211,6 +211,20 @@ impl WindowShell {
                     .collect::<BTreeMap<_, _>>()
             })
             .unwrap_or_default();
+        // A thing attached to another burns where the attachment holds it: on the parent's
+        // bone, as posed this frame.
+        for &guid in &guids {
+            let Some(attachment) = self.dynamic_model_attachments.get(&guid).copied() else {
+                continue;
+            };
+            let Some(parent_world) =
+                self.attachment_parent_world_matrix(attachment.parent_guid, attachment.bone_index)
+            else {
+                continue;
+            };
+            let child_world = window_mat34_multiply(parent_world, attachment.relative_matrix);
+            positions.insert(guid, window_mat34_translation(child_world));
+        }
         let render_states = self
             .script_runtime
             .as_ref()
