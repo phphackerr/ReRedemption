@@ -2279,8 +2279,7 @@ impl WindowShell {
         let motion_class = self.actor_locomotion_motion_class(player_guid);
         let resolution =
             self.resolve_render_thing_locomotion_mode(visual_thing_guid, motion_mode, motion_class);
-        let started =
-            self.apply_render_thing_motion_mode(visual_thing_guid, &resolution, speed, true);
+        let started = self.apply_render_thing_motion_mode(visual_thing_guid, &resolution, speed);
         if started {
             if player_guid != 0
                 && let Some(script_runtime) = &mut self.script_runtime

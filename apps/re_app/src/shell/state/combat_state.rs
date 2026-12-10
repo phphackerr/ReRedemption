@@ -30,6 +30,16 @@ pub(crate) struct WindowMotionModeResolution {
     pub(crate) motion_set_name: String,
     pub(crate) entry_mode: String,
     pub(crate) animation_name: String,
+    /// The motion set entry's flags.
+    pub(crate) flags: u32,
+}
+
+impl WindowMotionModeResolution {
+    /// Whether the clip starts over when it ends: unless its entry says to stop or to pause on
+    /// the last frame, it does, on either channel.
+    pub(crate) fn loops(&self) -> bool {
+        self.flags & (re_formats::MOTION_NO_LOOP | re_formats::MOTION_END_PAUSE) == 0
+    }
 }
 
 #[derive(Debug, Clone)]

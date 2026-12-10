@@ -119,7 +119,6 @@ impl WindowShell {
         thing_guid: u32,
         motion_set_mode: i32,
         speed: f32,
-        looping: bool,
     ) -> bool {
         let weapon_drawable_index = self
             .scene_plan
@@ -139,7 +138,7 @@ impl WindowShell {
             weapon_drawable_index,
             animation,
             speed,
-            looping,
+            resolution.loops(),
         )
     }
 }

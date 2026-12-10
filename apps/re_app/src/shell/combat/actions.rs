@@ -153,6 +153,7 @@ impl WindowShell {
         {
             resolution.entry_mode = motion.mode.clone();
             resolution.animation_name = motion.animation_name.clone();
+            resolution.flags = motion.flags;
         } else if motion_set_mode == MOTION_LIMP
             && let Some(motion) = motion_set
                 .motions
@@ -163,6 +164,7 @@ impl WindowShell {
             // when the current motion set has no dedicated limp entry.
             resolution.entry_mode = motion.mode.clone();
             resolution.animation_name = motion.animation_name.clone();
+            resolution.flags = motion.flags;
         }
         resolution
     }
@@ -259,31 +261,34 @@ impl WindowShell {
         )
     }
 
+    /// Plays a motion set mode on a thing, its head and its weapon. Each clip loops or not as
+    /// its own motion set entry says, whichever channel the mode was asked on.
     pub(crate) fn apply_render_thing_motion_mode(
         &mut self,
         thing_guid: u32,
         motion_resolution: &WindowMotionModeResolution,
         speed: f32,
-        looping: bool,
     ) -> bool {
         let Some(animation) =
             self.load_render_thing_motion_animation(thing_guid, motion_resolution)
         else {
             return false;
         };
-        let body_started =
-            self.apply_render_thing_motion_animation(thing_guid, animation, speed, looping);
+        let body_started = self.apply_render_thing_motion_animation(
+            thing_guid,
+            animation,
+            speed,
+            motion_resolution.loops(),
+        );
         let head_started = self.apply_player_head_motion_mode(
             thing_guid,
             motion_resolution.motion_set_mode,
             speed,
-            looping,
         );
         let weapon_started = self.apply_actor_weapon_motion_mode(
             thing_guid,
             motion_resolution.motion_set_mode,
             speed,
-            looping,
         );
         body_started || head_started || weapon_started
     }
@@ -293,7 +298,6 @@ impl WindowShell {
         thing_guid: u32,
         motion_set_mode: i32,
         speed: f32,
-        looping: bool,
     ) -> bool {
         let head_drawable_index = self.scene_plan.as_ref().and_then(|plan| {
             plan.instances
@@ -312,7 +316,12 @@ impl WindowShell {
         else {
             return false;
         };
-        self.apply_render_drawable_motion_animation(head_drawable_index, animation, speed, looping)
+        self.apply_render_drawable_motion_animation(
+            head_drawable_index,
+            animation,
+            speed,
+            resolution.loops(),
+        )
     }
 
     pub(crate) fn play_actor_reaction_motion(&mut self, actor_guid: i32, killed: bool) -> bool {

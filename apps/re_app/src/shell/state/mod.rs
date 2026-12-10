@@ -86,6 +86,7 @@ impl WindowMotionModeResolution {
             motion_set_name: "none".to_owned(),
             entry_mode: "none".to_owned(),
             animation_name: "none".to_owned(),
+            flags: 0,
         }
     }
 }

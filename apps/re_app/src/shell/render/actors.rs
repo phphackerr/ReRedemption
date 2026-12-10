@@ -302,7 +302,6 @@ impl WindowShell {
                 player_guid_u32,
                 &resolution,
                 script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-                motion.motion,
             );
         }
         self.console.runtime.print(format!(
@@ -368,7 +367,6 @@ impl WindowShell {
                 actor_guid_u32,
                 &resolution,
                 script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-                motion.motion,
             );
         }
         let _ = self.sync_runtime_actor_weapon_variant(actor_guid);
@@ -559,7 +557,6 @@ impl WindowShell {
                 actor_guid_u32,
                 &resolution,
                 script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-                motion.motion,
             );
         }
         let _ = self.sync_runtime_actor_weapon_variant(actor_guid);
@@ -660,7 +657,6 @@ impl WindowShell {
                 actor_guid_u32,
                 &resolution,
                 script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-                motion.motion,
             );
         }
         let _ = self.sync_runtime_actor_weapon_variant(actor_guid);
@@ -797,12 +793,7 @@ impl WindowShell {
             motion.motion_set_mode,
             motion_class,
         );
-        let started = self.apply_render_thing_motion_mode(
-            render_actor_guid,
-            &resolution,
-            speed,
-            motion.motion,
-        );
+        let started = self.apply_render_thing_motion_mode(render_actor_guid, &resolution, speed);
         self.console.runtime.print(format!(
             "actor_weapon_motion_restart actor={} mode={} clip={} speed={:.3} started={}",
             actor_guid, motion.motion_set_mode, resolution.animation_name, speed, started
@@ -899,7 +890,6 @@ impl WindowShell {
                 render_actor_guid,
                 &resolution,
                 script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-                motion.motion,
             );
         }
         self.console.runtime.print(format!(

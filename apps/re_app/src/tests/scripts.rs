@@ -302,3 +302,16 @@ pub(crate) fn script_motion_speed_is_frames_per_second_not_a_time_multiplier() {
     assert_eq!(script_motion_render_speed(45.0), 1.5);
     assert_eq!(script_motion_render_speed(0.0), 1.0);
 }
+
+#[test]
+pub(crate) fn a_motion_loops_unless_its_entry_stops_or_pauses_at_the_end() {
+    let with_flags = |flags: u32| WindowMotionModeResolution {
+        flags,
+        ..WindowMotionModeResolution::new(MOTION_STAND)
+    };
+    assert!(with_flags(0).loops());
+    assert!(with_flags(re_formats::MOTION_LOW_PRIORITY).loops());
+    assert!(!with_flags(re_formats::MOTION_NO_LOOP).loops());
+    assert!(!with_flags(re_formats::MOTION_END_PAUSE).loops());
+    assert!(!with_flags(re_formats::MOTION_NO_LOOP | re_formats::MOTION_END_PAUSE).loops());
+}

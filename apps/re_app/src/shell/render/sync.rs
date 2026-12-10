@@ -355,7 +355,6 @@ impl WindowShell {
                 thing_guid_u32,
                 &resolution,
                 script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-                motion.motion,
             );
         }
         let _ = self.sync_runtime_actor_weapon_variant(thing_guid);
@@ -771,14 +770,14 @@ impl WindowShell {
             if let ScriptRenderUpdate::ModelMotionSetMode {
                 thing_guid,
                 motion_set_mode,
-                motion,
                 speed_bits,
+                ..
             } = *update
                 && let Ok(thing_guid) = u32::try_from(thing_guid)
             {
                 let speed = script_motion_render_speed(f32::from_bits(speed_bits));
                 let resolution = self.resolve_render_thing_motion_mode(thing_guid, motion_set_mode);
-                let _ = self.apply_render_thing_motion_mode(thing_guid, &resolution, speed, motion);
+                let _ = self.apply_render_thing_motion_mode(thing_guid, &resolution, speed);
             }
             self.apply_dynamic_model_transform_update(update);
             if let ScriptRenderUpdate::ModelAlpha {
