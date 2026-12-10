@@ -1887,6 +1887,23 @@ pub(crate) fn modifier_payload_u32_value(
         .map(not_modifier_payload_u32)
 }
 
+/// A modifier holding a float, as weapon ranges and recovery times are.
+pub(crate) fn modifier_payload_f32_value(
+    modifiers: &[NotModifier],
+    modifier_type: u32,
+) -> Option<f32> {
+    modifier_payload_u32_value(modifiers, modifier_type).map(f32::from_bits)
+}
+
+/// A weapon's recovery time, held in seconds, in milliseconds.
+fn weapon_recovery_time_ms(modifiers: &[NotModifier], first: u32, second: u32) -> Option<i32> {
+    modifier_payload_f32_value(modifiers, first)
+        .or_else(|| modifier_payload_f32_value(modifiers, second))
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        .map(|seconds| (seconds * 1000.0).round() as i32)
+        .filter(|ms| *ms > 0)
+}
+
 pub(crate) fn modifier_payload_i32_value(
     modifiers: &[NotModifier],
     modifier_type: u32,
@@ -2030,12 +2047,11 @@ pub(crate) fn weapon_attack_mode_stats(
             let damage_type = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_DAMAGE_TYPE)
                 .or_else(|| modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_DAMAGE_TYPE))
                 .and_then(|value| i32::try_from(value).ok());
-            let recovery_time_ms =
-                modifier_payload_i32_value(modifiers, MOD_WEAPON_ATTACK1_RECOVERY_TIME)
-                    .or_else(|| {
-                        modifier_payload_i32_value(modifiers, MOD_WEAPON_ATTACK0_RECOVERY_TIME)
-                    })
-                    .filter(|value| *value > 0);
+            let recovery_time_ms = weapon_recovery_time_ms(
+                modifiers,
+                MOD_WEAPON_ATTACK1_RECOVERY_TIME,
+                MOD_WEAPON_ATTACK0_RECOVERY_TIME,
+            );
             let projectile_template_name =
                 modifier_payload_string(modifiers, MOD_WEAPON_ATTACK1_PROJECTILE_TEMPLATE).or_else(
                     || modifier_payload_string(modifiers, MOD_WEAPON_ATTACK0_PROJECTILE_TEMPLATE),
@@ -2049,9 +2065,8 @@ pub(crate) fn weapon_attack_mode_stats(
             let ammo = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_AMMO);
             let ammo_type = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_AMMO_TYPE);
             let ammo_cost = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_AMMO_COST);
-            let range_far = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_RANGE_FAR)
-                .or_else(|| modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_FAR))
-                .map(|value| value as f32)
+            let range_far = modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK1_RANGE_FAR)
+                .or_else(|| modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_FAR))
                 .filter(|value| value.is_finite() && *value > 0.0);
             let accuracy = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_ACCURACY)
                 .or_else(|| modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_ACCURACY))
@@ -2101,12 +2116,11 @@ pub(crate) fn weapon_attack_mode_stats(
             let damage_type = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_DAMAGE_TYPE)
                 .or_else(|| modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_DAMAGE_TYPE))
                 .and_then(|value| i32::try_from(value).ok());
-            let recovery_time_ms =
-                modifier_payload_i32_value(modifiers, MOD_WEAPON_ATTACK0_RECOVERY_TIME)
-                    .or_else(|| {
-                        modifier_payload_i32_value(modifiers, MOD_WEAPON_ATTACK1_RECOVERY_TIME)
-                    })
-                    .filter(|value| *value > 0);
+            let recovery_time_ms = weapon_recovery_time_ms(
+                modifiers,
+                MOD_WEAPON_ATTACK0_RECOVERY_TIME,
+                MOD_WEAPON_ATTACK1_RECOVERY_TIME,
+            );
             let projectile_template_name =
                 modifier_payload_string(modifiers, MOD_WEAPON_ATTACK0_PROJECTILE_TEMPLATE);
             let projectile_stats = projectile_template_name
@@ -2118,12 +2132,10 @@ pub(crate) fn weapon_attack_mode_stats(
             let ammo = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_AMMO);
             let ammo_type = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_AMMO_TYPE);
             let ammo_cost = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_AMMO_COST);
-            let range_near = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_NEAR)
-                .map(|value| value as f32)
+            let range_near = modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_NEAR)
                 .filter(|value| value.is_finite() && *value > 0.0);
-            let range_far = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_FAR)
-                .or_else(|| modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_RANGE_FAR))
-                .map(|value| value as f32)
+            let range_far = modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_FAR)
+                .or_else(|| modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK1_RANGE_FAR))
                 .filter(|value| value.is_finite() && *value > 0.0);
             let accuracy = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_ACCURACY)
                 .or_else(|| modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_ACCURACY))
