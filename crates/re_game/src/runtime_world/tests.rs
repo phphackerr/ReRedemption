@@ -395,7 +395,8 @@ fn applies_thing_and_actor_commands() {
         Some(&[10.0f32.to_bits(), 20.0f32.to_bits(), 30.0f32.to_bits()])
     );
     assert!(thing.stopped_motion);
-    assert!(thing.stopped_action);
+    // Stopping the action only takes it off the model; the thing may still act.
+    assert!(!thing.stopped_action);
     assert!(thing.animations_frozen);
     assert!(thing.motion.is_none());
     let projectile = world.thing(21).expect("projectile thing state");

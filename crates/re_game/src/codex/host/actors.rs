@@ -801,13 +801,20 @@ impl RuntimeCodexHost {
         ))
     }
 
+    /// Takes the action off an actor's model, as `StopAction` does for any thing. What the
+    /// actor was told to do (walk somewhere, attack, cast) stands; `CancelActorAction` is the
+    /// call that drops that.
     pub(crate) fn actor_stop_action(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;
         }
         let actor_guid = receiver_guid(args).unwrap_or(0);
-        self.world_commands
-            .push(RuntimeWorldCommand::ActorStopAction { actor_guid });
+        if self.is_actor_or_player_guid(actor_guid) {
+            self.world_commands
+                .push(RuntimeWorldCommand::ThingStopAction {
+                    thing_guid: actor_guid,
+                });
+        }
         CodexNativeOutcome::Returned(CodexHostValue::Void)
     }
 

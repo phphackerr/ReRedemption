@@ -553,3 +553,30 @@ pub(crate) fn pointing_an_actor_at_another_sets_its_enemy_mode() {
         CodexNativeOutcome::Returned(CodexHostValue::Int(3))
     );
 }
+
+#[test]
+pub(crate) fn stopping_an_actors_action_only_takes_it_off_the_model() {
+    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+    host.register_thing_kind(22, RuntimeThingKind::Actor);
+    host.register_thing_kind(44, RuntimeThingKind::Prop);
+    for guid in [22, 44] {
+        assert_eq!(
+            host.actor_stop_action(&[CodexHostValue::Object(guid)]),
+            CodexNativeOutcome::Returned(CodexHostValue::Void)
+        );
+    }
+    // Nothing the actor was told to do is dropped, and a thing that is no actor is left alone.
+    assert_eq!(
+        host.world_commands(),
+        &[RuntimeWorldCommand::ThingStopAction { thing_guid: 22 }]
+    );
+
+    assert_eq!(
+        host.actor_stop_action_bool(&[CodexHostValue::Object(22)]),
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
+    );
+    assert_eq!(
+        host.world_commands().last(),
+        Some(&RuntimeWorldCommand::ActorStopAction { actor_guid: 22 })
+    );
+}

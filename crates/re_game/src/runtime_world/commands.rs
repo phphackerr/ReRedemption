@@ -468,8 +468,8 @@ impl RuntimeWorldState {
                 }
             }
             RuntimeWorldCommand::ThingStopAction { thing_guid } => {
+                // Only the action on the model goes; the thing stays free to act.
                 if let Some(thing) = self.thing_mut(thing_guid) {
-                    thing.stopped_action = true;
                     thing.action = None;
                 }
             }
