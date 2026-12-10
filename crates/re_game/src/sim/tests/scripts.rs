@@ -526,3 +526,39 @@ fn things_attached_while_a_scene_starts_reach_the_renderer() {
         })
     );
 }
+
+#[test]
+pub(crate) fn regions_without_a_script_of_their_own_can_still_be_captured() {
+    let volume = |thing_guid: i32| RegionVolume {
+        thing_guid,
+        origin: [thing_guid as f32, 0.0, 0.0],
+        rotation_degrees: [0.0; 3],
+        sector_links: vec![1],
+        planes: Vec::new(),
+    };
+    let volumes = BTreeMap::from([(4usize, volume(5)), (9usize, volume(10))]);
+    let scripted = Interactable {
+        session_index: 1,
+        scene_path: "test.nsd".to_owned(),
+        thing_handle: 5,
+        thing_index: 4,
+        class_names: vec!["RegionScript".to_owned()],
+        callbacks: BTreeSet::from(["entered".to_owned()]),
+        position: [0.0; 3],
+        trigger_bounds: None,
+        region_volume: Some(volume(5)),
+    };
+
+    let regions =
+        crate::sim::combat::capturable_regions_for_session(1, "test.nsd", &[scripted], &volumes);
+
+    // The region a script of this layer owns is left to it; the other one is kept, with no
+    // callbacks of its own until some script captures it.
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].session_index, 1);
+    assert_eq!(regions[0].thing_index, 9);
+    assert_eq!(regions[0].thing_handle, 10);
+    assert_eq!(regions[0].position, [10.0, 0.0, 0.0]);
+    assert!(regions[0].callbacks.is_empty());
+    assert_eq!(regions[0].region_volume, Some(volume(10)));
+}

@@ -942,6 +942,12 @@ pub fn load_script_runtime(
             },
             frame_positions,
             frame_aux_vectors,
+            capturable_regions: capturable_regions_for_session(
+                session_index,
+                &scene_path,
+                &interactables,
+                render_region_volumes,
+            ),
             interactables,
             applied_world_command_count: 0,
             applied_conversation_event_count: 0,
@@ -1341,6 +1347,39 @@ pub(crate) fn build_interactables_from_plan(
     // instead of leaking thing-handle sort order into region callback dispatch.
     interactables.sort_by_key(|interactable| interactable.thing_index);
     interactables
+}
+
+/// Every trigger region of the scene that `interactables` (the layer's own scripted things) does
+/// not already cover, so that scripts which capture a region hear it being crossed.
+pub(crate) fn capturable_regions_for_session(
+    session_index: usize,
+    scene_path: &str,
+    interactables: &[Interactable],
+    render_region_volumes: &BTreeMap<usize, RegionVolume>,
+) -> Vec<Interactable> {
+    render_region_volumes
+        .iter()
+        .filter(|(thing_index, _)| {
+            !interactables
+                .iter()
+                .any(|interactable| interactable.thing_index == **thing_index)
+        })
+        .filter_map(|(&thing_index, volume)| {
+            // Handles are global across scene layers: handle - 1 is the render thing index.
+            let thing_handle = u32::try_from(thing_index.checked_add(1)?).ok()?;
+            Some(Interactable {
+                session_index,
+                scene_path: scene_path.to_owned(),
+                thing_handle,
+                thing_index,
+                class_names: Vec::new(),
+                callbacks: BTreeSet::new(),
+                position: volume.origin,
+                trigger_bounds: None,
+                region_volume: Some(volume.clone()),
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn render_thing_index_for_session(

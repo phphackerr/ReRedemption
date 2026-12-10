@@ -647,6 +647,9 @@ pub struct ScriptSession {
     pub(crate) frame_positions: BTreeMap<u32, Vec<[f32; 3]>>,
     pub(crate) frame_aux_vectors: BTreeMap<u32, Vec<[f32; 3]>>,
     pub interactables: Vec<Interactable>,
+    /// Trigger regions this layer's scripts do not own. A crossing of one still reaches any
+    /// script here that has captured it.
+    pub(crate) capturable_regions: Vec<Interactable>,
     pub(crate) applied_world_command_count: usize,
     pub(crate) applied_conversation_event_count: usize,
     pub(crate) applied_conversation_feedback_count: usize,

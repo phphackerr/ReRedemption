@@ -241,12 +241,37 @@ impl GameRuntime {
         position: [f32; 3],
         sector_index: u32,
     ) -> Vec<(InteractionHit, InteractionReport)> {
+        // A region with no script of its own still reaches the scripts that captured it; which
+        // callbacks it has depends on those captures, so they are looked up as it is crossed.
+        let capturable_regions = self
+            .sessions
+            .iter()
+            .flat_map(|session| {
+                let host = session.session.script_runtime.host();
+                session.capturable_regions.iter().map(move |region| {
+                    let mut region = region.clone();
+                    let Ok(thing_guid) = i32::try_from(region.thing_handle) else {
+                        return region;
+                    };
+                    for callback in ["entered", "exited"] {
+                        if !host
+                            .script_callback_targets_for_thing(thing_guid, callback)
+                            .is_empty()
+                        {
+                            region.callbacks.insert(callback.to_owned());
+                        }
+                    }
+                    region
+                })
+            })
+            .collect::<Vec<_>>();
         let mut candidates = self
             .interactables()
             .filter(|interactable| {
                 interactable.callbacks.contains("entered")
                     || interactable.callbacks.contains("exited")
             })
+            .chain(capturable_regions.iter())
             .map(|interactable| {
                 let distance = interaction_distance(position, interactable.position);
                 let inside = interactable.region_volume.as_ref().is_some_and(|volume| {
