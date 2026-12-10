@@ -668,14 +668,16 @@ impl GameRuntime {
                 break_distance: Some(break_distance),
             });
         };
+        // However far the target runs, an enemy keeps after it: only losing sight of it (or
+        // it dying, or turning friend) ends the chase.
         let distance = target.distance;
         let target_position = target.position;
-        if !distance.is_finite() || distance > break_distance {
+        if !distance.is_finite() {
             return Some(ActorTargetClearReport {
                 actor_guid,
                 target_guid,
-                reason: "break_distance",
-                distance: distance.is_finite().then_some(distance),
+                reason: "invalid_distance",
+                distance: None,
                 break_distance: Some(break_distance),
             });
         }

@@ -1488,6 +1488,32 @@ pub(crate) fn target_change_marks_only_current_ai_mode_update_due() {
 }
 
 #[test]
+pub(crate) fn an_enemy_keeps_a_target_however_far_it_is() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.seed_actor_health_profile_bits(7, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
+        actor_guid: 5,
+        target_guid: 7,
+    });
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime.actor_ai_profiles.insert(5, test_actor_ai_profile());
+    runtime.render_positions.insert((0, 5), [0.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 7), [5000.0, 0.0, 0.0]);
+
+    let reports = runtime.prune_invalid_actor_combat_targets(0, [0.0, 0.0, 0.0], None);
+
+    assert!(reports.is_empty(), "{reports:?}");
+    assert_eq!(
+        runtime
+            .world_state
+            .actor(5)
+            .and_then(|actor| actor.target_guid),
+        Some(7)
+    );
+}
+
+#[test]
 pub(crate) fn actor_combat_target_prune_clears_inactive_ai_actor() {
     let mut world_state = crate::RuntimeWorldState::default();
     world_state.seed_actor_health_profile_bits(5, 0.0f32.to_bits(), 100.0f32.to_bits());
