@@ -12,6 +12,10 @@ pub struct WorldShadowReceiverUpload {
     pub bounds_max: [f32; 3],
     /// The surface's plane `[nx, ny, nz, d]`: in front where `n . p - d > 0`.
     pub plane: [f32; 4],
+    /// The sector the surface belongs to.
+    pub sector_index: u32,
+    /// The surface's outline, in order.
+    pub outline: Vec<[f32; 3]>,
     pub rough_shadow_allowed: bool,
 }
 
@@ -328,6 +332,8 @@ pub(crate) fn build_world_shadow_receiver_uploads(
                 bounds_min: min.to_array(),
                 bounds_max: max.to_array(),
                 plane: polygon.plane,
+                sector_index: polygon.sector_index,
+                outline: vertices.iter().map(|vertex| vertex.position).collect(),
                 rough_shadow_allowed,
             })
         })

@@ -273,6 +273,8 @@ fn moving_rough_shadow_rebuilds_receiver_membership_and_skips_blocked_surfaces()
             bounds_min: [250.0, -50.0, 0.0],
             bounds_max: [350.0, 50.0, 0.0],
             plane: [0.0, 0.0, 1.0, 0.0],
+            sector_index: 0,
+            outline: Vec::new(),
             rough_shadow_allowed: true,
         },
         WorldShadowReceiverUpload {
@@ -283,6 +285,8 @@ fn moving_rough_shadow_rebuilds_receiver_membership_and_skips_blocked_surfaces()
             bounds_min: [250.0, -50.0, 0.0],
             bounds_max: [350.0, 50.0, 0.0],
             plane: [0.0, 0.0, 1.0, 0.0],
+            sector_index: 0,
+            outline: Vec::new(),
             rough_shadow_allowed: false,
         },
     ];

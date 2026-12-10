@@ -612,6 +612,8 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             bounds_min: [-2.0, -2.0, -1.0],
             bounds_max: [2.0, 2.0, 1.0],
             plane: [0.0, 0.0, 1.0, 0.0],
+            sector_index: 0,
+            outline: Vec::new(),
             rough_shadow_allowed: true,
         },
         WorldShadowReceiverUpload {
@@ -622,6 +624,8 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             bounds_min: [5.0, -2.0, -1.0],
             bounds_max: [8.0, 2.0, 1.0],
             plane: [0.0, 0.0, 1.0, 0.0],
+            sector_index: 0,
+            outline: Vec::new(),
             rough_shadow_allowed: true,
         },
         WorldShadowReceiverUpload {
@@ -632,12 +636,14 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             bounds_min: [100.0, 100.0, 100.0],
             bounds_max: [110.0, 110.0, 110.0],
             plane: [0.0, 0.0, 1.0, 0.0],
+            sector_index: 0,
+            outline: Vec::new(),
             rough_shadow_allowed: true,
         },
     ];
 
     assert_eq!(
-        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0),
+        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0, &[], None),
         vec![(0, 12)]
     );
 }
@@ -1068,12 +1074,119 @@ fn a_full_shadow_skips_surfaces_its_caster_stands_behind() {
         bounds_min: [x, -50.0, 0.0],
         bounds_max: [x, 50.0, 100.0],
         plane: [-1.0, 0.0, 0.0, -x],
+        sector_index: 0,
+        outline: Vec::new(),
         rough_shadow_allowed: true,
     };
     let receivers = vec![wall(0, 30.0), wall(6, -30.0)];
 
     assert_eq!(
-        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0),
+        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0, &[], None),
         vec![(0, 6)]
     );
+}
+
+#[test]
+fn full_shadow_receivers_are_found_through_portals_the_caster_is_near() {
+    // Light high to the -x side; caster in sector 0 at the origin. Sector 1 lies beyond a
+    // portal at x = 40 (facing back into sector 0), sector 2 beyond one at x = -500.
+    let shadow = SilhouetteShadowUpload {
+        projection_center: [0.0, 0.0, 30.0],
+        projection_direction: glam::Vec3::new(1.0, 0.0, -1.0).normalize().to_array(),
+        projection_u_axis: [0.0, 1.0, 0.0],
+        projection_v_axis: glam::Vec3::new(1.0, 0.0, 1.0).normalize().to_array(),
+        projection_half_extents: [20.0, 30.0],
+        projection_source: [-300.0, 0.0, 330.0],
+        projection_is_point: true,
+        receiver_center: [0.0, 0.0, 0.0],
+        receiver_extent: 40.0,
+        ..SilhouetteShadowUpload::default()
+    };
+    let floor = |first_index: u32, sector_index: u32, x0: f32, x1: f32| WorldShadowReceiverUpload {
+        first_index,
+        index_count: 6,
+        plane: [0.0, 0.0, 1.0, 0.0],
+        sector_index,
+        outline: vec![
+            [x0, -50.0, 0.0],
+            [x1, -50.0, 0.0],
+            [x1, 50.0, 0.0],
+            [x0, 50.0, 0.0],
+        ],
+        bounds_min: [x0, -50.0, 0.0],
+        bounds_max: [x1, 50.0, 0.0],
+        ..WorldShadowReceiverUpload::default()
+    };
+    let receivers = vec![
+        floor(0, 0, -40.0, 40.0),
+        floor(6, 1, 40.0, 120.0),
+        // Far past the caster's reach on its own plane.
+        floor(12, 1, 400.0, 500.0),
+        floor(18, 2, -600.0, -500.0),
+    ];
+    let portal = |linked: u32, x: f32, facing: f32| re_scene::RenderLevelPortalPlan {
+        linked_sector_index: Some(linked),
+        vertices: [[x, 0.0, 0.0]; 4],
+        plane_point: [x, 0.0, 0.0],
+        plane_normal: [facing, 0.0, 0.0],
+    };
+    let sector = |portals| re_scene::RenderLevelSectorTopologyPlan {
+        flags: 0,
+        containment_planes: Vec::new(),
+        portals,
+    };
+    let topology = vec![
+        sector(vec![portal(1, 40.0, -1.0), portal(2, -500.0, 1.0)]),
+        sector(Vec::new()),
+        sector(Vec::new()),
+    ];
+
+    assert_eq!(
+        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0, &topology, Some(0)),
+        vec![(0, 12)]
+    );
+}
+
+#[test]
+fn a_point_is_within_reach_of_an_outline_up_to_the_reach_past_its_edges() {
+    let square = [
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [10.0, 10.0, 0.0],
+        [0.0, 10.0, 0.0],
+    ];
+    let up = glam::Vec3::Z;
+    assert!(outline_within_reach(
+        &square,
+        up,
+        glam::Vec3::new(5.0, 5.0, 0.0),
+        1.0
+    ));
+    assert!(outline_within_reach(
+        &square,
+        up,
+        glam::Vec3::new(14.0, 5.0, 0.0),
+        5.0
+    ));
+    assert!(!outline_within_reach(
+        &square,
+        up,
+        glam::Vec3::new(16.0, 5.0, 0.0),
+        5.0
+    ));
+    // The winding does not matter.
+    let mut reversed = square;
+    reversed.reverse();
+    assert!(!outline_within_reach(
+        &reversed,
+        up,
+        glam::Vec3::new(16.0, 5.0, 0.0),
+        5.0
+    ));
+    assert!(outline_within_reach(
+        &reversed,
+        up,
+        glam::Vec3::new(14.0, 5.0, 0.0),
+        5.0
+    ));
 }

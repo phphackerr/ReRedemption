@@ -313,6 +313,8 @@ pub fn upload_scene_static_resources_with_bitmaps(
                 shadow,
                 &blueprint.world_shadow_receivers,
                 blueprint.visual.shadow_height,
+                &blueprint.sector_topology,
+                caster_sector(&blueprint.world_shadow_casters, shadow.thing_index),
             )
         })
         .collect::<Vec<_>>();

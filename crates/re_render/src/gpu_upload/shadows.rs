@@ -88,10 +88,133 @@ pub(crate) fn full_shadow_falls_on_receiver(
     })
 }
 
+/// The sector a shadow caster was last seen in.
+pub(crate) fn caster_sector(
+    casters: &[crate::WorldShadowCasterUpload],
+    thing_index: usize,
+) -> Option<u32> {
+    casters
+        .iter()
+        .find(|caster| caster.thing_index == thing_index)
+        .and_then(|caster| caster.sector_index)
+}
+
+/// The search for the surfaces a full shadow falls on: from the caster's sector, through
+/// every portal the caster is in front of and within reach of, taking each surface that faces
+/// the light, has the caster in front of it within reach, lies within reach of the caster's
+/// foot on its plane, and has the whole cast box in front of it.
+struct FullShadowReceiverQuery {
+    point: glam::Vec3,
+    radius: f32,
+    direction: glam::Vec3,
+    corners: [glam::Vec3; 4],
+}
+
+impl FullShadowReceiverQuery {
+    fn walk_sector<'a>(
+        &self,
+        sector: u32,
+        receivers: &'a [WorldShadowReceiverUpload],
+        topology: &[re_scene::RenderLevelSectorTopologyPlan],
+        visited: &mut [bool],
+        found: &mut Vec<&'a WorldShadowReceiverUpload>,
+    ) {
+        let Some(seen) = visited.get_mut(sector as usize) else {
+            return;
+        };
+        *seen = true;
+        for receiver in receivers
+            .iter()
+            .filter(|receiver| receiver.sector_index == sector)
+        {
+            if found.len() >= FULL_SHADOW_MAX_RECEIVERS {
+                return;
+            }
+            if self.accepts(receiver) {
+                found.push(receiver);
+            }
+        }
+        let Some(plan) = topology.get(sector as usize) else {
+            return;
+        };
+        for portal in &plan.portals {
+            let Some(linked) = portal.linked_sector_index else {
+                continue;
+            };
+            if visited.get(linked as usize).is_none_or(|seen| *seen) {
+                continue;
+            }
+            let ahead = (self.point - glam::Vec3::from_array(portal.plane_point))
+                .dot(glam::Vec3::from_array(portal.plane_normal));
+            if (0.0..self.radius).contains(&ahead) {
+                self.walk_sector(linked, receivers, topology, visited, found);
+            }
+        }
+    }
+
+    fn accepts(&self, receiver: &WorldShadowReceiverUpload) -> bool {
+        let normal = glam::Vec3::new(receiver.plane[0], receiver.plane[1], receiver.plane[2]);
+        if self.direction.dot(normal) > 0.0 {
+            return false;
+        }
+        let in_front = self.point.dot(normal) - receiver.plane[3];
+        if !(0.0..=self.radius).contains(&in_front) {
+            return false;
+        }
+        let foot = self.point - normal * in_front;
+        outline_within_reach(&receiver.outline, normal, foot, self.radius)
+            && full_shadow_falls_on_receiver(&self.corners, self.direction, receiver.plane)
+    }
+}
+
+/// Whether `point`, on the plane of a convex outline, is no farther than `reach` outside any of
+/// its edges, measured in the outline's projection onto the two axes its normal leans on least.
+pub(crate) fn outline_within_reach(
+    outline: &[[f32; 3]],
+    normal: glam::Vec3,
+    point: glam::Vec3,
+    reach: f32,
+) -> bool {
+    if outline.len() < 3 {
+        return true;
+    }
+    let lean = normal.abs();
+    let (a, b) = if lean.x > lean.y && lean.x > lean.z {
+        (1, 2)
+    } else if lean.y > lean.z {
+        (0, 2)
+    } else {
+        (0, 1)
+    };
+    let flat = |p: [f32; 3]| glam::Vec2::new(p[a], p[b]);
+    let doubled_area = outline
+        .iter()
+        .zip(outline.iter().cycle().skip(1))
+        .map(|(from, to)| flat(*from).perp_dot(flat(*to)))
+        .sum::<f32>();
+    let inside = if doubled_area < 0.0 { -1.0 } else { 1.0 };
+    let point = glam::Vec2::new(point[a], point[b]);
+    outline
+        .iter()
+        .zip(outline.iter().cycle().skip(1))
+        .all(|(from, to)| {
+            let (from, to) = (flat(*from), flat(*to));
+            let edge = to - from;
+            let side = edge.perp_dot(point - from) * inside;
+            if side >= 0.0 {
+                return true;
+            }
+            let length = edge.length();
+            length <= 0.00001 || side / length >= -reach
+        })
+}
+
 pub(crate) fn silhouette_shadow_receiver_ranges(
     shadow: &SilhouetteShadowUpload,
     receivers: &[WorldShadowReceiverUpload],
     shadow_height: f32,
+    topology: &[re_scene::RenderLevelSectorTopologyPlan],
+    caster_sector: Option<u32>,
 ) -> Vec<(u32, u32)> {
     let (center, extent) = if shadow.receiver_extent > 0.0 {
         (
@@ -105,35 +228,51 @@ pub(crate) fn silhouette_shadow_receiver_ranges(
     if !center.is_finite() || !query_radius.is_finite() {
         return Vec::new();
     }
-    let radius_sq = query_radius * query_radius;
-    let frame_corners = full_shadow_frame_corners(shadow);
-    let direction = glam::Vec3::from_array(shadow.projection_direction);
-    let mut selected = receivers
-        .iter()
-        .filter(|receiver| {
-            let min = glam::Vec3::from_array(receiver.bounds_min);
-            let max = glam::Vec3::from_array(receiver.bounds_max);
-            if !min.is_finite() || !max.is_finite() {
-                return false;
-            }
-            let nearest = center.clamp(min, max);
-            nearest.distance_squared(center) <= radius_sq
-        })
-        .filter(|receiver| {
-            frame_corners.is_none_or(|corners| {
-                // The caster (4 above its origin) must stand in front of the surface, within
-                // the query radius: a wall it stands behind takes none of its shadow.
-                let query_point = center + glam::Vec3::Z * 4.0;
-                let normal =
-                    glam::Vec3::new(receiver.plane[0], receiver.plane[1], receiver.plane[2]);
-                let in_front = query_point.dot(normal) - receiver.plane[3];
-                (0.0..=query_radius).contains(&in_front)
-                    && full_shadow_falls_on_receiver(&corners, direction, receiver.plane)
+    let mut selected = if let Some(corners) = full_shadow_frame_corners(shadow) {
+        let query = FullShadowReceiverQuery {
+            // The caster is looked for from 4 above its origin.
+            point: center + glam::Vec3::Z * 4.0,
+            radius: query_radius,
+            direction: glam::Vec3::from_array(shadow.projection_direction),
+            corners,
+        };
+        let start = caster_sector
+            .filter(|&sector| (sector as usize) < topology.len())
+            .or_else(|| re_scene::containing_sector_index(topology, query.point.to_array(), None));
+        let mut found = Vec::new();
+        if let Some(start) = start {
+            let mut visited = vec![false; topology.len()];
+            query.walk_sector(start, receivers, topology, &mut visited, &mut found);
+        } else {
+            // No sectors to walk: every surface is tried.
+            found.extend(
+                receivers
+                    .iter()
+                    .filter(|receiver| query.accepts(receiver))
+                    .take(FULL_SHADOW_MAX_RECEIVERS),
+            );
+        }
+        found
+            .into_iter()
+            .map(|receiver| (receiver.first_index, receiver.index_count))
+            .collect::<Vec<_>>()
+    } else {
+        let radius_sq = query_radius * query_radius;
+        receivers
+            .iter()
+            .filter(|receiver| {
+                let min = glam::Vec3::from_array(receiver.bounds_min);
+                let max = glam::Vec3::from_array(receiver.bounds_max);
+                if !min.is_finite() || !max.is_finite() {
+                    return false;
+                }
+                let nearest = center.clamp(min, max);
+                nearest.distance_squared(center) <= radius_sq
             })
-        })
-        .take(FULL_SHADOW_MAX_RECEIVERS)
-        .map(|receiver| (receiver.first_index, receiver.index_count))
-        .collect::<Vec<_>>();
+            .take(FULL_SHADOW_MAX_RECEIVERS)
+            .map(|receiver| (receiver.first_index, receiver.index_count))
+            .collect::<Vec<_>>()
+    };
     selected.sort_unstable_by_key(|range| range.0);
     let mut merged = Vec::<(u32, u32)>::with_capacity(selected.len());
     for (first, count) in selected {
@@ -933,6 +1072,8 @@ impl GpuSceneStaticResources {
                     shadow,
                     receivers,
                     self.blueprint.visual.shadow_height,
+                    &self.blueprint.sector_topology,
+                    caster_sector(&self.blueprint.world_shadow_casters, thing_index),
                 );
             }
         }
