@@ -882,12 +882,10 @@ impl UiOverlayPipeline {
             pass.set_pipeline(&self.rollover_texture_pipeline);
             pass.set_vertex_buffer(0, buffer.slice(..));
             let mut vertex_offset = 0u32;
-            if self.inventory_pane_visible {
-                for texture in &skin.pane {
-                    pass.set_bind_group(0, &texture.bind_group, &[]);
-                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-                    vertex_offset += 6;
-                }
+            for texture in &skin.pane {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+                vertex_offset += 6;
             }
             for name in &self.quest_icon_texture_names {
                 if let Some((_, texture)) =
