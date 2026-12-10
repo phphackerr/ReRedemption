@@ -538,17 +538,27 @@ impl RuntimeCodexHost {
         let Some(target_guid) = int_arg(args, 1) else {
             return CodexNativeOutcome::Fault;
         };
-        if actor_guid == 0 || target_guid == 0 {
-            self.actor_targets_by_guid.remove(&actor_guid);
-        } else {
-            self.actor_targets_by_guid.insert(actor_guid, target_guid);
+        // Only an actor (or player) can be pointed at another actor (or player); the call then
+        // also puts the actor's AI into its enemy mode, so it goes after the new target.
+        if !self.is_actor_or_player_guid(actor_guid) || !self.is_actor_or_player_guid(target_guid) {
+            return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         }
+        self.actor_targets_by_guid.insert(actor_guid, target_guid);
         self.world_commands
             .push(RuntimeWorldCommand::ActorSetTarget {
                 actor_guid,
                 target_guid,
             });
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(actor_guid != 0))
+        let old_mode = self.actor_ai_modes_by_guid.get(&actor_guid).copied();
+        self.actor_ai_modes_by_guid
+            .insert(actor_guid, AI_MODE_ENEMY);
+        self.world_commands
+            .push(RuntimeWorldCommand::ActorSetAiMode {
+                actor_guid,
+                old_mode,
+                new_mode: AI_MODE_ENEMY,
+            });
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     }
 
     pub(crate) fn actor_ai_get_mode(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
@@ -1084,3 +1094,6 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Int(old))
     }
 }
+
+/// The AI mode an actor is put in when a script points it at a target.
+const AI_MODE_ENEMY: i32 = 3;

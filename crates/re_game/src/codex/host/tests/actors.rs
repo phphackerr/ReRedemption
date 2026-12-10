@@ -509,3 +509,47 @@ pub(crate) fn actor_type_is_the_actor_archetype() {
     assert_eq!(call(&mut host, 44, Some(2)), int(-1));
     assert_eq!(call(&mut host, 44, None), int(-1));
 }
+
+#[test]
+pub(crate) fn pointing_an_actor_at_another_sets_its_enemy_mode() {
+    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+    host.register_thing_kind(22, RuntimeThingKind::Actor);
+    host.register_thing_kind(23, RuntimeThingKind::Actor);
+    host.register_thing_kind(44, RuntimeThingKind::Prop);
+    host.seed_actor_ai_mode(22, Some(4));
+    let set_target = |host: &mut RuntimeCodexHost, target: i32| {
+        host.actor_set_target(&[CodexHostValue::Object(22), CodexHostValue::Int(target)])
+    };
+
+    // Neither nothing nor a thing that is no actor can be the target.
+    for target in [0, 44] {
+        assert_eq!(
+            set_target(&mut host, target),
+            CodexNativeOutcome::Returned(CodexHostValue::Boolean(false))
+        );
+    }
+    assert!(host.world_commands().is_empty());
+
+    assert_eq!(
+        set_target(&mut host, 23),
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
+    );
+    assert_eq!(
+        host.world_commands(),
+        &[
+            RuntimeWorldCommand::ActorSetTarget {
+                actor_guid: 22,
+                target_guid: 23,
+            },
+            RuntimeWorldCommand::ActorSetAiMode {
+                actor_guid: 22,
+                old_mode: Some(4),
+                new_mode: 3,
+            },
+        ]
+    );
+    assert_eq!(
+        host.actor_ai_get_mode(&[CodexHostValue::Object(22)]),
+        CodexNativeOutcome::Returned(CodexHostValue::Int(3))
+    );
+}

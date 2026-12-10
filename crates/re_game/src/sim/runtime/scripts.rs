@@ -1418,6 +1418,11 @@ impl GameRuntime {
                     actor_guid,
                     target_guid,
                 } => self.seed_actor_target(actor_guid, target_guid),
+                crate::RuntimeWorldCommand::ActorSetAiMode {
+                    actor_guid,
+                    new_mode,
+                    ..
+                } => self.seed_actor_ai_mode(actor_guid, Some(new_mode)),
                 crate::RuntimeWorldCommand::ActorSetType {
                     actor_guid,
                     new_type,
