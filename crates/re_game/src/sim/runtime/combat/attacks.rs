@@ -355,6 +355,20 @@ impl GameRuntime {
         attack_profile.range.max(MOVE_STOP_RADIUS)
     }
 
+    /// How far an attacker has to reach to strike a target: the gap between their bodies,
+    /// as a weapon's range measures it, or the distance between them where either has no
+    /// body to measure.
+    pub fn actor_attack_reach(
+        &self,
+        actor_guid: i32,
+        actor_position: [f32; 3],
+        target_guid: i32,
+        target_position: [f32; 3],
+    ) -> f32 {
+        self.actor_body_planar_clearance(actor_guid, actor_position, target_guid, target_position)
+            .unwrap_or_else(|| interaction_distance(actor_position, target_position))
+    }
+
     pub(crate) fn actor_attack_speed_multiplier(&self, actor_guid: i32) -> f32 {
         self.actor_effect_type_value(actor_guid, EFFECT_TYPE_ATTACKSPEED, 0)
             .filter(|value| value.is_finite() && *value > 0.0)
@@ -824,6 +838,12 @@ impl GameRuntime {
             return None;
         }
         let distance = interaction_distance(actor_position, target.position);
+        let reach = self.actor_attack_reach(
+            player_guid,
+            actor_position,
+            target.actor_guid,
+            target.position,
+        );
         let attack_profile = self.actor_attack_profile(
             player_guid,
             player_requested_weapon_attack_mode(action.attack_mode),
@@ -831,18 +851,16 @@ impl GameRuntime {
             PLAYER_ATTACK_RANGE,
             PLAYER_ATTACK_COOLDOWN,
         );
-        attack_distance_in_range(distance, attack_profile.min_range, attack_profile.range).then(
-            || {
-                player_combat_source(
-                    player_guid,
-                    target,
-                    distance,
-                    attack_profile,
-                    action.attack_mode,
-                    action.control_mod,
-                )
-            },
-        )
+        attack_distance_in_range(reach, attack_profile.min_range, attack_profile.range).then(|| {
+            player_combat_source(
+                player_guid,
+                target,
+                distance,
+                attack_profile,
+                action.attack_mode,
+                action.control_mod,
+            )
+        })
     }
 
     /// The shot a ranged weapon fires at a point on the ground (Alt-click): the player

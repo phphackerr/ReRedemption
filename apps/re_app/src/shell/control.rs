@@ -1681,6 +1681,18 @@ impl WindowShell {
                         .select_actor_weapon_attack_mode(player_guid, u32::from(alternate));
                 }
                 let distance_to_player = interaction_distance(player_position, target.position);
+                let reach = self
+                    .script_runtime
+                    .as_ref()
+                    .map(|script_runtime| {
+                        script_runtime.actor_attack_reach(
+                            script_runtime.current_player_guid(),
+                            player_position,
+                            target.actor_guid,
+                            target.position,
+                        )
+                    })
+                    .unwrap_or(distance_to_player);
                 let approach_radius = self
                     .script_runtime
                     .as_ref()
@@ -1691,9 +1703,8 @@ impl WindowShell {
                         )
                     })
                     .unwrap_or(ATTACK_APPROACH_RADIUS);
-                self.game_control.move_target = (!stationary
-                    && distance_to_player > approach_radius)
-                    .then_some(target.position);
+                self.game_control.move_target =
+                    (!stationary && reach > approach_radius).then_some(target.position);
                 self.game_control.pending_interactable = None;
                 self.game_control.pending_teleporter = None;
                 self.game_control.pending_pickup_item = None;
@@ -1709,7 +1720,7 @@ impl WindowShell {
                 };
                 if let Some(effects) = attack_effects {
                     self.apply_window_script_effects("script_actor_unstill", effects);
-                } else if distance_to_player <= approach_radius {
+                } else if reach <= approach_radius {
                     self.game_control.move_target = None;
                     self.game_control.pending_attack_target = None;
                 }
@@ -2003,7 +2014,19 @@ impl WindowShell {
                     )
                 })
                 .unwrap_or(ATTACK_APPROACH_RADIUS);
-            if target.distance > approach_radius {
+            let reach = self
+                .script_runtime
+                .as_ref()
+                .map(|script_runtime| {
+                    script_runtime.actor_attack_reach(
+                        script_runtime.current_player_guid(),
+                        player_position,
+                        target_guid,
+                        target.position,
+                    )
+                })
+                .unwrap_or(target.distance);
+            if reach > approach_radius {
                 self.game_control.aim_walk_at(target.position);
                 return;
             }
