@@ -1043,3 +1043,37 @@ fn a_full_shadow_falls_only_on_surfaces_the_light_faces_and_the_cast_box_lies_be
     // Without the collision-sized frame nothing is tested.
     assert!(full_shadow_frame_corners(&SilhouetteShadowUpload::default()).is_none());
 }
+
+#[test]
+fn a_full_shadow_skips_surfaces_its_caster_stands_behind() {
+    // Light to the -x side, caster at the origin; two walls facing -x towards the light, one
+    // beyond the caster (x = 30) and one between the light and the caster (x = -30).
+    let shadow = SilhouetteShadowUpload {
+        projection_center: [0.0, 0.0, 30.0],
+        projection_direction: [1.0, 0.0, 0.0],
+        projection_u_axis: [0.0, 1.0, 0.0],
+        projection_v_axis: [0.0, 0.0, 1.0],
+        projection_half_extents: [20.0, 30.0],
+        projection_source: [-200.0, 0.0, 30.0],
+        projection_is_point: true,
+        receiver_center: [0.0, 0.0, 0.0],
+        receiver_extent: 40.0,
+        ..SilhouetteShadowUpload::default()
+    };
+    let wall = |first_index: u32, x: f32| WorldShadowReceiverUpload {
+        first_index,
+        index_count: 6,
+        first_vertex: 0,
+        vertex_count: 4,
+        bounds_min: [x, -50.0, 0.0],
+        bounds_max: [x, 50.0, 100.0],
+        plane: [-1.0, 0.0, 0.0, -x],
+        rough_shadow_allowed: true,
+    };
+    let receivers = vec![wall(0, 30.0), wall(6, -30.0)];
+
+    assert_eq!(
+        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0),
+        vec![(0, 6)]
+    );
+}

@@ -121,7 +121,14 @@ pub(crate) fn silhouette_shadow_receiver_ranges(
         })
         .filter(|receiver| {
             frame_corners.is_none_or(|corners| {
-                full_shadow_falls_on_receiver(&corners, direction, receiver.plane)
+                // The caster (4 above its origin) must stand in front of the surface, within
+                // the query radius: a wall it stands behind takes none of its shadow.
+                let query_point = center + glam::Vec3::Z * 4.0;
+                let normal =
+                    glam::Vec3::new(receiver.plane[0], receiver.plane[1], receiver.plane[2]);
+                let in_front = query_point.dot(normal) - receiver.plane[3];
+                (0.0..=query_radius).contains(&in_front)
+                    && full_shadow_falls_on_receiver(&corners, direction, receiver.plane)
             })
         })
         .take(FULL_SHADOW_MAX_RECEIVERS)
