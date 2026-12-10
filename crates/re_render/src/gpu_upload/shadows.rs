@@ -36,9 +36,10 @@ pub(crate) fn shadow_distance_allows(
         && center.distance_squared(camera) <= max_distance * max_distance
 }
 
-/// The corners of a full shadow's frame, pushed back towards the light by twice the frame's
-/// width (four collide radii) - the box the shadow is cast from. `None` for a shadow without
-/// the collision-sized frame.
+/// The corners of the box a full shadow is cast from: the shadow's frame moved along the light
+/// to the light (a directional light counts as 32 units from the caster) and four collide
+/// radii (twice the frame's width) past it. `None` for a shadow without the collision-sized
+/// frame.
 pub(crate) fn full_shadow_frame_corners(
     shadow: &SilhouetteShadowUpload,
 ) -> Option<[glam::Vec3; 4]> {
@@ -50,8 +51,12 @@ pub(crate) fn full_shadow_frame_corners(
     let u_axis = glam::Vec3::from_array(shadow.projection_u_axis);
     let v_axis = glam::Vec3::from_array(shadow.projection_v_axis);
     let [half_width, half_height] = shadow.projection_half_extents;
-    // The frame is four collide radii wide.
-    let back = center - direction * (half_width * 2.0);
+    let to_light = if shadow.projection_is_point {
+        (glam::Vec3::from_array(shadow.projection_source) - center).dot(direction)
+    } else {
+        -32.0
+    };
+    let back = center + direction * (to_light - half_width * 2.0);
     let corners = [
         back - u_axis * half_width - v_axis * half_height,
         back + u_axis * half_width - v_axis * half_height,
