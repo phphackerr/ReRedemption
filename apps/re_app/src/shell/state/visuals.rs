@@ -409,8 +409,7 @@ pub(crate) fn frozen_model_animation_thing_guids(script_runtime: &GameRuntime) -
         .world_state
         .things
         .values()
-        // A model whose motion was stopped holds still, unless an action plays on it.
-        .filter(|thing| thing.animations_frozen || (thing.stopped_motion && thing.action.is_none()))
+        .filter(|thing| thing.animations_frozen)
         .filter_map(|thing| u32::try_from(thing.guid).ok())
         .collect()
 }

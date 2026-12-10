@@ -1085,6 +1085,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
                 | ScriptRenderUpdate::ModelActionStopped { .. }
+                | ScriptRenderUpdate::ModelMotionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
                 | ScriptRenderUpdate::CameraScreenEffect { .. }
                 | ScriptRenderUpdate::ModelAlpha { .. }

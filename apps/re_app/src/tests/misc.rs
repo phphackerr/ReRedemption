@@ -1319,28 +1319,40 @@ pub(crate) fn a_motion_played_over_an_action_waits_until_the_action_ends() {
 }
 
 #[test]
-pub(crate) fn a_model_with_its_motion_stopped_holds_still_unless_an_action_plays() {
-    let mut world = re_game::RuntimeWorldState::default();
-    world.apply_command(&re_game::RuntimeWorldCommand::ThingStopMotion { thing_guid: 22 });
-    let runtime = GameRuntime::from_world_state(world);
-    assert!(frozen_model_animation_thing_guids(&runtime).contains(&22));
-
-    let mut world = re_game::RuntimeWorldState::default();
-    world.apply_command(&re_game::RuntimeWorldCommand::ThingPlayMotionSetMode {
-        thing_guid: 22,
-        motion_set_mode: 140,
-        motion: false,
-        speed_bits: 30.0f32.to_bits(),
-    });
-    world.apply_command(&re_game::RuntimeWorldCommand::ThingStopMotion { thing_guid: 22 });
-    let runtime = GameRuntime::from_world_state(world);
+pub(crate) fn a_model_with_its_motion_stopped_drops_to_its_rest_pose() {
+    let mut runtime = GameRuntime::from_world_state(re_game::RuntimeWorldState::default());
+    let update = runtime
+        .render_update_for_world_command(
+            0,
+            &re_game::RuntimeWorldCommand::ThingStopMotion { thing_guid: 22 },
+        )
+        .expect("stop motion update");
+    assert_eq!(
+        update,
+        ScriptRenderUpdate::ModelMotionStopped { thing_guid: 22 }
+    );
+    runtime
+        .world_state
+        .apply_command(&re_game::RuntimeWorldCommand::ThingStopMotion { thing_guid: 22 });
+    // The model is not frozen: it has a pose of its own to show.
     assert!(!frozen_model_animation_thing_guids(&runtime).contains(&22));
 
-    // Stopping the thing itself leaves its model playing.
-    let mut world = re_game::RuntimeWorldState::default();
-    world.apply_command(&re_game::RuntimeWorldCommand::ThingStop { thing_guid: 22 });
-    let runtime = GameRuntime::from_world_state(world);
-    assert!(!frozen_model_animation_thing_guids(&runtime).contains(&22));
+    let playing = re_scene::ModelAnimationUpload {
+        name: "set:stand:clip".to_owned(),
+        duration_ms: 40.0,
+        event_tags: vec![re_scene::ModelAnimationEventUpload {
+            frame: 3.0,
+            tag_type: 1,
+        }],
+        tracks: vec![re_scene::ModelAnimationTrackUpload::default()],
+        bones: vec![re_scene::ModelAnimationBoneUpload::default()],
+        ..re_scene::ModelAnimationUpload::default()
+    };
+    let rest = rest_pose_animation(&playing, false);
+    assert!(rest.tracks.is_empty() && rest.event_tags.is_empty());
+    assert_eq!(rest.bones, playing.bones);
+    assert!(rest.no_fade_in);
+    assert!(!rest_pose_animation(&playing, true).no_fade_in);
 }
 
 #[test]

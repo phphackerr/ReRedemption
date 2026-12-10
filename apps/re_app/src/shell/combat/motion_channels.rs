@@ -105,6 +105,14 @@ impl WindowShell {
                 self.resolve_render_thing_locomotion_mode(render_guid, mode, motion_class);
             return self.apply_render_thing_motion_mode(render_guid, &resolution, speed);
         }
+        let motion_stopped = self
+            .script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.world_state.thing(action.thing_guid))
+            .is_some_and(|thing| thing.stopped_motion && thing.motion.is_none());
+        if motion_stopped {
+            return self.show_rest_pose(render_guid, true);
+        }
         let animation_time_ms = self.current_scene_animation_time_ms();
         let paused_ms = animation_time_ms.saturating_sub(action.started_at_ms);
         let (Some(renderer), Some(scene_renderer)) = (&self.renderer, &mut self.scene_renderer)
@@ -165,5 +173,56 @@ impl WindowShell {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// With its motion stopped and no action, a model has nothing to play and drops at once
+    /// to its rest pose.
+    pub(crate) fn show_rest_pose_unless_acting(&mut self, thing_guid: i32) -> bool {
+        let Ok(render_guid) = u32::try_from(thing_guid) else {
+            return false;
+        };
+        if self.render_thing_shows_action(render_guid) {
+            return false;
+        }
+        self.show_rest_pose(render_guid, false)
+    }
+
+    /// Shows a model in its rest pose: every bone at its resting place, unturned.
+    fn show_rest_pose(&mut self, render_guid: u32, fade_in: bool) -> bool {
+        let snapshots = self.render_thing_animation_snapshots(render_guid);
+        let animation_time_ms = self.current_scene_animation_time_ms();
+        let (Some(renderer), Some(scene_renderer)) = (&self.renderer, &mut self.scene_renderer)
+        else {
+            return false;
+        };
+        let mut shown = false;
+        for snapshot in snapshots {
+            let animation = rest_pose_animation(&snapshot.animation, fade_in);
+            shown |= scene_renderer.set_model_animation_for_drawable_index_with_looping(
+                renderer.queue(),
+                snapshot.drawable_index,
+                animation,
+                animation_time_ms,
+                1.0,
+                false,
+            );
+        }
+        shown
+    }
+}
+
+/// A clip that holds a model in its rest pose, made from one it plays.
+pub(crate) fn rest_pose_animation(
+    animation: &re_scene::ModelAnimationUpload,
+    fade_in: bool,
+) -> re_scene::ModelAnimationUpload {
+    re_scene::ModelAnimationUpload {
+        name: "rest".to_owned(),
+        duration_ms: 0.0,
+        event_tags: Vec::new(),
+        tracks: Vec::new(),
+        hold_first_frame: false,
+        no_fade_in: !fade_in,
+        ..animation.clone()
     }
 }

@@ -860,6 +860,9 @@ impl WindowShell {
                 self.cancel_actor_discipline_cast(actor_guid, "action_stopped");
                 let _ = self.end_shown_action(actor_guid);
             }
+            if let ScriptRenderUpdate::ModelMotionStopped { thing_guid } = *update {
+                let _ = self.show_rest_pose_unless_acting(thing_guid);
+            }
             if let ScriptRenderUpdate::ModelActionStopped { thing_guid } = *update {
                 // A cast plays as the actor's action, so it goes with it.
                 self.cancel_actor_discipline_cast(thing_guid, "action_stopped");
@@ -993,6 +996,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
                 | ScriptRenderUpdate::ModelActionStopped { .. }
+                | ScriptRenderUpdate::ModelMotionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
                 | ScriptRenderUpdate::CameraScreenEffect { .. }
                 | ScriptRenderUpdate::ModelAlpha { .. }
@@ -1042,6 +1046,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
                 | ScriptRenderUpdate::ModelActionStopped { .. }
+                | ScriptRenderUpdate::ModelMotionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
                 | ScriptRenderUpdate::CameraScreenEffect { .. }
                 | ScriptRenderUpdate::ModelAlpha { .. }
@@ -1085,6 +1090,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
                 | ScriptRenderUpdate::ModelActionStopped { .. }
+                | ScriptRenderUpdate::ModelMotionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
                 | ScriptRenderUpdate::CameraScreenEffect { .. }
                 | ScriptRenderUpdate::ModelAlpha { .. }

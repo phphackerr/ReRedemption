@@ -1598,6 +1598,11 @@ pub enum ScriptRenderUpdate {
     ModelActionStopped {
         thing_guid: i32,
     },
+    /// A script stopped a thing's motion: unless an action plays on it, its model drops to
+    /// its rest pose.
+    ModelMotionStopped {
+        thing_guid: i32,
+    },
     ActorCast {
         source_session_index: usize,
         actor_guid: i32,
@@ -1673,6 +1678,7 @@ impl ScriptRenderUpdate {
             | Self::ParticleThingRemoved { .. }
             | Self::ActorActionStopped { .. }
             | Self::ModelActionStopped { .. }
+            | Self::ModelMotionStopped { .. }
             | Self::ActorCast { .. }
             | Self::CameraScreenEffect { .. }
             | Self::ModelAlpha { .. }
