@@ -1342,3 +1342,48 @@ pub(crate) fn a_model_with_its_motion_stopped_holds_still_unless_an_action_plays
     let runtime = GameRuntime::from_world_state(world);
     assert!(!frozen_model_animation_thing_guids(&runtime).contains(&22));
 }
+
+#[test]
+pub(crate) fn the_players_walk_waits_under_an_action() {
+    let mut player = test_player_state();
+    player.visual = Some(WindowPlayerVisualState {
+        thing_index: 0,
+        thing_guid: 22,
+        position: [0.0; 3],
+        yaw_degrees: 0.0,
+        motion_mode: MOTION_STAND,
+        motion_speed: 1.0,
+    });
+    let mut shell = WindowShell {
+        player: Some(player),
+        ..WindowShell::default()
+    };
+    shell.combat.shown_actions.insert(
+        22,
+        WindowShownAction {
+            thing_guid: 22,
+            ends_at: None,
+            started_at_ms: 0,
+            motion_snapshots: Vec::new(),
+            pending_motion: None,
+        },
+    );
+
+    assert!(shell.set_player_visual_motion_mode(MOTION_WALK, 1.0));
+    assert_eq!(
+        shell
+            .combat
+            .shown_actions
+            .get(&22)
+            .and_then(|action| action.pending_motion),
+        Some((MOTION_WALK, 1.0))
+    );
+    assert_eq!(
+        shell
+            .player
+            .as_ref()
+            .and_then(|player| player.visual)
+            .map(|visual| visual.motion_mode),
+        Some(MOTION_WALK)
+    );
+}
