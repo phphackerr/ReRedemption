@@ -59,7 +59,12 @@ impl RolloverFade {
         );
         self.large.update(
             description
-                .filter(|description| !description.large_lines.is_empty())
+                .filter(|description| {
+                    description
+                        .large_lines
+                        .iter()
+                        .any(|line| !line.trim().is_empty())
+                })
                 .map(|description| description.large_lines.clone()),
             step,
         );
@@ -100,4 +105,26 @@ pub(crate) fn description_box_fades_in_and_out_over_three_tenths_of_a_second() {
     assert!((faded - 0.5).abs() < 0.001);
     fade.update(None, at(700));
     assert!(fade.small().is_none());
+}
+
+#[cfg(test)]
+#[test]
+pub(crate) fn large_box_stays_hidden_while_its_lines_are_blank() {
+    let start = Instant::now();
+    let mut fade = RolloverFade::default();
+    let blank = WindowRolloverDescription {
+        text: "Key".to_owned(),
+        argb: 0xffff_ffff,
+        large_lines: vec![String::new(), " ".to_owned()],
+    };
+    fade.update(Some(&blank), start);
+    assert!(fade.small().is_some());
+    assert!(fade.large().is_none());
+
+    let described = WindowRolloverDescription {
+        large_lines: vec![String::new(), "Opens a door".to_owned()],
+        ..blank
+    };
+    fade.update(Some(&described), start);
+    assert!(fade.large().is_some());
 }
