@@ -512,6 +512,7 @@ impl GpuSceneStaticResources {
             drawable_info,
             animation,
             animation_time_ms,
+            animation_time_ms,
             speed,
             looping,
         )
@@ -557,17 +558,53 @@ impl GpuSceneStaticResources {
             drawable_info,
             animation,
             animation_time_ms,
+            animation_time_ms,
             speed,
             looping,
         )
     }
 
+    /// Puts a clip back on a drawable as it stood a while ago: it carries on from where it
+    /// was at `animation_start_time_ms`'s offset, fading in over the pose shown now.
+    pub fn resume_model_animation_for_drawable_index(
+        &mut self,
+        queue: &wgpu::Queue,
+        drawable_index: usize,
+        animation: ModelAnimationUpload,
+        animation_time_ms: u64,
+        animation_start_time_ms: u64,
+        speed: f32,
+        looping: bool,
+    ) -> bool {
+        let Some(drawable_info) = self
+            .model_drawables
+            .iter()
+            .find(|drawable| drawable.drawable_index == drawable_index)
+            .cloned()
+        else {
+            return false;
+        };
+        self.set_model_animation_for_drawable_info(
+            queue,
+            drawable_info,
+            animation,
+            animation_time_ms,
+            animation_start_time_ms.min(animation_time_ms),
+            speed,
+            looping,
+        )
+    }
+
+    /// Starts a clip on a drawable at `animation_time_ms`, as if begun at
+    /// `animation_start_time_ms`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn set_model_animation_for_drawable_info(
         &mut self,
         queue: &wgpu::Queue,
         drawable_info: GpuModelDrawableInfo,
         mut animation: ModelAnimationUpload,
         animation_time_ms: u64,
+        animation_start_time_ms: u64,
         speed: f32,
         looping: bool,
     ) -> bool {
@@ -616,7 +653,7 @@ impl GpuSceneStaticResources {
                     None
                 };
                 drawable.animation = animation;
-                drawable.animation_start_time_ms = animation_time_ms;
+                drawable.animation_start_time_ms = animation_start_time_ms;
                 drawable.animation_speed = animation_speed;
                 drawable.looping = looping;
                 drawable.crossfade = crossfade;
@@ -629,7 +666,7 @@ impl GpuSceneStaticResources {
                     drawable_index: Some(drawable_info.drawable_index),
                     parent_pose_drawable_index: drawable_info.parent_pose_drawable_index,
                     animation,
-                    animation_start_time_ms: animation_time_ms,
+                    animation_start_time_ms,
                     animation_speed,
                     looping,
                     crossfade: None,

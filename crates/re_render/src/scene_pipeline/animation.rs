@@ -77,6 +77,26 @@ impl SceneRenderPipeline {
         )
     }
 
+    /// Puts back at `animation_time_ms` what a drawable showed in `snapshot`, which was paused
+    /// for `paused_ms`: the clip picks up where it stopped, fading in from the pose shown now.
+    pub fn resume_model_animation_snapshot(
+        &mut self,
+        queue: &wgpu::Queue,
+        snapshot: &SceneModelAnimationSnapshot,
+        animation_time_ms: u64,
+        paused_ms: u64,
+    ) -> bool {
+        self.resources.resume_model_animation_for_drawable_index(
+            queue,
+            snapshot.drawable_index,
+            snapshot.animation.clone(),
+            animation_time_ms,
+            snapshot.animation_start_time_ms.saturating_add(paused_ms),
+            snapshot.animation_speed,
+            snapshot.looping,
+        )
+    }
+
     pub fn set_model_animation_for_thing_guid(
         &mut self,
         queue: &wgpu::Queue,

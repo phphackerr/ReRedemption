@@ -1290,6 +1290,7 @@ pub(crate) fn a_motion_played_over_an_action_waits_until_the_action_ends() {
         WindowShownAction {
             thing_guid: 22,
             ends_at: Some(Instant::now()),
+            started_at_ms: 0,
             motion_snapshots: Vec::new(),
             pending_motion: None,
         },
