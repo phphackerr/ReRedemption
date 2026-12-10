@@ -94,6 +94,8 @@ pub struct ModelAnimationUpload {
     pub tracks: Vec<ModelAnimationTrackUpload>,
     /// Shows the first frame and waits until a script plays a motion.
     pub hold_first_frame: bool,
+    /// Starts at once instead of fading in over the pose shown before.
+    pub no_fade_in: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -601,6 +603,7 @@ pub(crate) fn build_model_animation_upload(
             })
             .collect(),
         hold_first_frame: animation.hold_first_frame,
+        no_fade_in: false,
     }
 }
 

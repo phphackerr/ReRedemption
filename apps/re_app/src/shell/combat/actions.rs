@@ -467,12 +467,14 @@ impl WindowShell {
                 motion_resolution.animation_name.clone(),
             )
         };
-        self.cached_motion_animation(
+        let mut animation = self.cached_motion_animation(
             &base_animation,
             &motion_set_name,
             &entry_mode,
             &animation_name,
-        )
+        )?;
+        animation.no_fade_in = motion_resolution.flags & re_formats::MOTION_NO_FADE_IN != 0;
+        Some(animation)
     }
 
     /// `animation_name`, the `entry_mode` motion of `motion_set_name`, fitted to the model

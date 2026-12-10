@@ -625,6 +625,7 @@ pub(crate) fn model_animation_upload_from_nad(
             })
             .collect(),
         hold_first_frame: false,
+        no_fade_in: false,
     }
 }
 

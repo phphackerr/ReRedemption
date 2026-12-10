@@ -584,6 +584,9 @@ impl GpuSceneStaticResources {
         else {
             return false;
         };
+        // Coming back from an action always fades, whatever the clip asked when it began.
+        let mut animation = animation;
+        animation.no_fade_in = false;
         self.set_model_animation_for_drawable_info(
             queue,
             drawable_info,
@@ -643,15 +646,16 @@ impl GpuSceneStaticResources {
             } else {
                 // Skinned children follow the pose of their parent, so only top-level
                 // drawables need a pose of their own to fade from.
-                let crossfade = if drawable.parent_pose_drawable_index.is_none() {
-                    capture_model_pose_crossfade(
-                        drawable,
-                        animation_time_ms,
-                        &mut self.model_animation_scratch,
-                    )
-                } else {
-                    None
-                };
+                let crossfade =
+                    if drawable.parent_pose_drawable_index.is_none() && !animation.no_fade_in {
+                        capture_model_pose_crossfade(
+                            drawable,
+                            animation_time_ms,
+                            &mut self.model_animation_scratch,
+                        )
+                    } else {
+                        None
+                    };
                 drawable.animation = animation;
                 drawable.animation_start_time_ms = animation_start_time_ms;
                 drawable.animation_speed = animation_speed;
