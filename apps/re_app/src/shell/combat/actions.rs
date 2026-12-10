@@ -215,7 +215,28 @@ impl WindowShell {
             return false;
         };
         self.replace_shown_action(actor_guid);
+        let speed = self.motion_entry_speed(motion_resolution, speed);
         self.apply_render_thing_motion_animation(thing_guid, animation, speed, true)
+    }
+
+    /// The speed a clip plays at. One whose motion set entry is variable plays a little
+    /// faster or slower each time it starts, by up to a quarter either way.
+    pub(crate) fn motion_entry_speed(
+        &mut self,
+        motion_resolution: &WindowMotionModeResolution,
+        speed: f32,
+    ) -> f32 {
+        if motion_resolution.flags & re_formats::MOTION_VARIABLE == 0 {
+            return speed;
+        }
+        let Some(unit) = self
+            .script_runtime
+            .as_mut()
+            .map(|runtime| runtime.next_game_random_unit())
+        else {
+            return speed;
+        };
+        speed + (unit * 0.5 - 0.25) * speed
     }
 
     pub(crate) fn apply_render_thing_motion_animation(
@@ -283,6 +304,7 @@ impl WindowShell {
         speed: f32,
     ) -> Option<f32> {
         let animation = self.load_render_thing_motion_animation(thing_guid, motion_resolution)?;
+        let speed = self.motion_entry_speed(motion_resolution, speed);
         let duration_ms = animation.duration_ms.max(0.0) * 1000.0
             / re_scene::NAD_ANIMATION_FRAMES_PER_SECOND
             / speed.max(f32::EPSILON);

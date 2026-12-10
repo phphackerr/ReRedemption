@@ -315,3 +315,29 @@ pub(crate) fn a_motion_loops_unless_its_entry_stops_or_pauses_at_the_end() {
     assert!(!with_flags(re_formats::MOTION_END_PAUSE).loops());
     assert!(!with_flags(re_formats::MOTION_NO_LOOP | re_formats::MOTION_END_PAUSE).loops());
 }
+
+#[test]
+pub(crate) fn a_variable_motion_plays_up_to_a_quarter_faster_or_slower() {
+    let mut shell = WindowShell {
+        script_runtime: Some(GameRuntime::from_world_state(
+            re_game::RuntimeWorldState::default(),
+        )),
+        ..WindowShell::default()
+    };
+    let with_flags = |flags: u32| WindowMotionModeResolution {
+        flags,
+        ..WindowMotionModeResolution::new(MOTION_STAND)
+    };
+    assert_eq!(
+        shell.motion_entry_speed(&with_flags(re_formats::MOTION_LOW_PRIORITY), 2.0),
+        2.0
+    );
+
+    let mut expected = re_core::rng::Random::default();
+    for _ in 0..20 {
+        let speed = shell.motion_entry_speed(&with_flags(re_formats::MOTION_VARIABLE), 2.0);
+        let unit = expected.next_unit();
+        assert!((speed - (2.0 + (unit * 0.5 - 0.25) * 2.0)).abs() < 1e-5);
+        assert!((1.5..=2.5).contains(&speed));
+    }
+}
