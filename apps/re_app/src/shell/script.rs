@@ -2162,6 +2162,9 @@ impl WindowShell {
         true
     }
 
+    /// Stands the player unless a script already gave them a motion. An action the opening
+    /// script put on them leaves the motion channel empty, so they stand under it, and show
+    /// the stand once it is stopped.
     pub(crate) fn seed_default_player_motion_if_unscripted(&mut self) {
         if window_script_runtime_has_current_player_motion(self.script_runtime.as_ref()) {
             return;
@@ -2319,7 +2322,7 @@ pub(crate) fn window_script_runtime_has_current_player_motion(
         && runtime
             .world_state
             .thing(player_guid)
-            .and_then(|thing| thing.shown_motion())
+            .and_then(|thing| thing.motion)
             .is_some()
 }
 

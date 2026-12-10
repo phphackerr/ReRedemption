@@ -1401,6 +1401,43 @@ pub(crate) fn the_players_walk_waits_under_an_action() {
 }
 
 #[test]
+pub(crate) fn a_player_who_opens_a_scene_in_an_action_stands_under_it() {
+    let mut player = test_player_state();
+    player.visual = Some(WindowPlayerVisualState {
+        thing_index: 0,
+        thing_guid: 22,
+        position: [0.0; 3],
+        yaw_degrees: 0.0,
+        motion_mode: 0,
+        motion_speed: 0.0,
+    });
+    let mut shell = WindowShell {
+        player: Some(player),
+        ..WindowShell::default()
+    };
+    shell.combat.shown_actions.insert(
+        22,
+        WindowShownAction {
+            thing_guid: 22,
+            ends_at: None,
+            started_at_ms: 0,
+            motion_snapshots: Vec::new(),
+            pending_motion: None,
+        },
+    );
+
+    shell.seed_default_player_motion_if_unscripted();
+    assert_eq!(
+        shell
+            .combat
+            .shown_actions
+            .get(&22)
+            .and_then(|action| action.pending_motion),
+        Some((MOTION_STAND, COMBAT_MOTION_SPEED))
+    );
+}
+
+#[test]
 pub(crate) fn a_weapon_change_under_an_action_leaves_the_action_and_queues_the_motion() {
     let mut runtime = GameRuntime::from_world_state(re_game::RuntimeWorldState::default());
     runtime.play_actor_motion_set_mode(22, 3, true, 30.0);

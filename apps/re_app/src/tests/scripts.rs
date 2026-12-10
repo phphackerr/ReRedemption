@@ -38,7 +38,13 @@ pub(crate) fn startup_player_motion_suppresses_default_stand_seed() {
         &runtime
     )));
 
-    assert!(runtime.play_actor_motion_set_mode(player_guid, 189, false, 30.0,));
+    // An action leaves the motion channel empty: the stand still goes under it.
+    assert!(runtime.play_actor_motion_set_mode(player_guid, 189, false, 30.0));
+    assert!(!window_script_runtime_has_current_player_motion(Some(
+        &runtime
+    )));
+
+    assert!(runtime.play_actor_motion_set_mode(player_guid, 189, true, 30.0));
     assert!(window_script_runtime_has_current_player_motion(Some(
         &runtime
     )));

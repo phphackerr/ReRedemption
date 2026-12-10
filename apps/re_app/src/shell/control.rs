@@ -472,6 +472,11 @@ impl WindowShell {
                 self.buy_sell = None;
                 self.scene_sector_sounds = loaded.sector_sounds;
                 self.scene_point_sounds = loaded.point_sounds;
+                // What the last scene's actors were doing goes before the new scene's opening
+                // script puts its own actions on show.
+                self.combat = WindowCombatState::default();
+                self.active_discipline_casts.clear();
+                self.discipline_cooldowns.clear();
                 self.player = loaded.player;
                 self.sync_initial_script_render_state();
                 self.sync_player_controller_to_initial_script_transform();
@@ -535,9 +540,6 @@ impl WindowShell {
                         target.position[2],
                     ));
                 }
-                self.combat = WindowCombatState::default();
-                self.active_discipline_casts.clear();
-                self.discipline_cooldowns.clear();
                 if let Some(camera) = &mut self.camera {
                     place_camera_behind_player(
                         camera,
