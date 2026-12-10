@@ -214,6 +214,7 @@ impl WindowShell {
         let Some(thing_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
             return false;
         };
+        self.replace_shown_action(actor_guid);
         self.apply_render_thing_motion_animation(thing_guid, animation, speed, true)
     }
 
@@ -269,11 +270,20 @@ impl WindowShell {
         motion_resolution: &WindowMotionModeResolution,
         speed: f32,
     ) -> bool {
-        let Some(animation) =
-            self.load_render_thing_motion_animation(thing_guid, motion_resolution)
-        else {
-            return false;
-        };
+        self.play_render_thing_motion_mode(thing_guid, motion_resolution, speed)
+            .is_some()
+    }
+
+    /// Plays a motion set mode on a thing like `apply_render_thing_motion_mode`; once
+    /// something started, returns how long the body's clip runs at normal speed, in ms.
+    pub(crate) fn play_render_thing_motion_mode(
+        &mut self,
+        thing_guid: u32,
+        motion_resolution: &WindowMotionModeResolution,
+        speed: f32,
+    ) -> Option<f32> {
+        let animation = self.load_render_thing_motion_animation(thing_guid, motion_resolution)?;
+        let duration_ms = animation.duration_ms;
         let body_started = self.apply_render_thing_motion_animation(
             thing_guid,
             animation,
@@ -290,7 +300,7 @@ impl WindowShell {
             motion_resolution.motion_set_mode,
             speed,
         );
-        body_started || head_started || weapon_started
+        (body_started || head_started || weapon_started).then_some(duration_ms)
     }
 
     pub(crate) fn apply_player_head_motion_mode(

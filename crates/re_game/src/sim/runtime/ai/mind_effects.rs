@@ -64,7 +64,7 @@ impl GameRuntime {
             let motion_mode = self
                 .world_state
                 .thing(actor_guid)
-                .and_then(|thing| thing.motion)
+                .and_then(|thing| thing.shown_motion())
                 .map(|motion| motion.motion_set_mode);
             if motion_mode.is_some_and(|mode| matches!(mode, 9 | 12 | 19 | 20)) {
                 continue;

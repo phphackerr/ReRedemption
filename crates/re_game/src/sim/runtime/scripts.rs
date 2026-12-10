@@ -2070,6 +2070,9 @@ impl GameRuntime {
                 self.cancel_actor_move_animation(thing_guid);
                 None
             }
+            crate::RuntimeWorldCommand::ThingStopAction { thing_guid } => {
+                Some(ScriptRenderUpdate::ModelActionStopped { thing_guid })
+            }
             crate::RuntimeWorldCommand::ActorStopAction { actor_guid } => {
                 self.cancel_actor_move_animation(actor_guid);
                 Some(ScriptRenderUpdate::ActorActionStopped { actor_guid })

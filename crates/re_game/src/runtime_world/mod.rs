@@ -16,6 +16,11 @@ pub use sequences::*;
 pub(crate) use things::*;
 
 impl RuntimeThingState {
+    /// What the thing's model shows: its action while it has one, else its motion.
+    pub fn shown_motion(&self) -> Option<RuntimeMotionState> {
+        self.action.or(self.motion)
+    }
+
     pub(crate) fn new(guid: i32) -> Self {
         Self {
             guid,
@@ -71,6 +76,7 @@ impl RuntimeThingState {
             look_at_position_array: None,
             look_at_position_bits: None,
             motion: None,
+            action: None,
             rotate_pivot: None,
             move_to_frame: None,
             attachment: None,

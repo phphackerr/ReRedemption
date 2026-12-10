@@ -304,6 +304,7 @@ impl WindowShell {
         self.advance_active_explosions(explosion_update_now);
         self.advance_active_nex_things(explosion_update_now);
         self.advance_pending_motion_restores();
+        self.advance_shown_actions();
         if !world_move_stopped {
             self.advance_dazed_locomotion(simulation_dt);
             self.advance_mesmerized_locomotion(simulation_dt);

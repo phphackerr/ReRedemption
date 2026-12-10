@@ -2310,7 +2310,7 @@ pub(crate) fn window_script_runtime_has_current_player_motion(
         && runtime
             .world_state
             .thing(player_guid)
-            .and_then(|thing| thing.motion)
+            .and_then(|thing| thing.shown_motion())
             .is_some()
 }
 

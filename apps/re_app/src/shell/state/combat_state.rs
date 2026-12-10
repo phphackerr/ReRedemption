@@ -11,6 +11,8 @@ pub(crate) struct WindowCombatState {
     pub(crate) active_explosions: Vec<WindowActiveExplosion>,
     pub(crate) active_nex_things: Vec<WindowActiveNexThing>,
     pub(crate) pending_motion_restores: Vec<WindowPendingMotionRestore>,
+    /// The actions scripts put on models, by rendered thing.
+    pub(crate) shown_actions: BTreeMap<u32, WindowShownAction>,
     pub(crate) attack_sequence: u64,
     /// The shot a weapon attack is launching right now. Its fire event reaches the script
     /// projectile handler too, which must leave the flight to the attack.

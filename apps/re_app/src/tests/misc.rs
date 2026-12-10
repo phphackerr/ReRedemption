@@ -1266,3 +1266,53 @@ fn released_camera_sits_behind_the_player_looking_down() {
         ]
     );
 }
+
+#[test]
+pub(crate) fn a_motion_played_over_an_action_waits_until_the_action_ends() {
+    let mut runtime = GameRuntime::from_world_state(re_game::RuntimeWorldState::default());
+    runtime.play_actor_motion_set_mode(22, 140, false, 30.0);
+    let update = runtime
+        .render_update_for_world_command(
+            0,
+            &re_game::RuntimeWorldCommand::ThingStopAction { thing_guid: 22 },
+        )
+        .expect("stop action update");
+    assert_eq!(
+        update,
+        ScriptRenderUpdate::ModelActionStopped { thing_guid: 22 }
+    );
+    let mut shell = WindowShell {
+        script_runtime: Some(runtime),
+        ..WindowShell::default()
+    };
+    shell.combat.shown_actions.insert(
+        22,
+        WindowShownAction {
+            thing_guid: 22,
+            ends_at: Some(Instant::now()),
+            motion_snapshots: Vec::new(),
+            pending_motion: None,
+        },
+    );
+
+    assert!(shell.play_scripted_motion_set_mode(22, 3, true, 1.0));
+    assert_eq!(
+        shell
+            .combat
+            .shown_actions
+            .get(&22)
+            .and_then(|action| action.pending_motion),
+        Some((3, 1.0))
+    );
+
+    // The clip has run out, so the action ends and the thing is left with its motion.
+    shell.advance_shown_actions();
+    assert!(shell.combat.shown_actions.is_empty());
+    assert!(
+        shell
+            .script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.world_state.thing(22))
+            .is_some_and(|thing| thing.action.is_none())
+    );
+}

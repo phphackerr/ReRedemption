@@ -83,7 +83,11 @@ pub struct RuntimeThingState {
     pub(crate) look_at_guid: Option<i32>,
     pub(crate) look_at_position_array: Option<u32>,
     pub(crate) look_at_position_bits: Option<[u32; 3]>,
+    /// What plays on the thing's motion channel: walking, standing, talking.
     pub motion: Option<RuntimeMotionState>,
+    /// What plays on its action channel. While there is one it is shown instead of the motion,
+    /// which carries on underneath and shows again once the action is stopped or ends.
+    pub action: Option<RuntimeMotionState>,
     pub(crate) rotate_pivot: Option<RuntimeRotatePivotState>,
     pub(crate) move_to_frame: Option<RuntimeMoveToFrameState>,
     pub attachment: Option<RuntimeAttachmentState>,

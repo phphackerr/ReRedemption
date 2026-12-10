@@ -165,6 +165,7 @@ impl WindowShell {
         let Some(thing_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
             return false;
         };
+        self.replace_shown_action(actor_guid);
         let motion_clip_started = self.apply_render_thing_motion_animation(
             thing_guid,
             animation,

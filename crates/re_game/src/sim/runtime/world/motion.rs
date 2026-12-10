@@ -26,4 +26,13 @@ impl GameRuntime {
             });
         true
     }
+
+    /// Takes the action off a thing once its clip has run out, or once something else
+    /// replaced it, so its motion shows again. Unlike a script stopping the action, this
+    /// leaves the thing free to act.
+    pub fn end_thing_action(&mut self, thing_guid: i32) -> bool {
+        self.world_state
+            .thing_mut(thing_guid)
+            .is_some_and(|thing| thing.action.take().is_some())
+    }
 }

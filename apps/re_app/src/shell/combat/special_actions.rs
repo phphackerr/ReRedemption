@@ -92,6 +92,8 @@ impl WindowShell {
         self.combat
             .action_recovery_until
             .insert(victim_guid, now + victim_duration);
+        self.replace_shown_action(attacker_guid);
+        self.replace_shown_action(victim_guid);
 
         let attacker_clip_started = self.apply_render_thing_motion_animation(
             self.render_motion_thing_guid_for_actor(attacker_guid)

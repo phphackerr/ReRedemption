@@ -343,11 +343,16 @@ impl RuntimeWorldState {
                 speed_bits,
             } => {
                 if let Some(thing) = self.thing_mut(thing_guid) {
-                    thing.motion = Some(RuntimeMotionState {
+                    let state = Some(RuntimeMotionState {
                         motion_set_mode,
                         motion,
                         speed_bits,
                     });
+                    if motion {
+                        thing.motion = state;
+                    } else {
+                        thing.action = state;
+                    }
                     thing.stopped = false;
                     thing.stopped_motion = false;
                 }
@@ -448,6 +453,7 @@ impl RuntimeWorldState {
                     thing.stopped_motion = true;
                     thing.stopped_action = true;
                     thing.motion = None;
+                    thing.action = None;
                     thing.move_to_frame = None;
                     thing.rotate_pivot = None;
                 }
@@ -464,6 +470,7 @@ impl RuntimeWorldState {
             RuntimeWorldCommand::ThingStopAction { thing_guid } => {
                 if let Some(thing) = self.thing_mut(thing_guid) {
                     thing.stopped_action = true;
+                    thing.action = None;
                 }
             }
             RuntimeWorldCommand::ThingSetAnimationsFrozen {
@@ -834,6 +841,10 @@ impl RuntimeWorldState {
                     actor.send_to_pos = None;
                     actor.action_attack = None;
                     actor.action_cast = None;
+                }
+                // It also takes its action off the actor's model.
+                if let Some(thing) = self.thing_mut(actor_guid) {
+                    thing.action = None;
                 }
             }
             RuntimeWorldCommand::ActorEnableWeapon { actor_guid, enable } => {

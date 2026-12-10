@@ -294,7 +294,7 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.thing(player_guid))
-            .and_then(|thing| thing.motion);
+            .and_then(|thing| thing.shown_motion());
         if let Some(motion) = motion {
             let resolution =
                 self.resolve_render_thing_motion_mode(player_guid_u32, motion.motion_set_mode);
@@ -359,7 +359,7 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.motion);
+            .and_then(|thing| thing.shown_motion());
         if let Some(motion) = motion {
             let resolution =
                 self.resolve_render_thing_motion_mode(actor_guid_u32, motion.motion_set_mode);
@@ -549,7 +549,7 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.motion);
+            .and_then(|thing| thing.shown_motion());
         if let Some(motion) = motion {
             let resolution =
                 self.resolve_render_thing_motion_mode(actor_guid_u32, motion.motion_set_mode);
@@ -649,7 +649,7 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.motion);
+            .and_then(|thing| thing.shown_motion());
         if let Some(motion) = motion {
             let resolution =
                 self.resolve_render_thing_motion_mode(actor_guid_u32, motion.motion_set_mode);
@@ -764,7 +764,7 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.motion);
+            .and_then(|thing| thing.shown_motion());
         let Some(motion) = motion else {
             return;
         };
@@ -882,7 +882,7 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.motion);
+            .and_then(|thing| thing.shown_motion());
         if let Some(motion) = motion {
             let resolution =
                 self.resolve_render_thing_motion_mode(render_actor_guid, motion.motion_set_mode);
@@ -988,6 +988,12 @@ impl WindowShell {
         let mut applied = 0usize;
         for update in updates {
             self.sync_moving_foley(update.actor_guid, update.motion_mode);
+            if let Some(render_guid) = self.render_motion_thing_guid_for_actor(update.actor_guid)
+                && self.render_thing_shows_action(render_guid)
+            {
+                self.defer_render_thing_motion(render_guid, update.motion_mode, update.speed);
+                continue;
+            }
             let resolution = self.resolve_actor_motion_mode(update.actor_guid, update.motion_mode);
             if self.apply_actor_motion_animation(update.actor_guid, &resolution, update.speed) {
                 applied += 1;
@@ -1078,6 +1084,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleDetached { .. }
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
+                | ScriptRenderUpdate::ModelActionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
                 | ScriptRenderUpdate::CameraScreenEffect { .. }
                 | ScriptRenderUpdate::ModelAlpha { .. }

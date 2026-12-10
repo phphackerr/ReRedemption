@@ -347,7 +347,7 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.thing(thing_guid))
-            .and_then(|thing| thing.motion);
+            .and_then(|thing| thing.shown_motion());
         if let Some(motion) = motion {
             let resolution =
                 self.resolve_render_thing_motion_mode(thing_guid_u32, motion.motion_set_mode);
@@ -770,14 +770,13 @@ impl WindowShell {
             if let ScriptRenderUpdate::ModelMotionSetMode {
                 thing_guid,
                 motion_set_mode,
+                motion,
                 speed_bits,
-                ..
             } = *update
-                && let Ok(thing_guid) = u32::try_from(thing_guid)
             {
                 let speed = script_motion_render_speed(f32::from_bits(speed_bits));
-                let resolution = self.resolve_render_thing_motion_mode(thing_guid, motion_set_mode);
-                let _ = self.apply_render_thing_motion_mode(thing_guid, &resolution, speed);
+                let _ =
+                    self.play_scripted_motion_set_mode(thing_guid, motion_set_mode, motion, speed);
             }
             self.apply_dynamic_model_transform_update(update);
             if let ScriptRenderUpdate::ModelAlpha {
@@ -859,6 +858,10 @@ impl WindowShell {
             }
             if let ScriptRenderUpdate::ActorActionStopped { actor_guid } = *update {
                 self.cancel_actor_discipline_cast(actor_guid, "action_stopped");
+                let _ = self.end_shown_action(actor_guid);
+            }
+            if let ScriptRenderUpdate::ModelActionStopped { thing_guid } = *update {
+                let _ = self.end_shown_action(thing_guid);
             }
             if let ScriptRenderUpdate::ActorCast {
                 source_session_index,
@@ -987,6 +990,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleDetached { .. }
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
+                | ScriptRenderUpdate::ModelActionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
                 | ScriptRenderUpdate::CameraScreenEffect { .. }
                 | ScriptRenderUpdate::ModelAlpha { .. }
@@ -1035,6 +1039,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleDetached { .. }
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
+                | ScriptRenderUpdate::ModelActionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
                 | ScriptRenderUpdate::CameraScreenEffect { .. }
                 | ScriptRenderUpdate::ModelAlpha { .. }
@@ -1077,6 +1082,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleDetached { .. }
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
+                | ScriptRenderUpdate::ModelActionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
                 | ScriptRenderUpdate::CameraScreenEffect { .. }
                 | ScriptRenderUpdate::ModelAlpha { .. }

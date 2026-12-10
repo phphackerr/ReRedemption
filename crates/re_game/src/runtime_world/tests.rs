@@ -1101,3 +1101,54 @@ fn thing_attach_state_is_stored_on_child_and_cleared_by_detach() {
             .is_some_and(|thing| thing.attachment.is_none())
     );
 }
+
+#[test]
+fn an_action_shows_over_the_motion_until_it_is_stopped() {
+    let play = |motion_set_mode: i32, motion: bool| RuntimeWorldCommand::ThingPlayMotionSetMode {
+        thing_guid: 22,
+        motion_set_mode,
+        motion,
+        speed_bits: 30.0f32.to_bits(),
+    };
+    let mut world = RuntimeWorldState::default();
+    world.apply_command(&play(1, true));
+    world.apply_command(&play(140, false));
+    let thing = world.thing(22).expect("thing");
+    assert_eq!(thing.motion.map(|motion| motion.motion_set_mode), Some(1));
+    assert_eq!(thing.action.map(|action| action.motion_set_mode), Some(140));
+    assert_eq!(
+        thing.shown_motion().map(|shown| shown.motion_set_mode),
+        Some(140)
+    );
+
+    // A motion played meanwhile goes underneath the action.
+    world.apply_command(&play(3, true));
+    let thing = world.thing(22).expect("thing");
+    assert_eq!(
+        thing.shown_motion().map(|shown| shown.motion_set_mode),
+        Some(140)
+    );
+
+    world.apply_command(&RuntimeWorldCommand::ActorStopAction { actor_guid: 22 });
+    let thing = world.thing(22).expect("thing");
+    assert!(thing.action.is_none());
+    assert_eq!(
+        thing.shown_motion().map(|shown| shown.motion_set_mode),
+        Some(3)
+    );
+
+    world.apply_command(&play(140, false));
+    world.apply_command(&RuntimeWorldCommand::ThingStopAction { thing_guid: 22 });
+    assert!(world.thing(22).expect("thing").action.is_none());
+
+    // Stopping the motion leaves the action; stopping the thing takes both.
+    world.apply_command(&play(140, false));
+    world.apply_command(&RuntimeWorldCommand::ThingStopMotion { thing_guid: 22 });
+    let thing = world.thing(22).expect("thing");
+    assert!(thing.motion.is_none());
+    assert!(thing.action.is_some());
+    world.apply_command(&play(1, true));
+    world.apply_command(&RuntimeWorldCommand::ThingStop { thing_guid: 22 });
+    let thing = world.thing(22).expect("thing");
+    assert!(thing.motion.is_none() && thing.action.is_none());
+}

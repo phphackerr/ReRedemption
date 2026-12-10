@@ -1594,6 +1594,10 @@ pub enum ScriptRenderUpdate {
     ActorActionStopped {
         actor_guid: i32,
     },
+    /// A script took the action off a thing's model, so its motion shows again.
+    ModelActionStopped {
+        thing_guid: i32,
+    },
     ActorCast {
         source_session_index: usize,
         actor_guid: i32,
@@ -1668,6 +1672,7 @@ impl ScriptRenderUpdate {
             | Self::ParticleDetached { .. }
             | Self::ParticleThingRemoved { .. }
             | Self::ActorActionStopped { .. }
+            | Self::ModelActionStopped { .. }
             | Self::ActorCast { .. }
             | Self::CameraScreenEffect { .. }
             | Self::ModelAlpha { .. }
