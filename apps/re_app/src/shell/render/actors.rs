@@ -712,11 +712,13 @@ impl WindowShell {
             self.defer_motion_after_weapon_change(actor_guid, render_actor_guid);
             return;
         }
+        // Only the motion: an action the runtime holds that the window does not show yet is
+        // still on its way, and starts over this motion once it arrives.
         let motion = self
             .script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.shown_motion());
+            .and_then(|thing| thing.motion);
         let Some(motion) = motion else {
             return;
         };
