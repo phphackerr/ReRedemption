@@ -2530,3 +2530,20 @@ pub(crate) fn only_a_held_throwable_is_taken_up_for_a_throw() {
     assert!(!runtime.actor_is_throwing_held_weapon(5));
     assert!(runtime.end_held_weapon_throw(5).is_none());
 }
+
+#[test]
+pub(crate) fn a_clip_plays_through_in_its_frames_at_thirty_a_second() {
+    let animation = re_scene::ModelAnimationUpload {
+        duration_ms: 45.0,
+        ..re_scene::ModelAnimationUpload::default()
+    };
+    assert_eq!(
+        clip_play_duration(&animation, 1.0),
+        Some(Duration::from_millis(1500))
+    );
+    assert_eq!(
+        clip_play_duration(&animation, 2.0),
+        Some(Duration::from_millis(750))
+    );
+    assert_eq!(clip_play_duration(&animation, 0.0), None);
+}

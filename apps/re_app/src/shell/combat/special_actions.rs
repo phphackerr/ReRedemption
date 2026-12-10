@@ -51,12 +51,13 @@ impl WindowShell {
             return false;
         };
 
-        let attacker_duration = Duration::from_secs_f32(
-            (attacker_animation.duration_ms.max(0.0) / 1000.0).max(f32::EPSILON),
-        );
-        let victim_duration = Duration::from_secs_f32(
-            (victim_animation.duration_ms.max(0.0) / 1000.0).max(f32::EPSILON),
-        );
+        let clip_duration = |animation: &re_scene::ModelAnimationUpload| {
+            clip_play_duration(animation, COMBAT_MOTION_SPEED)
+                .unwrap_or_default()
+                .max(Duration::from_nanos(1))
+        };
+        let attacker_duration = clip_duration(&attacker_animation);
+        let victim_duration = clip_duration(&victim_animation);
 
         let (attacker_position, victim_position) = self
             .script_runtime

@@ -161,7 +161,8 @@ impl WindowShell {
             ));
             return false;
         };
-        let duration_ms = animation.duration_ms.max(0.0);
+        let duration = clip_play_duration(&animation, COMBAT_MOTION_SPEED).unwrap_or_default();
+        let duration_ms = duration.as_secs_f32() * 1000.0;
         let Some(thing_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
             return false;
         };
@@ -181,8 +182,7 @@ impl WindowShell {
             )
         });
         if motion_clip_started {
-            if duration_ms > 0.0 {
-                let duration = Duration::from_secs_f32(duration_ms / 1000.0);
+            if !duration.is_zero() {
                 self.active_discipline_casts.insert(
                     actor_guid,
                     WindowActiveDisciplineCast {

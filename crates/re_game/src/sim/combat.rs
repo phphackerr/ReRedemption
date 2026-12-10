@@ -1958,6 +1958,26 @@ pub fn attack_contact_delay(
     (seconds.is_finite() && seconds >= 0.0).then(|| Duration::from_secs_f32(seconds))
 }
 
+/// How long a clip takes to play through once at `playback_speed`. Its length is counted in
+/// frames, thirty to the second.
+pub fn clip_play_duration(
+    animation: &re_scene::ModelAnimationUpload,
+    playback_speed: f32,
+) -> Option<Duration> {
+    let duration_frames = animation.duration_ms;
+    if !duration_frames.is_finite()
+        || duration_frames < 0.0
+        || !playback_speed.is_finite()
+        || playback_speed <= 0.0
+    {
+        return None;
+    }
+    let seconds = duration_frames / 30.0 / playback_speed;
+    seconds
+        .is_finite()
+        .then(|| Duration::from_secs_f32(seconds))
+}
+
 pub fn attack_swing_duration_ms(
     animation: &re_scene::ModelAnimationUpload,
     playback_speed: f32,
