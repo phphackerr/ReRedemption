@@ -1506,6 +1506,18 @@ impl WindowShell {
         {
             return;
         }
+        // The player is sent no nearer the walls round the clicked floor than its own width.
+        let click_position = floor_click_hit
+            .zip(self.player.as_ref())
+            .zip(self.script_runtime.as_ref())
+            .and_then(|((hit, player), runtime)| {
+                player.collision.keep_off_walls(
+                    click_position,
+                    hit.triangle_index,
+                    runtime.actor_collision_radius(runtime.current_player_guid()),
+                )
+            })
+            .unwrap_or(click_position);
         self.game_control.move_target = Some(click_position);
         self.game_control.pending_interactable = None;
         self.game_control.pending_teleporter = None;

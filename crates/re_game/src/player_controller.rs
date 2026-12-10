@@ -199,6 +199,10 @@ pub struct WorldCollisionMesh {
     wall_triangles: usize,
     walkable_neighbors: Vec<Vec<usize>>,
     game_sector_topology: Vec<crate::RenderLevelSectorTopologyPlan>,
+    /// The path node each triangle's floor surface belongs to.
+    triangle_path_nodes: Vec<Option<u32>>,
+    /// Each path node's wall edge lines `[nx, ny, d]`, inside where positive.
+    path_node_edges: Vec<Vec<[f32; 3]>>,
 }
 
 impl WorldCollisionMesh {
@@ -231,6 +235,7 @@ impl WorldCollisionMesh {
             let Some(mut triangle) = CollisionTriangle::new(a, b, c) else {
                 continue;
             };
+            triangle.source_index = triangle_source_index;
             triangle.sector_index = triangle_sectors
                 .get(triangle_source_index)
                 .copied()
@@ -269,11 +274,65 @@ impl WorldCollisionMesh {
             wall_triangles,
             walkable_neighbors,
             game_sector_topology: Vec::new(),
+            triangle_path_nodes: Vec::new(),
+            path_node_edges: Vec::new(),
         }
     }
 
     pub fn set_sector_topology(&mut self, topology: &[crate::RenderLevelSectorTopologyPlan]) {
         self.game_sector_topology = topology.to_vec();
+    }
+
+    /// The floor's path nodes: the node of each source triangle (in the order the mesh was
+    /// built from) and each node's wall edges.
+    pub fn set_path_nodes(
+        &mut self,
+        triangle_path_nodes: Vec<Option<u32>>,
+        path_node_edges: Vec<Vec<[f32; 3]>>,
+    ) {
+        self.triangle_path_nodes = triangle_path_nodes;
+        self.path_node_edges = path_node_edges;
+    }
+
+    /// Where a walker of `radius` stands when sent to `point` on the floor triangle
+    /// `triangle_index`: pushed off each wall of the floor's path node until it is `radius`
+    /// away, at most three times, then put back on the floor's plane. `None` when the floor
+    /// has no path node, no push was needed, or the pushes did not settle.
+    pub fn keep_off_walls(
+        &self,
+        point: [f32; 3],
+        triangle_index: usize,
+        radius: f32,
+    ) -> Option<[f32; 3]> {
+        let triangle = self.triangles.get(triangle_index)?;
+        let node = (*self.triangle_path_nodes.get(triangle.source_index)?)?;
+        let edges = self.path_node_edges.get(node as usize)?;
+        let (mut x, mut y) = (point[0], point[1]);
+        let mut moved = false;
+        let mut pushes = 0;
+        loop {
+            let outside = edges.iter().find_map(|edge| {
+                let reach = edge[0] * x + edge[1] * y - edge[2] - radius;
+                (reach < -0.1).then_some((edge, reach))
+            });
+            let Some((edge, reach)) = outside else {
+                break;
+            };
+            x -= reach * edge[0];
+            y -= reach * edge[1];
+            moved = true;
+            pushes += 1;
+            if pushes > 3 {
+                return None;
+            }
+        }
+        if !moved || triangle.normal[2].abs() <= 0.0001 {
+            return None;
+        }
+        let z = triangle.a[2]
+            - (triangle.normal[0] * (x - triangle.a[0]) + triangle.normal[1] * (y - triangle.a[1]))
+                / triangle.normal[2];
+        Some([x, y, z])
     }
 
     pub(crate) fn has_sector_topology(&self) -> bool {
@@ -851,6 +910,8 @@ struct CollisionTriangle {
     min: [f32; 3],
     max: [f32; 3],
     sector_index: Option<u32>,
+    /// The triangle's place in the indices the mesh was built from.
+    source_index: usize,
 }
 
 impl CollisionTriangle {
@@ -885,6 +946,7 @@ impl CollisionTriangle {
             min,
             max,
             sector_index: None,
+            source_index: 0,
         })
     }
 
@@ -1147,6 +1209,44 @@ mod tests {
             walked += 4.0;
         }
         position
+    }
+
+    #[test]
+    fn a_walk_is_sent_no_nearer_the_floor_walls_than_the_walker_radius() {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        // A degenerate triangle first, so kept triangles and source triangles differ.
+        vertices.extend([[0.0; 3]; 3]);
+        indices.extend([0, 1, 2]);
+        push_quad(
+            &mut vertices,
+            &mut indices,
+            [
+                [0.0, 0.0, 10.0],
+                [200.0, 0.0, 10.0],
+                [200.0, 100.0, 10.0],
+                [0.0, 100.0, 10.0],
+            ],
+        );
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &indices);
+        // Walls at x = 200 (inside towards -x) and y = 0 (inside towards +y).
+        mesh.set_path_nodes(
+            vec![None, Some(0), Some(0)],
+            vec![vec![[-1.0, 0.0, -200.0], [0.0, 1.0, 0.0]]],
+        );
+        let hit = mesh
+            .raycast_walkable([195.0, 5.0, 100.0], [0.0, 0.0, -1.0], 500.0)
+            .expect("floor");
+
+        let kept = mesh
+            .keep_off_walls(hit.position, hit.triangle_index, 20.0)
+            .expect("pushed");
+        assert!((kept[0] - 180.0).abs() < 0.01 && (kept[1] - 20.0).abs() < 0.01);
+        assert!((kept[2] - 10.0).abs() < 0.01);
+        // Far enough from both walls already: left where it is.
+        assert_eq!(
+            mesh.keep_off_walls([100.0, 50.0, 10.0], hit.triangle_index, 20.0),
+            None
+        );
     }
 
     #[test]

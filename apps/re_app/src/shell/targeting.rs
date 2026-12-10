@@ -576,6 +576,20 @@ pub(crate) fn build_world_collision_mesh_from_upload(
     );
     if let Some(level) = &plan.level {
         collision.set_sector_topology(&level.sector_topology);
+        let mut triangle_path_nodes = vec![None; triangle_count];
+        for polygon in &level.geometry.polygons {
+            if polygon.path_node_index_raw == u32::MAX {
+                continue;
+            }
+            let first_triangle = polygon.first_index as usize / 3;
+            let end = first_triangle
+                .saturating_add(polygon.index_count as usize / 3)
+                .min(triangle_path_nodes.len());
+            for node in &mut triangle_path_nodes[first_triangle.min(end)..end] {
+                *node = Some(polygon.path_node_index_raw);
+            }
+        }
+        collision.set_path_nodes(triangle_path_nodes, level.path_node_edges.clone());
     }
     (!collision.is_empty()).then_some((collision, triangle_foley_ids))
 }

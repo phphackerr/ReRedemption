@@ -61,7 +61,7 @@ pub use nex::{
 pub use nfd::{NFD_GLYPH_COUNT, NFD_HEADER_SIZE, NfdError, NfdFont, NfdGlyph, parse_nfd};
 pub use nil::{
     NilAuxRecord, NilBspNode, NilGroup, NilGroupItem, NilLightmap, NilLightmapImage, NilPathGraph,
-    NilPlane, NilPortal, NilSector, NilSectorVertex, NilSurface, NilWorld,
+    NilPathNode, NilPlane, NilPortal, NilSector, NilSectorVertex, NilSurface, NilWorld,
     build_nil_lightmap_image, build_nil_lightmap_images, decode_rgb565_to_rgba8888, parse_nil,
 };
 pub use nlp::{
