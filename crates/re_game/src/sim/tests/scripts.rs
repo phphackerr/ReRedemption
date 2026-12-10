@@ -501,3 +501,28 @@ pub(crate) fn things_spawned_while_a_scene_starts_reach_the_renderer() {
         })
     );
 }
+
+#[test]
+fn things_attached_while_a_scene_starts_reach_the_renderer() {
+    let update = crate::sim::combat::initial_static_render_update_for_world_command(
+        1,
+        &crate::RuntimeWorldCommand::ThingAttach {
+            thing_guid: 6,
+            attach_guid: 40,
+            attach_bone: 17,
+            offset_array: None,
+            offset_bits: Some([0, 27.5f32.to_bits(), 0]),
+            flags: 0x1,
+        },
+    );
+    assert_eq!(
+        update,
+        Some(ScriptRenderUpdate::ParticleAttached {
+            child_guid: 40,
+            parent_guid: 6,
+            attach_bone: 17,
+            offset_bits: Some([0, 27.5f32.to_bits(), 0]),
+            flags: 0x1,
+        })
+    );
+}

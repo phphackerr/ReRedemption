@@ -1562,6 +1562,29 @@ pub(crate) fn initial_static_render_update_for_world_command(
             owner_guid,
             template_name,
         }),
+        // So must attachments made then, such as a torch's flame put in its bearer's hand.
+        crate::RuntimeWorldCommand::ThingAttach {
+            thing_guid: parent_guid,
+            attach_guid: child_guid,
+            attach_bone,
+            offset_bits,
+            flags,
+            ..
+        } => Some(ScriptRenderUpdate::ParticleAttached {
+            child_guid,
+            parent_guid,
+            attach_bone,
+            offset_bits,
+            flags,
+        }),
+        crate::RuntimeWorldCommand::ThingDetach {
+            thing_guid: parent_guid,
+            detach_guid: child_guid,
+            ..
+        } => Some(ScriptRenderUpdate::ParticleDetached {
+            child_guid,
+            parent_guid,
+        }),
         _ => None,
     }
 }
