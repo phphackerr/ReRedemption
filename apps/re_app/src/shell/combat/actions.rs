@@ -275,7 +275,7 @@ impl WindowShell {
     }
 
     /// Plays a motion set mode on a thing like `apply_render_thing_motion_mode`; once
-    /// something started, returns how long the body's clip runs at normal speed, in ms.
+    /// something started, returns how long the body's clip takes to play through once, in ms.
     pub(crate) fn play_render_thing_motion_mode(
         &mut self,
         thing_guid: u32,
@@ -283,7 +283,9 @@ impl WindowShell {
         speed: f32,
     ) -> Option<f32> {
         let animation = self.load_render_thing_motion_animation(thing_guid, motion_resolution)?;
-        let duration_ms = animation.duration_ms;
+        let duration_ms = animation.duration_ms.max(0.0) * 1000.0
+            / re_scene::NAD_ANIMATION_FRAMES_PER_SECOND
+            / speed.max(f32::EPSILON);
         let body_started = self.apply_render_thing_motion_animation(
             thing_guid,
             animation,

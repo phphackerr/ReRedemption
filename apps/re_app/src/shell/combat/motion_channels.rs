@@ -58,8 +58,8 @@ impl WindowShell {
         let runs_out = resolution.flags & re_formats::MOTION_NO_LOOP != 0
             && resolution.flags & re_formats::MOTION_END_PAUSE == 0;
         let ends_at = runs_out.then(|| {
-            let seconds = duration_ms.max(0.0) / 1000.0 / speed.max(f32::EPSILON);
-            re_core::clock::now() + Duration::from_secs_f32(seconds.min(3600.0))
+            let seconds = (duration_ms / 1000.0).clamp(0.0, 3600.0);
+            re_core::clock::now() + Duration::from_secs_f32(seconds)
         });
         self.combat.shown_actions.insert(
             render_guid,
