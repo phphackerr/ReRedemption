@@ -2059,7 +2059,6 @@ impl GameRuntime {
                 f32::from_bits(duration_bits),
             ),
             crate::RuntimeWorldCommand::ThingStop { thing_guid }
-            | crate::RuntimeWorldCommand::ThingStopMotion { thing_guid }
             | crate::RuntimeWorldCommand::ThingClearFrames { thing_guid, .. }
             | crate::RuntimeWorldCommand::ThingAllocateFrames { thing_guid, .. } => {
                 if let Ok(thing_handle) = u32::try_from(thing_guid) {

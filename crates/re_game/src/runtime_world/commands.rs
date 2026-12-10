@@ -447,24 +447,19 @@ impl RuntimeWorldState {
                 }
             }
             RuntimeWorldCommand::ThingStop { thing_guid } => {
+                // Stopping a thing halts its movement; what its model plays is left alone.
                 if let Some(thing) = self.thing_mut(thing_guid) {
                     thing.goal_frame = thing.current_frame;
                     thing.stopped = true;
-                    thing.stopped_motion = true;
-                    thing.stopped_action = true;
-                    thing.motion = None;
-                    thing.action = None;
                     thing.move_to_frame = None;
                     thing.rotate_pivot = None;
                 }
             }
             RuntimeWorldCommand::ThingStopMotion { thing_guid } => {
+                // Only the motion channel stops; an action, and any movement, carry on.
                 if let Some(thing) = self.thing_mut(thing_guid) {
-                    thing.goal_frame = thing.current_frame;
                     thing.stopped_motion = true;
                     thing.motion = None;
-                    thing.move_to_frame = None;
-                    thing.rotate_pivot = None;
                 }
             }
             RuntimeWorldCommand::ThingStopAction { thing_guid } => {

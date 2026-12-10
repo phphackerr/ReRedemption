@@ -1317,3 +1317,28 @@ pub(crate) fn a_motion_played_over_an_action_waits_until_the_action_ends() {
             .is_some_and(|thing| thing.action.is_none())
     );
 }
+
+#[test]
+pub(crate) fn a_model_with_its_motion_stopped_holds_still_unless_an_action_plays() {
+    let mut world = re_game::RuntimeWorldState::default();
+    world.apply_command(&re_game::RuntimeWorldCommand::ThingStopMotion { thing_guid: 22 });
+    let runtime = GameRuntime::from_world_state(world);
+    assert!(frozen_model_animation_thing_guids(&runtime).contains(&22));
+
+    let mut world = re_game::RuntimeWorldState::default();
+    world.apply_command(&re_game::RuntimeWorldCommand::ThingPlayMotionSetMode {
+        thing_guid: 22,
+        motion_set_mode: 140,
+        motion: false,
+        speed_bits: 30.0f32.to_bits(),
+    });
+    world.apply_command(&re_game::RuntimeWorldCommand::ThingStopMotion { thing_guid: 22 });
+    let runtime = GameRuntime::from_world_state(world);
+    assert!(!frozen_model_animation_thing_guids(&runtime).contains(&22));
+
+    // Stopping the thing itself leaves its model playing.
+    let mut world = re_game::RuntimeWorldState::default();
+    world.apply_command(&re_game::RuntimeWorldCommand::ThingStop { thing_guid: 22 });
+    let runtime = GameRuntime::from_world_state(world);
+    assert!(!frozen_model_animation_thing_guids(&runtime).contains(&22));
+}

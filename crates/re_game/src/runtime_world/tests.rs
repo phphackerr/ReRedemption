@@ -823,7 +823,8 @@ fn applies_thing_frame_lifecycle_commands() {
         })
     );
 
-    world.apply_command(&RuntimeWorldCommand::ThingStopMotion { thing_guid: 20 });
+    // Stopping the thing, not its motion, halts its way along its frames.
+    world.apply_command(&RuntimeWorldCommand::ThingStop { thing_guid: 20 });
     let thing = world.thing(20).expect("stopped frame thing state");
     assert_eq!(thing.goal_frame, thing.current_frame);
     assert!(thing.move_to_frame.is_none());
@@ -1142,7 +1143,7 @@ fn an_action_shows_over_the_motion_until_it_is_stopped() {
     world.apply_command(&RuntimeWorldCommand::ThingStopAction { thing_guid: 22 });
     assert!(world.thing(22).expect("thing").action.is_none());
 
-    // Stopping the motion leaves the action; stopping the thing takes both.
+    // Stopping the motion leaves the action; stopping the thing halts only its movement.
     world.apply_command(&play(140, false));
     world.apply_command(&RuntimeWorldCommand::ThingStopMotion { thing_guid: 22 });
     let thing = world.thing(22).expect("thing");
@@ -1151,5 +1152,6 @@ fn an_action_shows_over_the_motion_until_it_is_stopped() {
     world.apply_command(&play(1, true));
     world.apply_command(&RuntimeWorldCommand::ThingStop { thing_guid: 22 });
     let thing = world.thing(22).expect("thing");
-    assert!(thing.motion.is_none() && thing.action.is_none());
+    assert!(thing.motion.is_some() && thing.action.is_some());
+    assert!(!thing.stopped_motion && !thing.stopped_action);
 }
