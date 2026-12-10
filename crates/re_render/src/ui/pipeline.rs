@@ -939,8 +939,8 @@ impl UiOverlayPipeline {
             }
         }
         // The small description's art sits behind the status bar so its frame stays on top.
-        // The large description covers the heads strip, so its art goes over the heads (see
-        // below): the heads fade out as it fades in.
+        // The large description covers the heads strip, so its art goes over the status bar
+        // (see below): the heads fade out as it fades in.
         let status_bar_drawn = self.status_bar_vertex_count != 0
             && self.status_bar_vertex_buffer.is_some()
             && self.status_bar_skin.is_some();
@@ -991,10 +991,6 @@ impl UiOverlayPipeline {
             {
                 pass.set_bind_group(0, bind_group, &[]);
                 pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-            }
-            if self.draw_rollover_large_background(&mut pass) {
-                pass.set_pipeline(&self.rollover_texture_pipeline);
-                pass.set_vertex_buffer(0, buffer.slice(..));
             }
             vertex_offset += 6;
             if self.status_bar_inventory_checked
@@ -1094,6 +1090,9 @@ impl UiOverlayPipeline {
                     vertex_offset += 6;
                 }
             }
+            // The large description lies over the whole bar: the heads and the bars under
+            // them fade out as it fades in.
+            self.draw_rollover_large_background(&mut pass);
         }
         if self.advancement_skin_vertex_count != 0
             && let Some(buffer) = self.advancement_skin_vertex_buffer.as_ref()
