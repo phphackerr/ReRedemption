@@ -1399,3 +1399,35 @@ pub(crate) fn the_players_walk_waits_under_an_action() {
         Some(MOTION_WALK)
     );
 }
+
+#[test]
+pub(crate) fn a_weapon_change_under_an_action_leaves_the_action_and_queues_the_motion() {
+    let mut runtime = GameRuntime::from_world_state(re_game::RuntimeWorldState::default());
+    runtime.play_actor_motion_set_mode(22, 3, true, 30.0);
+    runtime.play_actor_motion_set_mode(22, 140, false, 30.0);
+    let mut shell = WindowShell {
+        script_runtime: Some(runtime),
+        ..WindowShell::default()
+    };
+    shell.combat.shown_actions.insert(
+        22,
+        WindowShownAction {
+            thing_guid: 22,
+            ends_at: None,
+            started_at_ms: 0,
+            motion_snapshots: Vec::new(),
+            pending_motion: None,
+        },
+    );
+
+    shell.defer_motion_after_weapon_change(22, 22);
+
+    assert_eq!(
+        shell
+            .combat
+            .shown_actions
+            .get(&22)
+            .and_then(|action| action.pending_motion),
+        Some((3, 1.0))
+    );
+}

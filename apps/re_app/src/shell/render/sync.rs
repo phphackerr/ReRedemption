@@ -343,20 +343,7 @@ impl WindowShell {
             return false;
         }
         let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(thing_guid);
-        let motion = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.world_state.thing(thing_guid))
-            .and_then(|thing| thing.shown_motion());
-        if let Some(motion) = motion {
-            let resolution =
-                self.resolve_render_thing_motion_mode(thing_guid_u32, motion.motion_set_mode);
-            let _ = self.apply_render_thing_motion_mode(
-                thing_guid_u32,
-                &resolution,
-                script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-            );
-        }
+        self.replay_render_thing_channels(thing_guid, thing_guid_u32);
         let _ = self.sync_runtime_actor_weapon_variant(thing_guid);
         let _ = self.sync_runtime_actor_shield_variant(thing_guid);
         self.console.runtime.print(format!(

@@ -87,6 +87,68 @@ impl WindowShell {
         }
     }
 
+    /// Plays a thing's channels again on a model just rebuilt under it: its motion, and over
+    /// that the action it shows, if any, which then resumes onto the motion as it is now.
+    pub(crate) fn replay_render_thing_channels(&mut self, thing_guid: i32, render_guid: u32) {
+        let Some(action) = self
+            .script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.world_state.thing(thing_guid))
+            .map(|thing| thing.action)
+        else {
+            return;
+        };
+        self.play_render_thing_motion_channel(thing_guid, render_guid);
+        // An action the window does not show yet is still on its way, and takes its own
+        // snapshot of the motion once it arrives.
+        let Some(action) = action.filter(|_| self.render_thing_shows_action(render_guid)) else {
+            return;
+        };
+        let motion_snapshots = self.render_thing_animation_snapshots(render_guid);
+        let started_at_ms = self.current_scene_animation_time_ms();
+        if let Some(shown) = self.combat.shown_actions.get_mut(&render_guid) {
+            shown.motion_snapshots = motion_snapshots;
+            shown.started_at_ms = started_at_ms;
+        }
+        let resolution = self.resolve_render_thing_motion_mode(render_guid, action.motion_set_mode);
+        let _ = self.play_render_thing_motion_mode(
+            render_guid,
+            &resolution,
+            script_motion_render_speed(f32::from_bits(action.speed_bits)),
+        );
+    }
+
+    /// The weapon changed under an action: the action plays on, and the motion, now from the
+    /// new weapon's set, starts in place of the paused one once the action ends.
+    pub(crate) fn defer_motion_after_weapon_change(&mut self, actor_guid: i32, render_guid: u32) {
+        let Some(motion) = self
+            .script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.world_state.thing(actor_guid))
+            .and_then(|thing| thing.motion)
+        else {
+            return;
+        };
+        let weapon_drawable_index = self
+            .scene_plan
+            .as_ref()
+            .and_then(|plan| re_scene::actor_weapon_drawable_index(plan, render_guid));
+        let Some(action) = self.combat.shown_actions.get_mut(&render_guid) else {
+            return;
+        };
+        if action.pending_motion.is_some() {
+            return;
+        }
+        // The paused motion's own pace, as the body played it.
+        let speed = action
+            .motion_snapshots
+            .iter()
+            .find(|snapshot| Some(snapshot.drawable_index) != weapon_drawable_index)
+            .map(|snapshot| snapshot.animation_speed)
+            .unwrap_or_else(|| script_motion_render_speed(f32::from_bits(motion.speed_bits)));
+        action.pending_motion = Some((motion.motion_set_mode, speed));
+    }
+
     /// Takes a thing's action away and shows its motion again: the one played meanwhile if
     /// any, from its start, else the one that showed before, from where it was paused.
     pub(crate) fn end_shown_action(&mut self, thing_guid: i32) -> bool {
@@ -128,7 +190,39 @@ impl WindowShell {
                 paused_ms,
             );
         }
-        restored
+        // Nothing showed under the action when it began: start the motion afresh.
+        restored || self.play_render_thing_motion_channel(action.thing_guid, render_guid)
+    }
+
+    /// Starts what a thing's motion channel holds on its model; for the player with none,
+    /// the walk or stand it shows.
+    fn play_render_thing_motion_channel(&mut self, thing_guid: i32, render_guid: u32) -> bool {
+        let motion = self
+            .script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.world_state.thing(thing_guid))
+            .and_then(|thing| thing.motion);
+        if let Some(motion) = motion {
+            let resolution =
+                self.resolve_render_thing_motion_mode(render_guid, motion.motion_set_mode);
+            return self.apply_render_thing_motion_mode(
+                render_guid,
+                &resolution,
+                script_motion_render_speed(f32::from_bits(motion.speed_bits)),
+            );
+        }
+        let Some((mode, speed)) = self
+            .player
+            .as_ref()
+            .and_then(|player| player.visual.as_ref())
+            .filter(|visual| visual.thing_guid == render_guid)
+            .map(|visual| (visual.motion_mode, visual.motion_speed))
+        else {
+            return false;
+        };
+        let motion_class = self.actor_locomotion_motion_class(thing_guid);
+        let resolution = self.resolve_render_thing_locomotion_mode(render_guid, mode, motion_class);
+        self.apply_render_thing_motion_mode(render_guid, &resolution, speed)
     }
 
     /// Something other than a script's action now plays on the actor (an attack, a hurt

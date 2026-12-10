@@ -290,20 +290,7 @@ impl WindowShell {
         ) {
             return false;
         }
-        let motion = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.world_state.thing(player_guid))
-            .and_then(|thing| thing.shown_motion());
-        if let Some(motion) = motion {
-            let resolution =
-                self.resolve_render_thing_motion_mode(player_guid_u32, motion.motion_set_mode);
-            let _ = self.apply_render_thing_motion_mode(
-                player_guid_u32,
-                &resolution,
-                script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-            );
-        }
+        self.replay_render_thing_channels(player_guid, player_guid_u32);
         self.console.runtime.print(format!(
             "dynamic_player_head_model_set player={} model={}",
             player_guid, model_name
@@ -355,20 +342,7 @@ impl WindowShell {
             return false;
         }
         let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(actor_guid);
-        let motion = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.shown_motion());
-        if let Some(motion) = motion {
-            let resolution =
-                self.resolve_render_thing_motion_mode(actor_guid_u32, motion.motion_set_mode);
-            let _ = self.apply_render_thing_motion_mode(
-                actor_guid_u32,
-                &resolution,
-                script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-            );
-        }
+        self.replay_render_thing_channels(actor_guid, actor_guid_u32);
         let _ = self.sync_runtime_actor_weapon_variant(actor_guid);
         let _ = self.sync_runtime_actor_shield_variant(actor_guid);
         self.console.runtime.print(format!(
@@ -545,20 +519,7 @@ impl WindowShell {
             return false;
         }
         let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(actor_guid);
-        let motion = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.shown_motion());
-        if let Some(motion) = motion {
-            let resolution =
-                self.resolve_render_thing_motion_mode(actor_guid_u32, motion.motion_set_mode);
-            let _ = self.apply_render_thing_motion_mode(
-                actor_guid_u32,
-                &resolution,
-                script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-            );
-        }
+        self.replay_render_thing_channels(actor_guid, actor_guid_u32);
         let _ = self.sync_runtime_actor_weapon_variant(actor_guid);
         let _ = self.sync_runtime_actor_shield_variant(actor_guid);
         let _ = self.sync_runtime_model_surface_visibility();
@@ -645,20 +606,7 @@ impl WindowShell {
             return false;
         }
         let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(actor_guid);
-        let motion = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.shown_motion());
-        if let Some(motion) = motion {
-            let resolution =
-                self.resolve_render_thing_motion_mode(actor_guid_u32, motion.motion_set_mode);
-            let _ = self.apply_render_thing_motion_mode(
-                actor_guid_u32,
-                &resolution,
-                script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-            );
-        }
+        self.replay_render_thing_channels(actor_guid, actor_guid_u32);
         let _ = self.sync_runtime_actor_weapon_variant(actor_guid);
         let _ = self.sync_runtime_actor_shield_variant(actor_guid);
         let _ = self.sync_runtime_model_surface_visibility();
@@ -760,6 +708,10 @@ impl WindowShell {
         actor_guid: i32,
         render_actor_guid: u32,
     ) {
+        if self.render_thing_shows_action(render_actor_guid) {
+            self.defer_motion_after_weapon_change(actor_guid, render_actor_guid);
+            return;
+        }
         let motion = self
             .script_runtime
             .as_ref()
@@ -878,20 +830,7 @@ impl WindowShell {
         if let Some(scene_renderer) = self.scene_renderer.as_mut() {
             scene_renderer.set_model_drawable_hidden(drawable_index, hidden);
         }
-        let motion = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.world_state.thing(actor_guid))
-            .and_then(|thing| thing.shown_motion());
-        if let Some(motion) = motion {
-            let resolution =
-                self.resolve_render_thing_motion_mode(render_actor_guid, motion.motion_set_mode);
-            let _ = self.apply_render_thing_motion_mode(
-                render_actor_guid,
-                &resolution,
-                script_motion_render_speed(f32::from_bits(motion.speed_bits)),
-            );
-        }
+        self.replay_render_thing_channels(actor_guid, render_actor_guid);
         self.console.runtime.print(format!(
             "actor_shield_model_set actor={} template={} drawable={}",
             actor_guid, armor_template_name, drawable_index
