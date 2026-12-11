@@ -44,9 +44,23 @@ impl WindowShell {
     }
 
     /// Something else now plays on the actor's motion channel, in place of its idle.
-    pub(crate) fn cancel_actor_idle(&mut self, actor_guid: i32) {
-        if let Some(idle) = self.combat.actor_idles.get_mut(&actor_guid) {
-            idle.playing = None;
+    pub(crate) fn cancel_actor_idle(&mut self, actor_guid: i32, reason: &str) {
+        let Some(playing) = self
+            .combat
+            .actor_idles
+            .get_mut(&actor_guid)
+            .and_then(|idle| idle.playing.take())
+        else {
+            return;
+        };
+        if reason != "ended" {
+            self.console.runtime.print(format!(
+                "actor_idle_cancel actor={} motion_mode={} waited={} reason={}",
+                actor_guid,
+                playing.motion_mode,
+                playing.ends_at.is_none(),
+                reason
+            ));
         }
     }
 
@@ -59,7 +73,8 @@ impl WindowShell {
         duration_ms: Option<f32>,
     ) {
         let now = re_core::clock::now();
-        for idle in self.combat.actor_idles.values_mut() {
+        let mut lines = Vec::new();
+        for (&actor_guid, idle) in &mut self.combat.actor_idles {
             let Some(playing) = &mut idle.playing else {
                 continue;
             };
@@ -67,9 +82,24 @@ impl WindowShell {
                 continue;
             }
             match duration_ms.filter(|_| playing.motion_mode == motion_mode) {
-                Some(duration_ms) => playing.ends_at = Some(now + idle_clip_duration(duration_ms)),
-                None => idle.playing = None,
+                Some(duration_ms) => {
+                    playing.ends_at = Some(now + idle_clip_duration(duration_ms));
+                    lines.push(format!(
+                        "actor_idle_start actor={actor_guid} motion_mode={motion_mode} duration_ms={duration_ms:.0}"
+                    ));
+                }
+                None => {
+                    lines.push(format!(
+                        "actor_idle_cancel actor={actor_guid} motion_mode={} waited=true reason=replaced_under_action by_mode={motion_mode} started={}",
+                        playing.motion_mode,
+                        duration_ms.is_some()
+                    ));
+                    idle.playing = None;
+                }
             }
+        }
+        for line in lines {
+            self.console.runtime.print(line);
         }
     }
 
@@ -230,7 +260,11 @@ impl WindowShell {
         {
             return;
         }
-        self.cancel_actor_idle(actor_guid);
+        self.cancel_actor_idle(actor_guid, "ended");
+        self.console.runtime.print(format!(
+            "actor_idle_end actor={actor_guid} motion_mode={}",
+            playing.motion_mode
+        ));
         if self.combat.pending_attacks.contains_key(&actor_guid)
             || self
                 .combat

@@ -939,7 +939,7 @@ impl WindowShell {
         }
         // An idle plays out while the player stands; walking off cuts it short.
         if motion_mode != MOTION_STAND {
-            self.cancel_actor_idle(player_guid);
+            self.cancel_actor_idle(player_guid, "player_moved");
         } else if self.actor_idle_shows(player_guid) {
             return false;
         }
@@ -949,7 +949,7 @@ impl WindowShell {
     pub(crate) fn apply_actor_motion_updates(&mut self, updates: &[ActorMotionUpdate]) -> usize {
         let mut applied = 0usize;
         for update in updates {
-            self.cancel_actor_idle(update.actor_guid);
+            self.cancel_actor_idle(update.actor_guid, "motion_update");
             self.sync_moving_foley(update.actor_guid, update.motion_mode);
             if self.combat.defer_motion_after_attack(
                 update.actor_guid,

@@ -35,7 +35,7 @@ impl WindowShell {
             return false;
         };
         if motion {
-            self.cancel_actor_idle(thing_guid);
+            self.cancel_actor_idle(thing_guid, "scripted_motion");
             if let Some(action) = self.combat.shown_actions.get_mut(&render_guid) {
                 action.pending_motion = Some((motion_set_mode, speed));
                 return true;
@@ -169,6 +169,13 @@ impl WindowShell {
         if let Some(runtime) = &mut self.script_runtime {
             runtime.end_thing_action(action.thing_guid);
         }
+        self.console.runtime.print(format!(
+            "shown_action_end thing={} waiting_motion={}",
+            action.thing_guid,
+            action
+                .pending_motion
+                .map_or_else(|| "none".to_owned(), |(mode, _)| mode.to_string())
+        ));
         if let Some((mode, speed)) = action.pending_motion {
             let motion_class = self.actor_locomotion_motion_class(action.thing_guid);
             let resolution =
