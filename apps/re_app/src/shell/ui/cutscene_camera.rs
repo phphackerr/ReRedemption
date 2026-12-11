@@ -1,0 +1,191 @@
+//! The cutscene camera a script takes for a conversation: shots framed on its actors, each
+//! reached by an eased move.
+
+use super::*;
+
+/// The shot a cutscene opens on: looking at the first actor from beside the second, a little
+/// below the head, at medium distance, reached in a tenth of a second.
+const CUTSCENE_OPENING_SHOT: (i32, i32, i32, bool, i32) =
+    (re_scene::CUTSCENE_SHOT_POV_A, 1, 2, false, 100);
+
+/// The cutscene camera a script holds, framed on up to two actors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowCutsceneCamera {
+    pub(crate) first_guid: i32,
+    pub(crate) second_guid: i32,
+    pub(crate) shot_move: Option<WindowCutsceneCameraMove>,
+}
+
+/// A move from where the camera was to the shot last asked for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowCutsceneCameraMove {
+    pub(crate) start_target: [f32; 3],
+    pub(crate) start_eye: [f32; 3],
+    pub(crate) fov_degrees: f32,
+    pub(crate) shot: re_scene::CutsceneShot,
+    pub(crate) total_ms: i32,
+    pub(crate) remaining_ms: i32,
+}
+
+impl WindowShell {
+    /// Takes the camera for a cutscene framed on `first_guid` and `second_guid` (0 for
+    /// none), opening on its first shot.
+    pub(crate) fn setup_cutscene_camera(&mut self, first_guid: i32, second_guid: i32) {
+        if first_guid == 0 || self.cutscene_actor_position(first_guid).is_none() {
+            return;
+        }
+        self.cutscene_camera = Some(WindowCutsceneCamera {
+            first_guid,
+            second_guid,
+            shot_move: None,
+        });
+        self.camera_path = None;
+        self.script_camera_owned = true;
+        self.close_status_bar_panes();
+        self.desktop_input.keys.clear();
+        self.desktop_input.pointer.looking = false;
+        self.touch_input.joystick_touch = None;
+        self.touch_input.look_touch = None;
+        self.touch_input.last_look_position = None;
+        let (shot, angle, distance, side, lerp_ms) = CUTSCENE_OPENING_SHOT;
+        self.set_cutscene_camera_shot(shot, angle, distance, side, lerp_ms);
+    }
+
+    /// Moves the cutscene camera to a shot over `lerp_ms`; a shot it cannot frame leaves the
+    /// camera where it is.
+    pub(crate) fn set_cutscene_camera_shot(
+        &mut self,
+        shot: i32,
+        angle: i32,
+        distance: i32,
+        side: bool,
+        lerp_ms: i32,
+    ) {
+        let Some(cutscene) = self.cutscene_camera else {
+            return;
+        };
+        let first = self.cutscene_shot_actor(cutscene.first_guid);
+        let second = (cutscene.second_guid != 0)
+            .then(|| self.cutscene_shot_actor(cutscene.second_guid))
+            .flatten();
+        let framed = first.zip(second).and_then(|(first, second)| {
+            re_scene::cutscene_shot(shot, angle, distance, side, first, second)
+        });
+        let Some(framed) = framed else {
+            self.console.runtime.print(format!(
+                "cutscene_camera_shot_unframed shot={shot} angle={angle} distance={distance} side={side} first={} second={}",
+                cutscene.first_guid, cutscene.second_guid,
+            ));
+            return;
+        };
+        let Some(camera) = self.camera else {
+            return;
+        };
+        let total_ms = lerp_ms.max(0);
+        let shot_move = WindowCutsceneCameraMove {
+            start_target: camera.target,
+            start_eye: camera.eye_position(),
+            fov_degrees: camera.horizontal_fov_degrees,
+            shot: framed,
+            total_ms,
+            remaining_ms: total_ms,
+        };
+        if let Some(cutscene) = &mut self.cutscene_camera {
+            cutscene.shot_move = Some(shot_move);
+        }
+        self.console.runtime.print(format!(
+            "cutscene_camera_shot shot={shot} angle={angle} distance={distance} side={side} lerp_ms={total_ms} target=({:.1},{:.1},{:.1}) eye=({:.1},{:.1},{:.1}) fov={:.1}",
+            framed.target[0],
+            framed.target[1],
+            framed.target[2],
+            framed.eye[0],
+            framed.eye[1],
+            framed.eye[2],
+            framed.fov_degrees,
+        ));
+        self.apply_cutscene_camera_pose();
+    }
+
+    /// Steps the cutscene camera's move on by one frame.
+    pub(crate) fn advance_cutscene_camera(&mut self, frame_seconds: f32) {
+        let frame_ms = (frame_seconds * 1000.0).round() as i32;
+        let Some(shot_move) = self
+            .cutscene_camera
+            .as_mut()
+            .and_then(|cutscene| cutscene.shot_move.as_mut())
+        else {
+            return;
+        };
+        // The field of view closes in on the shot's in even steps over the time left.
+        if shot_move.remaining_ms > 0 && frame_ms < shot_move.remaining_ms {
+            shot_move.fov_degrees += (shot_move.shot.fov_degrees - shot_move.fov_degrees)
+                / shot_move.remaining_ms as f32
+                * frame_ms as f32;
+        } else {
+            shot_move.fov_degrees = shot_move.shot.fov_degrees;
+        }
+        shot_move.remaining_ms = (shot_move.remaining_ms - frame_ms).max(0);
+        self.apply_cutscene_camera_pose();
+    }
+
+    /// Lets go of the cutscene camera, back at the usual field of view.
+    pub(crate) fn release_cutscene_camera(&mut self) {
+        self.cutscene_camera = None;
+        if let Some(camera) = &mut self.camera {
+            camera.horizontal_fov_degrees = re_scene::CAMERA_HORIZONTAL_FOV_DEGREES;
+        }
+    }
+
+    fn apply_cutscene_camera_pose(&mut self) {
+        let Some(shot_move) = self.cutscene_camera.and_then(|cutscene| cutscene.shot_move) else {
+            return;
+        };
+        let Some(camera) = &mut self.camera else {
+            return;
+        };
+        let progress = re_scene::cutscene_move_progress(
+            shot_move.total_ms - shot_move.remaining_ms,
+            shot_move.total_ms,
+        );
+        let start_target = glam::Vec3::from_array(shot_move.start_target);
+        let start_eye = glam::Vec3::from_array(shot_move.start_eye);
+        let target = start_target.lerp(glam::Vec3::from_array(shot_move.shot.target), progress);
+        let eye = start_eye.lerp(glam::Vec3::from_array(shot_move.shot.eye), progress);
+        let offset = eye - target;
+        let distance = offset.length().max(0.0001);
+        let horizontal = glam::Vec2::new(offset.x, offset.y).length().max(0.0001);
+        camera.target = target.to_array();
+        camera.up_direction = None;
+        camera.yaw_radians = offset.y.atan2(offset.x);
+        camera.pitch_radians = offset.z.atan2(horizontal);
+        camera.distance = distance;
+        camera.min_distance = camera.min_distance.min(distance);
+        camera.max_distance = camera.max_distance.max(distance);
+        camera.horizontal_fov_degrees = shot_move.fov_degrees;
+    }
+
+    fn cutscene_actor_position(&self, actor_guid: i32) -> Option<[f32; 3]> {
+        let runtime = self.script_runtime.as_ref()?;
+        if actor_guid == runtime.current_player_guid()
+            && let Some(player) = &self.player
+        {
+            return Some(player.controller.position);
+        }
+        runtime.actor_position(actor_guid)
+    }
+
+    /// Where an actor stands and where its head is: its model's helmet tag in its current
+    /// pose, or a fixed height above it when the model has none.
+    fn cutscene_shot_actor(&mut self, actor_guid: i32) -> Option<re_scene::CutsceneShotActor> {
+        let position = self.cutscene_actor_position(actor_guid)?;
+        let head = self
+            .render_actor_thing_guid(actor_guid)
+            .and_then(|thing_guid| self.thing_helmet_point(thing_guid))
+            .unwrap_or([
+                position[0],
+                position[1],
+                position[2] + re_input::PLAYER_CAMERA_AIM_HEIGHT,
+            ]);
+        Some(re_scene::CutsceneShotActor { position, head })
+    }
+}

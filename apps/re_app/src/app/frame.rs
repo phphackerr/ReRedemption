@@ -119,6 +119,7 @@ impl WindowShell {
         self.report_actor_model_drift();
         let camera_start = Instant::now();
         self.advance_camera_path(simulation_dt);
+        self.advance_cutscene_camera(simulation_dt);
         self.apply_keyboard_camera_motion();
         self.advance_player_camera();
         let view_half = self.world_view_half();

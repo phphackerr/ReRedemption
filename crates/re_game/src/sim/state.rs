@@ -1321,6 +1321,21 @@ pub enum ScriptSequenceEvent {
     CameraReleased {
         client_guid: i32,
     },
+    /// A script takes the camera for a cutscene framed on one or two actors.
+    CameraCutsceneSetup {
+        client_guid: i32,
+        target0_guid: i32,
+        target1_guid: i32,
+    },
+    /// A script asks the cutscene camera for a shot, reached over `lerp_ms`.
+    CameraShotSet {
+        client_guid: i32,
+        shot: i32,
+        angle: i32,
+        distance: i32,
+        side: i32,
+        lerp_ms: i32,
+    },
     Text {
         script_guid: i32,
         owner_guid: i32,

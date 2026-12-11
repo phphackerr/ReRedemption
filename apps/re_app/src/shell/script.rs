@@ -704,6 +704,27 @@ impl WindowShell {
                         .runtime
                         .print(format!("script_camera_released client={}", client_guid,));
                 }
+                ScriptSequenceEvent::CameraCutsceneSetup {
+                    client_guid,
+                    target0_guid,
+                    target1_guid,
+                } => {
+                    self.console.runtime.print(format!(
+                        "script_camera_cutscene client={client_guid} first={target0_guid} second={target1_guid}"
+                    ));
+                }
+                ScriptSequenceEvent::CameraShotSet {
+                    client_guid,
+                    shot,
+                    angle,
+                    distance,
+                    side,
+                    lerp_ms,
+                } => {
+                    self.console.runtime.print(format!(
+                        "script_camera_shot client={client_guid} shot={shot} angle={angle} distance={distance} side={side} lerp_ms={lerp_ms}"
+                    ));
+                }
                 ScriptSequenceEvent::Text {
                     script_guid,
                     owner_guid,
@@ -1100,7 +1121,27 @@ impl WindowShell {
                     speed: f32::from_bits(*speed_bits),
                 });
             }
+            if let ScriptSequenceEvent::CameraCutsceneSetup {
+                target0_guid,
+                target1_guid,
+                ..
+            } = event
+            {
+                self.setup_cutscene_camera(*target0_guid, *target1_guid);
+            }
+            if let ScriptSequenceEvent::CameraShotSet {
+                shot,
+                angle,
+                distance,
+                side,
+                lerp_ms,
+                ..
+            } = event
+            {
+                self.set_cutscene_camera_shot(*shot, *angle, *distance, *side != 0, *lerp_ms);
+            }
             if let ScriptSequenceEvent::CameraReleased { .. } = event {
+                self.release_cutscene_camera();
                 self.script_camera_owned = false;
                 self.camera_path = None;
                 // Releasing the camera returns it behind the player at the default pitch and
@@ -1624,6 +1665,8 @@ impl WindowShell {
             | ScriptSequenceEvent::CameraPathStarted { .. }
             | ScriptSequenceEvent::CameraPathEnded { .. }
             | ScriptSequenceEvent::CameraReleased { .. }
+            | ScriptSequenceEvent::CameraCutsceneSetup { .. }
+            | ScriptSequenceEvent::CameraShotSet { .. }
             | ScriptSequenceEvent::Text { .. }
             | ScriptSequenceEvent::BuySellExecute { .. }
             | ScriptSequenceEvent::BuySellAdd { .. }
@@ -2189,6 +2232,7 @@ impl WindowShell {
             .map(|runtime| runtime.initial_camera_paths.clone())
             .unwrap_or_default();
         self.camera_path = None;
+        self.release_cutscene_camera();
         self.script_camera_owned = false;
         for request in camera_paths {
             let _ = self.start_camera_path(request);

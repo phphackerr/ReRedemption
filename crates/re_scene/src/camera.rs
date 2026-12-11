@@ -66,6 +66,8 @@ pub struct SceneDebugCamera {
     pub view_half: Option<CameraViewHalf>,
     /// Set while the status bar is up: the world is drawn above it, centred there.
     pub above_status_bar: bool,
+    /// Field of view across the width of the screen's 4:3 frame, in degrees.
+    pub horizontal_fov_degrees: f32,
 }
 
 impl SceneDebugCamera {
@@ -82,6 +84,7 @@ impl SceneDebugCamera {
                 move_speed: 25.0,
                 view_half: None,
                 above_status_bar: false,
+                horizontal_fov_degrees: CAMERA_HORIZONTAL_FOV_DEGREES,
             };
         };
         let min = glam::Vec3::from_array(bounds.min);
@@ -104,6 +107,7 @@ impl SceneDebugCamera {
             move_speed: (radius * 0.28).max(12.0),
             view_half: None,
             above_status_bar: false,
+            horizontal_fov_degrees: CAMERA_HORIZONTAL_FOV_DEGREES,
         }
     }
 
@@ -143,6 +147,7 @@ impl SceneDebugCamera {
             move_speed: (bounds_radius * 0.035).clamp(18.0, 120.0),
             view_half: None,
             above_status_bar: false,
+            horizontal_fov_degrees: CAMERA_HORIZONTAL_FOV_DEGREES,
         }
     }
 
@@ -204,20 +209,28 @@ impl SceneDebugCamera {
     }
 
     /// The projection onto a `width` by `height` screen. The world is seen across the 4:3
-    /// frame's width at [`CAMERA_HORIZONTAL_FOV_DEGREES`], centred in the part of the screen it
+    /// frame's width at the camera's field of view, centred in the part of the screen it
     /// is drawn in. With a pane over half of the screen it is seen across half the field of
     /// view in the other half; above the status bar its centre rises with the view's bottom,
     /// at the same scale.
     fn projection(&self, width: u32, height: u32, near: f32, far: f32) -> glam::Mat4 {
         let (width, height) = (width.max(1) as f32, height.max(1) as f32);
         let frame_width = width.min(height * CAMERA_FRAME_ASPECT);
+        let fov_degrees = if self.horizontal_fov_degrees.is_finite()
+            && self.horizontal_fov_degrees > 0.0
+            && self.horizontal_fov_degrees < 180.0
+        {
+            self.horizontal_fov_degrees
+        } else {
+            CAMERA_HORIZONTAL_FOV_DEGREES
+        };
         let (pixels_per_unit, center_x) = match self.view_half {
             None => (
-                frame_width * 0.5 / (CAMERA_HORIZONTAL_FOV_DEGREES * 0.5).to_radians().tan(),
+                frame_width * 0.5 / (fov_degrees * 0.5).to_radians().tan(),
                 width * 0.5,
             ),
             Some(half) => (
-                frame_width * 0.25 / (CAMERA_HORIZONTAL_FOV_DEGREES * 0.25).to_radians().tan(),
+                frame_width * 0.25 / (fov_degrees * 0.25).to_radians().tan(),
                 match half {
                     CameraViewHalf::Left => width * 0.25,
                     CameraViewHalf::Right => width * 0.75,

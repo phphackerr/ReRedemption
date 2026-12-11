@@ -272,6 +272,7 @@ pub(crate) fn screen_pick_visibility_rejects_world_occluder() {
         move_speed: 25.0,
         view_half: None,
         above_status_bar: false,
+        horizontal_fov_degrees: re_scene::CAMERA_HORIZONTAL_FOV_DEGREES,
     };
     let wall = crate::WorldCollisionMesh::from_indexed_vertices(
         &[

@@ -3,6 +3,7 @@ use crate::*;
 mod advancement;
 mod camera_input;
 mod conversation;
+mod cutscene_camera;
 mod dialogs;
 mod disciplines;
 mod frame;
@@ -18,6 +19,7 @@ mod vault;
 pub(crate) use advancement::*;
 #[allow(unused_imports)]
 pub(crate) use camera_input::*;
+pub(crate) use cutscene_camera::*;
 #[allow(unused_imports)]
 pub(crate) use dialogs::*;
 pub(crate) use disciplines::*;

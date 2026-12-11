@@ -181,6 +181,8 @@ pub(crate) struct WindowShell {
     pub(crate) conversation_lipsync: Option<WindowConversationLipsyncState>,
     pub(crate) camera: Option<re_scene::SceneDebugCamera>,
     pub(crate) camera_path: Option<WindowActiveCameraPath>,
+    /// The cutscene camera a script holds, if any.
+    pub(crate) cutscene_camera: Option<WindowCutsceneCamera>,
     pub(crate) script_camera_owned: bool,
     /// How the player steers the character and the camera.
     pub(crate) control_scheme: re_input::ControlScheme,

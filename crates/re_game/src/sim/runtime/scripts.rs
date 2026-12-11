@@ -2287,6 +2287,32 @@ impl GameRuntime {
                     crate::RuntimeWorldCommand::CameraRelease { client_guid } => {
                         Some(ScriptSequenceEvent::CameraReleased { client_guid })
                     }
+                    crate::RuntimeWorldCommand::CameraSetupCutscene {
+                        client_guid,
+                        target0_guid,
+                        target1_guid,
+                    } => Some(ScriptSequenceEvent::CameraCutsceneSetup {
+                        client_guid,
+                        target0_guid,
+                        target1_guid,
+                    }),
+                    crate::RuntimeWorldCommand::CameraSetShot {
+                        client_guid,
+                        shot,
+                        angle,
+                        distance,
+                        side,
+                        lerp_time_bits,
+                    } => Some(ScriptSequenceEvent::CameraShotSet {
+                        client_guid,
+                        shot,
+                        angle,
+                        distance,
+                        side,
+                        // The move time is given in seconds and kept in whole milliseconds,
+                        // cut toward zero.
+                        lerp_ms: (f32::from_bits(lerp_time_bits) * 1000.0) as i32,
+                    }),
                     crate::RuntimeWorldCommand::ThingFoley { thing_guid, mode } => {
                         Some(ScriptSequenceEvent::ThingFoley { thing_guid, mode })
                     }

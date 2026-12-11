@@ -223,7 +223,12 @@ impl WindowShell {
         let Some(thing_guid) = player.visual.as_ref().map(|visual| visual.thing_guid) else {
             return Some(fallback);
         };
-        let helmet = self.scene_plan.as_ref().and_then(|plan| {
+        Some(self.thing_helmet_point(thing_guid).unwrap_or(fallback))
+    }
+
+    /// Where a model's helmet tag is in its current pose, if the model has one.
+    pub(crate) fn thing_helmet_point(&mut self, thing_guid: u32) -> Option<[f32; 3]> {
+        let (bone_index, offset) = self.scene_plan.as_ref().and_then(|plan| {
             plan.drawables
                 .iter()
                 .filter(|drawable| drawable.thing_guid == thing_guid)
@@ -231,16 +236,11 @@ impl WindowShell {
                 .flat_map(|animation| animation.tags.iter())
                 .find(|tag| tag.tag_id == Some(HELMET_MOTION_TAG))
                 .map(|tag| (tag.bone_index, tag.offset))
-        });
-        let Some((bone_index, offset)) = helmet else {
-            return Some(fallback);
-        };
+        })?;
         let matrix = self.scene_renderer.as_mut().and_then(|renderer| {
             renderer.model_bone_world_matrix_for_thing_guid(thing_guid, bone_index as usize)
-        });
-        Some(matrix.map_or(fallback, |matrix| {
-            re_scene::mat34_transform_point(matrix, offset)
-        }))
+        })?;
+        Some(re_scene::mat34_transform_point(matrix, offset))
     }
 
     /// Keeps the cursor inside the window while the classic controls steer the camera, so the

@@ -8,6 +8,7 @@ pub mod animation;
 mod camera;
 mod chronicle;
 mod chronicle_map;
+mod cutscene_camera;
 mod light_style;
 mod particle_fx;
 mod particle_runtime;
@@ -23,7 +24,7 @@ pub use animation::{
     ModelLipsyncSample, NAD_ANIMATION_FRAMES_PER_SECOND, codex_motion_mode_name,
     mat34_transform_point, motion_mode_matches, sample_model_animation_motion_tag_position,
 };
-pub use camera::{CameraViewHalf, SceneBounds, SceneDebugCamera};
+pub use camera::{CAMERA_HORIZONTAL_FOV_DEGREES, CameraViewHalf, SceneBounds, SceneDebugCamera};
 pub use chronicle::{
     CHRONICLE_EXIT_FLAG_CLOSED, CHRONICLE_EXIT_FLAG_ONEWAY, CHRONICLE_LOCATION_FLAG_ABYSS,
     CHRONICLE_LOCATION_FLAG_HAVEN, CHRONICLE_LOCATION_FLAG_MAP_VISIBLE, ChronicleExit,
@@ -35,6 +36,10 @@ pub use chronicle_map::{
     CHRONICLE_MAP_RETURN_TO_GAME_KEY, ChronicleMapBackground, ChronicleMapHit,
     ChronicleMapIndicatorBitmaps, ChronicleMapMarker, ChronicleMapPlan, build_chronicle_map_plan,
     chronicle_map_hit_test, chronicle_map_hover_key, chronicle_map_indicator_bitmaps,
+};
+pub use cutscene_camera::{
+    CUTSCENE_SHOT_ANGULAR_B, CUTSCENE_SHOT_POV_A, CutsceneShot, CutsceneShotActor,
+    cutscene_move_progress, cutscene_shot,
 };
 pub use light_style::LightStyleRuntime;
 pub use particle_fx::{
