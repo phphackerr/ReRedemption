@@ -484,6 +484,7 @@ pub(crate) fn find_bone_seeding_uses_primary_body_drawable_not_player_head() {
         actor_base_stat_bits: Vec::new(),
         actor_soak_bits: [0; 10],
         actor_archetype: None,
+        actor_flags: None,
         model_name: Some("christof.nod".to_owned()),
         model_loaded: true,
         model_materials: Vec::new(),

@@ -107,6 +107,8 @@ pub struct RenderSceneInstance {
     pub actor_base_stat_bits: Vec<(i32, u32)>,
     pub actor_soak_bits: [u32; 10],
     pub actor_archetype: Option<u8>,
+    /// The flags the actor starts with, from its template.
+    pub actor_flags: Option<i32>,
     pub model_name: Option<String>,
     pub model_loaded: bool,
     pub model_materials: Vec<String>,

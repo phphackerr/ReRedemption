@@ -622,6 +622,10 @@ pub fn build_render_scene_plan_with_cache(
                 selected_thing_type,
                 selected_flattened_modifiers.as_deref(),
             ),
+            actor_flags: actor_start_flags(
+                selected_thing_type,
+                selected_flattened_modifiers.as_deref(),
+            ),
             model_name: render_refs.has_model_ref.then_some(render_model_name),
             model_loaded,
             model_materials,

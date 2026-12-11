@@ -377,6 +377,13 @@ impl RuntimeWorldState {
         }
     }
 
+    /// The flags an actor starts the scene with.
+    pub(crate) fn seed_actor_start_flags(&mut self, actor_guid: i32, flags: i32) {
+        if let Some(actor) = self.actor_mut(actor_guid) {
+            actor.flags = flags;
+        }
+    }
+
     pub(crate) fn seed_actor_mind_flags(&mut self, actor_guid: i32, flags: i32) {
         if let Some(actor) = self.actor_mut(actor_guid) {
             actor.mind_flags = flags;

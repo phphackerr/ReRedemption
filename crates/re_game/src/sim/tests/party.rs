@@ -736,6 +736,7 @@ pub(crate) fn a_created_player_carries_its_own_stats_into_the_scene() {
             base_stat_bits: vec![(1, 15.0f32.to_bits())],
             soak_bits: [0; 10],
             archetype: None,
+            actor_flags: None,
         },
     )]);
 

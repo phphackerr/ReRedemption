@@ -7,6 +7,8 @@ pub struct ActorHealthProfile {
     pub base_stat_bits: Vec<(i32, u32)>,
     pub soak_bits: [u32; 10],
     pub archetype: Option<u8>,
+    /// The flags the actor starts with, when its template gives them.
+    pub actor_flags: Option<i32>,
 }
 
 pub fn build_actor_health_bits(
@@ -30,6 +32,7 @@ pub fn build_actor_health_bits(
                     base_stat_bits: instance.actor_base_stat_bits.clone(),
                     soak_bits: instance.actor_soak_bits,
                     archetype: instance.actor_archetype,
+                    actor_flags: instance.actor_flags,
                 },
             ))
         })
@@ -55,6 +58,7 @@ pub(crate) fn actor_health_profiles_with_player(
                 base_stat_bits: plan.base_stat_bits.clone(),
                 soak_bits: plan.soak_bits,
                 archetype: plan.archetype,
+                actor_flags: None,
             },
         );
     }
@@ -768,6 +772,11 @@ pub fn load_script_runtime(
                     .host_mut()
                     .seed_actor_archetype(actor_guid, archetype);
             }
+            if let Some(flags) = health.actor_flags {
+                script_runtime
+                    .host_mut()
+                    .seed_actor_flags(actor_guid, flags, false);
+            }
         }
         persistent_rpg_state
             .seed_host_for_present_players(script_runtime.host_mut(), &effective_thing_types);
@@ -924,6 +933,9 @@ pub fn load_script_runtime(
             world_state.seed_actor_base_soak_bits(actor_guid, health.soak_bits);
             for &(stat, value_bits) in &health.base_stat_bits {
                 world_state.seed_actor_base_stat_bits(actor_guid, stat, value_bits);
+            }
+            if let Some(flags) = health.actor_flags {
+                world_state.seed_actor_start_flags(actor_guid, flags);
             }
         }
         for (&player_guid, profile) in &player_profiles {
