@@ -318,6 +318,19 @@ impl GameRuntime {
         self.thing_render_position(actor_guid)
     }
 
+    /// The model an actor is drawn with and where the actor stands, for each actor drawn
+    /// from the scene.
+    pub fn actor_model_anchors(&self) -> Vec<(i32, usize, [f32; 3])> {
+        self.world_state
+            .actors
+            .keys()
+            .filter_map(|&actor_guid| {
+                let (_, _, thing_index, position) = self.actor_render_position(actor_guid)?;
+                Some((actor_guid, thing_index, position))
+            })
+            .collect()
+    }
+
     pub fn actor_render_transform(&self, actor_guid: i32) -> Option<([f32; 3], [f32; 3])> {
         let (session_index, thing_handle, _, position) = self.actor_render_position(actor_guid)?;
         let orientation = self

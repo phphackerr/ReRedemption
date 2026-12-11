@@ -1337,6 +1337,17 @@ impl SceneRenderPipeline {
         self.resources.active_silhouette_shadow_indices.clear();
     }
 
+    /// Where a thing's model stands now, after every move and turn it was given.
+    pub fn model_thing_origin(&self, thing_index: usize) -> Option<[f32; 3]> {
+        self.resources
+            .model_drawables
+            .iter()
+            .filter(|drawable| {
+                drawable.thing_index == thing_index && drawable.parent_pose_drawable_index.is_none()
+            })
+            .find_map(|drawable| drawable.frame_position)
+    }
+
     pub fn hidden_model_thing_indices(&self) -> Vec<usize> {
         self.hidden_model_thing_indices.iter().copied().collect()
     }

@@ -197,6 +197,8 @@ pub(crate) struct WindowShell {
     pub(crate) game_frame_dt: f32,
     /// Where the player stood when the last frame began, to tell when the player jumps.
     pub(crate) last_frame_player_position: Option<[f32; 3]>,
+    /// Actors whose model was last seen away from where the actor stands.
+    pub(crate) drifted_actor_models: BTreeSet<i32>,
     /// The player paused the game with the Pause key.
     pub(crate) pause_requested: bool,
     /// A screen that pauses the game was open last frame.

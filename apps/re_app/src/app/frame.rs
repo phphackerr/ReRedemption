@@ -69,6 +69,44 @@ impl WindowShell {
         }
     }
 
+    /// Logs an actor whose model is drawn away from where the actor stands, once each time
+    /// it drifts off.
+    fn report_actor_model_drift(&mut self) {
+        const DRIFT: f32 = 32.0;
+        let (Some(runtime), Some(scene_renderer)) = (&self.script_runtime, &self.scene_renderer)
+        else {
+            return;
+        };
+        let mut drifted = BTreeSet::new();
+        let mut reports = Vec::new();
+        for (actor_guid, thing_index, position) in runtime.actor_model_anchors() {
+            let Some(model) = scene_renderer.model_thing_origin(thing_index) else {
+                continue;
+            };
+            let dx = model[0] - position[0];
+            let dy = model[1] - position[1];
+            let distance = (dx * dx + dy * dy).sqrt();
+            if distance <= DRIFT {
+                continue;
+            }
+            drifted.insert(actor_guid);
+            if !self.drifted_actor_models.contains(&actor_guid) {
+                reports.push(format!(
+                    "actor_model_drift actor={actor_guid} model=({:.1},{:.1},{:.1}) actor_at=({:.1},{:.1},{:.1}) distance={distance:.1}",
+                    model[0], model[1], model[2], position[0], position[1], position[2]
+                ));
+            }
+        }
+        self.drifted_actor_models = drifted;
+        if reports.is_empty() {
+            return;
+        }
+        for report in reports {
+            self.console.runtime.print(report);
+        }
+        self.emit_pending_console_output();
+    }
+
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
         self.sync_game_pause();
@@ -78,6 +116,7 @@ impl WindowShell {
         let simulation_dt = game_step.as_secs_f32().min(0.05);
         self.game_frame_dt = simulation_dt;
         self.report_player_position_jump();
+        self.report_actor_model_drift();
         let camera_start = Instant::now();
         self.advance_camera_path(simulation_dt);
         self.apply_keyboard_camera_motion();
