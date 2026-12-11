@@ -715,3 +715,41 @@ pub(crate) fn recalling_the_party_stops_only_members_travelling_with_the_leader(
     assert_eq!(attack(5), Some(99));
     assert_eq!(attack(10), Some(99));
 }
+
+#[test]
+pub(crate) fn a_created_player_carries_its_own_stats_into_the_scene() {
+    let plan = re_scene::PlayerTemplateRuntimePlan {
+        actor_guid: PLAYER_VISUAL_THING_GUID,
+        template_name: "christof".to_owned(),
+        thing_type: Some(THING_TYPE_PLAYER),
+        health_bits: 100.0f32.to_bits(),
+        max_health_bits: 100.0f32.to_bits(),
+        base_stat_bits: vec![(1, 20.0f32.to_bits())],
+        ..re_scene::PlayerTemplateRuntimePlan::default()
+    };
+    let player_guid = i32::try_from(PLAYER_VISUAL_THING_GUID).expect("player guid");
+    let scene_actors = BTreeMap::from([(
+        7,
+        ActorHealthProfile {
+            health_bits: 50.0f32.to_bits(),
+            max_health_bits: 50.0f32.to_bits(),
+            base_stat_bits: vec![(1, 15.0f32.to_bits())],
+            soak_bits: [0; 10],
+            archetype: None,
+        },
+    )]);
+
+    let profiles = actor_health_profiles_with_player(&scene_actors, Some(&plan));
+
+    let mut host = crate::RuntimeCodexHost::default();
+    for (&actor_guid, profile) in &profiles {
+        for &(stat, bits) in &profile.base_stat_bits {
+            host.seed_actor_base_stat_bits(actor_guid, stat, bits);
+        }
+    }
+    assert_eq!(
+        host.actor_stat_bits_if_known(player_guid, 1),
+        Some(20.0f32.to_bits())
+    );
+    assert_eq!(host.actor_stat_bits_if_known(7, 1), Some(15.0f32.to_bits()));
+}

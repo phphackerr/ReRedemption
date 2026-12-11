@@ -36,6 +36,31 @@ pub fn build_actor_health_bits(
         .collect()
 }
 
+/// The health, stats and soak of every actor in the scene and of the player made for the
+/// chronicle, who is not one of the scene's things. Scripts and the world both read the
+/// player's stats from here, so a blow the player swings rolls with the player's own.
+pub(crate) fn actor_health_profiles_with_player(
+    actor_health_bits: &BTreeMap<i32, ActorHealthProfile>,
+    synthetic_player_plan: Option<&re_scene::PlayerTemplateRuntimePlan>,
+) -> BTreeMap<i32, ActorHealthProfile> {
+    let mut profiles = actor_health_bits.clone();
+    if let Some(plan) = synthetic_player_plan
+        && let Ok(player_guid) = i32::try_from(plan.actor_guid)
+    {
+        profiles.insert(
+            player_guid,
+            ActorHealthProfile {
+                health_bits: plan.health_bits,
+                max_health_bits: plan.max_health_bits,
+                base_stat_bits: plan.base_stat_bits.clone(),
+                soak_bits: plan.soak_bits,
+                archetype: plan.archetype,
+            },
+        );
+    }
+    profiles
+}
+
 pub(crate) fn is_actor_instance(instance: &re_scene::RenderSceneInstance) -> bool {
     matches!(instance.thing_type, Some(0 | 7))
 }
@@ -414,7 +439,8 @@ pub fn load_script_runtime(
     let mut effective_thing_flags = thing_flags.clone();
     let mut effective_thing_collision_profiles = thing_collision_profiles.clone();
     let mut effective_actor_weapon_templates = actor_weapon_templates.clone();
-    let mut effective_actor_health_bits = actor_health_bits.clone();
+    let effective_actor_health_bits =
+        actor_health_profiles_with_player(actor_health_bits, synthetic_player_plan);
     let mut effective_starting_items = starting_items.to_vec();
     let read_text_catalog = load_read_text_catalog(provider)?;
     let conversation_catalog = load_conversation_catalog(provider)?;
@@ -439,16 +465,6 @@ pub fn load_script_runtime(
         if let Some(default_weapon_template) = plan.default_weapon_template.as_ref() {
             effective_actor_weapon_templates.insert(player_guid, default_weapon_template.clone());
         }
-        effective_actor_health_bits.insert(
-            player_guid,
-            ActorHealthProfile {
-                health_bits: plan.health_bits,
-                max_health_bits: plan.max_health_bits,
-                base_stat_bits: plan.base_stat_bits.clone(),
-                soak_bits: plan.soak_bits,
-                archetype: plan.archetype,
-            },
-        );
         effective_starting_items.extend(plan.starting_items.iter().cloned());
         player_profiles.insert(player_guid, plan.profile.clone());
     }
@@ -736,7 +752,7 @@ pub fn load_script_runtime(
                 .host_mut()
                 .seed_actor_mind_flags(actor_guid, mind_flags);
         }
-        for (&actor_guid, health) in actor_health_bits {
+        for (&actor_guid, health) in &effective_actor_health_bits {
             script_runtime.host_mut().seed_actor_health_profile_bits(
                 actor_guid,
                 health.health_bits,
