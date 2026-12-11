@@ -737,6 +737,7 @@ pub(crate) fn a_created_player_carries_its_own_stats_into_the_scene() {
             soak_bits: [0; 10],
             archetype: None,
             actor_flags: None,
+            experience: None,
         },
     )]);
 
@@ -753,4 +754,35 @@ pub(crate) fn a_created_player_carries_its_own_stats_into_the_scene() {
         Some(20.0f32.to_bits())
     );
     assert_eq!(host.actor_stat_bits_if_known(7, 1), Some(15.0f32.to_bits()));
+}
+
+#[test]
+pub(crate) fn killing_an_actor_earns_its_experience_for_the_living_party() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(7, crate::RuntimeThingKind::Player);
+    world.seed_thing_kind(8, crate::RuntimeThingKind::Player);
+    world.seed_thing_kind(9, crate::RuntimeThingKind::Player);
+    world.seed_thing_kind(20, crate::RuntimeThingKind::Actor);
+    world.seed_thing_kind(21, crate::RuntimeThingKind::Actor);
+    world.seed_actor_experience(20, 20);
+    world.party_player_guids = vec![7, 8, 9];
+    world.seed_actor_start_flags(9, THING_AF_DEAD);
+    let mut runtime = GameRuntime::from_world_state(world);
+
+    runtime.award_kill_experience(20, 7);
+    let earned = |runtime: &GameRuntime, guid: i32| {
+        let player = runtime.world_state.players.get(&guid).expect("player");
+        (player.unspent_experience, player.total_experience_awarded)
+    };
+    assert_eq!(earned(&runtime, 7), (20, 20));
+    assert_eq!(earned(&runtime, 8), (20, 20));
+    assert_eq!(earned(&runtime, 9), (0, 0));
+
+    // An actor whose template names no experience is worth the default.
+    runtime.award_kill_experience(21, 8);
+    assert_eq!(earned(&runtime, 7).1, 20 + ACTOR_DEFAULT_EXPERIENCE);
+
+    // Nobody earns anything for a kill no player made.
+    runtime.award_kill_experience(20, 21);
+    assert_eq!(earned(&runtime, 7).1, 20 + ACTOR_DEFAULT_EXPERIENCE);
 }

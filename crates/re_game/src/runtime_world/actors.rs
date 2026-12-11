@@ -197,6 +197,8 @@ pub struct RuntimeActorState {
     pub(crate) action_attack: Option<RuntimeActorActionAttackState>,
     pub(crate) action_cast: Option<RuntimeActorActionCastState>,
     pub(crate) actor_type: i32,
+    /// The experience the party gets for killing the actor.
+    pub(crate) experience: i32,
     pub(crate) send_to_pos: Option<RuntimeActorMoveState>,
     pub weapon_enabled: Option<bool>,
     pub(crate) shield_enabled: Option<bool>,
@@ -374,6 +376,13 @@ impl RuntimeWorldState {
             actor.utility_item_guid = Some(item_guid);
         } else if actor.utility_item_guid == Some(item_guid) {
             actor.utility_item_guid = None;
+        }
+    }
+
+    /// The experience killing the actor is worth.
+    pub(crate) fn seed_actor_experience(&mut self, actor_guid: i32, experience: i32) {
+        if let Some(actor) = self.actor_mut(actor_guid) {
+            actor.experience = experience;
         }
     }
 

@@ -9,6 +9,8 @@ pub struct ActorHealthProfile {
     pub archetype: Option<u8>,
     /// The flags the actor starts with, when its template gives them.
     pub actor_flags: Option<i32>,
+    /// The experience killing the actor is worth, when its template gives it.
+    pub experience: Option<i32>,
 }
 
 pub fn build_actor_health_bits(
@@ -33,6 +35,7 @@ pub fn build_actor_health_bits(
                     soak_bits: instance.actor_soak_bits,
                     archetype: instance.actor_archetype,
                     actor_flags: instance.actor_flags,
+                    experience: instance.actor_experience,
                 },
             ))
         })
@@ -59,6 +62,7 @@ pub(crate) fn actor_health_profiles_with_player(
                 soak_bits: plan.soak_bits,
                 archetype: plan.archetype,
                 actor_flags: None,
+                experience: None,
             },
         );
     }
@@ -938,6 +942,9 @@ pub fn load_script_runtime(
             }
             if let Some(flags) = health.actor_flags {
                 world_state.seed_actor_start_flags(actor_guid, flags);
+            }
+            if let Some(experience) = health.experience {
+                world_state.seed_actor_experience(actor_guid, experience);
             }
         }
         for (&player_guid, profile) in &player_profiles {

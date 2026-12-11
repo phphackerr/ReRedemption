@@ -116,6 +116,7 @@ impl RuntimeActorState {
             action_attack: None,
             action_cast: None,
             actor_type: 0,
+            experience: crate::sim::ACTOR_DEFAULT_EXPERIENCE,
             send_to_pos: None,
             weapon_enabled: None,
             shield_enabled: None,

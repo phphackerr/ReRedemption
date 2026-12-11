@@ -577,6 +577,49 @@ impl GameRuntime {
         }
     }
 
+    /// A player who kills an actor, by their own hand or by something of theirs such as a
+    /// projectile, earns the actor's experience for every living member of the party.
+    pub(crate) fn award_kill_experience(&mut self, actor_guid: i32, killer_guid: i32) {
+        let Some(experience) = self
+            .world_state
+            .actor(actor_guid)
+            .map(|actor| actor.experience)
+            .filter(|&experience| experience != 0)
+        else {
+            return;
+        };
+        let killer_player = if self.world_state.player(killer_guid).is_some() {
+            Some(killer_guid)
+        } else {
+            self.world_state
+                .thing(killer_guid)
+                .and_then(|thing| thing.owner_guid)
+                .filter(|&owner_guid| self.world_state.player(owner_guid).is_some())
+        };
+        let Some(killer_player) = killer_player else {
+            return;
+        };
+        let mut party = self.world_state.party_player_guids.clone();
+        if party.is_empty() {
+            party.push(killer_player);
+        }
+        let awards = party
+            .into_iter()
+            .filter(|&player_guid| {
+                self.world_state
+                    .actor(player_guid)
+                    .is_some_and(|actor| actor.flags & THING_AF_DEAD == 0)
+            })
+            .map(
+                |player_guid| crate::RuntimeWorldCommand::PlayerAwardExperience {
+                    player_guid,
+                    xp: experience,
+                },
+            )
+            .collect::<Vec<_>>();
+        self.world_state.apply_commands(&awards);
+    }
+
     pub(crate) fn dispatch_actor_killed(
         &mut self,
         actor_guid: i32,
@@ -590,6 +633,8 @@ impl GameRuntime {
         let Some(actor_handle) = u32::try_from(actor_guid).ok() else {
             return;
         };
+        // The party earns what the actor was worth before any script hears of the death.
+        self.award_kill_experience(actor_guid, killer_guid);
         let mut total_invocations = 0usize;
         for session_index in 0..self.sessions.len() {
             let invocations = {

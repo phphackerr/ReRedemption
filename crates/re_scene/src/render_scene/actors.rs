@@ -25,6 +25,8 @@ pub(crate) const MOD_ACTOR_TEAM: u32 = 0xf9;
 pub(crate) const MOD_ACTOR_HEALTH: u32 = 0x34;
 /// The actor flags a template starts its actor with (invulnerable, paused, talkable...).
 pub(crate) const MOD_ACTOR_FLAGS: u32 = 0x72;
+/// The experience the party gets for killing the actor.
+pub(crate) const MOD_ACTOR_EXPERIENCE: u32 = 0x35;
 
 pub(crate) const MOD_ACTOR_MAX_HEALTH: u32 = 0x3c;
 
@@ -886,6 +888,7 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         actor_soak_bits: [0; 10],
         actor_archetype: None,
         actor_flags: None,
+        actor_experience: None,
         model_name,
         model_loaded: drawable_index.is_some(),
         model_materials,
@@ -1260,6 +1263,17 @@ pub(crate) fn actor_start_flags(
         return None;
     }
     modifier_payload_u32_value(actor_modifiers?, MOD_ACTOR_FLAGS).map(|flags| flags as i32)
+}
+
+/// The experience killing the actor is worth, for actors and players only.
+pub(crate) fn actor_experience_value(
+    thing_type: Option<u32>,
+    actor_modifiers: Option<&[NotModifier]>,
+) -> Option<i32> {
+    if !is_actor_render_thing_type(thing_type) {
+        return None;
+    }
+    modifier_payload_u32_value(actor_modifiers?, MOD_ACTOR_EXPERIENCE).map(|value| value as i32)
 }
 
 pub(crate) fn actor_archetype(

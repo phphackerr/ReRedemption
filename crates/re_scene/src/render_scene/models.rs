@@ -109,6 +109,8 @@ pub struct RenderSceneInstance {
     pub actor_archetype: Option<u8>,
     /// The flags the actor starts with, from its template.
     pub actor_flags: Option<i32>,
+    /// The experience the party gets for killing the actor, when its template gives it.
+    pub actor_experience: Option<i32>,
     pub model_name: Option<String>,
     pub model_loaded: bool,
     pub model_materials: Vec<String>,
