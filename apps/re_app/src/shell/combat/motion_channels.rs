@@ -42,14 +42,21 @@ impl WindowShell {
             let resolution = self.resolve_render_thing_motion_mode(render_guid, motion_set_mode);
             return self.apply_render_thing_motion_mode(render_guid, &resolution, speed);
         }
-        let (motion_snapshots, started_at_ms) = match self.combat.shown_actions.remove(&render_guid)
-        {
-            Some(action) => (action.motion_snapshots, action.started_at_ms),
-            None => (
-                self.render_thing_animation_snapshots(render_guid),
-                self.current_scene_animation_time_ms(),
-            ),
-        };
+        // A new action leaves the motion channel be: a motion still waiting under the old
+        // action waits under the new one.
+        let (motion_snapshots, started_at_ms, pending_motion) =
+            match self.combat.shown_actions.remove(&render_guid) {
+                Some(action) => (
+                    action.motion_snapshots,
+                    action.started_at_ms,
+                    action.pending_motion,
+                ),
+                None => (
+                    self.render_thing_animation_snapshots(render_guid),
+                    self.current_scene_animation_time_ms(),
+                    None,
+                ),
+            };
         let resolution = self.resolve_render_thing_motion_mode(render_guid, motion_set_mode);
         let Some(duration_ms) = self.play_render_thing_motion_mode(render_guid, &resolution, speed)
         else {
@@ -68,7 +75,7 @@ impl WindowShell {
                 ends_at,
                 started_at_ms,
                 motion_snapshots,
-                pending_motion: None,
+                pending_motion,
             },
         );
         true
