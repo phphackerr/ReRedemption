@@ -717,13 +717,14 @@ impl WindowShell {
         let render_update_count =
             projectile_report.render_updates.len() + report.render_updates.len();
         self.console.runtime.print(format!(
-            "combat_player_attack actor={} target={} distance={:.1} range={:.1} cooldown_ms={} mode={} control={} weapon={} projectile={} projectile_guid={} damage={:.1} damage_type={} health={:.1}->{:.1} killed={} new_commands={} render_updates={} moved_drawables={}",
+            "combat_player_attack actor={} target={} distance={:.1} range={:.1} cooldown_ms={} mode={} weapon_mode={} control={} weapon={} projectile={} projectile_guid={} damage={:.1} damage_type={} health={:.1}->{:.1} killed={} new_commands={} render_updates={} moved_drawables={}",
             source.player_guid,
             report.target.actor_guid,
             source.distance,
             source.range,
             source.cooldown.as_millis(),
             source.attack_mode,
+            source.weapon_attack_mode,
             source.control_mod,
             source.weapon_template_name.as_deref().unwrap_or("none"),
             source.projectile_template_name.as_deref().unwrap_or("none"),
