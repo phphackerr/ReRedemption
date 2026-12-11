@@ -291,6 +291,48 @@ pub(crate) fn load_window_inventory_skin(
     Some(re_ui::InventorySkinAssets { pane, icons, vault })
 }
 
+/// The conversation's boxes from `ui\subtitle.nui` and `ui\conversationPane.nui`, with the
+/// answer box's art.
+pub(crate) fn load_window_conversation_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::ConversationSkinAssets> {
+    let layout_of = |path: &str| {
+        provider
+            .open(path, re_assets::AssetClass::UiLookup)
+            .ok()
+            .map(|file| re_ui::UiLayout::from_nui(&re_formats::parse_nui(&file.bytes)))
+    };
+    let layout = re_ui::ConversationLayout::from_layouts(
+        layout_of(r"ui\subtitle.nui").as_ref(),
+        layout_of(r"ui\conversationPane.nui").as_ref(),
+    );
+    let pane = layout
+        .choice_pane
+        .iter()
+        .map(|quad| {
+            // Some layouts name their art with the file's extension, some without.
+            let file = if quad.material.contains('.') {
+                quad.material.clone()
+            } else {
+                format!("{}.tga", quad.material)
+            };
+            let blob = provider
+                .open(
+                    &format!(r"ui\Materials\{file}"),
+                    re_assets::AssetClass::UiLookup,
+                )
+                .ok()?;
+            let image = re_formats::decode_tga(&blob.bytes).ok()?;
+            Some(re_ui::RolloverTextureAsset {
+                width: u32::from(image.width),
+                height: u32::from(image.height),
+                rgba_pixels: image.rgba,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(re_ui::ConversationSkinAssets { layout, pane })
+}
+
 /// The vault pane's layout and art from `ui\VaultPane.nui`.
 fn load_window_vault_skin(provider: &re_assets::AssetProvider) -> Option<re_ui::VaultSkinAssets> {
     fn load(

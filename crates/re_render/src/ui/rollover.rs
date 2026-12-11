@@ -265,14 +265,8 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
         return vertices;
     }
 
-    if let Some(conversation) = frame.conversation.as_ref() {
-        push_conversation_overlay_vertices(
-            &mut vertices,
-            width,
-            height,
-            conversation,
-            frame.ui_scale,
-        );
+    // The conversation's text needs its layout and font: the pipeline draws it.
+    if frame.conversation.is_some() {
         return vertices;
     }
 

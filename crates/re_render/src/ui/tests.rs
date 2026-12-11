@@ -1620,23 +1620,49 @@ fn buy_sell_overlay_draws_rows_and_exposes_hit_rects() {
 }
 
 #[test]
-fn conversation_overlay_draws_subtitle_choices_and_matching_hit_rects() {
-    let frame = ConsoleOverlayFrame {
-        conversation: Some(ConversationOverlayFrame {
-            subtitle: Some("A spoken line appears here.".to_owned()),
-            choices: vec!["First answer".to_owned(), "Second answer".to_owned()],
-        }),
-        ..ConsoleOverlayFrame::default()
+fn the_answer_box_hides_the_subtitles_under_it() {
+    let mut glyphs = [RolloverBitmapGlyph::default(); 256];
+    glyphs[b'A' as usize] = RolloverBitmapGlyph {
+        advance: 1,
+        bitmap_offset: 0,
+        bearing_x: 0,
+        bearing_y: 0,
+        width: 1,
+        height: 1,
     };
+    let font = UiFont::new(RolloverBitmapFont {
+        nominal_height: 10,
+        bitmap_width: 1,
+        bitmap_height: 1,
+        glyphs,
+        bitmap: vec![128],
+    });
+    let line = |baseline: f32| MessageLogLine {
+        text: "A".to_owned(),
+        color: [1.0, 1.0, 1.0, 1.0],
+        x: 0.0,
+        baseline,
+    };
+    let layout = ConversationLayout::default();
+    // One line at the foot of the subtitle box, under the answer box, and one well above it.
+    let mut frame = ConversationOverlayFrame {
+        subtitle_lines: vec![line(3.0), line(80.0)],
+        choices_shown: false,
+        choice_lines: vec![line(40.0)],
+    };
+    let mut vertices = Vec::new();
+    push_conversation_overlay_vertices(&mut vertices, 640.0, 480.0, &frame, &layout, &font, true);
+    assert_eq!(vertices.len(), 12, "both subtitle lines, no answers");
 
-    let vertices = build_console_overlay_vertices(1280, 720, &frame);
-    let first = conversation_overlay_choice_rect(1280, 720, None, 2, 0).expect("first choice rect");
-    let second =
-        conversation_overlay_choice_rect(1280, 720, None, 2, 1).expect("second choice rect");
-    assert!(!vertices.is_empty());
-    assert!(first[0] > 0.0 && first[1] > 0.0 && first[2] > 0.0 && first[3] > 0.0);
-    assert!(second[1] > first[1]);
-    assert!(conversation_overlay_choice_rect(1280, 720, None, 2, 2).is_none());
+    frame.choices_shown = true;
+    let mut vertices = Vec::new();
+    push_conversation_overlay_vertices(&mut vertices, 640.0, 480.0, &frame, &layout, &font, true);
+    assert_eq!(vertices.len(), 12, "the upper subtitle line and the answer");
+
+    // Without the box's art a black box stands in for each of its pieces.
+    let mut vertices = Vec::new();
+    push_conversation_overlay_vertices(&mut vertices, 640.0, 480.0, &frame, &layout, &font, false);
+    assert_eq!(vertices.len(), 24);
 }
 
 #[test]

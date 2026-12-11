@@ -174,8 +174,15 @@ impl GameRuntime {
         ]
     }
 
-    pub(crate) fn conversation_actor_guid_for_cast_name(&self, cast_name: &str) -> i32 {
-        let speaker_key = cast_name.to_ascii_lowercase();
+    /// The cast name `actor_guid` goes by in conversations, as its template writes it.
+    pub(crate) fn conversation_cast_name(&self, actor_guid: i32) -> Option<String> {
+        let template_name = self.thing_template_name(actor_guid)?;
+        self.conversation_actor_cast_names
+            .get(&template_name.to_ascii_lowercase())
+            .cloned()
+    }
+
+    pub(crate) fn conversation_actor_guid_for_cast_name(&self, cast_name_wanted: &str) -> i32 {
         let mut non_party_match = None;
         for actor in self.world_state.actors.values() {
             let Some(template_name) = self.thing_template_name(actor.guid) else {
@@ -187,7 +194,7 @@ impl GameRuntime {
             else {
                 continue;
             };
-            if cast_name != &speaker_key {
+            if !cast_name.eq_ignore_ascii_case(cast_name_wanted) {
                 continue;
             }
             // The cast list searches the rebuilt Party hash before the general
@@ -345,6 +352,7 @@ impl GameRuntime {
                             voice_key: reached.voice_key.clone(),
                             volume_percent: Self::conversation_voice_volume_percent(game_flags),
                             speaker_guid,
+                            speaker_name: reached.speaker_or_event.clone(),
                         });
                         self.set_conversation_talker(
                             &mut live,
@@ -527,6 +535,9 @@ impl GameRuntime {
                 voice_key: choice.voice_key,
                 volume_percent: Self::conversation_voice_volume_percent(choice.game_flags),
                 speaker_guid,
+                speaker_name: self
+                    .conversation_cast_name(speaker_guid)
+                    .unwrap_or_default(),
             });
         effects.sequence_events.extend(talk_listen_events);
         if duration_ms <= 0 {

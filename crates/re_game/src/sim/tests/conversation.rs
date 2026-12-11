@@ -50,6 +50,7 @@ pub(crate) fn live_conversation_uses_deadlines_and_waits_for_real_choice() {
             voice_key,
             volume_percent: 75,
             speaker_guid: 0,
+            ..
         }] if voice_key == "intro_voice"
     ));
     let line_deadline = now + std::time::Duration::from_millis(1_234 + 500 + 125);
@@ -125,6 +126,7 @@ pub(crate) fn live_conversation_uses_deadlines_and_waits_for_real_choice() {
                     voice_key,
                     volume_percent: 75,
                     speaker_guid: 0,
+                    ..
                 } if voice_key == "right_voice"
             ))
     );
@@ -188,6 +190,7 @@ pub(crate) fn live_conversation_uses_deadlines_and_waits_for_real_choice() {
                     voice_key,
                     volume_percent: 75,
                     speaker_guid: 0,
+                    ..
                 } if voice_key == "done_voice"
             ))
     );

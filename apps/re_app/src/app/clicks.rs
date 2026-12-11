@@ -465,30 +465,12 @@ impl WindowShell {
     /// Conversation choices. Returns `true` when the click was consumed.
     pub(crate) fn click_conversation_choice(&mut self) -> bool {
         if self.conversation_choices.is_some() {
-            if let (Some(cursor), Some((width, height))) =
-                (self.desktop_input.pointer.last_cursor, self.surface_size())
+            if let Some(choice_index) =
+                self.desktop_input.pointer.last_cursor.and_then(|cursor| {
+                    self.conversation_choice_at([cursor.x as f32, cursor.y as f32])
+                })
             {
-                let point = [cursor.x as f32, cursor.y as f32];
-                let ui_scale = self.console_ui_scale(width, height);
-                let choice_count = self
-                    .conversation_choices
-                    .as_ref()
-                    .map(|state| state.voice_keys.len())
-                    .unwrap_or(0);
-                for choice_index in 0..choice_count.min(9) {
-                    if re_ui::conversation_overlay_choice_rect(
-                        width,
-                        height,
-                        ui_scale,
-                        choice_count,
-                        choice_index,
-                    )
-                    .is_some_and(|rect| point_in_rect(point, rect))
-                    {
-                        self.activate_conversation_choice(choice_index);
-                        break;
-                    }
-                }
+                self.activate_conversation_choice(choice_index);
             }
             if let Some(window) = &self.window {
                 window.request_redraw();

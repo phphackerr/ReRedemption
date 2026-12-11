@@ -52,29 +52,10 @@ impl WindowShell {
     pub(crate) fn handle_touch_event(&mut self, touch: Touch) {
         if self.conversation_choices.is_some() {
             if touch.phase == TouchPhase::Started
-                && let Some((width, height)) = self.surface_size()
+                && let Some(choice_index) =
+                    self.conversation_choice_at([touch.location.x as f32, touch.location.y as f32])
             {
-                let point = [touch.location.x as f32, touch.location.y as f32];
-                let ui_scale = self.console_ui_scale(width, height);
-                let choice_count = self
-                    .conversation_choices
-                    .as_ref()
-                    .map(|state| state.voice_keys.len())
-                    .unwrap_or(0);
-                for choice_index in 0..choice_count.min(9) {
-                    if re_ui::conversation_overlay_choice_rect(
-                        width,
-                        height,
-                        ui_scale,
-                        choice_count,
-                        choice_index,
-                    )
-                    .is_some_and(|rect| point_in_rect(point, rect))
-                    {
-                        self.activate_conversation_choice(choice_index);
-                        break;
-                    }
-                }
+                self.activate_conversation_choice(choice_index);
             }
             return;
         }

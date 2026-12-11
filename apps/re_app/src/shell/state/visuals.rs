@@ -49,6 +49,7 @@ pub(crate) fn run_window_shell_with_event_loop(
             }),
     );
     let escape_menu_skin = load_window_escape_menu_skin(&provider);
+    let conversation_skin = load_window_conversation_skin(&provider);
     let audio = match AudioRuntime::open() {
         Ok(audio) => Some(audio),
         Err(error) => {
@@ -81,6 +82,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         inventory_skin,
         status_bar_skin,
         escape_menu_skin,
+        conversation_skin,
         game_fast_random: re_core::rng::SharedFastRandom::from_seed(fast_random_seed_ms()),
         game_data: args.game_data.clone(),
         current_request: args.window_request.clone(),
@@ -123,6 +125,8 @@ pub(crate) struct WindowShell {
     pub(crate) inventory_skin: Option<re_ui::InventorySkinAssets>,
     pub(crate) status_bar_skin: Option<re_ui::StatusBarSkinAssets>,
     pub(crate) escape_menu_skin: Option<re_ui::EscapeMenuSkinAssets>,
+    /// The conversation's boxes and the answer box's art.
+    pub(crate) conversation_skin: Option<re_ui::ConversationSkinAssets>,
     /// The menu Escape opens during play, with the button the mouse holds down.
     pub(crate) escape_menu: Option<WindowEscapeMenu>,
     pub(crate) game_fast_random: re_core::rng::SharedFastRandom,
@@ -172,7 +176,8 @@ pub(crate) struct WindowShell {
     pub(crate) frontend_menu_pressed_button: Option<usize>,
     pub(crate) conversation_ui_open: bool,
     pub(crate) conversation_choices: Option<WindowConversationChoiceState>,
-    pub(crate) conversation_subtitle: Option<String>,
+    /// The lines spoken so far in the running conversation.
+    pub(crate) conversation_subtitles: re_ui::ConversationSubtitles,
     pub(crate) conversation_lipsync: Option<WindowConversationLipsyncState>,
     pub(crate) camera: Option<re_scene::SceneDebugCamera>,
     pub(crate) camera_path: Option<WindowActiveCameraPath>,

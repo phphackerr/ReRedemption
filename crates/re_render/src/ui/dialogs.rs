@@ -97,87 +97,123 @@ pub(crate) fn push_quest_overlay_vertices(
     }
 }
 
+/// Draws the conversation's text: the subtitle lines, cut off under the answer box while it is
+/// up, and the answers in it. The answer box's art is drawn in the art pass; when it is
+/// missing a plain black box stands in.
 pub(crate) fn push_conversation_overlay_vertices(
     vertices: &mut Vec<ConsoleOverlayVertex>,
     width: f32,
     height: f32,
     frame: &ConversationOverlayFrame,
-    ui_scale: Option<f32>,
+    layout: &ConversationLayout,
+    font: &UiFont,
+    pane_art_drawn: bool,
 ) {
-    let layout = conversation_overlay_layout(width, height, ui_scale, frame.choices.len());
-    let [x, y, w, h] = layout.panel_rect;
-    push_rect_px(
+    let [box_x, box_y, box_w, box_h] = layout.subtitle_box;
+    if !frame.choices_shown {
+        push_status_bar_message_vertices(
+            vertices,
+            width,
+            height,
+            layout.subtitle_box,
+            &frame.subtitle_lines,
+            font,
+            1.0,
+        );
+        return;
+    }
+    let cut = (layout.choice_pane_top() - box_y).clamp(0.0, box_h);
+    let subtitle_lines = frame
+        .subtitle_lines
+        .iter()
+        .map(|line| MessageLogLine {
+            baseline: line.baseline - cut,
+            ..line.clone()
+        })
+        .collect::<Vec<_>>();
+    push_status_bar_message_vertices(
         vertices,
         width,
         height,
-        x,
-        y,
-        w,
-        h,
-        [0.02, 0.018, 0.016, 0.88],
+        [box_x, box_y + cut, box_w, box_h - cut],
+        &subtitle_lines,
+        font,
+        1.0,
     );
-    push_rect_px(
-        vertices,
-        width,
-        height,
-        x + 2.0,
-        y + 2.0,
-        w - 4.0,
-        2.0,
-        [0.52, 0.40, 0.25, 0.90],
-    );
-
-    if let Some(subtitle) = frame.subtitle.as_deref() {
-        let mut line_y = y + layout.margin;
-        for line in wrap_overlay_line(subtitle, layout.max_chars)
-            .into_iter()
-            .take(3)
-        {
-            push_text_px(
-                vertices,
-                width,
-                height,
-                x + layout.margin,
-                line_y,
-                &line,
-                [0.94, 0.92, 0.86, 1.0],
-                layout.font_scale,
-            );
-            line_y += layout.line_height;
+    if !pane_art_drawn {
+        for quad in &layout.choice_pane {
+            let [x, y, w, h] = ui_screen_rect(width, height, quad.rect);
+            push_rect_px(vertices, width, height, x, y, w, h, [0.0, 0.0, 0.0, 1.0]);
         }
     }
+    push_status_bar_message_vertices(
+        vertices,
+        width,
+        height,
+        layout.choice_box,
+        &frame.choice_lines,
+        font,
+        1.0,
+    );
+}
 
-    for (choice_index, choice) in frame.choices.iter().take(9).enumerate() {
-        let Some([cx, cy, cw, ch]) = conversation_overlay_choice_rect(
-            width as u32,
-            height as u32,
-            ui_scale,
-            frame.choices.len(),
-            choice_index,
-        ) else {
-            break;
-        };
-        push_rect_px(
-            vertices,
+#[derive(Debug)]
+pub(crate) struct ConversationGpuSkin {
+    pub(crate) layout: ConversationLayout,
+    pub(crate) pane: Vec<RolloverGpuTexture>,
+}
+
+/// The answer box's art, one quad for each piece of `layout`.
+pub(crate) fn build_conversation_skin_vertices(
+    width: u32,
+    height: u32,
+    layout: &ConversationLayout,
+) -> Vec<RolloverTextureVertex> {
+    let width = width as f32;
+    let height = height as f32;
+    let mut vertices = Vec::with_capacity(layout.choice_pane.len() * 6);
+    for quad in &layout.choice_pane {
+        push_textured_rect_px(
+            &mut vertices,
             width,
             height,
-            cx,
-            cy,
-            cw,
-            ch,
-            [0.08, 0.07, 0.055, 0.92],
+            ui_screen_rect(width, height, quad.rect),
+            [0.0, 0.0, 1.0, 1.0],
         );
-        let label = format!("{}. {}", choice_index + 1, choice);
-        push_text_px(
-            vertices,
-            width,
-            height,
-            cx + 8.0 * ui_scale.unwrap_or(1.0).clamp(1.0, 3.0),
-            cy + (ch - FONT_ROWS as f32 * layout.font_scale) * 0.5,
-            &truncate_console_line(&label, layout.max_chars),
-            [0.96, 0.86, 0.66, 1.0],
-            layout.font_scale,
-        );
+    }
+    vertices
+}
+
+impl UiOverlayPipeline {
+    pub fn set_conversation_skin(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        assets: Option<&ConversationSkinAssets>,
+    ) {
+        self.conversation_skin = assets.and_then(|assets| {
+            if assets.pane.len() != assets.layout.choice_pane.len() {
+                return None;
+            }
+            Some(ConversationGpuSkin {
+                layout: assets.layout.clone(),
+                pane: assets
+                    .pane
+                    .iter()
+                    .enumerate()
+                    .map(|(index, asset)| {
+                        upload_rollover_texture(
+                            device,
+                            queue,
+                            &self.rollover_texture_bind_group_layout,
+                            &self.rollover_sampler,
+                            &format!("ReRedemption conversation pane {index}"),
+                            asset,
+                        )
+                    })
+                    .collect::<Option<Vec<_>>>()?,
+            })
+        });
     }
 }
 

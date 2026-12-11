@@ -2,6 +2,7 @@ use crate::*;
 
 mod advancement;
 mod camera_input;
+mod conversation;
 mod dialogs;
 mod disciplines;
 mod frame;

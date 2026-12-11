@@ -612,30 +612,7 @@ impl WindowShell {
                         faded,
                     )
                 });
-        let conversation = if self.conversation_ui_open {
-            Some(re_ui::ConversationOverlayFrame {
-                subtitle: self.conversation_subtitle.clone(),
-                choices: self
-                    .conversation_choices
-                    .as_ref()
-                    .map(|state| {
-                        state
-                            .voice_keys
-                            .iter()
-                            .map(|voice_key| {
-                                self.voice_subtitle_catalog
-                                    .get(&voice_key.to_ascii_lowercase())
-                                    .cloned()
-                                    .filter(|subtitle| !subtitle.trim().is_empty())
-                                    .unwrap_or_else(|| voice_key.clone())
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-            })
-        } else {
-            None
-        };
+        let conversation = self.conversation_overlay_frame();
         let advancement_player_name = self
             .advancement
             .as_ref()

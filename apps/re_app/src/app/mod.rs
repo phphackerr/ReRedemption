@@ -173,6 +173,11 @@ impl ApplicationHandler for WindowShell {
             renderer.queue(),
             self.status_bar_skin.as_ref(),
         );
+        console_overlay.set_conversation_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.conversation_skin.as_ref(),
+        );
         console_overlay.set_rollover_large_font(self.rollover_large_font.clone());
         console_overlay.set_scene_title_font(self.scene_title_font.clone());
         console_overlay.set_status_bar_font(self.status_bar_font.clone());

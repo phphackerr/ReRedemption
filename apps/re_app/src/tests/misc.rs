@@ -1534,3 +1534,50 @@ fn a_conversation_hides_the_status_bar_and_holds_the_player() {
     shell.apply_local_script_sequence_event_effects(&[ScriptSequenceEvent::ConversationUiClose]);
     assert!(shell.status_bar_shown());
 }
+
+#[test]
+fn spoken_lines_go_into_the_subtitle_box_under_their_speaker() {
+    let mut shell = WindowShell::default();
+    shell.rollover_large_font = Some(re_ui::RolloverBitmapFont {
+        nominal_height: 12,
+        bitmap_width: 1,
+        bitmap_height: 1,
+        glyphs: [re_ui::RolloverBitmapGlyph {
+            advance: 6,
+            ..re_ui::RolloverBitmapGlyph::default()
+        }; 256],
+        bitmap: vec![0],
+    });
+    shell
+        .voice_subtitle_catalog
+        .insert("anezka_1".to_owned(), "Thy wound!".to_owned());
+    let voice = |speaker_name: &str| ScriptSequenceEvent::ConversationVoice {
+        voice_key: "Anezka_1".to_owned(),
+        volume_percent: 75,
+        speaker_guid: 62,
+        speaker_name: speaker_name.to_owned(),
+    };
+
+    shell.apply_local_script_sequence_event_effects(&[
+        ScriptSequenceEvent::ConversationUiOpen,
+        voice("Anezka"),
+    ]);
+    let frame = shell
+        .conversation_overlay_frame()
+        .expect("conversation shown");
+    assert_eq!(
+        frame
+            .subtitle_lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>(),
+        vec!["<Anezka> Thy wound!"]
+    );
+    assert!(!frame.choices_shown);
+
+    // A new conversation starts with an empty box.
+    shell.apply_local_script_sequence_event_effects(&[ScriptSequenceEvent::ConversationUiClose]);
+    assert!(shell.conversation_overlay_frame().is_none());
+    shell.apply_local_script_sequence_event_effects(&[ScriptSequenceEvent::ConversationUiOpen]);
+    assert!(shell.conversation_subtitles.is_empty());
+}

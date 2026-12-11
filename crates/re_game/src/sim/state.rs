@@ -1164,6 +1164,8 @@ pub enum ScriptSequenceEvent {
         voice_key: String,
         volume_percent: i32,
         speaker_guid: i32,
+        /// The name the line is shown under in the subtitles.
+        speaker_name: String,
     },
     ConversationUiOpen,
     ConversationUiClose,

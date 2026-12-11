@@ -72,7 +72,7 @@ pub(crate) fn conversation_auto_end_content_cleanup_is_separate_from_ui_close_ev
     }]);
     assert!(shell.conversation_ui_open);
     assert!(shell.conversation_choices.is_none());
-    assert!(shell.conversation_subtitle.is_none());
+    assert!(shell.conversation_subtitles.is_empty());
 
     shell.apply_local_script_sequence_event_effects(&[ScriptSequenceEvent::ConversationUiClose]);
     assert!(!shell.conversation_ui_open);

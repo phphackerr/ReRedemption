@@ -489,12 +489,9 @@ pub fn load_script_runtime(
     let conversation_actor_cast_names = item_template_metadata
         .iter()
         .filter_map(|(template_name, metadata)| {
-            metadata.actor_cast_name().map(|cast_name| {
-                (
-                    template_name.to_ascii_lowercase(),
-                    cast_name.to_ascii_lowercase(),
-                )
-            })
+            metadata
+                .actor_cast_name()
+                .map(|cast_name| (template_name.to_ascii_lowercase(), cast_name.to_owned()))
         })
         .collect::<BTreeMap<_, _>>();
     let template_script_classes = item_template_metadata

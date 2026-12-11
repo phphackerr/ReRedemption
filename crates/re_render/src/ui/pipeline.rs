@@ -29,6 +29,10 @@ pub struct UiOverlayPipeline {
     pub(crate) frontend_menu_vertex_count: u32,
     pub(crate) frontend_menu_texture_indices: Vec<(bool, usize, usize)>,
     pub(crate) quest_skin: Option<QuestGpuSkin>,
+    pub(crate) conversation_skin: Option<ConversationGpuSkin>,
+    pub(crate) conversation_vertex_buffer: Option<wgpu::Buffer>,
+    pub(crate) conversation_vertex_capacity: usize,
+    pub(crate) conversation_vertex_count: u32,
     pub(crate) quest_skin_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) quest_skin_vertex_capacity: usize,
     pub(crate) quest_skin_vertex_count: u32,
@@ -296,6 +300,10 @@ impl UiOverlayPipeline {
             frontend_menu_vertex_count: 0,
             frontend_menu_texture_indices: Vec::new(),
             quest_skin: None,
+            conversation_skin: None,
+            conversation_vertex_buffer: None,
+            conversation_vertex_capacity: 0,
+            conversation_vertex_count: 0,
             quest_skin_vertex_buffer: None,
             quest_skin_vertex_capacity: 0,
             quest_skin_vertex_count: 0,
@@ -384,6 +392,48 @@ impl UiOverlayPipeline {
             self.rollover_large_font.as_ref(),
             advancement_skinned,
         );
+        let conversation_pane_vertices =
+            match (frame.conversation.as_ref(), &self.conversation_skin) {
+                (Some(conversation), Some(skin)) if conversation.choices_shown => {
+                    build_conversation_skin_vertices(width.max(1), height.max(1), &skin.layout)
+                }
+                _ => Vec::new(),
+            };
+        if let (Some(conversation), Some(font)) = (
+            frame.conversation.as_ref(),
+            self.rollover_large_font.as_ref(),
+        ) {
+            let layout = match self.conversation_skin.as_ref() {
+                Some(skin) => &skin.layout,
+                None => ConversationLayout::fallback(),
+            };
+            push_conversation_overlay_vertices(
+                &mut vertices,
+                width.max(1) as f32,
+                height.max(1) as f32,
+                conversation,
+                layout,
+                font,
+                !conversation_pane_vertices.is_empty(),
+            );
+        }
+        self.conversation_vertex_count = conversation_pane_vertices.len() as u32;
+        if !conversation_pane_vertices.is_empty() {
+            if conversation_pane_vertices.len() > self.conversation_vertex_capacity {
+                let capacity = conversation_pane_vertices.len().next_power_of_two();
+                self.conversation_vertex_buffer =
+                    Some(device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("ReRedemption conversation pane vertices"),
+                        size: (capacity * std::mem::size_of::<RolloverTextureVertex>()) as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }));
+                self.conversation_vertex_capacity = capacity;
+            }
+            if let Some(buffer) = &self.conversation_vertex_buffer {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(&conversation_pane_vertices));
+            }
+        }
         if let (Some(title), Some(font)) =
             (frame.scene_title.as_ref(), self.scene_title_font.as_ref())
         {
@@ -1196,6 +1246,19 @@ impl UiOverlayPipeline {
                     pass.set_bind_group(0, &texture.bind_group, &[]);
                     pass.draw(vertex_offset..vertex_offset + 6, 0..1);
                 }
+                vertex_offset += 6;
+            }
+        }
+        if self.conversation_vertex_count != 0
+            && let Some(buffer) = self.conversation_vertex_buffer.as_ref()
+            && let Some(skin) = self.conversation_skin.as_ref()
+        {
+            pass.set_pipeline(&self.rollover_texture_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let mut vertex_offset = 0u32;
+            for texture in &skin.pane {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
                 vertex_offset += 6;
             }
         }

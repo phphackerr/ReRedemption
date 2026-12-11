@@ -385,10 +385,11 @@ impl WindowShell {
                     voice_key,
                     volume_percent,
                     speaker_guid,
+                    speaker_name,
                 } => {
                     self.console.runtime.print(format!(
-                        "script_conversation_voice voice={} volume={} speaker={}",
-                        voice_key, volume_percent, speaker_guid
+                        "script_conversation_voice voice={} volume={} speaker={} name={}",
+                        voice_key, volume_percent, speaker_guid, speaker_name
                     ));
                 }
                 ScriptSequenceEvent::ConversationUiOpen => {
@@ -1139,6 +1140,7 @@ impl WindowShell {
             }
             if let ScriptSequenceEvent::ConversationUiOpen = event {
                 self.conversation_ui_open = true;
+                self.conversation_subtitles.clear();
                 // A conversation hides the status bar and closes its panes, and the player
                 // stands and waits for it to end.
                 self.close_status_bar_panes();
@@ -1152,7 +1154,7 @@ impl WindowShell {
             if let ScriptSequenceEvent::ConversationUiClose = event {
                 self.conversation_ui_open = false;
                 self.conversation_choices = None;
-                self.conversation_subtitle = None;
+                self.conversation_subtitles.clear();
                 if let Some(previous) = self.conversation_lipsync.take()
                     && let Some(scene_renderer) = self.scene_renderer.as_mut()
                     && previous.speaker_guid > 0
@@ -1179,10 +1181,11 @@ impl WindowShell {
                 voice_key,
                 volume_percent,
                 speaker_guid,
+                speaker_name,
             } = event
             {
                 let key = voice_key.to_ascii_lowercase();
-                self.conversation_subtitle = self.voice_subtitle_catalog.get(&key).cloned();
+                self.add_conversation_subtitle(speaker_name, &key);
                 if let Some(previous) = self.conversation_lipsync.take()
                     && let Some(scene_renderer) = self.scene_renderer.as_mut()
                     && previous.speaker_guid > 0
@@ -1213,7 +1216,6 @@ impl WindowShell {
                 }
             }
             if let ScriptSequenceEvent::ConversationClear = event {
-                self.conversation_subtitle = None;
                 if let Some(previous) = self.conversation_lipsync.take()
                     && let Some(scene_renderer) = self.scene_renderer.as_mut()
                     && previous.speaker_guid > 0
@@ -1236,13 +1238,12 @@ impl WindowShell {
                     starter_guid: *starter_guid,
                     voice_keys: voice_keys.clone(),
                 });
-                self.conversation_subtitle = None;
                 self.desktop_input.keys.clear();
                 self.desktop_input.pointer.looking = false;
             }
             if let ScriptSequenceEvent::ConversationAutoEnd { .. } = event {
                 self.conversation_choices = None;
-                self.conversation_subtitle = None;
+                self.conversation_subtitles.clear();
                 if let Some(previous) = self.conversation_lipsync.take()
                     && let Some(scene_renderer) = self.scene_renderer.as_mut()
                     && previous.speaker_guid > 0
