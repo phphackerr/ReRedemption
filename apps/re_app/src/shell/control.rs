@@ -2363,20 +2363,35 @@ impl WindowShell {
         actor_guid: i32,
         target_position: [f32; 3],
     ) -> (usize, usize) {
-        let updates = self
-            .script_runtime
-            .as_mut()
-            .and_then(|script_runtime| {
-                script_runtime.face_actor_towards_position(actor_guid, target_position)
-            })
-            .into_iter()
-            .collect::<Vec<_>>();
-        let mut moved_drawables = self.apply_script_render_updates(&updates);
         let current_player_guid = self
             .script_runtime
             .as_ref()
             .map(GameRuntime::current_player_guid)
             .unwrap_or(0);
+        let controlled_player = actor_guid == current_player_guid && self.player.is_some();
+        // The player the controller drives is turned below, on its own: a turn sent on as
+        // a script's would swing the camera round with it.
+        let updates = if controlled_player {
+            if let (Some(script_runtime), Some(player)) =
+                (self.script_runtime.as_mut(), self.player.as_ref())
+            {
+                script_runtime.seed_thing_facing(
+                    actor_guid,
+                    player.controller.position,
+                    target_position,
+                );
+            }
+            Vec::new()
+        } else {
+            self.script_runtime
+                .as_mut()
+                .and_then(|script_runtime| {
+                    script_runtime.face_actor_towards_position(actor_guid, target_position)
+                })
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        let mut moved_drawables = self.apply_script_render_updates(&updates);
         if actor_guid == current_player_guid {
             let visual_update = self.player.as_mut().and_then(|player| {
                 let delta = [

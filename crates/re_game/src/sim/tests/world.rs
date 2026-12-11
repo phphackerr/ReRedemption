@@ -1465,3 +1465,17 @@ fn a_scene_actor_already_on_its_mark_is_not_moved_or_turned_as_a_model_of_its_ow
         })
     );
 }
+
+#[test]
+fn a_thing_can_be_recorded_facing_a_spot_without_turning_its_model() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_collision_profile(7, THING_COLLIDE_CYL, 20.0f32.to_bits(), 70.0f32.to_bits());
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.seed_thing_facing(7, [0.0, 0.0, 0.0], [0.0, 10.0, 0.0]);
+    let facing = runtime.thing_orientation(7).expect("recorded facing");
+    let toward_y = crate::sim::targeting::look_at_orientation_from_positions(
+        [0.0, 0.0, 0.0],
+        [0.0, 10.0, 0.0],
+    );
+    assert_eq!(Some(facing), toward_y);
+}

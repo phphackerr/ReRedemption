@@ -951,6 +951,13 @@ impl GameRuntime {
         }
     }
 
+    /// Records a thing standing at `from` as facing `to`, with nothing sent to turn its model.
+    pub fn seed_thing_facing(&mut self, thing_guid: i32, from: [f32; 3], to: [f32; 3]) {
+        if let Some(orientation) = look_at_orientation_from_positions(from, to) {
+            self.seed_thing_orientation(thing_guid, orientation);
+        }
+    }
+
     pub fn seed_thing_orientation(&mut self, thing_guid: i32, orientation: [f32; 3]) {
         let orientation_bits = [
             orientation[0].to_bits(),
