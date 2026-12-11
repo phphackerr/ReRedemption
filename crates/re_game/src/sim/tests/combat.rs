@@ -318,26 +318,38 @@ pub(crate) fn projectile_target_aim_uses_collision_body_midpoint() {
 }
 
 #[test]
-pub(crate) fn combat_target_position_prefers_actor_collision_body() {
+pub(crate) fn combat_target_stands_where_the_actor_has_walked() {
     let mut world_state = crate::RuntimeWorldState::default();
     world_state.seed_actor_health_profile_bits(20, 100.0f32.to_bits(), 100.0f32.to_bits());
     let mut runtime = GameRuntime::from_world_state(world_state);
-    runtime.render_positions.insert((0, 20), [1000.0, 0.0, 0.0]);
+    runtime
+        .render_positions
+        .insert((0, 20), [1000.0, 0.0, 10.0]);
     runtime.actor_render_bounds.insert(
         20,
         TriggerBounds {
-            min: [40.0, -20.0, 0.0],
-            max: [80.0, 20.0, 120.0],
+            min: [-20.0, -20.0, -10.0],
+            max: [20.0, 20.0, 120.0],
         },
     );
 
     let actor = runtime.world_state.actor(20).expect("actor");
     let target = runtime
-        .combat_target_for_actor(actor, [50.0, 0.0, 0.0])
+        .combat_target_for_actor(actor, [950.0, 0.0, 0.0])
         .expect("target");
 
-    assert_eq!(target.position, [60.0, 0.0, 0.0]);
-    assert_eq!(target.distance, 10.0);
+    assert_eq!(target.position, [1000.0, 0.0, 0.0]);
+    assert_eq!(target.distance, 50.0);
+
+    runtime
+        .render_positions
+        .insert((0, 20), [400.0, 300.0, 10.0]);
+    let actor = runtime.world_state.actor(20).expect("actor");
+    let target = runtime
+        .combat_target_for_actor(actor, [400.0, 250.0, 0.0])
+        .expect("target");
+
+    assert_eq!(target.position, [400.0, 300.0, 0.0]);
 }
 
 #[test]

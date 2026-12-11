@@ -116,9 +116,25 @@ impl GameRuntime {
         let dx = target_shape.base.x - actor_shape.base.x;
         let dy = target_shape.base.y - actor_shape.base.y;
         let planar_distance = (dx * dx + dy * dy).sqrt();
+        let actor_radius = self.actor_body_radius(actor_guid, actor_shape.radius);
+        let target_radius = self.actor_body_radius(target_guid, target_shape.radius);
         planar_distance
             .is_finite()
-            .then_some(planar_distance - actor_shape.radius.max(0.0) - target_shape.radius.max(0.0))
+            .then_some(planar_distance - actor_radius - target_radius)
+    }
+
+    /// How far an actor's body reaches out from its centre: the radius of its collide shape,
+    /// or, for one with no collide shape set, the width of its model.
+    fn actor_body_radius(&self, actor_guid: i32, model_radius: f32) -> f32 {
+        self.world_state
+            .thing(actor_guid)
+            .filter(|thing| {
+                (THING_COLLIDE_SPHERE..=THING_COLLIDE_BBOX).contains(&thing.collide_type)
+            })
+            .map(|thing| f32::from_bits(thing.collide_radius_bits))
+            .filter(|radius| radius.is_finite())
+            .unwrap_or(model_radius)
+            .max(0.0)
     }
 
     pub fn actor_current_stat_value(&self, actor_guid: i32, stat: i32) -> f32 {

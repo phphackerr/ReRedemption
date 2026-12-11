@@ -54,17 +54,18 @@ pub(crate) fn actor_pick_shape_from_render_bounds(
             height: ACTOR_PICK_HEIGHT_MIN,
         };
     };
-    let center = bounds.center();
+    // The bounds sit around the actor (offsets from its position), so the body stands
+    // wherever the actor is now.
     let half_x = ((bounds.max[0] - bounds.min[0]).abs() * 0.5).max(0.0);
     let half_y = ((bounds.max[1] - bounds.min[1]).abs() * 0.5).max(0.0);
     let radius = half_x
         .max(half_y)
         .clamp(ACTOR_PICK_RADIUS_MIN, ACTOR_PICK_RADIUS_MAX);
-    let base_z = bounds.min[2].min(position[2]);
-    let height = (bounds.max[2].max(position[2] + ACTOR_PICK_HEIGHT_MIN) - base_z)
+    let base_z = (position[2] + bounds.min[2]).min(position[2]);
+    let height = ((position[2] + bounds.max[2]).max(position[2] + ACTOR_PICK_HEIGHT_MIN) - base_z)
         .max(ACTOR_PICK_HEIGHT_MIN);
     ActorPickShape {
-        base: glam::Vec3::new(center[0], center[1], base_z),
+        base: glam::Vec3::new(position[0], position[1], base_z),
         radius,
         height,
     }

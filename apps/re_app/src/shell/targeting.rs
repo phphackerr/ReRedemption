@@ -781,6 +781,13 @@ pub(crate) fn build_window_actor_render_bounds_from_render_plan(
         let Some(bounds) = window_trigger_bounds_for_drawable(drawable) else {
             continue;
         };
+        // An actor walks away from where the scene put it, so its body is kept as it
+        // sits around the actor rather than where it stood when the scene loaded.
+        let origin = drawable.frame_position.unwrap_or([0.0; 3]);
+        let bounds = TriggerBounds {
+            min: std::array::from_fn(|axis| bounds.min[axis] - origin[axis]),
+            max: std::array::from_fn(|axis| bounds.max[axis] - origin[axis]),
+        };
         bounds_by_actor
             .entry(actor_guid)
             .and_modify(|existing: &mut TriggerBounds| existing.include(bounds))

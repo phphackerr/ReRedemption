@@ -23,8 +23,8 @@ pub(crate) fn npc_attack_reach_uses_planar_body_clearance() {
     runtime.actor_render_bounds.insert(
         30,
         TriggerBounds {
-            min: [90.0, -30.0, 0.0],
-            max: [150.0, 30.0, 100.0],
+            min: [-30.0, -30.0, 0.0],
+            max: [30.0, 30.0, 100.0],
         },
     );
     let clearance = runtime
@@ -37,8 +37,8 @@ pub(crate) fn npc_attack_reach_uses_planar_body_clearance() {
     runtime.actor_render_bounds.insert(
         30,
         TriggerBounds {
-            min: [90.0, -30.0, 200.0],
-            max: [150.0, 30.0, 300.0],
+            min: [-30.0, -30.0, 0.0],
+            max: [30.0, 30.0, 100.0],
         },
     );
     assert!(
@@ -46,6 +46,41 @@ pub(crate) fn npc_attack_reach_uses_planar_body_clearance() {
             .actor_body_planar_clearance(20, [0.0, 0.0, 0.0], 30, [120.0, 0.0, 200.0])
             .is_none()
     );
+}
+
+#[test]
+pub(crate) fn a_body_is_measured_where_the_actor_stands_by_its_collide_radius() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for actor_guid in [20, 30] {
+        world_state.seed_actor_health_profile_bits(
+            actor_guid,
+            100.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+        world_state.seed_thing_collision_profile(
+            actor_guid,
+            THING_COLLIDE_CYL,
+            20.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+    }
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    // A model posed with its arms spread is far wider than the body it collides with.
+    for actor_guid in [20, 30] {
+        runtime.actor_render_bounds.insert(
+            actor_guid,
+            TriggerBounds {
+                min: [-80.0, -20.0, 0.0],
+                max: [80.0, 40.0, 100.0],
+            },
+        );
+    }
+
+    let clearance = runtime
+        .actor_body_planar_clearance(20, [500.0, 500.0, 0.0], 30, [600.0, 500.0, 0.0])
+        .expect("vertical overlap");
+
+    assert_eq!(clearance, 60.0);
 }
 
 #[test]
