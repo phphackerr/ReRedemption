@@ -765,12 +765,10 @@ impl GameRuntime {
                     talking_actor_guid: None,
                     weapon_enabled_before,
                     playback,
+                    // The first line is reached with the conversations due next, once what
+                    // the starting script did before it (a party teleport) has taken hold.
                     next_advance_at: re_core::clock::now(),
                 });
-                let live_index = self.live_conversations.len() - 1;
-                let (_, _, events) =
-                    self.advance_live_conversation_at(live_index, re_core::clock::now());
-                feedback_events.extend(events);
                 continue;
             }
 
