@@ -11,6 +11,7 @@ pub(crate) struct WindowCombatState {
     pub(crate) active_explosions: Vec<WindowActiveExplosion>,
     pub(crate) active_nex_things: Vec<WindowActiveNexThing>,
     pub(crate) pending_motion_restores: Vec<WindowPendingMotionRestore>,
+    pub(crate) player_idle: WindowIdleFidget,
     /// The actions scripts put on models, by rendered thing.
     pub(crate) shown_actions: BTreeMap<u32, WindowShownAction>,
     pub(crate) attack_sequence: u64,
@@ -186,4 +187,13 @@ pub(crate) fn animation_has_motion_tag(
             || (motion_tag == MOTIONTAG_WEAPON && tag.name.eq_ignore_ascii_case("weapon"))
             || (motion_tag == MOTIONTAG_USER0 && tag.name.eq_ignore_ascii_case("user0"))
     })
+}
+
+/// When the player standing about next weighs playing an idle, and the idle playing now.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct WindowIdleFidget {
+    /// None until the first weighing, which comes at once.
+    pub(crate) next_check_at: Option<Instant>,
+    /// When the idle playing now has run through.
+    pub(crate) ends_at: Option<Instant>,
 }

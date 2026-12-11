@@ -140,7 +140,7 @@ pub const COMBAT_ACTOR_ACTION_LOCKED_FLAG2: i32 = 0x0000_0080;
 
 // The AI mode dispatcher is skipped entirely when this secondary actor bit is
 // set, before the per-mode update is selected.
-pub(crate) const AI_ACTOR_DISPATCH_BLOCKED_FLAG2: i32 = 0x0000_0008;
+pub const AI_ACTOR_DISPATCH_BLOCKED_FLAG2: i32 = 0x0000_0008;
 
 pub(crate) const COMBAT_TARGET_REJECT_ATTACK_FLAG: i32 = 0x0100_0000;
 
@@ -245,6 +245,9 @@ pub const MOTION_WALK: i32 = 1;
 pub const MOTION_RUN: i32 = 17;
 
 pub const MOTION_STAND: i32 = 33;
+
+/// The idle an actor standing about plays now and then, with the weapon it carries added.
+pub const MOTION_IDLE: i32 = 49;
 
 pub(crate) const MOTION_TALK: i32 = 117;
 
