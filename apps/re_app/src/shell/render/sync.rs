@@ -992,56 +992,7 @@ impl WindowShell {
                 | ScriptRenderUpdate::ModelShellClear { .. } => None,
             })
             .collect::<Vec<_>>();
-        let rotations = updates
-            .iter()
-            .filter_map(|update| match *update {
-                ScriptRenderUpdate::RotatePivot {
-                    thing_index,
-                    pivot,
-                    rotation_degrees,
-                    ..
-                } => Some((thing_index, pivot, rotation_degrees)),
-                ScriptRenderUpdate::MoveToFrame {
-                    thing_index,
-                    to,
-                    rotation_degrees,
-                    ..
-                } => Some((thing_index, to, rotation_degrees)),
-                ScriptRenderUpdate::Translate { .. }
-                | ScriptRenderUpdate::SetHidden { .. }
-                | ScriptRenderUpdate::DynamicModelSetPosition { .. }
-                | ScriptRenderUpdate::DynamicModelSetOrientation { .. }
-                | ScriptRenderUpdate::DynamicModelSetHidden { .. }
-                | ScriptRenderUpdate::ModelMotionSetMode { .. }
-                | ScriptRenderUpdate::ModelSet { .. }
-                | ScriptRenderUpdate::PlayerHeadModelSet { .. }
-                | ScriptRenderUpdate::ActorNoItemArmorSet { .. }
-                | ScriptRenderUpdate::ActorArmorVariantSet { .. }
-                | ScriptRenderUpdate::ActorArmorVisibilitySet { .. }
-                | ScriptRenderUpdate::ActorWeaponVariantSet { .. }
-                | ScriptRenderUpdate::ActorWeaponVisibilitySet { .. }
-                | ScriptRenderUpdate::ActorShieldVariantSet { .. }
-                | ScriptRenderUpdate::ActorShieldVisibilitySet { .. }
-                | ScriptRenderUpdate::ActorShapeShiftSet { .. }
-                | ScriptRenderUpdate::ActorShapeShiftClear { .. }
-                | ScriptRenderUpdate::ParticleThingSpawned { .. }
-                | ScriptRenderUpdate::DynamicModelSpawn { .. }
-                | ScriptRenderUpdate::ScriptProjectileFired { .. }
-                | ScriptRenderUpdate::ParticleEmitterEnabled { .. }
-                | ScriptRenderUpdate::ParticleAttached { .. }
-                | ScriptRenderUpdate::ParticleDetached { .. }
-                | ScriptRenderUpdate::ParticleThingRemoved { .. }
-                | ScriptRenderUpdate::ActorActionStopped { .. }
-                | ScriptRenderUpdate::ModelActionStopped { .. }
-                | ScriptRenderUpdate::ModelMotionStopped { .. }
-                | ScriptRenderUpdate::ActorCast { .. }
-                | ScriptRenderUpdate::CameraScreenEffect { .. }
-                | ScriptRenderUpdate::ModelAlpha { .. }
-                | ScriptRenderUpdate::ModelScale { .. }
-                | ScriptRenderUpdate::ModelShellSet { .. }
-                | ScriptRenderUpdate::ModelShellClear { .. } => None,
-            })
-            .collect::<Vec<_>>();
+        let rotations = rotations_after_translations(updates);
         let visibility = updates
             .iter()
             .filter_map(|update| match *update {
@@ -1098,4 +1049,51 @@ impl WindowShell {
             + visibility_changes
             + player_visual_updates
     }
+}
+
+/// The turns of a batch of updates, each about the pivot it has once the batch's moves are
+/// made. The renderer moves things before it turns them, so a thing turned and then moved
+/// in the batch turns about its pivot carried along by the moves that come after the turn,
+/// which leaves it just where turning and then moving would.
+pub(crate) fn rotations_after_translations(
+    updates: &[ScriptRenderUpdate],
+) -> Vec<(usize, [f32; 3], [f32; 3])> {
+    let mut rotations = Vec::new();
+    for (index, update) in updates.iter().enumerate() {
+        let (thing_index, pivot, rotation_degrees) = match *update {
+            ScriptRenderUpdate::RotatePivot {
+                thing_index,
+                pivot,
+                rotation_degrees,
+                ..
+            } => (thing_index, pivot, rotation_degrees),
+            ScriptRenderUpdate::MoveToFrame {
+                thing_index,
+                to,
+                rotation_degrees,
+                ..
+            } => (thing_index, to, rotation_degrees),
+            _ => continue,
+        };
+        let mut pivot = pivot;
+        for later in &updates[index + 1..] {
+            if let ScriptRenderUpdate::Translate {
+                thing_index: moved, ..
+            }
+            | ScriptRenderUpdate::MoveToFrame {
+                thing_index: moved, ..
+            } = *later
+                && moved == thing_index
+            {
+                let delta = later.delta();
+                pivot = [
+                    pivot[0] + delta[0],
+                    pivot[1] + delta[1],
+                    pivot[2] + delta[2],
+                ];
+            }
+        }
+        rotations.push((thing_index, pivot, rotation_degrees));
+    }
+    rotations
 }

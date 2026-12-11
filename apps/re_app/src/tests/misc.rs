@@ -1468,3 +1468,41 @@ pub(crate) fn a_weapon_change_under_an_action_leaves_the_action_and_queues_the_m
         Some((3, 1.0))
     );
 }
+
+#[test]
+fn a_thing_turned_then_moved_turns_about_where_the_move_leaves_it() {
+    let updates = [
+        ScriptRenderUpdate::RotatePivot {
+            thing_index: 4,
+            thing_handle: 63,
+            pivot: [100.0, 0.0, 0.0],
+            rotation_degrees: [0.0, 0.0, 30.0],
+        },
+        ScriptRenderUpdate::Translate {
+            thing_index: 4,
+            thing_handle: 63,
+            from: [100.0, 0.0, 0.0],
+            to: [103.0, 4.0, 0.0],
+        },
+        ScriptRenderUpdate::Translate {
+            thing_index: 7,
+            thing_handle: 64,
+            from: [0.0; 3],
+            to: [50.0, 0.0, 0.0],
+        },
+        ScriptRenderUpdate::RotatePivot {
+            thing_index: 7,
+            thing_handle: 64,
+            pivot: [50.0, 0.0, 0.0],
+            rotation_degrees: [0.0, 0.0, -10.0],
+        },
+    ];
+
+    assert_eq!(
+        rotations_after_translations(&updates),
+        vec![
+            (4, [103.0, 4.0, 0.0], [0.0, 0.0, 30.0]),
+            (7, [50.0, 0.0, 0.0], [0.0, 0.0, -10.0]),
+        ]
+    );
+}
