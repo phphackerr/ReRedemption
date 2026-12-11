@@ -255,8 +255,11 @@ impl GameRuntime {
                 if self.thing_game_types.get(&actor_guid) != Some(&THING_TYPE_PLAYER) {
                     continue;
                 }
-                if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+                if let Some(actor) = self.world_state.actors.get_mut(&actor_guid)
+                    && actor.weapon_enabled != Some(false)
+                {
                     actor.weapon_enabled = Some(false);
+                    self.conversation_weapon_redraws.push(actor_guid);
                 }
             }
         }
@@ -305,8 +308,11 @@ impl GameRuntime {
             if self.thing_game_types.get(&actor_guid) != Some(&THING_TYPE_PLAYER) {
                 continue;
             }
-            if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+            if let Some(actor) = self.world_state.actors.get_mut(&actor_guid)
+                && actor.weapon_enabled != weapon_enabled
+            {
                 actor.weapon_enabled = weapon_enabled;
+                self.conversation_weapon_redraws.push(actor_guid);
             }
         }
     }
@@ -477,6 +483,7 @@ impl GameRuntime {
                 report.sequence_events.extend(effects.sequence_events);
             }
         }
+        self.drain_conversation_weapon_redraws(&mut report.render_updates);
     }
 
     pub fn choose_live_conversation(
@@ -623,7 +630,19 @@ impl GameRuntime {
                 .sequence_events
                 .extend(callback_effects.sequence_events);
         }
+        self.drain_conversation_weapon_redraws(&mut effects.render_updates);
         Some(effects)
+    }
+
+    /// Asks the renderer to redraw the held weapon of every actor a conversation put it
+    /// away from or gave it back to since the last ask.
+    pub(crate) fn drain_conversation_weapon_redraws(
+        &mut self,
+        render_updates: &mut Vec<ScriptRenderUpdate>,
+    ) {
+        for actor_guid in std::mem::take(&mut self.conversation_weapon_redraws) {
+            render_updates.push(ScriptRenderUpdate::ActorWeaponVisibilitySet { actor_guid });
+        }
     }
 
     pub(crate) fn category_thirteen_read_text(

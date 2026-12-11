@@ -486,6 +486,8 @@ pub struct GameRuntime {
     pub conversation_voice_subtitles: BTreeMap<String, String>,
     pub(crate) conversation_actor_cast_names: BTreeMap<String, String>,
     pub(crate) live_conversations: Vec<LiveConversation>,
+    /// Actors whose held weapon a conversation put away or gave back, still to be redrawn.
+    pub(crate) conversation_weapon_redraws: Vec<i32>,
     pub(crate) world_move_stop_pending: bool,
     pub started_at: Instant,
     pub initial_render_updates: Vec<ScriptRenderUpdate>,
@@ -1814,6 +1816,7 @@ impl GameRuntime {
             conversation_voice_subtitles: BTreeMap::new(),
             conversation_actor_cast_names: BTreeMap::new(),
             live_conversations: Vec::new(),
+            conversation_weapon_redraws: Vec::new(),
             world_move_stop_pending: false,
             started_at: re_core::clock::now(),
             initial_render_updates: Vec::new(),

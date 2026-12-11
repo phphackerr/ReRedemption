@@ -1121,6 +1121,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         conversation_voice_subtitles: BTreeMap::new(),
         conversation_actor_cast_names: BTreeMap::new(),
         live_conversations: Vec::new(),
+        conversation_weapon_redraws: Vec::new(),
         world_move_stop_pending: false,
         started_at: now,
         initial_render_updates: Vec::new(),

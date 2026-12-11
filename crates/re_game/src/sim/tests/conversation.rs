@@ -645,6 +645,14 @@ pub(crate) fn conversation_weapon_lifecycle_matches_remove_and_restore_flags() {
             expected_after_begin
         );
         assert_eq!(runtime.world_state.actor(8).unwrap().weapon_enabled, None);
+        let mut render_updates = Vec::new();
+        runtime.drain_conversation_weapon_redraws(&mut render_updates);
+        let expected_redraws = if expected_after_begin.is_some() {
+            vec![ScriptRenderUpdate::ActorWeaponVisibilitySet { actor_guid: 7 }]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(render_updates, expected_redraws);
 
         let live = LiveConversation {
             session_index: 0,
@@ -662,6 +670,14 @@ pub(crate) fn conversation_weapon_lifecycle_matches_remove_and_restore_flags() {
             expected_after_end
         );
         assert_eq!(runtime.world_state.actor(8).unwrap().weapon_enabled, None);
+        let mut render_updates = Vec::new();
+        runtime.drain_conversation_weapon_redraws(&mut render_updates);
+        let expected_redraws = if expected_after_begin != expected_after_end {
+            vec![ScriptRenderUpdate::ActorWeaponVisibilitySet { actor_guid: 7 }]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(render_updates, expected_redraws);
     }
 }
 

@@ -1142,6 +1142,7 @@ pub fn load_script_runtime(
         conversation_voice_subtitles,
         conversation_actor_cast_names,
         live_conversations: Vec::new(),
+        conversation_weapon_redraws: Vec::new(),
         world_move_stop_pending: false,
         started_at: re_core::clock::now(),
         initial_render_updates,

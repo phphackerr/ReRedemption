@@ -599,6 +599,7 @@ impl GameRuntime {
         effects
             .sequence_events
             .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+        self.drain_conversation_weapon_redraws(&mut effects.render_updates);
         let (new_commands, render_updates) =
             self.apply_new_world_commands_for_session(session_index);
         if new_commands.is_empty() {
