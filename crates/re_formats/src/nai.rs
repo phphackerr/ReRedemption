@@ -142,7 +142,7 @@ fn apply_known_property(tokens: &[String], class: &mut AiClass) {
         "attacktype" => class.attack_type = parse_u32_base0(value).unwrap_or(class.attack_type),
         "attackflags" => class.attack_flags = parse_u32_base0(value).unwrap_or(class.attack_flags),
         "attackrate" => {
-            class.attack_rate_ms = parse_float_as_i32(value).unwrap_or(class.attack_rate_ms)
+            class.attack_rate_ms = parse_seconds_as_ms(value).unwrap_or(class.attack_rate_ms)
         }
         "attackalt" => {
             class.attack_alt_probability = parse_f32(value).unwrap_or(class.attack_alt_probability)
@@ -150,14 +150,14 @@ fn apply_known_property(tokens: &[String], class: &mut AiClass) {
         "movetype" => class.move_type = parse_u32_base0(value).unwrap_or(class.move_type),
         "moveflags" => class.move_flags = parse_u32_base0(value).unwrap_or(class.move_flags),
         "movedist" => class.move_distance = parse_f32(value).unwrap_or(class.move_distance),
-        "moverate" => class.move_rate_ms = parse_float_as_i32(value).unwrap_or(class.move_rate_ms),
+        "moverate" => class.move_rate_ms = parse_seconds_as_ms(value).unwrap_or(class.move_rate_ms),
         "chasedist" => class.chase_distance = parse_f32(value).unwrap_or(class.chase_distance),
         "chaserate" => {
-            class.chase_rate_ms = parse_float_as_i32(value).unwrap_or(class.chase_rate_ms)
+            class.chase_rate_ms = parse_seconds_as_ms(value).unwrap_or(class.chase_rate_ms)
         }
         "searchdist" => class.search_distance = parse_f32(value).unwrap_or(class.search_distance),
         "searchrate" => {
-            class.search_rate_ms = parse_float_as_i32(value).unwrap_or(class.search_rate_ms)
+            class.search_rate_ms = parse_seconds_as_ms(value).unwrap_or(class.search_rate_ms)
         }
         "breakdist" => class.break_distance = parse_f32(value).unwrap_or(class.break_distance),
         "behaviorclass" => {
@@ -166,7 +166,7 @@ fn apply_known_property(tokens: &[String], class: &mut AiClass) {
         "interestnum" => class.interest_num = parse_i32_base0(value).unwrap_or(class.interest_num),
         "wanderradius" => class.wander_radius = parse_f32(value).unwrap_or(class.wander_radius),
         "wakeupdelay" => {
-            class.wakeup_delay_ms = parse_float_as_i32(value).unwrap_or(class.wakeup_delay_ms)
+            class.wakeup_delay_ms = parse_seconds_as_ms(value).unwrap_or(class.wakeup_delay_ms)
         }
         "searchstyle" => class.search_style = parse_u32_base0(value).unwrap_or(class.search_style),
         "verylowhealth" => {
@@ -184,15 +184,15 @@ fn apply_known_property(tokens: &[String], class: &mut AiClass) {
         }
         "dischealrate" => {
             class.discipline_heal_rate_ms =
-                parse_float_as_i32(value).unwrap_or(class.discipline_heal_rate_ms);
+                parse_seconds_as_ms(value).unwrap_or(class.discipline_heal_rate_ms);
         }
         "discbuffrate" => {
             class.discipline_buff_rate_ms =
-                parse_float_as_i32(value).unwrap_or(class.discipline_buff_rate_ms);
+                parse_seconds_as_ms(value).unwrap_or(class.discipline_buff_rate_ms);
         }
         "discdamagerate" => {
             class.discipline_damage_rate_ms =
-                parse_float_as_i32(value).unwrap_or(class.discipline_damage_rate_ms);
+                parse_seconds_as_ms(value).unwrap_or(class.discipline_damage_rate_ms);
         }
         "discbuffpercent" => {
             class.discipline_buff_percent =
@@ -203,14 +203,14 @@ fn apply_known_property(tokens: &[String], class: &mut AiClass) {
                 parse_unit(value).unwrap_or(class.discipline_damage_percent);
         }
         "itemhealrate" => {
-            class.item_heal_rate_ms = parse_float_as_i32(value).unwrap_or(class.item_heal_rate_ms)
+            class.item_heal_rate_ms = parse_seconds_as_ms(value).unwrap_or(class.item_heal_rate_ms)
         }
         "itembuffrate" => {
-            class.item_buff_rate_ms = parse_float_as_i32(value).unwrap_or(class.item_buff_rate_ms)
+            class.item_buff_rate_ms = parse_seconds_as_ms(value).unwrap_or(class.item_buff_rate_ms)
         }
         "itemdamagerate" => {
             class.item_damage_rate_ms =
-                parse_float_as_i32(value).unwrap_or(class.item_damage_rate_ms)
+                parse_seconds_as_ms(value).unwrap_or(class.item_damage_rate_ms)
         }
         "itembuffpercent" => {
             class.item_buff_percent = parse_unit(value).unwrap_or(class.item_buff_percent)
@@ -219,7 +219,8 @@ fn apply_known_property(tokens: &[String], class: &mut AiClass) {
             class.item_damage_percent = parse_unit(value).unwrap_or(class.item_damage_percent)
         }
         "itembloodrate" => {
-            class.item_blood_rate_ms = parse_float_as_i32(value).unwrap_or(class.item_blood_rate_ms)
+            class.item_blood_rate_ms =
+                parse_seconds_as_ms(value).unwrap_or(class.item_blood_rate_ms)
         }
         "itembloodpercent" => {
             class.item_blood_percent = parse_unit(value).unwrap_or(class.item_blood_percent)
@@ -227,14 +228,14 @@ fn apply_known_property(tokens: &[String], class: &mut AiClass) {
         "mindflags" => class.mind_flags = parse_u32_base0(value).unwrap_or(class.mind_flags),
         "discfeedrate" => {
             class.discipline_feed_rate_ms =
-                parse_float_as_i32(value).unwrap_or(class.discipline_feed_rate_ms);
+                parse_seconds_as_ms(value).unwrap_or(class.discipline_feed_rate_ms);
         }
         "discfeedpercent" => {
             class.discipline_feed_percent =
                 parse_unit(value).unwrap_or(class.discipline_feed_percent);
         }
         "feedduration" => {
-            class.feed_duration_ms = parse_float_as_i32(value).unwrap_or(class.feed_duration_ms)
+            class.feed_duration_ms = parse_seconds_as_ms(value).unwrap_or(class.feed_duration_ms)
         }
         "discipline" => {
             let level = tokens
@@ -287,8 +288,10 @@ fn parse_f32(token: &str) -> Option<f32> {
     token.parse::<f32>().ok()
 }
 
-fn parse_float_as_i32(token: &str) -> Option<i32> {
-    parse_f32(token).map(|value| value as i32)
+/// A rate or delay, written in seconds, kept in whole milliseconds (the fraction of a
+/// millisecond is dropped).
+fn parse_seconds_as_ms(token: &str) -> Option<i32> {
+    parse_f32(token).map(|value| (f64::from(value) * 1000.0) as i32)
 }
 
 fn parse_unit(token: &str) -> Option<f32> {
@@ -319,7 +322,8 @@ mod tests {
         let class = parse_nai(
             "Misc/AI/test.nai",
             b"
-            attackRate 750.0
+            attackRate 0.75
+            moveRate 1.0
             attackAlt 0.8
             discipline Celerity 5
             lowhealth -1
@@ -329,9 +333,10 @@ mod tests {
         assert_eq!(class.name, "test");
         assert_eq!(class.attack_rate_ms, 750);
         assert_eq!(class.attack_alt_probability, 0.8);
-        assert_eq!(class.move_rate_ms, 2000);
+        assert_eq!(class.move_rate_ms, 1000);
+        assert_eq!(class.chase_rate_ms, 2000);
         assert_eq!(class.disciplines[0].level, 4);
         assert_eq!(class.low_health_percent, 0.0);
-        assert_eq!(class.properties.len(), 4);
+        assert_eq!(class.properties.len(), 5);
     }
 }
