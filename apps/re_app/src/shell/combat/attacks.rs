@@ -593,6 +593,26 @@ impl WindowShell {
             // when the projectile fails to spawn.
             return;
         }
+        if let Some(clearance) = self.melee_blow_out_of_reach(
+            source.player_guid,
+            attacker_position,
+            target.actor_guid,
+            target.position,
+            source.range_far.unwrap_or(source.range),
+        ) {
+            self.consume_melee_finish_foley_rng(source.player_guid, source.weapon_attack_mode);
+            self.print_combat_attack_whiff(
+                source.player_guid,
+                target.actor_guid,
+                "player",
+                "out_of_reach",
+                clearance,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        }
         let special_action_selected = self
             .script_runtime
             .as_mut()
@@ -1291,6 +1311,26 @@ impl WindowShell {
                 }
                 return;
             }
+            if let Some(clearance) = self.melee_blow_out_of_reach(
+                source.actor_guid,
+                actor_position,
+                source.target_guid,
+                player_position,
+                source.range_far.unwrap_or(source.range),
+            ) {
+                self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+                self.print_combat_attack_whiff(
+                    source.actor_guid,
+                    source.target_guid,
+                    "ai",
+                    "out_of_reach",
+                    clearance,
+                    source.range,
+                    started_at,
+                    now,
+                );
+                return;
+            }
             let special_action_selected = if player_guid != 0 {
                 self.script_runtime
                     .as_mut()
@@ -1689,6 +1729,26 @@ impl WindowShell {
             }
             return;
         }
+        if let Some(clearance) = self.melee_blow_out_of_reach(
+            source.actor_guid,
+            actor_position,
+            source.target_guid,
+            target.position,
+            source.range_far.unwrap_or(source.range),
+        ) {
+            self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+            self.print_combat_attack_whiff(
+                source.actor_guid,
+                source.target_guid,
+                "ai",
+                "out_of_reach",
+                clearance,
+                source.range,
+                started_at,
+                now,
+            );
+            return;
+        }
         let special_action_selected = self
             .script_runtime
             .as_mut()
@@ -1845,6 +1905,29 @@ impl WindowShell {
             self.apply_window_script_effects("script_party_assist", effects);
         }
         self.emit_pending_console_output();
+    }
+
+    /// A melee blow lands only on a target still within the weapon's reach when it
+    /// falls: bodies that no longer share height, or stand farther apart than the
+    /// reach, are missed. Returns the clearance the blow fell short at.
+    pub(crate) fn melee_blow_out_of_reach(
+        &self,
+        attacker_guid: i32,
+        attacker_position: [f32; 3],
+        target_guid: i32,
+        target_position: [f32; 3],
+        reach: f32,
+    ) -> Option<Option<f32>> {
+        let script_runtime = self.script_runtime.as_ref()?;
+        match script_runtime.actor_body_planar_clearance(
+            attacker_guid,
+            attacker_position,
+            target_guid,
+            target_position,
+        ) {
+            Some(clearance) if clearance <= reach => None,
+            clearance => Some(clearance),
+        }
     }
 
     pub(crate) fn print_combat_attack_whiff(
