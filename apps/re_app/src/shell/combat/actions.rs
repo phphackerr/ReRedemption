@@ -230,7 +230,14 @@ impl WindowShell {
         };
         self.replace_shown_action(actor_guid);
         let speed = self.motion_entry_speed(motion_resolution, speed);
-        self.apply_render_thing_motion_animation(thing_guid, animation, speed, true)
+        // A death plays once and stays down, a blow plays once: each clip loops only when
+        // its motion set entry lets it.
+        self.apply_render_thing_motion_animation(
+            thing_guid,
+            animation,
+            speed,
+            motion_resolution.loops(),
+        )
     }
 
     /// The speed a clip plays at. One whose motion set entry is variable plays a little
