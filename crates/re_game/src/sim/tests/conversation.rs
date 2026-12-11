@@ -888,3 +888,51 @@ pub(crate) fn conversation_move_stop_is_one_shot_and_motion_only() {
     let report = runtime.advance_timers();
     assert!(!report.world_move_stopped);
 }
+
+#[test]
+fn a_conversation_holds_its_actors_until_it_ends() {
+    fn playback() -> crate::ConversationPlayback {
+        let file = re_formats::parse_nco(
+            "hold.nco",
+            b"CONVERSATION: Test\n\
+                  EVENT: Start\n\
+                  DELAY: 1\n",
+        )
+        .expect("parse conversation");
+        crate::ConversationPlayback::new(
+            re_formats::find_conversation(&file, "Test")
+                .expect("conversation")
+                .clone(),
+        )
+        .expect("playback")
+    }
+
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(7, crate::RuntimeThingKind::Actor);
+    world.seed_thing_kind(8, crate::RuntimeThingKind::Actor);
+    world.seed_thing_kind(9, crate::RuntimeThingKind::Actor);
+    let mut runtime = GameRuntime::from_world_state(world);
+    let actor_guids = vec![7, 8];
+    let weapon_enabled_before = runtime.begin_conversation_weapons(&actor_guids, 0);
+    runtime.hold_conversation_actors(&actor_guids);
+    let held = |runtime: &GameRuntime, guid| {
+        runtime.world_state.actor(guid).unwrap().flags2 & AI_ACTOR_DISPATCH_BLOCKED_FLAG2 != 0
+    };
+    assert!(held(&runtime, 7));
+    assert!(held(&runtime, 8));
+    assert!(!held(&runtime, 9));
+
+    let live = LiveConversation {
+        session_index: 0,
+        script_guid: 1,
+        starter_guid: 7,
+        flags: 0,
+        talking_actor_guid: None,
+        weapon_enabled_before,
+        playback: playback(),
+        next_advance_at: Instant::now(),
+    };
+    runtime.release_conversation_actors(&live);
+    assert!(!held(&runtime, 7));
+    assert!(!held(&runtime, 8));
+}

@@ -272,6 +272,24 @@ impl GameRuntime {
         events
     }
 
+    /// Marks the actors of a conversation as held in it: their minds wait while it runs.
+    pub(crate) fn hold_conversation_actors(&mut self, actor_guids: &[i32]) {
+        for &actor_guid in actor_guids {
+            if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+                actor.flags2 |= AI_ACTOR_DISPATCH_BLOCKED_FLAG2;
+            }
+        }
+    }
+
+    /// Lets the actors a conversation held go again.
+    pub(crate) fn release_conversation_actors(&mut self, live: &LiveConversation) {
+        for &(actor_guid, _) in &live.weapon_enabled_before {
+            if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+                actor.flags2 &= !AI_ACTOR_DISPATCH_BLOCKED_FLAG2;
+            }
+        }
+    }
+
     pub(crate) fn end_conversation_weapons(&mut self, live: &LiveConversation) {
         if live.flags & CONV_XFLAG_NORESTOREWEAPONS != 0 {
             return;
@@ -388,6 +406,7 @@ impl GameRuntime {
                 crate::ConversationAdvance::Ended(ended) => {
                     self.set_conversation_talker(&mut live, None, &mut sequence_events);
                     self.end_conversation_weapons(&live);
+                    self.release_conversation_actors(&live);
                     if live.flags & CONV_XFLAG_WANTFEEDBACK != 0
                         && let Some(session) = self.sessions.get_mut(session_index)
                     {
@@ -551,6 +570,7 @@ impl GameRuntime {
         let mut teardown_events = Vec::new();
         self.set_conversation_talker(&mut live, None, &mut teardown_events);
         self.end_conversation_weapons(&live);
+        self.release_conversation_actors(&live);
         if live.flags & CONV_XFLAG_WANTFEEDBACK != 0
             && let Some(session) = self.sessions.get_mut(session_index)
         {
@@ -700,6 +720,7 @@ impl GameRuntime {
                 let actor_guids = self.conversation_actor_guids(&playback);
                 feedback_events.extend(self.begin_conversation_listen(&actor_guids));
                 let weapon_enabled_before = self.begin_conversation_weapons(&actor_guids, flags);
+                self.hold_conversation_actors(&actor_guids);
                 if flags & CONV_XFLAG_STOPACTORS != 0 {
                     self.world_move_stop_pending = true;
                 }
@@ -738,6 +759,7 @@ impl GameRuntime {
         if let Some(mut live) = self.live_conversations.pop() {
             self.set_conversation_talker(&mut live, None, &mut events);
             self.end_conversation_weapons(&live);
+            self.release_conversation_actors(&live);
             events.push(ScriptSequenceEvent::ConversationClear);
             events.push(ScriptSequenceEvent::ConversationUiClose);
         }
