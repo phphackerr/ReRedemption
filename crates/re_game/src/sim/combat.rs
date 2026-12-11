@@ -511,6 +511,8 @@ pub fn load_script_runtime(
     let path_end_invocations = 0usize;
     // Exits opened or closed while the scene starts, in order: (location, exit, closed).
     let mut startup_exit_changes: Vec<(String, i32, bool)> = Vec::new();
+    // Kinds scripts give actors while the scene starts, in order: (actor, kind).
+    let mut startup_actor_kinds: Vec<(i32, u8)> = Vec::new();
     if codex_runtime_template.is_none() {
         *codex_runtime_template = Some(crate::load_game_script_runtime(provider)?);
     }
@@ -990,6 +992,14 @@ pub fn load_script_runtime(
                 .host_mut()
                 .apply_shared_exit_state(location, *exit_num, *closed);
         }
+        // So are the kinds an earlier layer gave its actors.
+        for &(actor_guid, kind) in &startup_actor_kinds {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_actor_archetype(actor_guid, kind);
+        }
         let client_guid = session.session.script_runtime.host().current_player_guid();
         created_invocations += session.session.create_scene_things().len();
         begin_invocations += session.session.begin_scene(client_guid, 0).len();
@@ -1087,6 +1097,25 @@ pub fn load_script_runtime(
                 &session.alternate_starts,
                 command,
             ));
+        }
+        // A kind this layer's start gives an actor holds in the layers that began before it.
+        for command in &effective_commands {
+            if let crate::RuntimeWorldCommand::ActorSetType {
+                actor_guid,
+                new_type,
+                ..
+            } = *command
+                && let Ok(kind) = u8::try_from(new_type)
+            {
+                for earlier in &mut sessions {
+                    earlier
+                        .session
+                        .script_runtime
+                        .host_mut()
+                        .seed_actor_archetype(actor_guid, kind);
+                }
+                startup_actor_kinds.push((actor_guid, kind));
+            }
         }
         apply_session_world_command_side_effects(
             session_index,
