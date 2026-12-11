@@ -131,19 +131,20 @@ impl WindowShell {
         {
             return false;
         }
-        let standing_mode = if actor_guid == runtime.current_player_guid() {
-            match self.player.as_ref().and_then(|player| player.visual) {
-                Some(visual) => Some(visual.motion_mode),
-                None => return false,
-            }
-        } else {
-            runtime
-                .world_state
-                .thing(actor_guid)
-                .and_then(|thing| thing.motion)
-                .map(|motion| motion.motion_set_mode)
-        };
-        standing_mode.is_none_or(motion_mode_stands)
+        // The player stands whenever they are not on the move: until they first move, no
+        // stand has been played on them yet.
+        if actor_guid == runtime.current_player_guid() {
+            return self
+                .player
+                .as_ref()
+                .and_then(|player| player.visual)
+                .is_some_and(|visual| !Self::locomotion_motion_mode(visual.motion_mode));
+        }
+        runtime
+            .world_state
+            .thing(actor_guid)
+            .and_then(|thing| thing.motion)
+            .is_none_or(|motion| motion_mode_stands(motion.motion_set_mode))
     }
 
     /// Plays the idle for the weapon the actor carries, or the plain one when its set has
