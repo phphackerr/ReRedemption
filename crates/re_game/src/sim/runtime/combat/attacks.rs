@@ -283,14 +283,24 @@ impl GameRuntime {
                     .or(projectile_max_distance)
             })
             .filter(|range| range.is_finite() && *range > 0.0);
-        let actor_moving = self.actor_has_active_movement(actor_guid);
+        // A blow at a target on the move must land from closer in.
+        let target_moving = self
+            .world_state
+            .actor(actor_guid)
+            .and_then(|actor| {
+                actor
+                    .action_attack
+                    .map(|action| action.target_guid)
+                    .or(actor.target_guid)
+            })
+            .is_some_and(|target_guid| self.actor_moving_for_attack(target_guid));
         let range = stats
             .and_then(|stats| {
                 let range_near = mode_stats
                     .as_ref()
                     .and_then(|mode| mode.range_near)
                     .or(stats.range_near);
-                attack_action_range(range_far, range_near, attack_flags, actor_moving)
+                attack_action_range(range_far, range_near, attack_flags, target_moving)
             })
             .filter(|range| range.is_finite() && *range > 0.0)
             .unwrap_or(fallback_range);
@@ -920,6 +930,16 @@ impl GameRuntime {
             attack_mode,
             0,
         ))
+    }
+
+    /// Whether an actor is on the move, walking or running, as a blow at it sees it.
+    fn actor_moving_for_attack(&self, actor_guid: i32) -> bool {
+        self.actor_has_active_movement(actor_guid)
+            || self
+                .world_state
+                .thing(actor_guid)
+                .and_then(|thing| thing.motion)
+                .is_some_and(|motion| motion.motion_set_mode == MOTION_RUN)
     }
 
     pub fn actor_current_attack_target_matches(&self, actor_guid: i32, target_guid: i32) -> bool {

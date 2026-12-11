@@ -601,10 +601,10 @@ pub(crate) fn attack_action_range(
     range_far: Option<f32>,
     range_near: Option<f32>,
     attack_flags: u32,
-    actor_moving: bool,
+    target_moving: bool,
 ) -> Option<f32> {
     let far = range_far.filter(|range| range.is_finite() && *range > 0.0)?;
-    if !actor_moving || attack_flags & 1 != 0 {
+    if !target_moving || attack_flags & 1 != 0 {
         return Some(far);
     }
     let near = range_near

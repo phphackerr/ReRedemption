@@ -2573,3 +2573,68 @@ pub(crate) fn a_clip_plays_through_in_its_frames_at_thirty_a_second() {
     );
     assert_eq!(clip_play_duration(&animation, 0.0), None);
 }
+
+#[test]
+fn a_blow_at_a_moving_target_must_land_from_closer_in() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
+        actor_guid: 20,
+        target_guid: 5,
+    });
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.actor_weapon_templates.insert(20, "claw".to_owned());
+    let mut mode = re_scene::WeaponAttackModeCombatStats::default();
+    mode.range_near = Some(20.0);
+    mode.range_far = Some(50.0);
+    mode.selected_range = Some(50.0);
+    runtime.weapon_combat_stats.insert(
+        "claw".to_owned(),
+        re_scene::WeaponTemplateCombatStats {
+            template_name: "claw".to_owned(),
+            script_class_name: None,
+            min_damage: None,
+            max_damage: None,
+            average_damage: None,
+            attack_modes: [mode.clone(), mode],
+            selected_damage: None,
+            selected_damage_type: None,
+            selected_projectile_template_name: None,
+            selected_muzzle_flash_template_name: None,
+            selected_projectile_speed: None,
+            selected_projectile_velocity: None,
+            selected_projectile_flags: None,
+            selected_projectile_damage: None,
+            selected_projectile_damage_type: None,
+            selected_projectile_explosion_template: None,
+            selected_projectile_lifetime_ms: None,
+            selected_projectile_max_distance: None,
+            selected_projectile_physics_flags: None,
+            selected_projectile_restitution: None,
+            selected_projectile_gravity: None,
+            selected_projectile_world_effect: None,
+            recovery_time_ms: None,
+            range_near: Some(20.0),
+            range_far: Some(50.0),
+            selected_range: Some(50.0),
+            selected_accuracy: None,
+            attack_mode: 0,
+            attack_flags: 0,
+            special_action_type: 0,
+            special_action_value: 200.0,
+            special_action_probability: 0.5,
+            motion_class: 0,
+        },
+    );
+    let range = |runtime: &GameRuntime| {
+        runtime
+            .actor_attack_profile(20, Some(0), 1.0, 128.0, Duration::from_secs(1))
+            .range
+    };
+
+    // The attacker closing in does not shorten its reach.
+    runtime.npc_chase_locomotion.insert(20);
+    assert_eq!(range(&runtime), 50.0);
+
+    runtime.npc_chase_locomotion.insert(5);
+    assert_eq!(range(&runtime), 35.0);
+}
