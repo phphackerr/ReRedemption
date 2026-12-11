@@ -903,6 +903,12 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .map_or(0, GameRuntime::current_player_guid);
+        // Scripts ask where the player stands as they ask of any other thing.
+        if player_guid != 0
+            && let Some(script_runtime) = self.script_runtime.as_mut()
+        {
+            script_runtime.seed_thing_position(player_guid, player_position);
+        }
         let player_override = player_sector_index
             .filter(|_| player_guid != 0)
             .map(|sector_index| (player_guid, player_position, sector_index));
