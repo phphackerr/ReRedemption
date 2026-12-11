@@ -96,7 +96,7 @@ impl WindowShell {
                     thing_guid,
                     template_name,
                 );
-                self.spawn_runtime_particle_thing(
+                let drawn = self.spawn_runtime_particle_thing(
                     source_session_index,
                     thing_guid,
                     owner_guid,
@@ -106,7 +106,16 @@ impl WindowShell {
                     thing_guid,
                     owner_guid,
                     template_name,
-                )
+                );
+                if !drawn {
+                    let template = self
+                        .runtime_template_name(source_session_index, template_name)
+                        .unwrap_or_default();
+                    self.console.runtime.print(format!(
+                        "runtime_thing_spawn_undrawn thing={thing_guid} owner={owner_guid} template={template}"
+                    ));
+                }
+                drawn
             }
             ScriptRenderUpdate::ScriptProjectileFired {
                 source_session_index,
