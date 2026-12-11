@@ -69,6 +69,16 @@ impl WindowShell {
             let seconds = (duration_ms / 1000.0).clamp(0.0, 3600.0);
             re_core::clock::now() + Duration::from_secs_f32(seconds)
         });
+        self.console.runtime.print(format!(
+            "shown_action_start thing={} mode={} motion_set={} motion_anim={} flags={:#x} duration_ms={:.0} runs_out={}",
+            thing_guid,
+            motion_set_mode,
+            resolution.motion_set_name,
+            resolution.animation_name,
+            resolution.flags,
+            duration_ms,
+            runs_out
+        ));
         self.combat.shown_actions.insert(
             render_guid,
             WindowShownAction {
@@ -159,7 +169,7 @@ impl WindowShell {
 
     /// Takes a thing's action away and shows its motion again: the one played meanwhile if
     /// any, from its start, else the one that showed before, from where it was paused.
-    pub(crate) fn end_shown_action(&mut self, thing_guid: i32) -> bool {
+    pub(crate) fn end_shown_action(&mut self, thing_guid: i32, reason: &str) -> bool {
         let Ok(render_guid) = u32::try_from(thing_guid) else {
             return false;
         };
@@ -170,8 +180,9 @@ impl WindowShell {
             runtime.end_thing_action(action.thing_guid);
         }
         self.console.runtime.print(format!(
-            "shown_action_end thing={} waiting_motion={}",
+            "shown_action_end thing={} reason={} waiting_motion={}",
             action.thing_guid,
+            reason,
             action
                 .pending_motion
                 .map_or_else(|| "none".to_owned(), |(mode, _)| mode.to_string())
@@ -271,7 +282,7 @@ impl WindowShell {
             .map(|action| action.thing_guid)
             .collect::<Vec<_>>();
         for thing_guid in ended {
-            self.end_shown_action(thing_guid);
+            self.end_shown_action(thing_guid, "clip_ran_out");
         }
     }
 

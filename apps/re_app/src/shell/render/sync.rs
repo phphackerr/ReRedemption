@@ -869,7 +869,7 @@ impl WindowShell {
             }
             if let ScriptRenderUpdate::ActorActionStopped { actor_guid } = *update {
                 self.cancel_actor_discipline_cast(actor_guid, "action_stopped");
-                let _ = self.end_shown_action(actor_guid);
+                let _ = self.end_shown_action(actor_guid, "actor_action_stopped");
             }
             if let ScriptRenderUpdate::ModelMotionStopped { thing_guid } = *update {
                 let _ = self.show_rest_pose_unless_acting(thing_guid);
@@ -877,7 +877,7 @@ impl WindowShell {
             if let ScriptRenderUpdate::ModelActionStopped { thing_guid } = *update {
                 // A cast plays as the actor's action, so it goes with it.
                 self.cancel_actor_discipline_cast(thing_guid, "action_stopped");
-                let _ = self.end_shown_action(thing_guid);
+                let _ = self.end_shown_action(thing_guid, "thing_action_stopped");
             }
             if let ScriptRenderUpdate::ActorCast {
                 source_session_index,
