@@ -73,6 +73,19 @@ impl WindowShell {
         }
     }
 
+    /// An action over a playing idle ended after `paused` and the idle plays on from where
+    /// it was: it runs through that much later.
+    pub(crate) fn resume_paused_idle(&mut self, render_guid: u32, paused: Duration) {
+        for idle in self.combat.actor_idles.values_mut() {
+            if let Some(playing) = &mut idle.playing
+                && playing.render_guid == render_guid
+                && let Some(ends_at) = &mut playing.ends_at
+            {
+                *ends_at += paused;
+            }
+        }
+    }
+
     fn weigh_actor_idle(&mut self, actor_guid: i32, now: Instant) {
         let idle = self.combat.actor_idles.entry(actor_guid).or_default();
         if idle
@@ -211,7 +224,10 @@ impl WindowShell {
         else {
             return;
         };
-        if playing.ends_at.is_none_or(|ends_at| now < ends_at) {
+        // Under an action the idle is paused where it was, and plays on once the action ends.
+        if playing.ends_at.is_none_or(|ends_at| now < ends_at)
+            || self.render_thing_shows_action(playing.render_guid)
+        {
             return;
         }
         self.cancel_actor_idle(actor_guid);

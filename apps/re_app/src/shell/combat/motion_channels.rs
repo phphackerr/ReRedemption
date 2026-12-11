@@ -187,6 +187,7 @@ impl WindowShell {
         }
         let animation_time_ms = self.current_scene_animation_time_ms();
         let paused_ms = animation_time_ms.saturating_sub(action.started_at_ms);
+        self.resume_paused_idle(render_guid, Duration::from_millis(paused_ms));
         let (Some(renderer), Some(scene_renderer)) = (&self.renderer, &mut self.scene_renderer)
         else {
             return false;
