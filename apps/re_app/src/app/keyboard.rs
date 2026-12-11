@@ -4,7 +4,7 @@ use crate::*;
 
 impl WindowShell {
     pub(crate) fn on_keyboard_input(&mut self, event_loop: &ActiveEventLoop, event: KeyEvent) {
-        if self.script_camera_owned {
+        if self.script_camera_holds_input() {
             return;
         }
         if self.advancement.is_some() {

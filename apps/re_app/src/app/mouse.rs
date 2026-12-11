@@ -250,7 +250,7 @@ impl WindowShell {
     }
 
     pub(crate) fn on_left_mouse_pressed(&mut self) {
-        if self.script_camera_owned {
+        if self.script_camera_holds_input() {
             return;
         }
         if self.escape_menu.is_some() {
@@ -312,7 +312,7 @@ impl WindowShell {
     }
 
     pub(crate) fn on_left_mouse_released(&mut self, event_loop: &ActiveEventLoop) {
-        if self.script_camera_owned {
+        if self.script_camera_holds_input() {
             return;
         }
         if self.escape_menu.is_some() {

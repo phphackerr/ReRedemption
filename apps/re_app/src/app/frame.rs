@@ -414,10 +414,11 @@ impl WindowShell {
                 }
                 self.cursor_blanked = blank;
             }
-            // The mouse cursor is hidden while a script holds the camera.
+            // The mouse cursor is hidden while a script holds the camera, unless a
+            // conversation waits for an answer to be picked.
             window.set_cursor_visible(
                 !(custom_cursor_visible && !blank)
-                    && !self.script_camera_owned
+                    && !(self.script_camera_owned && self.conversation_choices.is_none())
                     && !self.first_person_view,
             );
         }

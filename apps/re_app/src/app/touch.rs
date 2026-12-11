@@ -4,7 +4,7 @@ use crate::*;
 
 impl WindowShell {
     pub(crate) fn on_touch(&mut self, touch: Touch) {
-        if self.script_camera_owned {
+        if self.script_camera_holds_input() {
             return;
         }
         self.handle_touch_event(touch);
