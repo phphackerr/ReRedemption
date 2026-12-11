@@ -1236,6 +1236,8 @@ impl GameRuntime {
     ) -> Option<ScriptRenderUpdate> {
         let thing_handle = u32::try_from(thing_guid).ok()?;
         let session = self.sessions.get(session_index)?;
+        let drawn_from_scene = thing_handle != PLAYER_VISUAL_THING_GUID
+            && render_thing_index_for_session(session, thing_handle).is_some();
         set_position_render_update_for_session(
             session_index,
             session,
@@ -1243,10 +1245,7 @@ impl GameRuntime {
             thing_handle,
             to,
         )
-        .or(Some(ScriptRenderUpdate::DynamicModelSetPosition {
-            thing_guid,
-            to,
-        }))
+        .or_else(|| unmoved_position_render_update(drawn_from_scene, thing_guid, to))
     }
 
     pub(crate) fn set_orientation_render_update(
@@ -1257,6 +1256,8 @@ impl GameRuntime {
     ) -> Option<ScriptRenderUpdate> {
         let thing_handle = u32::try_from(thing_guid).ok()?;
         let session = self.sessions.get(session_index)?;
+        let drawn_from_scene = thing_handle != PLAYER_VISUAL_THING_GUID
+            && render_thing_index_for_session(session, thing_handle).is_some();
         let update = set_orientation_render_update_for_session(
             session_index,
             session,
@@ -1265,10 +1266,7 @@ impl GameRuntime {
             thing_handle,
             to,
         )
-        .or(Some(ScriptRenderUpdate::DynamicModelSetOrientation {
-            thing_guid,
-            to,
-        }));
+        .or_else(|| unturned_orientation_render_update(drawn_from_scene, thing_guid, to));
         self.seed_thing_orientation(thing_guid, to);
         update
     }

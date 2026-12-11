@@ -1439,3 +1439,29 @@ fn a_walk_moves_the_model_on_from_where_another_move_left_it() {
         Some(&[10.0, 0.0, 0.0])
     );
 }
+
+#[test]
+fn a_scene_actor_already_on_its_mark_is_not_moved_or_turned_as_a_model_of_its_own() {
+    assert_eq!(
+        crate::sim::combat::unmoved_position_render_update(true, 63, [10.0, 0.0, 0.0]),
+        None
+    );
+    assert_eq!(
+        crate::sim::combat::unmoved_position_render_update(false, 1000001, [10.0, 0.0, 0.0]),
+        Some(ScriptRenderUpdate::DynamicModelSetPosition {
+            thing_guid: 1000001,
+            to: [10.0, 0.0, 0.0],
+        })
+    );
+    assert_eq!(
+        crate::sim::combat::unturned_orientation_render_update(true, 63, [0.0, 0.0, 90.0]),
+        None
+    );
+    assert_eq!(
+        crate::sim::combat::unturned_orientation_render_update(false, 1000001, [0.0, 0.0, 90.0]),
+        Some(ScriptRenderUpdate::DynamicModelSetOrientation {
+            thing_guid: 1000001,
+            to: [0.0, 0.0, 90.0],
+        })
+    );
+}

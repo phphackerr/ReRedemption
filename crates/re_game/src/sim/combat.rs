@@ -1863,6 +1863,28 @@ pub(crate) fn set_orientation_render_update_for_session(
     })
 }
 
+/// What to send for a thing that needs no move to stand where it is set to. A thing drawn
+/// from the scene already stands there, so nothing is sent: sending it on as a model of its
+/// own would move it by how far it has come from where the scene first put it.
+pub(crate) fn unmoved_position_render_update(
+    drawn_from_scene: bool,
+    thing_guid: i32,
+    to: [f32; 3],
+) -> Option<ScriptRenderUpdate> {
+    (!drawn_from_scene).then_some(ScriptRenderUpdate::DynamicModelSetPosition { thing_guid, to })
+}
+
+/// What to send for a thing that needs no turn to face where it is set to. A thing drawn
+/// from the scene already faces that way, so nothing is sent: sending it on as a model of
+/// its own would turn it about the spot and heading the scene first put it at.
+pub(crate) fn unturned_orientation_render_update(
+    drawn_from_scene: bool,
+    thing_guid: i32,
+    to: [f32; 3],
+) -> Option<ScriptRenderUpdate> {
+    (!drawn_from_scene).then_some(ScriptRenderUpdate::DynamicModelSetOrientation { thing_guid, to })
+}
+
 pub(crate) fn angle_delta_degrees(from: f32, to: f32) -> f32 {
     if !from.is_finite() || !to.is_finite() {
         return 0.0;
