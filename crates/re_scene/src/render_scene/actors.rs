@@ -86,9 +86,11 @@ pub(crate) const MOD_WEAPON_ATTACK1_MOTION: u32 = 0xe2;
 
 pub(crate) const MOD_WEAPON_ATTACK0_RECOVERY_TIME: u32 = 0x2f;
 
-pub(crate) const MOD_WEAPON_ATTACK0_RANGE_FAR: u32 = 0x30;
+/// The closest reach of the first attack mode, used to judge a blow at a moving target.
+pub(crate) const MOD_WEAPON_ATTACK0_RANGE_NEAR: u32 = 0x30;
 
-pub(crate) const MOD_WEAPON_ATTACK0_RANGE_NEAR: u32 = 0x31;
+/// How far the first attack mode reaches.
+pub(crate) const MOD_WEAPON_ATTACK0_RANGE_FAR: u32 = 0x31;
 
 pub(crate) const MOD_WEAPON_ATTACK0_PROJECTILE_TEMPLATE: u32 = 0x32;
 
@@ -104,7 +106,17 @@ pub(crate) const MOD_WEAPON_ATTACK1_RECOVERY_TIME: u32 = 0xa2;
 
 pub(crate) const MOD_WEAPON_ATTACK1_PROJECTILE_TEMPLATE: u32 = 0xa3;
 
-pub(crate) const MOD_WEAPON_ATTACK1_RANGE_FAR: u32 = 0xa4;
+/// The closest reach of the second attack mode.
+pub(crate) const MOD_WEAPON_ATTACK1_RANGE_NEAR: u32 = 0xa4;
+
+/// How far the second attack mode reaches.
+pub(crate) const MOD_WEAPON_ATTACK1_RANGE_FAR: u32 = 0xa5;
+
+/// The reach every attack mode has until its template sets one.
+const WEAPON_DEFAULT_RANGE_FAR: f32 = 50.0;
+
+/// The closest reach every attack mode has until its template sets one.
+const WEAPON_DEFAULT_RANGE_NEAR: f32 = 20.0;
 
 pub(crate) const MOD_WEAPON_ATTACK0_AMMO_TYPE: u32 = 0x9e;
 
@@ -2081,9 +2093,10 @@ pub(crate) fn weapon_attack_mode_stats(
             let ammo = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_AMMO);
             let ammo_type = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_AMMO_TYPE);
             let ammo_cost = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_AMMO_COST);
-            let range_far = modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK1_RANGE_FAR)
-                .or_else(|| modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_FAR))
-                .filter(|value| value.is_finite() && *value > 0.0);
+            let range_near = weapon_mode_range(modifiers, MOD_WEAPON_ATTACK1_RANGE_NEAR)
+                .unwrap_or(WEAPON_DEFAULT_RANGE_NEAR);
+            let range_far = weapon_mode_range(modifiers, MOD_WEAPON_ATTACK1_RANGE_FAR)
+                .unwrap_or(WEAPON_DEFAULT_RANGE_FAR);
             let accuracy = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_ACCURACY)
                 .or_else(|| modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_ACCURACY))
                 .map(f32::from_bits)
@@ -2120,9 +2133,9 @@ pub(crate) fn weapon_attack_mode_stats(
                     .as_ref()
                     .and_then(|stats| stats.world_effect.clone()),
                 recovery_time_ms,
-                range_near: None,
-                range_far,
-                selected_range: range_far,
+                range_near: Some(range_near),
+                range_far: Some(range_far),
+                selected_range: Some(range_far),
                 accuracy,
                 attack_flags: weapon_attack_flags_for_mode(modifiers, 1),
                 motion_index: modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_MOTION),
@@ -2149,11 +2162,10 @@ pub(crate) fn weapon_attack_mode_stats(
             let ammo = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_AMMO);
             let ammo_type = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_AMMO_TYPE);
             let ammo_cost = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_AMMO_COST);
-            let range_near = modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_NEAR)
-                .filter(|value| value.is_finite() && *value > 0.0);
-            let range_far = modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK0_RANGE_FAR)
-                .or_else(|| modifier_payload_f32_value(modifiers, MOD_WEAPON_ATTACK1_RANGE_FAR))
-                .filter(|value| value.is_finite() && *value > 0.0);
+            let range_near = weapon_mode_range(modifiers, MOD_WEAPON_ATTACK0_RANGE_NEAR)
+                .unwrap_or(WEAPON_DEFAULT_RANGE_NEAR);
+            let range_far = weapon_mode_range(modifiers, MOD_WEAPON_ATTACK0_RANGE_FAR)
+                .unwrap_or(WEAPON_DEFAULT_RANGE_FAR);
             let accuracy = modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_ACCURACY)
                 .or_else(|| modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK1_ACCURACY))
                 .map(f32::from_bits)
@@ -2190,15 +2202,21 @@ pub(crate) fn weapon_attack_mode_stats(
                     .as_ref()
                     .and_then(|stats| stats.world_effect.clone()),
                 recovery_time_ms,
-                range_near,
-                range_far,
-                selected_range: range_far.or(range_near),
+                range_near: Some(range_near),
+                range_far: Some(range_far),
+                selected_range: Some(range_far),
                 accuracy,
                 attack_flags: weapon_attack_flags_for_mode(modifiers, 0),
                 motion_index: modifier_payload_u32_value(modifiers, MOD_WEAPON_ATTACK0_MOTION),
             }
         }
     }
+}
+
+/// One attack mode's reach as its template sets it, when it sets a usable one.
+fn weapon_mode_range(modifiers: &[NotModifier], modifier_type: u32) -> Option<f32> {
+    modifier_payload_f32_value(modifiers, modifier_type)
+        .filter(|value| value.is_finite() && *value >= 0.0)
 }
 
 pub fn weapon_template_combat_stats_from_templates(

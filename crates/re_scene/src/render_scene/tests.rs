@@ -1831,3 +1831,30 @@ fn player_template_move_speeds_fall_back_to_walking_for_running() {
     );
     assert_eq!(cache.actor_template_move_speeds(&provider, "missing"), None);
 }
+
+#[test]
+fn a_weapon_without_a_set_reach_strikes_from_its_default_reach() {
+    let files = [re_formats::NotTemplateFile {
+        name: "test".to_owned(),
+        magic: 0,
+        version: 1,
+        templates: vec![re_formats::NotTemplate {
+            name: "claw".to_owned(),
+            modifier_offset: 0,
+            modifiers: vec![
+                not_modifier_u32(MOD_THING_TYPE, THING_TYPE_WEAPON),
+                not_modifier_u32(MOD_WEAPON_ATTACK1_RANGE_FAR, 70.0_f32.to_bits()),
+            ],
+        }],
+    }];
+
+    let stats = weapon_template_combat_stats_from_templates(&files, "claw")
+        .expect("weapon stats")
+        .expect("weapon template");
+
+    assert_eq!(stats.range_far, Some(50.0));
+    assert_eq!(stats.range_near, Some(20.0));
+    assert_eq!(stats.attack_modes[0].range_far, Some(50.0));
+    assert_eq!(stats.attack_modes[1].range_far, Some(70.0));
+    assert_eq!(stats.attack_modes[1].range_near, Some(20.0));
+}
