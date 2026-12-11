@@ -299,16 +299,24 @@ impl WindowShell {
     }
 
     pub(crate) fn consume_thing_foley_rng(&mut self, thing_guid: i32, mode_name: &str) -> bool {
+        self.consume_thing_foley_rng_at(thing_guid, mode_name, thing_guid)
+    }
+
+    /// Plays a thing's foley from where `emitter_guid` stands: a held weapon sounds from the
+    /// hand of the one who holds it.
+    pub(crate) fn consume_thing_foley_rng_at(
+        &mut self,
+        thing_guid: i32,
+        mode_name: &str,
+        emitter_guid: i32,
+    ) -> bool {
         let Some((selected, consumed_random)) =
             self.select_thing_foley_entry(thing_guid, mode_name)
         else {
             return false;
         };
         let result = if selected.flags & 0x06 != 0 {
-            let emitter_position = self
-                .script_runtime
-                .as_ref()
-                .and_then(|runtime| runtime.thing_position(thing_guid));
+            let emitter_position = self.foley_emitter_position(emitter_guid);
             let listener = self
                 .camera
                 .as_ref()
@@ -543,11 +551,7 @@ impl WindowShell {
     }
 
     pub(crate) fn consume_melee_finish_foley_rng(&mut self, actor_guid: i32, attack_mode: u32) {
-        let weapon_guid = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.actor_active_weapon_item(actor_guid))
-            .map(|(guid, _)| guid);
+        let weapon_guid = self.actor_weapon_foley_guid(actor_guid);
         if let Some(weapon_guid) = weapon_guid {
             if attack_mode != 0 {
                 let swing2_variants =
@@ -557,10 +561,18 @@ impl WindowShell {
                         let _ = runtime.next_game_random_unit();
                     }
                 } else if swing2_variants == 0 {
-                    let _ = self.consume_thing_foley_rng(weapon_guid, WEAPON_SWING_FOLEY_MODE);
+                    let _ = self.consume_thing_foley_rng_at(
+                        weapon_guid,
+                        WEAPON_SWING_FOLEY_MODE,
+                        actor_guid,
+                    );
                 }
             } else {
-                let _ = self.consume_thing_foley_rng(weapon_guid, WEAPON_SWING_FOLEY_MODE);
+                let _ = self.consume_thing_foley_rng_at(
+                    weapon_guid,
+                    WEAPON_SWING_FOLEY_MODE,
+                    actor_guid,
+                );
             }
         }
 
@@ -572,6 +584,54 @@ impl WindowShell {
             .is_some_and(|runtime| runtime.next_game_random_unit() < 0.5);
         if play_attack_vox {
             let _ = self.consume_thing_foley_rng(actor_guid, ACTOR_ATTACK_VOX_FOLEY_MODE);
+        }
+    }
+
+    /// Where a sound from `emitter_guid` comes from: its place in the world, the place of the
+    /// one carrying it when it is held, and the controlled character's own place for the player.
+    fn foley_emitter_position(&self, emitter_guid: i32) -> Option<[f32; 3]> {
+        let runtime = self.script_runtime.as_ref()?;
+        let player_guid = runtime.current_player_guid();
+        let carrier_guid = runtime
+            .world_state
+            .thing(emitter_guid)
+            .filter(|thing| !thing.in_world)
+            .and_then(|thing| thing.owner_guid);
+        let place = |guid: i32| {
+            if guid != 0 && guid == player_guid {
+                if let Some(player) = &self.player {
+                    return Some(player.controller.position);
+                }
+            }
+            runtime.thing_position(guid)
+        };
+        place(emitter_guid).or_else(|| carrier_guid.and_then(place))
+    }
+
+    fn actor_weapon_foley_guid(&self, actor_guid: i32) -> Option<i32> {
+        self.script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.actor_active_weapon_item(actor_guid))
+            .map(|(guid, _)| guid)
+    }
+
+    /// The sound of a melee blow meeting its mark, from the attacker's weapon: a blow that
+    /// misses or falls short only swings, one that lands sounds against what it struck, the
+    /// target's body when it drew blood and the armour it wears when it did not.
+    pub(crate) fn play_melee_contact_foley(&mut self, actor_guid: i32, landed: Option<(i32, f32)>) {
+        let Some(weapon_guid) = self.actor_weapon_foley_guid(actor_guid) else {
+            return;
+        };
+        let mode_name = match landed {
+            None => Some(WEAPON_SWING_FOLEY_MODE),
+            Some((target_guid, damage)) => self.script_runtime.as_ref().and_then(|runtime| {
+                projectile_hit_foley_mode(
+                    runtime.projectile_actor_hit_sound_class(target_guid, damage),
+                )
+            }),
+        };
+        if let Some(mode_name) = mode_name {
+            let _ = self.consume_thing_foley_rng_at(weapon_guid, mode_name, actor_guid);
         }
     }
 }

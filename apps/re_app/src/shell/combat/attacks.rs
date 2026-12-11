@@ -647,6 +647,7 @@ impl WindowShell {
             source.range_far.unwrap_or(source.range),
         ) {
             self.consume_melee_finish_foley_rng(source.player_guid, source.weapon_attack_mode);
+            self.play_melee_contact_foley(source.player_guid, None);
             self.print_combat_attack_whiff(
                 source.player_guid,
                 target.actor_guid,
@@ -694,6 +695,7 @@ impl WindowShell {
         if melee_hit_margin <= 0 {
             let weapon_attack_mode = source.weapon_attack_mode;
             self.consume_melee_finish_foley_rng(source.player_guid, weapon_attack_mode);
+            self.play_melee_contact_foley(source.player_guid, None);
             self.print_combat_attack_whiff(
                 source.player_guid,
                 target.actor_guid,
@@ -769,6 +771,10 @@ impl WindowShell {
         };
         let weapon_attack_mode = source.weapon_attack_mode;
         self.consume_melee_finish_foley_rng(source.player_guid, weapon_attack_mode);
+        self.play_melee_contact_foley(
+            source.player_guid,
+            Some((report.target.actor_guid, report.damage)),
+        );
         if report.killed
             && let Some(script_runtime) = &mut self.script_runtime
         {
@@ -1389,6 +1395,7 @@ impl WindowShell {
                 source.range_far.unwrap_or(source.range),
             ) {
                 self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+                self.play_melee_contact_foley(source.actor_guid, None);
                 self.print_combat_attack_whiff(
                     source.actor_guid,
                     source.target_guid,
@@ -1439,6 +1446,7 @@ impl WindowShell {
                 };
                 if melee_hit_margin <= 0 {
                     self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+                    self.play_melee_contact_foley(source.actor_guid, None);
                     self.print_combat_attack_whiff(
                         source.actor_guid,
                         source.target_guid,
@@ -1534,6 +1542,8 @@ impl WindowShell {
             };
             if player_guid != 0 {
                 self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+                let landed = report.as_ref().map(|report| (player_guid, report.damage));
+                self.play_melee_contact_foley(source.actor_guid, landed);
             }
 
             let (
@@ -1807,6 +1817,7 @@ impl WindowShell {
             source.range_far.unwrap_or(source.range),
         ) {
             self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+            self.play_melee_contact_foley(source.actor_guid, None);
             self.print_combat_attack_whiff(
                 source.actor_guid,
                 source.target_guid,
@@ -1853,6 +1864,7 @@ impl WindowShell {
         };
         if melee_hit_margin <= 0 {
             self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+            self.play_melee_contact_foley(source.actor_guid, None);
             self.print_combat_attack_whiff(
                 source.actor_guid,
                 target.actor_guid,
@@ -1927,6 +1939,10 @@ impl WindowShell {
             )
         };
         self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
+        self.play_melee_contact_foley(
+            source.actor_guid,
+            Some((report.target.actor_guid, report.damage)),
+        );
         if report.damage > 0.0 {
             self.play_actor_reaction_motion(report.target.actor_guid, report.killed);
         }
