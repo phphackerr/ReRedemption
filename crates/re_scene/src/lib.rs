@@ -38,8 +38,8 @@ pub use chronicle_map::{
     chronicle_map_hit_test, chronicle_map_hover_key, chronicle_map_indicator_bitmaps,
 };
 pub use cutscene_camera::{
-    CUTSCENE_SHOT_ANGULAR_B, CUTSCENE_SHOT_POV_A, CutsceneShot, CutsceneShotActor,
-    cutscene_move_progress, cutscene_shot,
+    CUTSCENE_SHOT_ANGULAR_A, CUTSCENE_SHOT_ANGULAR_B, CUTSCENE_SHOT_POV_A, CutsceneShot,
+    CutsceneShotActor, cutscene_move_progress, cutscene_shot,
 };
 pub use light_style::LightStyleRuntime;
 pub use particle_fx::{
