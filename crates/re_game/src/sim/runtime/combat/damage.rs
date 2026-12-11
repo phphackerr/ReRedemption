@@ -408,7 +408,9 @@ impl GameRuntime {
             return false;
         };
         let health = f32::from_bits(actor.health_bits);
-        if !(health >= 1.0) || damage_blocked_by_actor_flags(actor.flags, damage_type) {
+        if !(health >= ACTOR_LEAST_LIVING_HEALTH)
+            || damage_blocked_by_actor_flags(actor.flags, damage_type)
+        {
             return true;
         }
         matches!(self.actor_archetype_value(actor_guid), 1 | 2) && matches!(damage_type, 5 | 6)

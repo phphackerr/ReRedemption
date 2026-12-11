@@ -2671,3 +2671,13 @@ fn a_blow_at_a_moving_target_must_land_from_closer_in() {
     runtime.npc_chase_locomotion.insert(5);
     assert_eq!(range(&runtime), 35.0);
 }
+
+#[test]
+pub(crate) fn an_actor_dies_once_its_health_drops_below_one() {
+    let bits = |health: f32| health.to_bits();
+    assert!(health_crossed_death_threshold(bits(40.0), bits(0.2)));
+    assert!(health_crossed_death_threshold(bits(1.0), bits(0.0)));
+    assert!(!health_crossed_death_threshold(bits(40.0), bits(1.0)));
+    // Already below one, it is dead already and dies no further.
+    assert!(!health_crossed_death_threshold(bits(0.2), bits(0.0)));
+}

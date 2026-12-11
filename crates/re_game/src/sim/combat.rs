@@ -2279,7 +2279,8 @@ pub(crate) fn script_callback_invocations_accepted(
 pub(crate) fn health_crossed_death_threshold(old_health_bits: u32, new_health_bits: u32) -> bool {
     let old_health = f32::from_bits(old_health_bits);
     let new_health = f32::from_bits(new_health_bits);
-    old_health > 0.0 && new_health <= 0.0
+    // An actor dies once its health drops below one, the least it can take damage at.
+    old_health >= ACTOR_LEAST_LIVING_HEALTH && !(new_health >= ACTOR_LEAST_LIVING_HEALTH)
 }
 
 pub(crate) fn flags_crossed_death_threshold(

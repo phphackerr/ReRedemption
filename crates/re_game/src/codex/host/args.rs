@@ -114,7 +114,9 @@ pub(crate) fn health_crossed_death_threshold_bits(
 ) -> bool {
     let old_health = f32::from_bits(old_health_bits);
     let new_health = f32::from_bits(new_health_bits);
-    old_health > 0.0 && new_health <= 0.0
+    // An actor dies once its health drops below one, the least it can take damage at.
+    old_health >= crate::sim::ACTOR_LEAST_LIVING_HEALTH
+        && !(new_health >= crate::sim::ACTOR_LEAST_LIVING_HEALTH)
 }
 
 pub(crate) fn actor_max_health_from_bits(max_health_bits: u32) -> f32 {
