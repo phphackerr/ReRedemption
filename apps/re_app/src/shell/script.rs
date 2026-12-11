@@ -2347,6 +2347,13 @@ impl WindowShell {
             self.apply_render_thing_motion_mode(visual_thing_guid, &resolution, speed)
         };
         if started {
+            let t_ms = self.current_scene_animation_time_ms();
+            self.console.runtime.print(format!(
+                "player_motion t_ms={} motion_mode={} deferred={}",
+                t_ms,
+                motion_mode,
+                self.render_thing_shows_action(visual_thing_guid)
+            ));
             if player_guid != 0
                 && let Some(script_runtime) = &mut self.script_runtime
             {

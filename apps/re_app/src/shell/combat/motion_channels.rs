@@ -69,8 +69,10 @@ impl WindowShell {
             let seconds = (duration_ms / 1000.0).clamp(0.0, 3600.0);
             re_core::clock::now() + Duration::from_secs_f32(seconds)
         });
+        let t_ms = self.current_scene_animation_time_ms();
         self.console.runtime.print(format!(
-            "shown_action_start thing={} mode={} motion_set={} motion_anim={} flags={:#x} duration_ms={:.0} runs_out={}",
+            "shown_action_start t_ms={} thing={} mode={} motion_set={} motion_anim={} flags={:#x} duration_ms={:.0} runs_out={}",
+            t_ms,
             thing_guid,
             motion_set_mode,
             resolution.motion_set_name,
@@ -179,8 +181,10 @@ impl WindowShell {
         if let Some(runtime) = &mut self.script_runtime {
             runtime.end_thing_action(action.thing_guid);
         }
+        let t_ms = self.current_scene_animation_time_ms();
         self.console.runtime.print(format!(
-            "shown_action_end thing={} reason={} waiting_motion={}",
+            "shown_action_end t_ms={} thing={} reason={} waiting_motion={}",
+            t_ms,
             action.thing_guid,
             reason,
             action

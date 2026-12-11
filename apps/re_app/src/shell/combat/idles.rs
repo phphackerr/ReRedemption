@@ -73,6 +73,7 @@ impl WindowShell {
         duration_ms: Option<f32>,
     ) {
         let now = re_core::clock::now();
+        let t_ms = self.current_scene_animation_time_ms();
         let mut lines = Vec::new();
         for (&actor_guid, idle) in &mut self.combat.actor_idles {
             let Some(playing) = &mut idle.playing else {
@@ -85,7 +86,7 @@ impl WindowShell {
                 Some(duration_ms) => {
                     playing.ends_at = Some(now + idle_clip_duration(duration_ms));
                     lines.push(format!(
-                        "actor_idle_start actor={actor_guid} motion_mode={motion_mode} duration_ms={duration_ms:.0}"
+                        "actor_idle_start t_ms={t_ms} actor={actor_guid} motion_mode={motion_mode} duration_ms={duration_ms:.0}"
                     ));
                 }
                 None => {
@@ -216,8 +217,10 @@ impl WindowShell {
             };
             Some(now + idle_clip_duration(duration_ms))
         };
+        let t_ms = self.current_scene_animation_time_ms();
         self.console.runtime.print(format!(
-            "actor_idle actor={} motion_mode={} motion_anim={} waits_for_action={}",
+            "actor_idle t_ms={} actor={} motion_mode={} motion_anim={} waits_for_action={}",
+            t_ms,
             actor_guid,
             motion_mode,
             resolution.animation_name,
@@ -261,9 +264,10 @@ impl WindowShell {
             return;
         }
         self.cancel_actor_idle(actor_guid, "ended");
+        let t_ms = self.current_scene_animation_time_ms();
         self.console.runtime.print(format!(
-            "actor_idle_end actor={actor_guid} motion_mode={}",
-            playing.motion_mode
+            "actor_idle_end t_ms={} actor={actor_guid} motion_mode={}",
+            t_ms, playing.motion_mode
         ));
         if self.combat.pending_attacks.contains_key(&actor_guid)
             || self
