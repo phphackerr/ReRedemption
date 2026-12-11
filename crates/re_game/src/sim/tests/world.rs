@@ -1402,3 +1402,40 @@ pub(crate) fn use_approach_goes_to_the_floor_under_the_thing_or_before_it() {
         None
     );
 }
+
+#[test]
+fn a_walk_moves_the_model_on_from_where_another_move_left_it() {
+    let now = Instant::now();
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    runtime.actor_move_animations.insert(
+        (0, 5),
+        ScriptActorMoveAnimation {
+            thing_index: 2,
+            thing_handle: 5,
+            actor_guid: 5,
+            from: [0.0, 0.0, 0.0],
+            to: [10.0, 0.0, 0.0],
+            duration_ms: 100.0,
+            started_at: now - Duration::from_millis(100),
+            last_progress: 0.0,
+        },
+    );
+    // A chase stepped the model on while the walk was under way.
+    runtime.render_positions.insert((0, 5), [3.0, 4.0, 0.0]);
+
+    let (updates, _) = runtime.advance_actor_move_animations(now);
+
+    assert_eq!(
+        updates,
+        vec![ScriptRenderUpdate::Translate {
+            thing_index: 2,
+            thing_handle: 5,
+            from: [3.0, 4.0, 0.0],
+            to: [10.0, 0.0, 0.0],
+        }]
+    );
+    assert_eq!(
+        runtime.render_positions.get(&(0, 5)),
+        Some(&[10.0, 0.0, 0.0])
+    );
+}

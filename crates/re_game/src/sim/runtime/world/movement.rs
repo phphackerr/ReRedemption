@@ -1067,7 +1067,11 @@ impl GameRuntime {
             let progress = (elapsed_ms / animation.duration_ms).clamp(0.0, 1.0);
             let delta_progress = progress - animation.last_progress;
             if delta_progress > 0.0001 {
-                let from = lerp_vec3(animation.from, animation.to, animation.last_progress);
+                // The model is moved on from where it was last put, whatever else moved it
+                // since, so it lands where the thing now stands.
+                let from = self.render_positions.get(key).copied().unwrap_or_else(|| {
+                    lerp_vec3(animation.from, animation.to, animation.last_progress)
+                });
                 let to = lerp_vec3(animation.from, animation.to, progress);
                 let rotation_degrees = [
                     animation.rotation_degrees[0] * delta_progress,
@@ -1170,7 +1174,11 @@ impl GameRuntime {
             let progress = (elapsed_ms / animation.duration_ms).clamp(0.0, 1.0);
             let delta_progress = progress - animation.last_progress;
             if delta_progress > 0.0001 {
-                let from = lerp_vec3(animation.from, animation.to, animation.last_progress);
+                // A walker chasing or pushed in the same stretch has its model somewhere
+                // other than this walk alone would have put it: move it on from there.
+                let from = self.render_positions.get(key).copied().unwrap_or_else(|| {
+                    lerp_vec3(animation.from, animation.to, animation.last_progress)
+                });
                 let to = lerp_vec3(animation.from, animation.to, progress);
                 if interaction_distance(from, to) > 0.001 {
                     updates.push(ScriptRenderUpdate::Translate {
