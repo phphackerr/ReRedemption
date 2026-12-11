@@ -47,14 +47,23 @@ impl WindowShell {
         let mut pending = Vec::new();
         for restore in self.combat.pending_motion_restores.drain(..) {
             if now >= restore.restore_at {
-                ready.push(restore.actor_guid);
+                ready.push(restore);
             } else {
                 pending.push(restore);
             }
         }
         self.combat.pending_motion_restores = pending;
-        for actor_guid in ready {
-            self.restore_actor_default_animation(actor_guid, COMBAT_MOTION_SPEED);
+        for restore in ready {
+            match restore.pending_motion {
+                Some((motion_mode, speed)) => {
+                    let resolution =
+                        self.resolve_actor_motion_mode(restore.actor_guid, motion_mode);
+                    self.apply_actor_motion_animation(restore.actor_guid, &resolution, speed);
+                }
+                None => {
+                    self.restore_actor_default_animation(restore.actor_guid, COMBAT_MOTION_SPEED);
+                }
+            }
         }
     }
 
@@ -434,6 +443,32 @@ impl WindowShell {
             .push(WindowPendingMotionRestore {
                 actor_guid,
                 restore_at,
+                attack_follow_through: false,
+                pending_motion: None,
+            });
+    }
+
+    /// An attack's last blow has landed: its clip plays on to its end, then the actor's
+    /// motion shows again.
+    pub(crate) fn finish_attack_clip(&mut self, actor_guid: i32, clip_ends_at: Option<Instant>) {
+        let now = re_core::clock::now();
+        let Some(restore_at) = clip_ends_at.filter(|ends_at| *ends_at > now) else {
+            self.restore_actor_default_animation(actor_guid, COMBAT_MOTION_SPEED);
+            return;
+        };
+        if actor_guid == 0 {
+            return;
+        }
+        self.combat
+            .pending_motion_restores
+            .retain(|restore| restore.actor_guid != actor_guid);
+        self.combat
+            .pending_motion_restores
+            .push(WindowPendingMotionRestore {
+                actor_guid,
+                restore_at,
+                attack_follow_through: true,
+                pending_motion: None,
             });
     }
 
@@ -598,6 +633,10 @@ impl WindowShell {
             .pending_attacks
             .keys()
             .copied()
+            .chain(
+                self.combat
+                    .attack_follow_through_actors(re_core::clock::now()),
+            )
             .collect::<BTreeSet<_>>();
         let discipline_casting_actors = self
             .active_discipline_casts
@@ -804,6 +843,10 @@ impl WindowShell {
             .pending_attacks
             .keys()
             .copied()
+            .chain(
+                self.combat
+                    .attack_follow_through_actors(re_core::clock::now()),
+            )
             .collect::<BTreeSet<_>>();
         let tick = {
             let Some(script_runtime) = &mut self.script_runtime else {

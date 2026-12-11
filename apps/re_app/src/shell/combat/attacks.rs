@@ -200,20 +200,41 @@ impl WindowShell {
             .filter_map(|(&actor_guid, attack)| (now >= attack.release_at).then_some(actor_guid))
             .collect::<Vec<_>>();
         for actor_guid in ready_actors {
-            let Some(attack) = self.combat.pending_attacks.remove(&actor_guid) else {
+            let Some(mut attack) = self.combat.pending_attacks.remove(&actor_guid) else {
                 continue;
             };
             let attacker_guid = attack.source.attacker_guid();
-            let recovery = match &attack.source {
-                WindowPendingCombatSource::Player(source) => source.cooldown,
-                WindowPendingCombatSource::Npc(source) => source.cooldown,
-            };
-            if !recovery.is_zero() {
-                self.combat
-                    .action_recovery_until
-                    .insert(attacker_guid, now + recovery);
-            } else {
-                self.combat.action_recovery_until.remove(&attacker_guid);
+            // The recovery runs from the attack's first blow.
+            if !attack.blow_landed {
+                let recovery = match &attack.source {
+                    WindowPendingCombatSource::Player(source) => source.cooldown,
+                    WindowPendingCombatSource::Npc(source) => source.cooldown,
+                };
+                if !recovery.is_zero() {
+                    self.combat
+                        .action_recovery_until
+                        .insert(attacker_guid, now + recovery);
+                } else {
+                    self.combat.action_recovery_until.remove(&attacker_guid);
+                }
+            }
+            // A clip that strikes more than once keeps the attack going to its next blow.
+            let next_blow = (!attack.later_contacts.is_empty()).then(|| {
+                let release_at = attack.later_contacts.remove(0);
+                WindowPendingCombatAttack {
+                    started_at: attack.started_at,
+                    release_at,
+                    source: attack.source.clone(),
+                    later_contacts: std::mem::take(&mut attack.later_contacts),
+                    clip_ends_at: attack.clip_ends_at,
+                    blow_landed: true,
+                }
+            });
+            // The next blow waits its turn from now; a death this blow brings about takes
+            // it away again with the rest of the fight.
+            let next_release = next_blow.as_ref().map(|blow| blow.release_at);
+            if let Some(next_blow) = next_blow {
+                self.combat.pending_attacks.insert(attacker_guid, next_blow);
             }
             match attack.source {
                 WindowPendingCombatSource::Player(source) => {
@@ -223,13 +244,21 @@ impl WindowShell {
                     self.resolve_pending_npc_attack(source, attack.started_at, now);
                 }
             }
+            if next_release.is_some_and(|release_at| {
+                self.combat
+                    .pending_attacks
+                    .get(&attacker_guid)
+                    .is_some_and(|blow| blow.blow_landed && blow.release_at == release_at)
+            }) {
+                continue;
+            }
             let has_scheduled_motion = self
                 .combat
                 .pending_motion_restores
                 .iter()
                 .any(|restore| restore.actor_guid == attacker_guid && now < restore.restore_at);
             if !has_scheduled_motion {
-                self.restore_actor_default_animation(attacker_guid, COMBAT_MOTION_SPEED);
+                self.finish_attack_clip(attacker_guid, attack.clip_ends_at);
             }
         }
     }
@@ -315,11 +344,24 @@ impl WindowShell {
         let motion_mode = motion_resolution.motion_set_mode;
         let attack_animation =
             self.load_actor_motion_animation(source.player_guid, &motion_resolution);
-        let release_delay = attack_animation
+        let contact_delays = attack_animation
             .as_ref()
-            .and_then(|animation| attack_contact_delay(animation, COMBAT_MOTION_SPEED))
+            .map(|animation| attack_contact_delays(animation, COMBAT_MOTION_SPEED))
+            .unwrap_or_default();
+        let release_delay = contact_delays
+            .first()
+            .copied()
             .unwrap_or_else(|| attack_release_delay(source.cooldown));
         let release_at = now + release_delay;
+        let later_contacts = contact_delays
+            .iter()
+            .skip(1)
+            .map(|delay| now + *delay)
+            .collect::<Vec<_>>();
+        let clip_ends_at = attack_animation
+            .as_ref()
+            .and_then(|animation| clip_play_duration(animation, COMBAT_MOTION_SPEED))
+            .map(|duration| now + duration);
         let motion_clip_started = self.apply_actor_motion_animation(
             source.player_guid,
             &motion_resolution,
@@ -386,6 +428,9 @@ impl WindowShell {
             WindowPendingCombatAttack {
                 started_at: now,
                 release_at,
+                later_contacts,
+                clip_ends_at,
+                blow_landed: false,
                 source: WindowPendingCombatSource::Player(source),
             },
         );
@@ -976,11 +1021,24 @@ impl WindowShell {
         let motion_mode = motion_resolution.motion_set_mode;
         let attack_animation =
             self.load_actor_motion_animation(source.actor_guid, &motion_resolution);
-        let release_delay = attack_animation
+        let contact_delays = attack_animation
             .as_ref()
-            .and_then(|animation| attack_contact_delay(animation, COMBAT_MOTION_SPEED))
+            .map(|animation| attack_contact_delays(animation, COMBAT_MOTION_SPEED))
+            .unwrap_or_default();
+        let release_delay = contact_delays
+            .first()
+            .copied()
             .unwrap_or_else(|| attack_release_delay(source.cooldown));
         let release_at = now + release_delay;
+        let later_contacts = contact_delays
+            .iter()
+            .skip(1)
+            .map(|delay| now + *delay)
+            .collect::<Vec<_>>();
+        let clip_ends_at = attack_animation
+            .as_ref()
+            .and_then(|animation| clip_play_duration(animation, COMBAT_MOTION_SPEED))
+            .map(|duration| now + duration);
         let motion_clip_started = self.apply_actor_motion_animation(
             source.actor_guid,
             &motion_resolution,
@@ -1050,6 +1108,9 @@ impl WindowShell {
             WindowPendingCombatAttack {
                 started_at: now,
                 release_at,
+                later_contacts,
+                clip_ends_at,
+                blow_landed: false,
                 source: WindowPendingCombatSource::Npc(source),
             },
         );

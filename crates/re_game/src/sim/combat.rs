@@ -1981,17 +1981,34 @@ pub fn attack_contact_delay(
     animation: &re_scene::ModelAnimationUpload,
     playback_speed: f32,
 ) -> Option<Duration> {
+    attack_contact_delays(animation, playback_speed)
+        .first()
+        .copied()
+}
+
+/// When each blow of an attack clip lands, earliest first: every contact tag in the clip is
+/// a blow of its own, so a clip striking with both hands lands twice.
+pub fn attack_contact_delays(
+    animation: &re_scene::ModelAnimationUpload,
+    playback_speed: f32,
+) -> Vec<Duration> {
     if !playback_speed.is_finite() || playback_speed <= 0.0 {
-        return None;
+        return Vec::new();
     }
-    let frame = animation
+    let mut frames = animation
         .event_tags
         .iter()
         .filter(|tag| matches!(tag.tag_type, 4 | 5) && tag.frame.is_finite() && tag.frame >= 0.0)
         .map(|tag| tag.frame)
-        .min_by(f32::total_cmp)?;
-    let seconds = frame / 30.0 / playback_speed;
-    (seconds.is_finite() && seconds >= 0.0).then(|| Duration::from_secs_f32(seconds))
+        .collect::<Vec<_>>();
+    frames.sort_by(f32::total_cmp);
+    frames
+        .into_iter()
+        .filter_map(|frame| {
+            let seconds = frame / 30.0 / playback_speed;
+            (seconds.is_finite() && seconds >= 0.0).then(|| Duration::from_secs_f32(seconds))
+        })
+        .collect()
 }
 
 /// How long a clip takes to play through once at `playback_speed`. Its length is counted in

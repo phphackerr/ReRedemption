@@ -23,6 +23,11 @@ pub(crate) struct WindowCombatState {
 pub(crate) struct WindowPendingMotionRestore {
     pub(crate) actor_guid: i32,
     pub(crate) restore_at: Instant,
+    /// Set while an attack clip plays on past its last blow: a motion played meanwhile
+    /// waits for the clip to end.
+    pub(crate) attack_follow_through: bool,
+    /// The motion to start once the clip ends, in place of the actor's default one.
+    pub(crate) pending_motion: Option<(i32, f32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +54,12 @@ pub(crate) struct WindowPendingCombatAttack {
     pub(crate) started_at: Instant,
     pub(crate) release_at: Instant,
     pub(crate) source: WindowPendingCombatSource,
+    /// When the clip's later blows land, after the one at `release_at`.
+    pub(crate) later_contacts: Vec<Instant>,
+    /// When the attack clip ends, if it is known.
+    pub(crate) clip_ends_at: Option<Instant>,
+    /// Whether a blow of this attack has landed already.
+    pub(crate) blow_landed: bool,
 }
 
 #[derive(Debug, Clone)]

@@ -2027,6 +2027,39 @@ pub(crate) fn attack_contact_delay_uses_keyframe_tags_four_and_five() {
 }
 
 #[test]
+pub(crate) fn attack_contact_delays_land_a_blow_for_every_contact_tag() {
+    let animation = re_scene::ModelAnimationUpload {
+        event_tags: vec![
+            re_scene::ModelAnimationEventUpload {
+                frame: 31.0,
+                tag_type: 5,
+            },
+            re_scene::ModelAnimationEventUpload {
+                frame: 20.0,
+                tag_type: 7,
+            },
+            re_scene::ModelAnimationEventUpload {
+                frame: 15.0,
+                tag_type: 5,
+            },
+        ],
+        ..re_scene::ModelAnimationUpload::default()
+    };
+    assert_eq!(
+        attack_contact_delays(&animation, 1.0),
+        vec![
+            Duration::from_secs_f32(15.0 / 30.0),
+            Duration::from_secs_f32(31.0 / 30.0)
+        ]
+    );
+    assert_eq!(
+        attack_contact_delay(&animation, 1.0),
+        Some(Duration::from_millis(500))
+    );
+    assert!(attack_contact_delays(&animation, 0.0).is_empty());
+}
+
+#[test]
 pub(crate) fn attack_swing_duration_uses_nad_frames_and_playback_speed() {
     let animation = re_scene::ModelAnimationUpload {
         duration_ms: 25.5,

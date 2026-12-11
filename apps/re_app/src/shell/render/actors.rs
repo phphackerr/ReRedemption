@@ -922,6 +922,21 @@ impl WindowShell {
         } else {
             MOTION_WALK
         };
+        // Standing still, the player lets the attack clip play to its end; stepping off
+        // cuts it short.
+        let now = re_core::clock::now();
+        if self
+            .combat
+            .attack_follow_through_actors(now)
+            .any(|actor_guid| actor_guid == player_guid)
+        {
+            if motion_mode == MOTION_STAND {
+                return false;
+            }
+            self.combat
+                .pending_motion_restores
+                .retain(|restore| restore.actor_guid != player_guid);
+        }
         self.set_player_visual_motion_mode(motion_mode, animation_speed)
     }
 
@@ -929,6 +944,14 @@ impl WindowShell {
         let mut applied = 0usize;
         for update in updates {
             self.sync_moving_foley(update.actor_guid, update.motion_mode);
+            if self.combat.defer_motion_after_attack(
+                update.actor_guid,
+                update.motion_mode,
+                update.speed,
+                re_core::clock::now(),
+            ) {
+                continue;
+            }
             if let Some(render_guid) = self.render_motion_thing_guid_for_actor(update.actor_guid)
                 && self.render_thing_shows_action(render_guid)
             {

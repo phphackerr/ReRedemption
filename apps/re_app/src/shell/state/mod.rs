@@ -48,6 +48,37 @@ impl WindowCombatState {
             || !self.pending_motion_restores.is_empty()
     }
 
+    /// The actors whose attack clips still play on past their last blow.
+    pub(crate) fn attack_follow_through_actors(
+        &self,
+        now: Instant,
+    ) -> impl Iterator<Item = i32> + '_ {
+        self.pending_motion_restores
+            .iter()
+            .filter(move |restore| restore.attack_follow_through && now < restore.restore_at)
+            .map(|restore| restore.actor_guid)
+    }
+
+    /// Notes a motion played on an actor whose attack clip still plays, to start once the
+    /// clip ends. Returns whether it waits.
+    pub(crate) fn defer_motion_after_attack(
+        &mut self,
+        actor_guid: i32,
+        motion_mode: i32,
+        speed: f32,
+        now: Instant,
+    ) -> bool {
+        let Some(restore) = self.pending_motion_restores.iter_mut().find(|restore| {
+            restore.actor_guid == actor_guid
+                && restore.attack_follow_through
+                && now < restore.restore_at
+        }) else {
+            return false;
+        };
+        restore.pending_motion = Some((motion_mode, speed));
+        true
+    }
+
     pub(crate) fn clear_pending_attack(&mut self, actor_guid: i32) -> bool {
         if self.pending_attacks.remove(&actor_guid).is_some() {
             self.last_actor_attacks.remove(&actor_guid);

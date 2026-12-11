@@ -44,6 +44,9 @@ pub(crate) fn test_pending_player_attack(
     WindowPendingCombatAttack {
         started_at: now,
         release_at: now + Duration::from_millis(120),
+        later_contacts: Vec::new(),
+        clip_ends_at: None,
+        blow_landed: false,
         source: WindowPendingCombatSource::Player(PlayerCombatSource {
             player_guid,
             target: CombatTarget {
