@@ -35,6 +35,7 @@ impl WindowShell {
             return false;
         };
         if motion {
+            self.cancel_actor_idle(thing_guid);
             if let Some(action) = self.combat.shown_actions.get_mut(&render_guid) {
                 action.pending_motion = Some((motion_set_mode, speed));
                 return true;
@@ -172,7 +173,9 @@ impl WindowShell {
             let motion_class = self.actor_locomotion_motion_class(action.thing_guid);
             let resolution =
                 self.resolve_render_thing_locomotion_mode(render_guid, mode, motion_class);
-            return self.apply_render_thing_motion_mode(render_guid, &resolution, speed);
+            let duration_ms = self.play_render_thing_motion_mode(render_guid, &resolution, speed);
+            self.start_waiting_idle(render_guid, mode, duration_ms);
+            return duration_ms.is_some();
         }
         let motion_stopped = self
             .script_runtime
@@ -203,7 +206,11 @@ impl WindowShell {
 
     /// Starts what a thing's motion channel holds on its model; for the player with none,
     /// the walk or stand it shows.
-    fn play_render_thing_motion_channel(&mut self, thing_guid: i32, render_guid: u32) -> bool {
+    pub(crate) fn play_render_thing_motion_channel(
+        &mut self,
+        thing_guid: i32,
+        render_guid: u32,
+    ) -> bool {
         let motion = self
             .script_runtime
             .as_ref()

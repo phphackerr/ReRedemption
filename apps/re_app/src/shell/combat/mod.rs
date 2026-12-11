@@ -3,6 +3,7 @@ use crate::*;
 mod actions;
 mod attacks;
 mod foley;
+mod idles;
 mod motion_channels;
 mod projectiles;
 mod special_actions;

@@ -937,133 +937,19 @@ impl WindowShell {
                 .pending_motion_restores
                 .retain(|restore| restore.actor_guid != player_guid);
         }
-        if self.advance_player_idle(player_guid, motion_mode == MOTION_STAND, now) {
-            return true;
+        // An idle plays out while the player stands; walking off cuts it short.
+        if motion_mode != MOTION_STAND {
+            self.cancel_actor_idle(player_guid);
+        } else if self.actor_idle_shows(player_guid) {
+            return false;
         }
         self.set_player_visual_motion_mode(motion_mode, animation_speed)
-    }
-
-    /// Now and then a player standing about plays an idle: every few seconds there is a fair
-    /// chance of one, and after one plays the next is a good while off. Walking off cuts it
-    /// short. Returns whether an idle shows, so the stand waits until it has run through.
-    fn advance_player_idle(&mut self, player_guid: i32, standing: bool, now: Instant) -> bool {
-        const RETRY: Duration = Duration::from_secs(4);
-        const AFTER_IDLE: Duration = Duration::from_secs(30);
-        const CHANCE: f32 = 0.2;
-
-        if !standing {
-            self.combat.player_idle.ends_at = None;
-        }
-        if self
-            .combat
-            .player_idle
-            .ends_at
-            .is_some_and(|ends_at| now < ends_at)
-        {
-            return true;
-        }
-        self.combat.player_idle.ends_at = None;
-        if self
-            .combat
-            .player_idle
-            .next_check_at
-            .is_some_and(|next_check_at| now < next_check_at)
-        {
-            return false;
-        }
-        if !standing || !self.player_free_to_idle(player_guid, now) {
-            self.combat.player_idle.next_check_at = Some(now + RETRY);
-            return false;
-        }
-        let roll = self
-            .script_runtime
-            .as_mut()
-            .map_or(1.0, |runtime| runtime.next_game_random_unit());
-        if roll >= CHANCE {
-            self.combat.player_idle.next_check_at = Some(now + RETRY);
-            return false;
-        }
-        self.combat.player_idle.next_check_at = Some(now + AFTER_IDLE);
-        self.play_player_idle(player_guid, now)
-    }
-
-    /// Whether nothing keeps the standing player from an idle: no attack or its recovery, no
-    /// action a script plays on them, and nothing holding them.
-    fn player_free_to_idle(&self, player_guid: i32, now: Instant) -> bool {
-        if !self.player.as_ref().is_some_and(|player| player.enabled) {
-            return false;
-        }
-        let Some(visual) = self.player.as_ref().and_then(|player| player.visual) else {
-            return false;
-        };
-        if self.render_thing_shows_action(visual.thing_guid)
-            || self.combat.pending_attacks.contains_key(&player_guid)
-            || self
-                .combat
-                .attack_follow_through_actors(now)
-                .any(|actor_guid| actor_guid == player_guid)
-            || self
-                .combat
-                .action_recovery_until
-                .get(&player_guid)
-                .is_some_and(|until| now < *until)
-        {
-            return false;
-        }
-        self.script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.world_state.actor(player_guid))
-            .is_none_or(|actor| {
-                actor.flags & THING_AF_DEAD == 0
-                    && actor.flags2
-                        & (COMBAT_ACTOR_ACTION_LOCKED_FLAG2 | AI_ACTOR_DISPATCH_BLOCKED_FLAG2)
-                        == 0
-            })
-    }
-
-    /// Plays the idle for the weapon the player carries, or the plain one when their set has
-    /// none for it.
-    fn play_player_idle(&mut self, player_guid: i32, now: Instant) -> bool {
-        let Some(render_guid) = self
-            .player
-            .as_ref()
-            .and_then(|player| player.visual)
-            .map(|visual| visual.thing_guid)
-        else {
-            return false;
-        };
-        let motion_class = self.actor_locomotion_motion_class(player_guid);
-        let resolution = [MOTION_IDLE + motion_class, MOTION_IDLE]
-            .into_iter()
-            .map(|mode| self.resolve_render_thing_motion_mode(render_guid, mode))
-            .find(|resolution| resolution.animation_name != "none");
-        let Some(resolution) = resolution else {
-            return false;
-        };
-        let Some(duration_ms) = self.play_render_thing_motion_mode(render_guid, &resolution, 1.0)
-        else {
-            return false;
-        };
-        self.console.runtime.print(format!(
-            "actor_idle actor={} motion_mode={} motion_anim={} duration_ms={:.0}",
-            player_guid, resolution.motion_set_mode, resolution.animation_name, duration_ms
-        ));
-        let seconds = (duration_ms / 1000.0).clamp(0.0, 60.0);
-        self.combat.player_idle.ends_at = Some(now + Duration::from_secs_f32(seconds));
-        // The stand starts again once the idle has run through.
-        if let Some(visual) = self
-            .player
-            .as_mut()
-            .and_then(|player| player.visual.as_mut())
-        {
-            visual.motion_mode = resolution.motion_set_mode;
-        }
-        true
     }
 
     pub(crate) fn apply_actor_motion_updates(&mut self, updates: &[ActorMotionUpdate]) -> usize {
         let mut applied = 0usize;
         for update in updates {
+            self.cancel_actor_idle(update.actor_guid);
             self.sync_moving_foley(update.actor_guid, update.motion_mode);
             if self.combat.defer_motion_after_attack(
                 update.actor_guid,

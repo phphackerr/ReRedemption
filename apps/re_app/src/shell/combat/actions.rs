@@ -389,6 +389,7 @@ impl WindowShell {
     }
 
     pub(crate) fn play_actor_reaction_motion(&mut self, actor_guid: i32, killed: bool) -> bool {
+        self.cancel_actor_idle(actor_guid);
         let motion_mode = if killed {
             MOTION_DEATHQUICK
         } else {
