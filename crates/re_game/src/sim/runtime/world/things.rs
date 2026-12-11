@@ -223,6 +223,23 @@ impl GameRuntime {
     }
 
     pub fn actor_action_permission(&self, actor_guid: i32) -> ActorActionPermission {
+        self.actor_action_permission_with_recovery(actor_guid, true)
+    }
+
+    /// Whether an actor in the middle of an attack can still land its next blow: as for any
+    /// action, except that the recovery its earlier blow began does not hold it back.
+    pub fn actor_can_land_follow_up_blow(&self, actor: &crate::RuntimeActorState) -> bool {
+        actor.guid != 0
+            && actor.target_guid.is_some()
+            && self.actor_action_permission_with_recovery(actor.guid, false)
+                == ActorActionPermission::Allowed
+    }
+
+    fn actor_action_permission_with_recovery(
+        &self,
+        actor_guid: i32,
+        count_recovery: bool,
+    ) -> ActorActionPermission {
         if actor_guid == 0 {
             return ActorActionPermission::Allowed;
         }
@@ -235,9 +252,10 @@ impl GameRuntime {
             || actor.flags & THING_AF_STAKED != 0
             || actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 != 0
             || self.actor_effect_action_disabled.contains(&actor_guid)
-            || self
-                .actor_action_recovery_deadlines
-                .contains_key(&actor_guid)
+            || (count_recovery
+                && self
+                    .actor_action_recovery_deadlines
+                    .contains_key(&actor_guid))
         {
             return ActorActionPermission::Blocked;
         }

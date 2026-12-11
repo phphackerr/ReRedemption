@@ -236,12 +236,13 @@ impl WindowShell {
             if let Some(next_blow) = next_blow {
                 self.combat.pending_attacks.insert(attacker_guid, next_blow);
             }
+            let follow_up = attack.blow_landed;
             match attack.source {
                 WindowPendingCombatSource::Player(source) => {
                     self.resolve_pending_player_attack(source, attack.started_at, now);
                 }
                 WindowPendingCombatSource::Npc(source) => {
-                    self.resolve_pending_npc_attack(source, attack.started_at, now);
+                    self.resolve_pending_npc_attack(source, attack.started_at, now, follow_up);
                 }
             }
             if next_release.is_some_and(|release_at| {
@@ -1117,11 +1118,14 @@ impl WindowShell {
         self.combat.attack_sequence = self.combat.attack_sequence.wrapping_add(1);
     }
 
+    /// Lands an NPC's blow. A `follow_up` blow comes later in the same attack clip, after
+    /// the recovery from the first one has begun.
     pub(crate) fn resolve_pending_npc_attack(
         &mut self,
         source: NpcCombatSource,
         started_at: Instant,
         now: Instant,
+        follow_up: bool,
     ) {
         let Some(player_position) = self.player_position_for_interaction() else {
             return;
@@ -1142,7 +1146,12 @@ impl WindowShell {
             );
             return;
         };
-        if !script_runtime.actor_can_attack_from_script_target(actor) {
+        let can_strike = if follow_up {
+            script_runtime.actor_can_land_follow_up_blow(actor)
+        } else {
+            script_runtime.actor_can_attack_from_script_target(actor)
+        };
+        if !can_strike {
             self.print_combat_attack_whiff(
                 source.actor_guid,
                 source.target_guid,

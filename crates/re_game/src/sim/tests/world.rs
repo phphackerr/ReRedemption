@@ -971,6 +971,26 @@ pub(crate) fn actor_action_permission_blocks_secondary_action_lock_flag() {
 }
 
 #[test]
+pub(crate) fn a_follow_up_blow_lands_through_the_recovery_its_attack_began() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_actor_health_profile_bits(20, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world.seed_actor_health_profile_bits(21, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world.apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
+        actor_guid: 20,
+        target_guid: 21,
+    });
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.sync_actor_action_recovery_deadlines(BTreeMap::from([(
+        20,
+        Instant::now() + Duration::from_secs(1),
+    )]));
+    let actor = runtime.world_state.actor(20).expect("actor").clone();
+
+    assert!(!runtime.actor_can_attack_from_script_target(&actor));
+    assert!(runtime.actor_can_land_follow_up_blow(&actor));
+}
+
+#[test]
 pub(crate) fn actor_action_permission_blocks_active_action_recovery_snapshot() {
     let mut world = crate::RuntimeWorldState::default();
     world.seed_actor_health_profile_bits(20, 100.0f32.to_bits(), 100.0f32.to_bits());
