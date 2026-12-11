@@ -195,6 +195,8 @@ pub(crate) struct WindowShell {
     pub(crate) stationary_discipline_cast: bool,
     /// How far the game clock moved on this frame, in seconds.
     pub(crate) game_frame_dt: f32,
+    /// Where the player stood when the last frame began, to tell when the player jumps.
+    pub(crate) last_frame_player_position: Option<[f32; 3]>,
     /// The player paused the game with the Pause key.
     pub(crate) pause_requested: bool,
     /// A screen that pauses the game was open last frame.

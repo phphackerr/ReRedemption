@@ -52,6 +52,23 @@ impl WindowShell {
         }
     }
 
+    /// Logs a player who moved further in one frame than any walk or run could take them.
+    fn report_player_position_jump(&mut self) {
+        const JUMP: f32 = 64.0;
+        let position = self.player_position_for_interaction();
+        let last = std::mem::replace(&mut self.last_frame_player_position, position);
+        if let (Some(from), Some(to)) = (last, position) {
+            let distance = glam::Vec3::from_array(from).distance(glam::Vec3::from_array(to));
+            if distance > JUMP {
+                self.console.runtime.print(format!(
+                    "player_position_jump from=({:.1},{:.1},{:.1}) to=({:.1},{:.1},{:.1}) distance={distance:.1}",
+                    from[0], from[1], from[2], to[0], to[1], to[2]
+                ));
+                self.emit_pending_console_output();
+            }
+        }
+    }
+
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
         self.sync_game_pause();
@@ -60,6 +77,7 @@ impl WindowShell {
         let game_now = re_core::clock::now();
         let simulation_dt = game_step.as_secs_f32().min(0.05);
         self.game_frame_dt = simulation_dt;
+        self.report_player_position_jump();
         let camera_start = Instant::now();
         self.advance_camera_path(simulation_dt);
         self.apply_keyboard_camera_motion();
