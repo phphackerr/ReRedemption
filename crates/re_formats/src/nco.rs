@@ -205,7 +205,8 @@ fn parse_command(tokens: &[&str], line_number: u32) -> Result<ConversationComman
                 return invalid(line_number, "bad DELAY field count");
             }
             command.kind = ConversationCommandKind::Delay;
-            command.delay_ms = parse_f32_as_i32(tokens[1], line_number, "bad DELAY value")?;
+            // The pause is written in seconds and held in whole milliseconds.
+            command.delay_ms = parse_seconds_as_ms(tokens[1], line_number, "bad DELAY value")?;
         }
         _ => return invalid(line_number, "unknown command"),
     }
@@ -239,10 +240,10 @@ fn parse_i32(token: &str, line: u32, message: &'static str) -> Result<i32, NcoEr
         .map_err(|_| NcoError::InvalidRecord { line, message })
 }
 
-fn parse_f32_as_i32(token: &str, line: u32, message: &'static str) -> Result<i32, NcoError> {
+fn parse_seconds_as_ms(token: &str, line: u32, message: &'static str) -> Result<i32, NcoError> {
     token
-        .parse::<f32>()
-        .map(|value| value as i32)
+        .parse::<f64>()
+        .map(|seconds| (seconds * 1000.0).abs() as i32)
         .map_err(|_| NcoError::InvalidRecord { line, message })
 }
 
@@ -298,6 +299,6 @@ mod tests {
         assert_eq!(event.commands[0].kind, ConversationCommandKind::Line);
         assert_eq!(event.commands[0].game_flags(), 1);
         assert_eq!(event.commands[0].game_tail_delay_ms(), 2);
-        assert_eq!(event.commands[4].delay_ms, 1);
+        assert_eq!(event.commands[4].delay_ms, 1500);
     }
 }

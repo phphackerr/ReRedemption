@@ -407,13 +407,13 @@ mod tests {
     }
 
     #[test]
-    fn jump_resets_command_cursor_and_delay_uses_milliseconds() {
+    fn jump_resets_command_cursor_and_delay_counts_seconds() {
         let conversation = conversation(
             "CONVERSATION: Test\n\
              EVENT: Start\n\
              JUMP: Target\n\
              EVENT: Target\n\
-             DELAY: 1250.9\n",
+             DELAY: 1.2509\n",
         );
         let mut playback = ConversationPlayback::new(conversation).expect("playback");
 
