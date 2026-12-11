@@ -78,6 +78,9 @@ impl WindowShell {
             }
             return;
         }
+        if self.conversation_ui_open {
+            return;
+        }
         let Some((width, height)) = self.surface_size() else {
             return;
         };

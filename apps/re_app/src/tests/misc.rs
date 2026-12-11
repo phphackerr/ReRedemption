@@ -1517,3 +1517,20 @@ fn the_driven_player_model_is_left_to_the_controller() {
     assert!(!player_model_follows_controller(1_000_001, 9_999_000, true));
     assert!(!player_model_follows_controller(0, 0, true));
 }
+
+#[test]
+fn a_conversation_hides_the_status_bar_and_holds_the_player() {
+    let mut shell = WindowShell::default();
+    shell.current_request = Some(WindowLoadRequest::Scene("test.nsd".to_owned()));
+    shell.inventory_open = true;
+    shell.game_control.move_target = Some([100.0, 0.0, 0.0]);
+    assert!(shell.status_bar_shown());
+
+    shell.apply_local_script_sequence_event_effects(&[ScriptSequenceEvent::ConversationUiOpen]);
+    assert!(!shell.status_bar_shown());
+    assert!(!shell.inventory_open);
+    assert_eq!(shell.game_control.move_target, None);
+
+    shell.apply_local_script_sequence_event_effects(&[ScriptSequenceEvent::ConversationUiClose]);
+    assert!(shell.status_bar_shown());
+}

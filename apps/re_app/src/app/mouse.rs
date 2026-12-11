@@ -11,7 +11,7 @@ impl WindowShell {
     }
 
     pub(crate) fn on_right_mouse_button(&mut self, state: ElementState) {
-        if self.script_camera_owned || self.escape_menu.is_some() {
+        if self.script_camera_owned || self.escape_menu.is_some() || self.conversation_ui_open {
             return;
         }
         // Item use is bound to UI element callback slot 2, which is routed from
@@ -229,7 +229,8 @@ impl WindowShell {
 
     /// The middle button acts on the world like a left click with Shift held.
     pub(crate) fn on_middle_mouse_pressed(&mut self) {
-        if self.script_camera_owned || !self.player_camera_steerable() {
+        if self.script_camera_owned || self.conversation_ui_open || !self.player_camera_steerable()
+        {
             return;
         }
         if self
@@ -254,6 +255,14 @@ impl WindowShell {
         }
         if self.escape_menu.is_some() {
             self.press_escape_menu_button();
+            return;
+        }
+        // While a conversation runs, the mouse only picks its answers.
+        if self.conversation_ui_open {
+            self.click_conversation_choice();
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
             return;
         }
         if self.click_frontend_menu() {

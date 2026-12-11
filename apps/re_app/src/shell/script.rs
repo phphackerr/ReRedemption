@@ -1139,6 +1139,15 @@ impl WindowShell {
             }
             if let ScriptSequenceEvent::ConversationUiOpen = event {
                 self.conversation_ui_open = true;
+                // A conversation hides the status bar and closes its panes, and the player
+                // stands and waits for it to end.
+                self.close_status_bar_panes();
+                self.desktop_input.keys.clear();
+                self.desktop_input.pointer.looking = false;
+                self.touch_input.joystick_touch = None;
+                self.touch_input.look_touch = None;
+                self.touch_input.last_look_position = None;
+                self.game_control = WindowControlState::default();
             }
             if let ScriptSequenceEvent::ConversationUiClose = event {
                 self.conversation_ui_open = false;

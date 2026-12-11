@@ -58,6 +58,7 @@ impl WindowShell {
             && self.advancement.is_none()
             && self.map.is_none()
             && !self.script_camera_owned
+            && !self.conversation_ui_open
             && self.current_request.is_some()
     }
 
