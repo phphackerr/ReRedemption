@@ -18,6 +18,16 @@ pub(crate) fn model_drawable_index_for_guid(
         })
 }
 
+/// Whether a model is the player's, moved and turned along with the controller rather than
+/// on its own.
+pub(crate) fn player_model_follows_controller(
+    thing_guid: i32,
+    current_player_guid: i32,
+    player_enabled: bool,
+) -> bool {
+    player_enabled && current_player_guid != 0 && thing_guid == current_player_guid
+}
+
 pub(crate) fn model_thing_index_for_guid(
     plan: &re_scene::RenderScenePlan,
     thing_guid: u32,
@@ -222,6 +232,20 @@ impl WindowShell {
             }
             _ => return false,
         };
+        // The player the controller drives is moved and turned with the controller, from
+        // where it stands; the scene plan does not follow it there.
+        let current_player_guid = self
+            .script_runtime
+            .as_ref()
+            .map(GameRuntime::current_player_guid)
+            .unwrap_or(0);
+        if player_model_follows_controller(
+            thing_guid,
+            current_player_guid,
+            self.player.as_ref().is_some_and(|player| player.enabled),
+        ) {
+            return false;
+        }
         let Some(plan) = self.scene_plan.as_mut() else {
             return false;
         };

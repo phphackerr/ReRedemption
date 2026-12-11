@@ -1506,3 +1506,14 @@ fn a_thing_turned_then_moved_turns_about_where_the_move_leaves_it() {
         ]
     );
 }
+
+#[test]
+fn the_driven_player_model_is_left_to_the_controller() {
+    assert!(player_model_follows_controller(9_999_000, 9_999_000, true));
+    // A player the controller has let go of is moved as a model of its own.
+    assert!(!player_model_follows_controller(
+        9_999_000, 9_999_000, false
+    ));
+    assert!(!player_model_follows_controller(1_000_001, 9_999_000, true));
+    assert!(!player_model_follows_controller(0, 0, true));
+}
