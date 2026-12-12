@@ -152,10 +152,10 @@ impl GameRuntime {
             .unwrap_or(0.0)
     }
 
-    pub fn actor_planar_forward(&self, actor_guid: i32) -> Option<glam::Vec2> {
+    /// The turn an actor's model is drawn with, in degrees.
+    pub fn actor_orientation_degrees(&self, actor_guid: i32) -> Option<[f32; 3]> {
         let (session_index, thing_handle, _, _) = self.actor_render_position(actor_guid)?;
-        let yaw_degrees = self
-            .render_orientations
+        self.render_orientations
             .get(&(session_index, thing_handle))
             .copied()
             .or_else(|| {
@@ -164,8 +164,11 @@ impl GameRuntime {
                     .frame_aux_vectors
                     .get(&thing_handle)
                     .and_then(|orientations| orientations.first().copied())
-            })?[2];
-        let yaw = yaw_degrees.to_radians();
+            })
+    }
+
+    pub fn actor_planar_forward(&self, actor_guid: i32) -> Option<glam::Vec2> {
+        let yaw = self.actor_orientation_degrees(actor_guid)?[2].to_radians();
         let forward = glam::Vec2::new(-yaw.cos(), -yaw.sin());
         forward.is_finite().then_some(forward)
     }

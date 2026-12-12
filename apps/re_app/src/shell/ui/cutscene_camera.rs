@@ -68,9 +68,8 @@ impl WindowShell {
         let second = (cutscene.second_guid != 0)
             .then(|| self.cutscene_shot_actor(cutscene.second_guid))
             .flatten();
-        let framed = first.zip(second).and_then(|(first, second)| {
-            re_scene::cutscene_shot(shot, angle, distance, side, first, second)
-        });
+        let framed = first
+            .and_then(|first| re_scene::cutscene_shot(shot, angle, distance, side, first, second));
         let Some(framed) = framed else {
             self.console.runtime.print(format!(
                 "cutscene_camera_shot_unframed shot={shot} angle={angle} distance={distance} side={side} first={} second={}",
@@ -180,8 +179,22 @@ impl WindowShell {
         runtime.actor_position(actor_guid)
     }
 
-    /// Where an actor stands and where its head is: its model's helmet tag in its current
-    /// pose, or a fixed height above it when the model has none.
+    fn cutscene_actor_orientation(&self, actor_guid: i32) -> Option<[f32; 3]> {
+        let runtime = self.script_runtime.as_ref()?;
+        if actor_guid == runtime.current_player_guid()
+            && let Some(player) = &self.player
+        {
+            return Some([
+                0.0,
+                0.0,
+                player_controller_yaw_to_visual_yaw_degrees(player.controller.yaw_radians),
+            ]);
+        }
+        runtime.actor_orientation_degrees(actor_guid)
+    }
+
+    /// Where an actor stands, which way it faces and where its head is: its model's helmet tag
+    /// in its current pose, or a fixed height above it when the model has none.
     fn cutscene_shot_actor(&mut self, actor_guid: i32) -> Option<re_scene::CutsceneShotActor> {
         let position = self.cutscene_actor_position(actor_guid)?;
         let head = self
@@ -192,6 +205,16 @@ impl WindowShell {
                 position[1],
                 position[2] + re_input::PLAYER_CAMERA_AIM_HEIGHT,
             ]);
-        Some(re_scene::CutsceneShotActor { position, head })
+        let forward = self
+            .cutscene_actor_orientation(actor_guid)
+            .and_then(|orientation| {
+                re_scene::thing_transform_vector_for_orientation(orientation, [0.0, 1.0, 0.0])
+            })
+            .unwrap_or([0.0, 1.0, 0.0]);
+        Some(re_scene::CutsceneShotActor {
+            position,
+            head,
+            forward,
+        })
     }
 }
