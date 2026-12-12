@@ -38,18 +38,25 @@ impl GameRuntime {
             .is_none_or(|flags| flags & 0x02 == 0)
     }
 
+    /// Gives an actor back to the AI it had before an effect took hold of its mind. One that
+    /// was afraid turns to look at what it feared.
     pub(crate) fn restore_actor_from_ai_effect(
         &mut self,
         actor_guid: i32,
         effect_mode: i32,
         now: Instant,
-    ) {
-        let Some(actor) = self.world_state.actor(actor_guid) else {
-            return;
-        };
-        let Some(current_mode) = actor.ai_mode_raw else {
-            return;
-        };
+    ) -> Option<ScriptRenderUpdate> {
+        let actor = self.world_state.actor(actor_guid)?;
+        let current_mode = actor.ai_mode_raw?;
+        let feared_guid = actor
+            .target_guid
+            .filter(|guid| effect_mode == AI_MODE_RAW_AFRAID && *guid != 0);
+        let turn = feared_guid
+            .and_then(|guid| self.actor_position(guid))
+            .zip(self.actor_position(actor_guid))
+            .and_then(|(feared, own)| {
+                self.face_actor_towards_position(actor_guid, [feared[0], feared[1], own[2]])
+            });
         let base_mode = if self.actor_pet_linked_flags.contains(&actor_guid) {
             AI_MODE_RAW_PET
         } else {
@@ -88,6 +95,7 @@ impl GameRuntime {
             _ => {}
         }
         self.actor_nav_paths.remove(&actor_guid);
+        turn
     }
 
     pub(crate) fn mark_ai_update_due(&mut self, actor_guid: i32, now: Instant) {

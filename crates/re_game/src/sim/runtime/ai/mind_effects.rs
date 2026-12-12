@@ -1251,10 +1251,7 @@ impl GameRuntime {
             })
             .map(|(_, threat_position)| threat_position);
         let Some(threat_position) = seen_at else {
-            if let Some((_, threat_position)) = threat {
-                updates.extend(self.face_actor_towards_position(actor_guid, threat_position));
-            }
-            self.restore_actor_from_ai_effect(actor_guid, AI_MODE_RAW_AFRAID, now);
+            updates.extend(self.restore_actor_from_ai_effect(actor_guid, AI_MODE_RAW_AFRAID, now));
             return;
         };
 

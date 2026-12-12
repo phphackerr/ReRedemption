@@ -362,6 +362,27 @@ pub(crate) fn a_fright_lasts_while_its_cause_is_in_sight() {
 }
 
 #[test]
+pub(crate) fn an_actor_looks_at_what_it_feared_once_the_fear_wears_off() {
+    let now = re_core::clock::now();
+    let mut runtime = afraid_runtime(300.0);
+    assert!(
+        runtime
+            .restore_actor_from_ai_effect(5, AI_MODE_RAW_AFRAID, now)
+            .is_some()
+    );
+    let actor = runtime.world_state.actor(5).expect("calmed actor");
+    assert_eq!(actor.target_guid, None);
+
+    // A daze leaves it looking where it looked.
+    let mut runtime = afraid_runtime(300.0);
+    assert!(
+        runtime
+            .restore_actor_from_ai_effect(5, AI_MODE_RAW_DAZED, now)
+            .is_none()
+    );
+}
+
+#[test]
 pub(crate) fn a_busy_frightened_actor_neither_runs_nor_cries_out() {
     let none = BTreeSet::new();
     let mut runtime = afraid_runtime(300.0);

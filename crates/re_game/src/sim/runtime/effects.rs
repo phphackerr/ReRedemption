@@ -348,10 +348,15 @@ impl GameRuntime {
             match effect.effect_type {
                 Some(0x17) => self.restore_actor_from_mesmerized(effect.actor_guid),
                 Some(0x19) => {
-                    self.restore_actor_from_ai_effect(effect.actor_guid, AI_MODE_RAW_AFRAID, now)
+                    let turn = self.restore_actor_from_ai_effect(
+                        effect.actor_guid,
+                        AI_MODE_RAW_AFRAID,
+                        now,
+                    );
+                    report.script_effects.render_updates.extend(turn);
                 }
                 Some(0x1a) => {
-                    self.restore_actor_from_ai_effect(effect.actor_guid, AI_MODE_RAW_DAZED, now)
+                    self.restore_actor_from_ai_effect(effect.actor_guid, AI_MODE_RAW_DAZED, now);
                 }
                 Some(0x1b) => self.apply_pet_effect_ended(effect.effect_guid, now),
                 Some(0x1c) => self.apply_possessing_effect_ended(effect.effect_guid, now),

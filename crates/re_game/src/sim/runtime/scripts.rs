@@ -1325,16 +1325,21 @@ impl GameRuntime {
             })
             .unwrap_or_default();
         let effect_end_now = re_core::clock::now();
+        let mut turns = Vec::new();
         for (actor_guid, effect_guid, effect_type) in ai_effect_removals {
             match effect_type {
                 0x17 => self.restore_actor_from_mesmerized(actor_guid),
-                0x19 => self.restore_actor_from_ai_effect(
+                0x19 => turns.extend(self.restore_actor_from_ai_effect(
                     actor_guid,
                     AI_MODE_RAW_AFRAID,
                     effect_end_now,
-                ),
+                )),
                 0x1a => {
-                    self.restore_actor_from_ai_effect(actor_guid, AI_MODE_RAW_DAZED, effect_end_now)
+                    self.restore_actor_from_ai_effect(
+                        actor_guid,
+                        AI_MODE_RAW_DAZED,
+                        effect_end_now,
+                    );
                 }
                 0x1b => self.apply_pet_effect_ended(effect_guid, effect_end_now),
                 0x1c => self.apply_possessing_effect_ended(effect_guid, effect_end_now),
@@ -1356,10 +1361,12 @@ impl GameRuntime {
         self.world_state.apply_commands(&new_commands);
         self.apply_script_session_world_command_side_effects(session_index, &new_commands);
         self.sync_actor_state_from_world_commands_from_session(session_index, &new_commands);
-        let render_updates = new_commands
-            .iter()
-            .filter_map(|command| self.render_update_for_world_command(session_index, command))
-            .collect::<Vec<_>>();
+        let mut render_updates = turns;
+        render_updates.extend(
+            new_commands
+                .iter()
+                .filter_map(|command| self.render_update_for_world_command(session_index, command)),
+        );
         if let Some(session) = self.sessions.get_mut(session_index) {
             session.applied_world_command_count = command_count;
         }
