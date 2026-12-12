@@ -522,8 +522,13 @@ impl WorldCollisionMesh {
     ) -> ([f32; 3], Option<u32>, bool) {
         let way = sub3(stop, from);
         let length = dot3(way, way).sqrt();
-        let arrived = length <= distance.max(0.1);
-        let part = if arrived { 1.0 } else { distance / length };
+        let across = way[0].hypot(way[1]);
+        // The floor sets the height, so a stop is reached once the walker is over it: on the
+        // edge of a step the floor may never bring the two to one height. Near such a stop the
+        // way looks ever steeper, which is not let slow the walker past what a slope would.
+        let distance = distance * (across / length.max(0.001)).max(std::f32::consts::FRAC_1_SQRT_2);
+        let arrived = across <= distance.max(0.1);
+        let part = if arrived { 1.0 } else { distance / across };
         let mut at = [
             from[0] + way[0] * part,
             from[1] + way[1] * part,
@@ -1564,6 +1569,20 @@ mod tests {
         let along =
             mesh.resolve_ground_move([98.0, 50.0, 80.0], [0.0, 4.0], 14.0, 72.0, 22.0, 96.0);
         assert!(along.moved && along.position[2] == 80.0);
+    }
+
+    #[test]
+    fn a_stop_on_the_edge_of_a_step_is_reached_from_above_it() {
+        let mesh = ledge_mesh();
+        // The way leads down the ledge by a stop on the lower floor, right under its edge.
+        let stop = [100.0, 50.0, 60.0];
+        let mut at = [80.0, 50.0, 80.0];
+        let reached = (0..40).any(|_| {
+            let (to, _, arrived) = mesh.walk_towards(at, stop, 1.0, 20.0);
+            at = to;
+            arrived
+        });
+        assert!(reached && at[0] == 100.0, "stuck at {at:?}");
     }
 
     #[test]
