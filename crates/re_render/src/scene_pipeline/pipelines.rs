@@ -301,12 +301,14 @@ pub(crate) fn one_one_additive_blend_state() -> wgpu::BlendState {
     }
 }
 
+/// Darkens what is behind in proportion to the colour drawn over it: white leaves black, half
+/// grey leaves half of what was there. Transparency plays no part.
 pub(crate) fn subtractive_blend_state() -> wgpu::BlendState {
     wgpu::BlendState {
         color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::SrcAlpha,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::ReverseSubtract,
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::OneMinusSrc,
+            operation: wgpu::BlendOperation::Add,
         },
         alpha: wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,

@@ -278,6 +278,14 @@ fn full_shadow_uniform_preserves_anisotropic_mask_extents() {
 }
 
 #[test]
+fn a_fade_dims_dark_places_as_much_as_bright_ones() {
+    let color = subtractive_blend_state().color;
+    assert_eq!(color.src_factor, wgpu::BlendFactor::Zero);
+    assert_eq!(color.dst_factor, wgpu::BlendFactor::OneMinusSrc);
+    assert_eq!(color.operation, wgpu::BlendOperation::Add);
+}
+
+#[test]
 fn shader_uses_lightblob_attenuation_before_additive_blend() {
     assert!(SCENE_SHADER.contains("WORLD_LIGHTBLOB_ATTENUATION_SCALE: f32 = 0.0025510204"));
     assert!(SCENE_SHADER.contains("let brightness = current_intensity - plane_distance;"));

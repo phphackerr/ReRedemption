@@ -257,7 +257,7 @@ impl ParticleRenderPipeline {
             "ReRedemption particle subtractive pipeline",
             surface_format,
             "fs_particle",
-            Some(particle_subtractive_blend_state()),
+            Some(crate::scene_pipeline::subtractive_blend_state()),
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ReRedemption particle sampler"),
@@ -1026,21 +1026,6 @@ fn particle_additive_blend_state() -> wgpu::BlendState {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
-        },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Zero,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        },
-    }
-}
-
-fn particle_subtractive_blend_state() -> wgpu::BlendState {
-    wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::ReverseSubtract,
         },
         alpha: wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
