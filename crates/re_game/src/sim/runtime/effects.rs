@@ -631,6 +631,19 @@ impl GameRuntime {
                 );
             }
         }
+        for command in &new_commands {
+            // A script that takes the last of an actor's health kills it without a blow.
+            if let crate::RuntimeWorldCommand::ActorSetHealth {
+                actor_guid,
+                old_health_bits,
+                new_health_bits,
+            } = *command
+                && health_crossed_death_threshold(old_health_bits, new_health_bits)
+            {
+                let lost = f32::from_bits(old_health_bits) - f32::from_bits(new_health_bits);
+                self.note_actor_hurt(actor_guid, old_health_bits, new_health_bits, lost, 0);
+            }
+        }
         for damage_event in actor_damage_events_from_world_commands(&new_commands) {
             if damage_event.damager_guid != 0 {
                 self.dispatch_actor_hit(
