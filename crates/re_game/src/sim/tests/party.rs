@@ -41,6 +41,67 @@ pub(crate) fn persistent_player_rpg_state_overrides_new_scene_defaults_only_for_
     assert_eq!(absent.base_stat_bits.get(&4), Some(&10.0f32.to_bits()));
 }
 
+/// A scene whose script gives player 7 each of `models` in turn, after `persistent`.
+fn scene_that_sets_player_models(persistent: &PersistentRpgState, models: &[&str]) -> GameRuntime {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(7, crate::RuntimeThingKind::Player);
+    let mut script_runtime = crate::codex::host::test_script_runtime(Vec::new());
+    let host = script_runtime.host_mut();
+    for &model in models {
+        let handle = host.intern_host_string(model);
+        host.thing_set_model(&[
+            crate::CodexHostValue::Object(7),
+            crate::CodexHostValue::Object(handle),
+        ]);
+    }
+    world.apply_commands(host.world_commands());
+    let scene_runtime =
+        crate::CodexSceneRuntime::instantiate(Default::default(), &mut script_runtime);
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.sessions.push(ScriptSession {
+        scene_path: String::new(),
+        thing_index_offset: 0,
+        alternate_starts: Vec::new(),
+        session: crate::CodexSceneSession {
+            script_runtime,
+            scene_runtime,
+        },
+        frame_positions: BTreeMap::new(),
+        frame_aux_vectors: BTreeMap::new(),
+        interactables: Vec::new(),
+        capturable_regions: Vec::new(),
+        applied_world_command_count: 0,
+        applied_conversation_event_count: 0,
+        applied_conversation_feedback_count: 0,
+        applied_buy_sell_event_count: 0,
+        applied_text_event_count: 0,
+        applied_console_print_event_count: 0,
+        last_timer_tick: Instant::now(),
+    });
+    runtime.carried_player_looks = persistent.carried_player_looks();
+    runtime
+}
+
+#[test]
+pub(crate) fn a_look_scripts_gave_a_player_holds_until_they_change_it() {
+    let mut persistent = PersistentRpgState::default();
+    let mut look_after = |models: &[&str]| {
+        let runtime = scene_that_sets_player_models(&persistent, models);
+        persistent.capture_from_runtime(&runtime);
+        persistent.players[&7].look.model_name.clone()
+    };
+    assert_eq!(look_after(&[]), None);
+    assert_eq!(
+        look_after(&["christof.nod", "christof_wounded.nod"]).as_deref(),
+        Some("christof_wounded.nod")
+    );
+    assert_eq!(look_after(&[]).as_deref(), Some("christof_wounded.nod"));
+    assert_eq!(
+        look_after(&["christof_human.nod"]).as_deref(),
+        Some("christof_human.nod")
+    );
+}
+
 #[test]
 pub(crate) fn created_chronicle_player_is_current_before_scene_callbacks() {
     let plan = re_scene::PlayerTemplateRuntimePlan {

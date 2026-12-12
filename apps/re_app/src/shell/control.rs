@@ -610,6 +610,11 @@ impl WindowShell {
                 bounds,
                 scene_renderer,
                 player_visual: self.player.as_ref().and_then(|player| player.visual),
+                player_models: self
+                    .scene_plan
+                    .as_ref()
+                    .map(window_player_models)
+                    .unwrap_or_default(),
             },
         );
         while self.static_scene_cache.len() > MAX_WINDOW_STATIC_SCENE_CACHE_ENTRIES {

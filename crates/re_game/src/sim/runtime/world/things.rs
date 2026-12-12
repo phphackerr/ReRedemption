@@ -333,8 +333,79 @@ impl GameRuntime {
     }
 
     pub fn thing_foley_name(&self, thing_guid: i32) -> Option<String> {
-        let handle = self.world_state.thing(thing_guid)?.foley_name?;
-        self.resolve_optional_string_handle(Some(handle))
+        let handle = self
+            .world_state
+            .thing(thing_guid)
+            .and_then(|thing| thing.foley_name);
+        self.resolve_optional_string_handle(handle).or_else(|| {
+            self.carried_player_looks
+                .get(&thing_guid)?
+                .foley_name
+                .clone()
+        })
+    }
+
+    /// How scripts have made a player look: what this scene's gave them, over what they came
+    /// in with.
+    pub fn player_look(&self, player_guid: i32) -> PersistentPlayerLook {
+        // A name's handle means something only to the script session that gave it.
+        let name_given =
+            |current: Option<u32>,
+             given: fn(&crate::RuntimeWorldCommand) -> Option<(i32, Option<u32>)>| {
+                current?;
+                self.sessions.iter().rev().find_map(|session| {
+                    let host = session.session.script_runtime.host();
+                    let (_, handle) = host
+                        .world_commands()
+                        .iter()
+                        .rev()
+                        .filter_map(given)
+                        .find(|&(guid, _)| guid == player_guid)?;
+                    (handle == current)
+                        .then(|| host.string_value(current?).map(str::to_owned))
+                        .flatten()
+                })
+            };
+        let thing = self.world_state.thing(player_guid);
+        let player = self.world_state.players.get(&player_guid);
+        let carried = self
+            .carried_player_looks
+            .get(&player_guid)
+            .cloned()
+            .unwrap_or_default();
+        PersistentPlayerLook {
+            model_name: name_given(thing.and_then(|thing| thing.model_name), |command| {
+                match *command {
+                    crate::RuntimeWorldCommand::ThingSetModel {
+                        thing_guid,
+                        model_name,
+                    } => Some((thing_guid, model_name)),
+                    _ => None,
+                }
+            })
+            .or(carried.model_name),
+            head_model_name: name_given(
+                player.and_then(|player| player.head_model_name),
+                |command| match *command {
+                    crate::RuntimeWorldCommand::PlayerSetHeadModel {
+                        player_guid,
+                        head_model_name,
+                    } => Some((player_guid, head_model_name)),
+                    _ => None,
+                },
+            )
+            .or(carried.head_model_name),
+            foley_name: name_given(thing.and_then(|thing| thing.foley_name), |command| {
+                match *command {
+                    crate::RuntimeWorldCommand::ThingSetFoley {
+                        thing_guid,
+                        foley_name,
+                    } => Some((thing_guid, foley_name)),
+                    _ => None,
+                }
+            })
+            .or(carried.foley_name),
+        }
     }
 
     /// The thing's current description key (its display name in the string tables), as the

@@ -414,6 +414,7 @@ pub struct PlayerTemplateRuntimePlan {
     pub archetype: Option<u8>,
     pub default_weapon_template: Option<String>,
     pub starting_items: Vec<RenderSceneStartingItemPlan>,
+    pub head_model_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2466,6 +2467,7 @@ impl RenderSceneBuildCache {
         if let Some(health) = profile.health {
             health_bits = health.to_bits();
         }
+        let render_refs = crate::templates::render_refs_from_modifiers(&flattened);
         Ok(Some(PlayerTemplateRuntimePlan {
             actor_guid,
             template_name: template.name.clone(),
@@ -2483,6 +2485,9 @@ impl RenderSceneBuildCache {
             archetype: actor_archetype(thing_type, Some(&flattened)),
             default_weapon_template: modifier_payload_string(&flattened, MOD_ACTOR_DEFAULT_WEAPON),
             starting_items,
+            head_model_name: render_refs
+                .has_head_model_ref
+                .then_some(render_refs.head_model_name),
         }))
     }
 

@@ -86,7 +86,11 @@ impl WindowShell {
                     .map(|model_name| (model_name, instance.head_motion_set_name.clone()))
             } else {
                 // A player brought into the scene by the Chronicle rather than placed in it
-                // wears the head their template names.
+                // wears the head their template names, unless a script has given them another.
+                let given = self
+                    .script_runtime
+                    .as_ref()
+                    .and_then(|runtime| runtime.player_look(guid).head_model_name);
                 plan.drawables
                     .iter()
                     .find(|drawable| drawable.thing_guid == thing_guid)
@@ -112,6 +116,7 @@ impl WindowShell {
                             })
                             .clone()
                     })
+                    .map(|(own, motion_set_name)| (given.unwrap_or(own), motion_set_name))
             };
             if let Some((model_name, motion_set_name)) = head {
                 heads.push(re_scene::StatusBarHeadPlan {

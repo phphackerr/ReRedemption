@@ -48,6 +48,7 @@ pub(crate) struct WindowStaticSceneCacheEntry {
     pub(crate) bounds: Option<re_scene::SceneBounds>,
     pub(crate) scene_renderer: re_render::SceneRenderPipeline,
     pub(crate) player_visual: Option<WindowPlayerVisualState>,
+    pub(crate) player_models: WindowPlayerModels,
 }
 
 #[derive(Debug, Clone)]

@@ -465,15 +465,19 @@ pub(crate) fn load_window_plan_pipeline(
         render_build_cache,
         synthetic_player_plan.as_ref(),
     );
+    apply_carried_player_looks_to_render_plan(
+        provider,
+        &mut plan,
+        render_build_cache,
+        persistent_rpg_state,
+    )
+    .with_context(|| format!("dressing the players as they came into {loaded_path}"))?;
     let upload_start = Instant::now();
-    let cached_static_scene = if persistent_teleporter_count == 0 {
-        static_scene_cache.remove(loaded_path)
-    } else {
-        // Runtime teleporter instances are Chronicle state, not immutable scene
-        // content. Never reuse a cached upload that predates their materialization.
-        static_scene_cache.remove(loaded_path);
-        None
-    };
+    // Runtime teleporter instances are Chronicle state, not immutable scene content, and so
+    // are the players' models. Never reuse a cached upload that predates either.
+    let cached_static_scene = static_scene_cache.remove(loaded_path).filter(|cached| {
+        persistent_teleporter_count == 0 && cached.player_models == window_player_models(&plan)
+    });
     let (
         upload,
         bounds,
@@ -569,6 +573,12 @@ pub(crate) fn load_window_plan_pipeline(
                 .then(|| i32::try_from(instance.thing_guid).ok())
                 .flatten()
         })
+        .chain(
+            synthetic_player_plan
+                .as_ref()
+                .filter(|player| player.head_model_name.is_some())
+                .and_then(|player| i32::try_from(player.actor_guid).ok()),
+        )
         .collect::<BTreeSet<_>>();
     let item_template_metadata = render_build_cache
         .thing_template_metadata_catalog(provider)

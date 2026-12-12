@@ -1180,6 +1180,7 @@ pub fn load_script_runtime(
         world_move_stop_pending: false,
         started_at: re_core::clock::now(),
         initial_render_updates,
+        carried_player_looks: persistent_rpg_state.carried_player_looks(),
         initial_camera_events,
         render_positions,
         render_orientations,

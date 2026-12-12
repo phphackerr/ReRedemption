@@ -256,6 +256,77 @@ pub(crate) fn build_window_static_chronicle_plan(
     }
 }
 
+/// The body and head model each player of a scene is drawn with.
+pub(crate) type WindowPlayerModels = BTreeMap<u32, (Option<String>, Option<String>)>;
+
+pub(crate) fn window_player_models(plan: &re_scene::RenderScenePlan) -> WindowPlayerModels {
+    let mut models = plan
+        .instances
+        .iter()
+        .filter(|instance| instance.thing_type == Some(7))
+        .map(|instance| {
+            (
+                instance.thing_guid,
+                (
+                    instance.model_name.clone(),
+                    instance.head_model_name.clone(),
+                ),
+            )
+        })
+        .collect::<WindowPlayerModels>();
+    // A player the Chronicle brings into the scene is drawn without an instance of their own.
+    for drawable in &plan.drawables {
+        if drawable.thing_guid == PLAYER_VISUAL_THING_GUID {
+            models
+                .entry(drawable.thing_guid)
+                .or_insert_with(|| (Some(drawable.model_name.clone()), None));
+        }
+    }
+    models
+}
+
+/// Gives the players of a scene about to load the models they left the last scene with.
+pub(crate) fn apply_carried_player_looks_to_render_plan(
+    provider: &re_assets::AssetProvider,
+    plan: &mut re_scene::RenderScenePlan,
+    render_build_cache: &mut re_scene::RenderSceneBuildCache,
+    persistent_rpg_state: &PersistentRpgState,
+) -> Result<()> {
+    for (player_guid, (model_name, head_model_name)) in window_player_models(plan) {
+        let Some(look) = i32::try_from(player_guid)
+            .ok()
+            .and_then(|guid| persistent_rpg_state.players.get(&guid))
+            .map(|player| &player.look)
+        else {
+            continue;
+        };
+        if let Some(carried) = look.model_name.as_deref()
+            && model_name.as_deref() != Some(carried)
+        {
+            re_scene::replace_model_drawable_in_render_scene_plan_with_cache(
+                provider,
+                plan,
+                render_build_cache,
+                player_guid,
+                carried,
+            )?;
+        }
+        if let Some(carried) = look.head_model_name.as_deref()
+            && head_model_name.is_some()
+            && head_model_name.as_deref() != Some(carried)
+        {
+            re_scene::replace_player_head_drawable_in_render_scene_plan_with_cache(
+                provider,
+                plan,
+                render_build_cache,
+                player_guid,
+                carried,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn append_window_player_visual_to_render_plan(
     provider: &re_assets::AssetProvider,
     plan: &mut re_scene::RenderScenePlan,
@@ -521,6 +592,7 @@ pub(crate) fn preload_window_static_scene(
             bounds,
             scene_renderer,
             player_visual,
+            player_models: window_player_models(&plan),
         },
         timings,
     ))

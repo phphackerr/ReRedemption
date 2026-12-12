@@ -38,6 +38,16 @@ pub struct PersistentPlayerRpgState {
     pub total_experience: i32,
     /// The player's kind (vampire, ghoul, human), which scripts may change mid-chronicle.
     pub archetype: Option<u8>,
+    pub look: PersistentPlayerLook,
+}
+
+/// What scripts have made of a player's appearance. The player goes from scene to scene as
+/// they are, so it holds until a script changes it again; `None` is the player's own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PersistentPlayerLook {
+    pub model_name: Option<String>,
+    pub head_model_name: Option<String>,
+    pub foley_name: Option<String>,
 }
 
 impl PersistentRpgState {
@@ -104,9 +114,17 @@ impl PersistentRpgState {
                             .host()
                             .actor_archetype(player_guid)
                     }),
+                    look: runtime.player_look(player_guid),
                 },
             );
         }
+    }
+
+    pub(crate) fn carried_player_looks(&self) -> BTreeMap<i32, PersistentPlayerLook> {
+        self.players
+            .iter()
+            .map(|(&player_guid, progress)| (player_guid, progress.look.clone()))
+            .collect()
     }
 
     pub(crate) fn seed_host_for_present_players(
@@ -491,6 +509,8 @@ pub struct GameRuntime {
     pub(crate) world_move_stop_pending: bool,
     pub started_at: Instant,
     pub initial_render_updates: Vec<ScriptRenderUpdate>,
+    /// How each player looked when they came into the scene.
+    pub(crate) carried_player_looks: BTreeMap<i32, PersistentPlayerLook>,
     /// What the scene's opening scripts did with the camera, in order.
     pub initial_camera_events: Vec<ScriptSequenceEvent>,
     pub render_positions: BTreeMap<(usize, u32), [f32; 3]>,
@@ -1858,6 +1878,7 @@ impl GameRuntime {
             world_move_stop_pending: false,
             started_at: re_core::clock::now(),
             initial_render_updates: Vec::new(),
+            carried_player_looks: BTreeMap::new(),
             initial_camera_events: Vec::new(),
             render_positions: BTreeMap::new(),
             render_orientations: BTreeMap::new(),
