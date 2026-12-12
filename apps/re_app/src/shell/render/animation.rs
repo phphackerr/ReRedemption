@@ -12,6 +12,18 @@ pub(crate) fn keytag_value_for_animation_event(tag_type: u32) -> Option<i32> {
         .then(|| i32::try_from(tag_type - 13).expect("keytag range fits i32"))
 }
 
+/// The sound a model makes of its own at a tag in its clip: a body hitting the ground, the beat
+/// of a wing, or whatever it does in a clip of its own, like drawing a sword.
+pub(crate) fn foley_mode_for_animation_event(tag_type: u32) -> Option<&'static str> {
+    match tag_type {
+        7 => Some("death_bodyfall"),
+        9 => Some("flap"),
+        11 => Some("anim_idle"),
+        12 => Some("anim_idle2"),
+        _ => None,
+    }
+}
+
 pub(crate) fn script_motion_render_speed(speed_fps: f32) -> f32 {
     const NAD_FRAMES_PER_SECOND: f32 = 30.0;
 
@@ -263,6 +275,18 @@ impl WindowShell {
             };
             let mode_name = format!("{family}_{material_name}");
             let _ = self.consume_thing_foley_rng(actor_guid, &mode_name);
+        }
+    }
+
+    pub(crate) fn consume_foley_animation_events(&mut self, events: &[(u32, u32)]) {
+        for &(render_thing_guid, tag_type) in events {
+            let Some(mode_name) = foley_mode_for_animation_event(tag_type) else {
+                continue;
+            };
+            let Some(thing_guid) = self.actor_guid_for_render_thing_guid(render_thing_guid) else {
+                continue;
+            };
+            let _ = self.consume_thing_foley_rng(thing_guid, mode_name);
         }
     }
 

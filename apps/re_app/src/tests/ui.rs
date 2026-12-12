@@ -158,6 +158,17 @@ pub(crate) fn keytag_animation_events_map_thirteen_through_fifteen_to_zero_throu
 }
 
 #[test]
+pub(crate) fn clip_tags_sound_a_fall_a_wing_beat_and_a_drawn_sword() {
+    assert_eq!(foley_mode_for_animation_event(7), Some("death_bodyfall"));
+    assert_eq!(foley_mode_for_animation_event(9), Some("flap"));
+    assert_eq!(foley_mode_for_animation_event(11), Some("anim_idle"));
+    assert_eq!(foley_mode_for_animation_event(12), Some("anim_idle2"));
+    for other in [0, 4, 6, 8, 10, 13] {
+        assert_eq!(foley_mode_for_animation_event(other), None);
+    }
+}
+
+#[test]
 pub(crate) fn current_player_runtime_guid_maps_to_synthetic_render_guid() {
     let runtime_player_guid = 77;
     let mut plan = re_scene::RenderScenePlan::default();

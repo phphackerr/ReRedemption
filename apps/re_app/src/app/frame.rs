@@ -186,6 +186,7 @@ impl WindowShell {
         self.sync_runtime_model_alpha(game_now);
         self.sync_runtime_model_shells(game_now);
         self.consume_footstep_animation_events(&crossed_animation_events);
+        self.consume_foley_animation_events(&crossed_animation_events);
         self.consume_combat_animation_events(&crossed_animation_events);
         self.consume_keytag_animation_events(&crossed_animation_events);
         let scene_update_ms = elapsed_ms(scene_update_start);
