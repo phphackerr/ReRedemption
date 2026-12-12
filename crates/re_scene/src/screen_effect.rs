@@ -102,8 +102,28 @@ impl Default for CameraScreenEffectRuntime {
 }
 
 impl CameraScreenEffectRuntime {
+    /// Starts or clears effects. What they show is worked out at once, so a picture drawn right
+    /// after already has them.
     pub fn apply_command(&mut self, now_ms: u32, command: CameraScreenEffectCommand) -> bool {
         self.update(now_ms);
+        let accepted = self.start_command(now_ms, command);
+        self.update(now_ms);
+        accepted
+    }
+
+    /// The effects as the next scene takes them over: running ones go on from where they are,
+    /// on a clock that starts over from zero, and a finished fade still holds the screen.
+    pub fn carried_into_next_scene(&self) -> Self {
+        let elapsed_ms = self.last_update_ms.unwrap_or(0);
+        let mut carried = self.clone();
+        for slot in carried.slots.iter_mut().flatten() {
+            slot.end_time_ms = slot.end_time_ms.saturating_sub(elapsed_ms);
+        }
+        carried.last_update_ms = Some(0);
+        carried
+    }
+
+    fn start_command(&mut self, now_ms: u32, command: CameraScreenEffectCommand) -> bool {
         match command {
             CameraScreenEffectCommand::Fade {
                 effect_guid,
@@ -147,6 +167,8 @@ impl CameraScreenEffectRuntime {
         }
     }
 
+    /// Moves the effects on to `now_ms`. A fade or flash that has ended leaves the screen as it
+    /// left it, until another one starts or all are cleared.
     pub fn update(&mut self, now_ms: u32) -> CameraScreenEffectOutput {
         let delta_ms = self
             .last_update_ms
@@ -157,6 +179,8 @@ impl CameraScreenEffectRuntime {
         let mut flash_intensity = 0.0f32;
         let mut flash_color = 0u32;
         let mut filter_color = None;
+        let mut fading = false;
+        let mut flashing = false;
         let mut bounce_commands = Vec::new();
 
         for slot_index in 0..MAX_SCREEN_EFFECTS {
@@ -182,9 +206,11 @@ impl CameraScreenEffectRuntime {
 
             match slot.kind {
                 ScreenEffectKind::Fade => {
+                    fading = true;
                     fade_intensity = fade_intensity.min(slot.current);
                 }
                 ScreenEffectKind::Flash => {
+                    flashing = true;
                     if slot.current > flash_intensity {
                         flash_intensity = slot.current;
                         flash_color = slot.color;
@@ -228,9 +254,13 @@ impl CameraScreenEffectRuntime {
             }
         }
 
-        self.output.fade_intensity = fade_intensity;
-        self.output.flash_intensity = flash_intensity;
-        self.output.flash_color = flash_color;
+        if fading {
+            self.output.fade_intensity = fade_intensity;
+        }
+        if flashing {
+            self.output.flash_intensity = flash_intensity;
+            self.output.flash_color = flash_color;
+        }
         self.output.filter_color = filter_color;
         self.output
     }
@@ -413,6 +443,51 @@ mod tests {
         assert_eq!(runtime.active_slot_count(), 1);
         assert_eq!(runtime.update(1600).fade_intensity, 127.5);
         assert_eq!(runtime.update(2100).fade_intensity, 255.0);
+    }
+
+    fn fade(initial: f32, target: f32, duration_seconds: f32) -> CameraScreenEffectCommand {
+        CameraScreenEffectCommand::Fade {
+            effect_guid: 1,
+            initial,
+            target,
+            duration_seconds,
+            bounce: false,
+        }
+    }
+
+    #[test]
+    fn a_finished_fade_holds_the_screen_until_the_next_one() {
+        let mut runtime = CameraScreenEffectRuntime::default();
+        runtime.apply_command(0, fade(255.0, 0.0, 3.0));
+        assert_eq!(runtime.update(3000).fade_intensity, 0.0);
+        assert_eq!(runtime.active_slot_count(), 0);
+        assert_eq!(runtime.update(3500).fade_intensity, 0.0);
+
+        runtime.apply_command(4000, fade(0.0, 255.0, 2.0));
+        assert_eq!(runtime.output().fade_intensity, 0.0);
+        assert_eq!(runtime.update(5000).fade_intensity, 127.5);
+        assert_eq!(runtime.update(6000).fade_intensity, 255.0);
+
+        runtime.apply_command(7000, fade(255.0, 0.0, 0.0));
+        assert_eq!(runtime.output().fade_intensity, 0.0);
+        runtime.apply_command(7100, CameraScreenEffectCommand::Clear);
+        assert_eq!(runtime.update(7200).fade_intensity, 255.0);
+    }
+
+    #[test]
+    fn effects_go_on_in_the_next_scene() {
+        let mut runtime = CameraScreenEffectRuntime::default();
+        runtime.apply_command(10_000, fade(255.0, 0.0, 2.0));
+        runtime.update(11_000);
+        let mut next = runtime.carried_into_next_scene();
+        assert_eq!(next.output().fade_intensity, 127.5);
+        assert_eq!(next.update(500).fade_intensity, 63.75);
+        assert_eq!(next.update(1000).fade_intensity, 0.0);
+
+        let mut next = next.carried_into_next_scene();
+        assert_eq!(next.update(20).fade_intensity, 0.0);
+        next.apply_command(20, fade(0.0, 255.0, 3.0));
+        assert_eq!(next.output().fade_intensity, 0.0);
     }
 
     #[test]

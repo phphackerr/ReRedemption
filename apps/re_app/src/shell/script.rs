@@ -2150,14 +2150,6 @@ impl WindowShell {
     pub(crate) fn sync_initial_script_render_state(&mut self) {
         if let Some(scene_renderer) = &mut self.scene_renderer {
             scene_renderer.clear_model_thing_hidden();
-            // A scene drawn before keeps the fades it was left with; they end with the visit.
-            if let Some(renderer) = &self.renderer {
-                scene_renderer.apply_camera_screen_effect_command(
-                    renderer.queue(),
-                    0,
-                    re_scene::CameraScreenEffectCommand::Clear,
-                );
-            }
         }
         let updates = self
             .script_runtime

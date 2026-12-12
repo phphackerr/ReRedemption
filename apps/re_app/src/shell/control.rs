@@ -390,7 +390,12 @@ impl WindowShell {
         action
     }
 
+    /// Loads what the player picked, with no fades left over. The game's own scene changes keep
+    /// them: a scene left in the dark opens in the dark, until a script lights it up.
     pub(crate) fn console_load_request(&mut self, request: WindowLoadRequest) {
+        if let (Some(renderer), Some(scene_renderer)) = (&self.renderer, &mut self.scene_renderer) {
+            scene_renderer.set_screen_effects(renderer.queue(), Default::default());
+        }
         self.console_load_request_with_end_scene(request, None);
     }
 
@@ -412,6 +417,11 @@ impl WindowShell {
                 .capture_from_runtime(script_runtime);
         }
         let previous_scene_path = self.scene_path.clone();
+        let screen_effects = self
+            .scene_renderer
+            .as_ref()
+            .map(|scene_renderer| scene_renderer.screen_effects().carried_into_next_scene())
+            .unwrap_or_default();
         self.stash_current_static_scene();
         let renderer = self.renderer.as_ref().expect("renderer checked above");
         let request_label = request.label();
@@ -478,6 +488,11 @@ impl WindowShell {
                 self.active_discipline_casts.clear();
                 self.discipline_cooldowns.clear();
                 self.player = loaded.player;
+                if let (Some(renderer), Some(scene_renderer)) =
+                    (&self.renderer, &mut self.scene_renderer)
+                {
+                    scene_renderer.set_screen_effects(renderer.queue(), screen_effects);
+                }
                 self.sync_initial_script_render_state();
                 self.sync_player_controller_to_initial_script_transform();
                 if let Some(script_runtime) = &self.script_runtime {

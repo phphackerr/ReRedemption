@@ -763,7 +763,11 @@ impl SceneRenderPipeline {
         resources: GpuSceneStaticResources,
         bounds: Option<SceneBounds>,
     ) -> Self {
-        Self::with_pipeline_set(device, queue, self.pipeline_set.clone(), resources, bounds)
+        let mut rebuilt =
+            Self::with_pipeline_set(device, queue, self.pipeline_set.clone(), resources, bounds);
+        // A model changing in the dark does not light the screen up.
+        rebuilt.set_screen_effects(queue, self.screen_effects.clone());
+        rebuilt
     }
 
     fn with_pipeline_set(
@@ -1097,6 +1101,15 @@ impl SceneRenderPipeline {
 
     pub fn set_screen_effect_time_ms(&mut self, queue: &wgpu::Queue, now_ms: u32) {
         self.screen_effects.update(now_ms);
+        self.write_screen_effect_uniforms(queue);
+    }
+
+    pub fn screen_effects(&self) -> &CameraScreenEffectRuntime {
+        &self.screen_effects
+    }
+
+    pub fn set_screen_effects(&mut self, queue: &wgpu::Queue, effects: CameraScreenEffectRuntime) {
+        self.screen_effects = effects;
         self.write_screen_effect_uniforms(queue);
     }
 
