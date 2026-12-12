@@ -96,6 +96,10 @@ pub struct SceneRenderPipeline {
     /// Scene layers hidden from the image, one bit per [`SceneLayer`].
     pub(crate) hidden_layers: u32,
     pub(crate) animation_last_time_ms: Option<u64>,
+    /// The models posed for the current animation time, or `None` when all of them are.
+    pub(crate) posed_model_drawables: Option<BTreeSet<usize>>,
+    /// The things whose models held still at the current animation time.
+    pub(crate) frozen_model_thing_guids: Option<BTreeSet<u32>>,
     /// A carried light moved since shadows last picked their lights.
     pub(crate) carried_shadow_lights_moved: bool,
     pub(crate) last_animation_update_timing: SceneAnimationUpdateTiming,

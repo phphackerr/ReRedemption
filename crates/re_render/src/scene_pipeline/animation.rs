@@ -268,6 +268,8 @@ impl SceneRenderPipeline {
             visible_model_drawables.as_ref(),
         );
         let model_light_styles_ms = elapsed_ms(model_light_styles_start);
+        self.posed_model_drawables = visible_model_drawables;
+        self.frozen_model_thing_guids = frozen_model_thing_guids.cloned();
 
         let material_animation_start = Instant::now();
         for index in &self.animated_material_bind_group_indices {
@@ -313,5 +315,32 @@ impl SceneRenderPipeline {
             material_animation_ms,
         };
         crossed_animation_events
+    }
+
+    /// Poses the models that came into view since the scene was animated. Only models in view
+    /// are posed each frame, so after the camera cuts elsewhere the ones it finds there would
+    /// otherwise show the pose they were last seen in, or none at all.
+    pub(crate) fn pose_models_coming_into_view(&mut self, queue: &wgpu::Queue) {
+        let Some(posed) = &self.posed_model_drawables else {
+            return;
+        };
+        let Some(visible) = self.visible_model_drawable_indices() else {
+            return;
+        };
+        let coming = visible.difference(posed).copied().collect::<BTreeSet<_>>();
+        if coming.is_empty() {
+            return;
+        }
+        self.resources.update_model_animations(
+            queue,
+            self.animation_time_ms,
+            Some(&coming),
+            self.frozen_model_thing_guids.as_ref(),
+        );
+        self.resources
+            .update_model_light_styles(queue, &self.light_styles, Some(&coming));
+        if let Some(posed) = &mut self.posed_model_drawables {
+            posed.extend(coming);
+        }
     }
 }

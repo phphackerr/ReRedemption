@@ -1028,6 +1028,8 @@ impl SceneRenderPipeline {
             animation_time_ms: 0,
             hidden_layers: 0,
             animation_last_time_ms: None,
+            posed_model_drawables: Some(BTreeSet::new()),
+            frozen_model_thing_guids: None,
             carried_shadow_lights_moved: false,
             last_animation_update_timing: SceneAnimationUpdateTiming::default(),
             light_styles,
@@ -1441,6 +1443,7 @@ impl SceneRenderPipeline {
             .view_rect(width, height)
             .map(|rect| (rect, width, height));
         self.update_model_lod_for_camera(queue, &camera);
+        self.pose_models_coming_into_view(queue);
         let active_sectors = portal_visible_sector_set(
             &self.resources.blueprint.sector_topology,
             camera.eye_position(),
@@ -1531,6 +1534,7 @@ impl SceneRenderPipeline {
             .view_rect(width, height)
             .map(|rect| (rect, width, height));
         self.update_model_lod_for_camera(queue, camera);
+        self.pose_models_coming_into_view(queue);
         self.update_silhouette_shadows_for_camera(
             queue,
             camera.eye_position(),
