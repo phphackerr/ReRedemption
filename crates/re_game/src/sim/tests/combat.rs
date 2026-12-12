@@ -2685,3 +2685,25 @@ pub(crate) fn an_actor_dies_once_its_health_drops_below_one() {
     // Already below one, it is dead already and dies no further.
     assert!(!health_crossed_death_threshold(bits(0.2), bits(0.0)));
 }
+
+#[test]
+pub(crate) fn only_a_human_that_bleeds_dies_of_having_no_blood_left() {
+    assert!(blood_loss_kills(ACTOR_KIND_HUMAN, 0, 40.0, 0.0));
+    assert!(!blood_loss_kills(ACTOR_KIND_HUMAN, 0, 40.0, 1.0));
+    assert!(!blood_loss_kills(0, 0, 40.0, 0.0));
+    assert!(!blood_loss_kills(1, 0, 40.0, 0.0));
+    assert!(!blood_loss_kills(
+        ACTOR_KIND_HUMAN,
+        THING_AF_NOBLEED,
+        40.0,
+        0.0
+    ));
+    assert!(!blood_loss_kills(
+        ACTOR_KIND_HUMAN,
+        THING_AF_INVUL,
+        40.0,
+        0.0
+    ));
+    // The dead do not die again.
+    assert!(!blood_loss_kills(ACTOR_KIND_HUMAN, 0, 0.0, 0.0));
+}

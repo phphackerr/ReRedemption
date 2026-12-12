@@ -284,6 +284,17 @@ impl GameRuntime {
                 && stat <= 18
             {
                 self.apply_actor_base_stat_delta(effect.actor_guid, stat as i32, value);
+                if stat as i32 == ACTOR_STAT_BLOOD
+                    && let Some(combat_report) = self.kill_actor_bled_dry(effect.actor_guid)
+                {
+                    report.ticks.push(ActorEffectReport {
+                        actor_guid: effect.actor_guid,
+                        effect_guid: effect.effect_guid,
+                        effect_name: effect_name.to_owned(),
+                        damage: combat_report.damage,
+                        combat_report,
+                    });
+                }
                 continue;
             }
 

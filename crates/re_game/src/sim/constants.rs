@@ -75,6 +75,14 @@ pub(crate) const THING_AF_INVULTOPHYSICAL: i32 = 0x0000_0002;
 
 pub(crate) const THING_AF_AIPAUSED: i32 = 0x0000_0004;
 
+/// The actor does not bleed, so losing blood does not kill it.
+pub(crate) const THING_AF_NOBLEED: i32 = 0x0000_0010;
+
+pub(crate) const ACTOR_STAT_BLOOD: i32 = 6;
+
+/// The kind of actor a mortal human is.
+pub(crate) const ACTOR_KIND_HUMAN: u8 = 2;
+
 pub const THING_AF_TALKTO: i32 = 0x0000_0080;
 
 pub(crate) const THING_AF_PICKUP: i32 = 0x0000_0100;

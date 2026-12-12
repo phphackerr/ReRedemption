@@ -541,25 +541,8 @@ impl GameRuntime {
 
         let killed = health_crossed_death_threshold(old_health_bits, new_health.to_bits());
         if killed {
-            let new_flags = old_flags | THING_AF_DEAD;
-            if new_flags != old_flags {
-                let flags_command = crate::RuntimeWorldCommand::ActorSetFlags {
-                    actor_guid: target.actor_guid,
-                    old_flags,
-                    new_flags,
-                    changed_flags: THING_AF_DEAD,
-                    flags2: false,
-                };
-                self.world_state.apply_command(&flags_command);
-                self.seed_actor_flags(target.actor_guid, new_flags, false);
-                new_world_commands += 1;
-            }
-            if self.clear_actor_combat_target_if_active(target.actor_guid) {
-                new_world_commands += 1;
-            }
-            self.cancel_actor_move_animation(target.actor_guid);
-            self.mark_actor_corpse_target_window(target.actor_guid, re_core::clock::now());
-            self.dispatch_actor_killed(target.actor_guid, killer_guid, &mut effects, 0);
+            new_world_commands +=
+                self.lay_actor_dead(target.actor_guid, old_flags, killer_guid, &mut effects);
         }
 
         CombatReport {
@@ -572,6 +555,82 @@ impl GameRuntime {
             render_updates: effects.render_updates,
             sequence_events: effects.sequence_events,
         }
+    }
+
+    /// Marks an actor whose health is gone as dead and tells the scripts. Returns how many
+    /// changes to the world that took.
+    fn lay_actor_dead(
+        &mut self,
+        actor_guid: i32,
+        old_flags: i32,
+        killer_guid: i32,
+        effects: &mut ScriptEffects,
+    ) -> usize {
+        let mut new_world_commands = 0usize;
+        let new_flags = old_flags | THING_AF_DEAD;
+        if new_flags != old_flags {
+            let flags_command = crate::RuntimeWorldCommand::ActorSetFlags {
+                actor_guid,
+                old_flags,
+                new_flags,
+                changed_flags: THING_AF_DEAD,
+                flags2: false,
+            };
+            self.world_state.apply_command(&flags_command);
+            self.seed_actor_flags(actor_guid, new_flags, false);
+            new_world_commands += 1;
+        }
+        if self.clear_actor_combat_target_if_active(actor_guid) {
+            new_world_commands += 1;
+        }
+        self.cancel_actor_move_animation(actor_guid);
+        self.mark_actor_corpse_target_window(actor_guid, re_core::clock::now());
+        self.dispatch_actor_killed(actor_guid, killer_guid, effects, 0);
+        new_world_commands
+    }
+
+    /// A human that has no blood left dies of it, whatever health it had. No one counts as
+    /// its killer. Vampires live on, and so do actors that do not bleed.
+    pub(crate) fn kill_actor_bled_dry(&mut self, actor_guid: i32) -> Option<CombatReport> {
+        let blood = self.sessions.iter().find_map(|session| {
+            session
+                .session
+                .script_runtime
+                .host()
+                .actor_stat_bits_if_known(actor_guid, ACTOR_STAT_BLOOD)
+        })?;
+        let actor = self.world_state.actor(actor_guid)?;
+        let (old_health_bits, old_flags) = (actor.health_bits, actor.flags);
+        if !blood_loss_kills(
+            self.actor_archetype_value(actor_guid),
+            old_flags,
+            f32::from_bits(old_health_bits),
+            f32::from_bits(blood),
+        ) {
+            return None;
+        }
+        let target = self.actor_target_for_guid(actor_guid, [0.0; 3])?;
+        let old_health = f32::from_bits(old_health_bits);
+        self.world_state
+            .apply_command(&crate::RuntimeWorldCommand::ActorSetHealth {
+                actor_guid,
+                old_health_bits,
+                new_health_bits: 0.0f32.to_bits(),
+            });
+        self.seed_actor_health_bits(actor_guid, 0.0f32.to_bits());
+        self.note_actor_hurt(actor_guid, old_health_bits, 0.0f32.to_bits(), old_health, 0);
+        let mut effects = ScriptEffects::default();
+        let new_world_commands = 1 + self.lay_actor_dead(actor_guid, old_flags, 0, &mut effects);
+        Some(CombatReport {
+            target,
+            old_health,
+            new_health: 0.0,
+            damage: old_health,
+            killed: true,
+            new_world_commands: new_world_commands + effects.new_world_commands,
+            render_updates: effects.render_updates,
+            sequence_events: effects.sequence_events,
+        })
     }
 
     /// Keeps a wound for its sounds. One already dead takes no more of them.

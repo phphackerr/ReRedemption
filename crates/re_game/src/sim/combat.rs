@@ -2332,6 +2332,14 @@ pub(crate) fn health_crossed_death_threshold(old_health_bits: u32, new_health_bi
     old_health >= ACTOR_LEAST_LIVING_HEALTH && !(new_health >= ACTOR_LEAST_LIVING_HEALTH)
 }
 
+/// Whether an actor's blood having run down to `blood` is the death of it.
+pub(crate) fn blood_loss_kills(kind: u8, flags: i32, health: f32, blood: f32) -> bool {
+    kind == ACTOR_KIND_HUMAN
+        && flags & (THING_AF_NOBLEED | THING_AF_INVUL | THING_AF_DEAD) == 0
+        && health >= ACTOR_LEAST_LIVING_HEALTH
+        && blood <= 0.0
+}
+
 pub(crate) fn flags_crossed_death_threshold(
     old_flags: i32,
     new_flags: i32,
