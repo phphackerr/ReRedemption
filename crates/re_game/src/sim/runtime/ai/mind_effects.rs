@@ -1086,12 +1086,14 @@ impl GameRuntime {
         }
     }
 
+    /// Has frightened actors run from what they fear.
     pub fn advance_afraid_locomotion(
         &mut self,
         dt: f32,
         collision: Option<&crate::WorldCollisionMesh>,
-        multi_variant_fear_foley: &BTreeSet<i32>,
-    ) -> ChaseTick {
+        swinging_actors: &BTreeSet<i32>,
+        discipline_casting_actors: &BTreeSet<i32>,
+    ) -> AfraidTick {
         let now = re_core::clock::now();
         let actor_guids = self
             .world_state
@@ -1112,48 +1114,25 @@ impl GameRuntime {
             .retain(|actor_guid, _| actor_guids.contains(actor_guid));
 
         let mut updates = Vec::new();
+        let mut cries = Vec::new();
         let mut moving_actors = BTreeSet::new();
         for actor_guid in actor_guids {
-            // One still busy with a flinch or a blow neither cries out nor runs.
-            let dispatch_allowed = self.ai_dispatch_update_allowed_in_world(actor_guid, collision)
-                && !self.actor_is_busy(actor_guid, now);
-            // The panic voice timer is checked before the nearby event-1 broadcast
-            // and before choosing a new flee point. The first RNG controls the 50%
-            // trigger; voice selection consumes a second RNG only when vox_fear has
-            // multiple variants.
-            let foley_due = dispatch_allowed
-                && match self.actor_next_afraid_foley_at.get(&actor_guid) {
-                    Some(next) => now >= *next,
-                    None => {
-                        self.actor_next_afraid_foley_at
-                            .insert(actor_guid, now + Duration::from_millis(1000));
-                        false
-                    }
-                };
-            if dispatch_allowed && foley_due {
-                let play_fear_vox = self.game_random.with_mut(|random| random.next_unit() < 0.5);
-                if play_fear_vox {
-                    if multi_variant_fear_foley.contains(&actor_guid) {
-                        self.game_random.with_mut(|random| {
-                            let _ = random.next_unit();
-                        });
-                    }
-                    self.actor_next_afraid_foley_at
-                        .insert(actor_guid, now + Duration::from_millis(5000));
-                } else {
-                    self.actor_next_afraid_foley_at
-                        .insert(actor_guid, now + Duration::from_millis(1000));
-                }
-            }
-            let alert_due = self
-                .actor_next_afraid_alert_at
+            let decision_due = self
+                .actor_next_afraid_at
                 .get(&actor_guid)
                 .is_none_or(|next| now >= *next);
-            if dispatch_allowed && alert_due {
-                let _ = self.apply_ai_panic_alert_event(actor_guid);
-                self.actor_next_afraid_alert_at
-                    .insert(actor_guid, now + Duration::from_millis(1000));
+            if decision_due && self.ai_dispatch_update_allowed_in_world(actor_guid, collision) {
+                self.decide_afraid_actor(
+                    actor_guid,
+                    now,
+                    collision,
+                    swinging_actors,
+                    discipline_casting_actors,
+                    &mut updates,
+                    &mut cries,
+                );
             }
+
             let Some(profile) = self.actor_ai_profiles.get(&actor_guid).cloned() else {
                 continue;
             };
@@ -1162,35 +1141,6 @@ impl GameRuntime {
             else {
                 continue;
             };
-            let decision_due = self
-                .actor_next_afraid_at
-                .get(&actor_guid)
-                .is_none_or(|next| now >= *next);
-            if dispatch_allowed && decision_due {
-                let destination = self
-                    .game_random
-                    .with_mut(|random| afraid_destination(actor_position, random));
-                let valid_destination = destination.filter(|destination| {
-                    !collision.is_some_and(|collision| {
-                        collision.has_sector_topology()
-                            && collision
-                                .find_containing_sector_with_hint(*destination, None)
-                                .is_none()
-                    })
-                });
-                if let Some(destination) = valid_destination {
-                    self.actor_afraid_destinations
-                        .insert(actor_guid, destination);
-                    self.actor_next_afraid_at
-                        .insert(actor_guid, now + Duration::from_millis(500));
-                } else {
-                    self.actor_afraid_destinations.remove(&actor_guid);
-                    self.actor_next_afraid_at
-                        .insert(actor_guid, now + Duration::from_millis(200));
-                    continue;
-                }
-            }
-
             let Some(destination) = self.actor_afraid_destinations.get(&actor_guid).copied() else {
                 continue;
             };
@@ -1201,9 +1151,10 @@ impl GameRuntime {
                 self.actor_afraid_destinations.remove(&actor_guid);
                 continue;
             }
-            let speed = profile.walk_speed * self.actor_move_speed_multiplier(actor_guid);
+            let speed = profile.run_speed * self.actor_move_speed_multiplier(actor_guid);
             let step = (speed.max(0.0) * dt.clamp(0.0, 0.05)).min(planar_distance);
             if !step.is_finite() || step <= 0.0001 {
+                self.actor_afraid_destinations.remove(&actor_guid);
                 continue;
             }
             let scale = step / planar_distance;
@@ -1220,37 +1171,18 @@ impl GameRuntime {
                 collision,
             );
             if interaction_distance(actor_position, to) <= 0.0001 {
+                // Something is in the way: it stops, and picks another way to run.
+                self.actor_afraid_destinations.remove(&actor_guid);
+                self.actor_nav_paths.remove(&actor_guid);
                 continue;
             }
-            if let Some(orientation) = look_at_orientation_from_positions(actor_position, to) {
-                let key = (session_index, thing_handle);
-                let from_orientation = self
-                    .render_orientations
-                    .get(&key)
-                    .copied()
-                    .or_else(|| {
-                        self.sessions
-                            .get(session_index)
-                            .and_then(|session| session.frame_aux_vectors.get(&thing_handle))
-                            .and_then(|orientations| orientations.first().copied())
-                    })
-                    .unwrap_or([0.0; 3]);
-                let rotation_degrees = [
-                    angle_delta_degrees(from_orientation[0], orientation[0]),
-                    angle_delta_degrees(from_orientation[1], orientation[1]),
-                    angle_delta_degrees(from_orientation[2], orientation[2]),
-                ];
-                self.render_orientations.insert(key, orientation);
-                self.seed_thing_orientation(actor_guid, orientation);
-                if rotation_degrees.iter().any(|value| value.abs() > 0.0001) {
-                    updates.push(ScriptRenderUpdate::RotatePivot {
-                        thing_index,
-                        thing_handle,
-                        pivot: actor_position,
-                        rotation_degrees,
-                    });
-                }
-            }
+            updates.extend(self.face_actor_towards_render_update(
+                actor_guid,
+                (session_index, thing_handle),
+                thing_index,
+                actor_position,
+                to,
+            ));
             moving_actors.insert(actor_guid);
             self.render_positions
                 .insert((session_index, thing_handle), to);
@@ -1264,11 +1196,107 @@ impl GameRuntime {
         }
 
         let previous = std::mem::take(&mut self.afraid_locomotion);
-        let motion_updates = self.sync_chase_locomotion(&previous, &moving_actors);
+        let motion_updates =
+            self.sync_npc_chase_locomotion(&previous, &moving_actors, &moving_actors);
         self.afraid_locomotion = moving_actors;
-        ChaseTick {
+        AfraidTick {
             render_updates: updates,
             motion_updates,
+            cries,
+        }
+    }
+
+    /// Has a frightened actor decide what to do. One that no longer sees what it fears is over
+    /// its fright. One that does may cry out, alarms those near it and picks somewhere to run,
+    /// but only once it stands and is free to act.
+    #[allow(clippy::too_many_arguments)]
+    fn decide_afraid_actor(
+        &mut self,
+        actor_guid: i32,
+        now: Instant,
+        collision: Option<&crate::WorldCollisionMesh>,
+        swinging_actors: &BTreeSet<i32>,
+        discipline_casting_actors: &BTreeSet<i32>,
+        updates: &mut Vec<ScriptRenderUpdate>,
+        cries: &mut Vec<i32>,
+    ) {
+        self.actor_next_afraid_at
+            .insert(actor_guid, now + AFRAID_DECISION_INTERVAL);
+        if self.actor_afraid_destinations.contains_key(&actor_guid)
+            || self.has_active_actor_move_animation(actor_guid)
+            || self.actor_is_busy(actor_guid, now)
+        {
+            return;
+        }
+        let Some(actor_position) = self.actor_position(actor_guid) else {
+            return;
+        };
+        let threat = self
+            .world_state
+            .actor(actor_guid)
+            .and_then(|actor| actor.target_guid)
+            .filter(|guid| *guid != 0 && self.world_state.actor(*guid).is_some())
+            .and_then(|guid| Some((guid, self.actor_position(guid)?)));
+        let seen_at = threat
+            .filter(|&(threat_guid, threat_position)| {
+                self.possessing_target_visible(
+                    actor_guid,
+                    threat_guid,
+                    actor_position,
+                    threat_position,
+                    collision,
+                    swinging_actors,
+                    discipline_casting_actors,
+                )
+            })
+            .map(|(_, threat_position)| threat_position);
+        let Some(threat_position) = seen_at else {
+            if let Some((_, threat_position)) = threat {
+                updates.extend(self.face_actor_towards_position(actor_guid, threat_position));
+            }
+            self.restore_actor_from_ai_effect(actor_guid, AI_MODE_RAW_AFRAID, now);
+            return;
+        };
+
+        let cry_due = self
+            .actor_next_afraid_foley_at
+            .get(&actor_guid)
+            .is_none_or(|next| now >= *next);
+        if cry_due {
+            let cries_out = self.game_random.next_unit() < 0.5;
+            if cries_out {
+                cries.push(actor_guid);
+            }
+            let silence = if cries_out { 5000 } else { 1000 };
+            self.actor_next_afraid_foley_at
+                .insert(actor_guid, now + Duration::from_millis(silence));
+        }
+        let alert_due = self
+            .actor_next_afraid_alert_at
+            .get(&actor_guid)
+            .is_none_or(|next| now >= *next);
+        if alert_due {
+            let _ = self.apply_ai_panic_alert_event(actor_guid);
+            self.actor_next_afraid_alert_at
+                .insert(actor_guid, now + Duration::from_millis(1000));
+        }
+
+        let mut destination = self
+            .game_random
+            .with_mut(|random| afraid_destination(actor_position, threat_position, random));
+        if let Some(collision) = collision {
+            let Some(floor) = self.ground_surface_below(actor_guid, destination, collision) else {
+                // Nowhere to stand over there, so it looks for another way at once.
+                self.actor_next_afraid_at
+                    .insert(actor_guid, now + AFRAID_RETRY_INTERVAL);
+                return;
+            };
+            destination[2] = floor.z;
+        }
+        if !self.walk_destination_taken(actor_guid, destination) {
+            self.actor_nav_paths.remove(&actor_guid);
+            self.actor_afraid_destinations
+                .insert(actor_guid, destination);
         }
     }
 
@@ -1474,19 +1502,27 @@ impl GameRuntime {
             return false;
         }
 
-        // The current walk mover is stopped before entering AFRAID. Each
-        // locomotion system here owns its own previous/moving set, so remove the
-        // actor from every prior mover before AFRAID starts. This also prevents
-        // a later-in-frame chase sync from emitting STAND after the fear mover
-        // has already resumed WALK.
-        self.npc_chase_locomotion.remove(&actor_guid);
-        self.party_chase_locomotion.remove(&actor_guid);
-        self.party_follow_locomotion.remove(&actor_guid);
-        self.pet_locomotion.remove(&actor_guid);
-        self.dazed_locomotion.remove(&actor_guid);
-        self.pedwander_locomotion.remove(&actor_guid);
-        self.pedfly_locomotion.remove(&actor_guid);
-        self.actor_nav_paths.remove(&actor_guid);
+        // It stops wherever it was going. The walk changes hands, so that the next fleeing step
+        // has it stand unless it runs by then.
+        let was_walking = [
+            &mut self.npc_chase_locomotion,
+            &mut self.party_chase_locomotion,
+            &mut self.party_follow_locomotion,
+            &mut self.pet_locomotion,
+            &mut self.mesmerized_locomotion,
+            &mut self.dazed_locomotion,
+            &mut self.pedwander_locomotion,
+            &mut self.pedfly_locomotion,
+            &mut self.send_to_pos_locomotion,
+        ]
+        .into_iter()
+        .fold(false, |walking, locomotion| {
+            locomotion.remove(&actor_guid) || walking
+        });
+        if was_walking {
+            self.afraid_locomotion.insert(actor_guid);
+        }
+        self.halt_actor_walk(actor_guid);
 
         self.world_state
             .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
@@ -1499,7 +1535,6 @@ impl GameRuntime {
             self.actor_afraid_previous_mode
                 .insert(actor_guid, current_mode);
         }
-        self.actor_afraid_destinations.remove(&actor_guid);
         let first_update = now + Duration::from_millis(100);
         self.actor_next_afraid_at.insert(actor_guid, first_update);
         self.actor_next_afraid_alert_at
@@ -1515,15 +1550,6 @@ impl GameRuntime {
         self.seed_actor_ai_mode(actor_guid, Some(AI_MODE_RAW_AFRAID));
         effects.new_world_commands += 1;
         true
-    }
-
-    pub fn afraid_actor_guids(&self) -> Vec<i32> {
-        self.world_state
-            .actors
-            .values()
-            .filter(|actor| actor.ai_mode_raw == Some(AI_MODE_RAW_AFRAID))
-            .map(|actor| actor.guid)
-            .collect()
     }
 
     pub(crate) fn apply_ai_panic_alert_event(&mut self, sender_guid: i32) -> ScriptEffects {

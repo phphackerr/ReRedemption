@@ -50,11 +50,14 @@ impl GameRuntime {
         let Some(current_mode) = actor.ai_mode_raw else {
             return;
         };
-        let base_mode = self
-            .actor_ai_profiles
-            .get(&actor_guid)
-            .map(|profile| profile.initial_mode_raw)
-            .unwrap_or(AI_MODE_RAW_DONOTHING);
+        let base_mode = if self.actor_pet_linked_flags.contains(&actor_guid) {
+            AI_MODE_RAW_PET
+        } else {
+            self.actor_ai_profiles
+                .get(&actor_guid)
+                .map(|profile| profile.initial_mode_raw)
+                .unwrap_or(AI_MODE_RAW_DONOTHING)
+        };
         self.world_state
             .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
                 actor_guid,
@@ -69,6 +72,7 @@ impl GameRuntime {
         self.seed_actor_target(actor_guid, 0);
         self.seed_actor_ai_mode(actor_guid, Some(base_mode));
         self.set_ai_update_deadline(actor_guid, now + Duration::from_millis(100));
+        // Its walking set still names it, so that the next step of that mode has it stand.
         match effect_mode {
             AI_MODE_RAW_AFRAID => {
                 self.actor_afraid_previous_mode.remove(&actor_guid);
@@ -76,12 +80,10 @@ impl GameRuntime {
                 self.actor_next_afraid_at.remove(&actor_guid);
                 self.actor_next_afraid_alert_at.remove(&actor_guid);
                 self.actor_next_afraid_foley_at.remove(&actor_guid);
-                self.afraid_locomotion.remove(&actor_guid);
             }
             AI_MODE_RAW_DAZED => {
                 self.actor_dazed_destinations.remove(&actor_guid);
                 self.actor_next_dazed_at.remove(&actor_guid);
-                self.dazed_locomotion.remove(&actor_guid);
             }
             _ => {}
         }

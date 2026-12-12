@@ -258,14 +258,6 @@ pub(crate) fn foley_entry_from_tokens<'a>(
 }
 
 impl WindowShell {
-    pub(crate) fn thing_foley_has_multiple_variants(
-        &mut self,
-        thing_guid: i32,
-        mode_name: &str,
-    ) -> bool {
-        self.thing_foley_mode_variant_count(thing_guid, mode_name) > 1
-    }
-
     pub(crate) fn thing_foley_mode_variant_count(
         &mut self,
         thing_guid: i32,

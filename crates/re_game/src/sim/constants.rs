@@ -69,6 +69,12 @@ pub(crate) const NPC_DAMAGE_ALERT_RADIUS: f32 = 2000.0;
 
 pub(crate) const NPC_AFRAID_ALERT_RADIUS: f32 = 1500.0;
 
+/// How often a frightened actor decides what to do.
+pub(crate) const AFRAID_DECISION_INTERVAL: Duration = Duration::from_millis(400);
+
+/// How soon a frightened actor that found no ground to run to looks again.
+pub(crate) const AFRAID_RETRY_INTERVAL: Duration = Duration::from_millis(30);
+
 pub(crate) const THING_AF_INVUL: i32 = 0x0000_0001;
 
 pub(crate) const THING_AF_INVULTOPHYSICAL: i32 = 0x0000_0002;

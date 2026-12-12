@@ -1502,6 +1502,10 @@ impl GameRuntime {
                         });
                     self.seed_actor_target(target_guid, source_guid);
                     effects.new_world_commands += 1;
+                    if current_mode == AI_MODE_RAW_AFRAID {
+                        // It thinks again at once, now of whoever struck it last.
+                        self.mark_ai_update_due(target_guid, re_core::clock::now());
+                    }
                 }
 
                 if let Some(new_mode) = new_mode.filter(|mode| *mode != AI_MODE_RAW_AFRAID) {

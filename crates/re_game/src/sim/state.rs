@@ -1002,6 +1002,15 @@ pub struct ChaseTick {
     pub motion_updates: Vec<ActorMotionUpdate>,
 }
 
+/// A step of the actors that run in fear.
+#[derive(Debug, Default)]
+pub struct AfraidTick {
+    pub render_updates: Vec<ScriptRenderUpdate>,
+    pub motion_updates: Vec<ActorMotionUpdate>,
+    /// The actors that cry out in fear.
+    pub cries: Vec<i32>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MajestyEffectState {
     pub(crate) recipient_guid: i32,

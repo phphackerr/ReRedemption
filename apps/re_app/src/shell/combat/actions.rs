@@ -852,16 +852,16 @@ impl WindowShell {
         if dt <= 0.0 {
             return;
         }
-        let afraid_actor_guids = self
-            .script_runtime
-            .as_ref()
-            .map(|runtime| runtime.afraid_actor_guids())
-            .unwrap_or_default();
-        let multi_variant_fear_foley = afraid_actor_guids
-            .into_iter()
-            .filter(|actor_guid| {
-                self.thing_foley_has_multiple_variants(*actor_guid, ACTOR_FEAR_VOX_FOLEY_MODE)
-            })
+        let swinging_actors = self
+            .combat
+            .pending_attacks
+            .keys()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let discipline_casting_actors = self
+            .active_discipline_casts
+            .keys()
+            .copied()
             .collect::<BTreeSet<_>>();
         let tick = {
             let Some(script_runtime) = &mut self.script_runtime else {
@@ -870,11 +870,15 @@ impl WindowShell {
             script_runtime.advance_afraid_locomotion(
                 dt,
                 self.player.as_ref().map(|player| &player.collision),
-                &multi_variant_fear_foley,
+                &swinging_actors,
+                &discipline_casting_actors,
             )
         };
         self.apply_script_render_updates(&tick.render_updates);
         self.apply_actor_motion_updates(&tick.motion_updates);
+        for actor_guid in tick.cries {
+            let _ = self.consume_thing_foley_rng(actor_guid, ACTOR_FEAR_VOX_FOLEY_MODE);
+        }
     }
 
     pub(crate) fn advance_possessing_state(&mut self) {

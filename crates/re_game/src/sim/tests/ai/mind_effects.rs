@@ -284,16 +284,20 @@ pub(crate) fn afraid_panic_alert_propagates_threat_by_search_style_and_base_mode
 }
 
 #[test]
-pub(crate) fn afraid_destination_uses_random_walk_distance() {
+pub(crate) fn a_frightened_actor_runs_away_from_what_it_fears() {
     let actor = [0.0, 0.0, 0.0];
+    let threat = [300.0, 0.0, 0.0];
     let mut random = re_core::rng::Random::default();
+    let mut sides = BTreeSet::new();
 
-    for _ in 0..32 {
-        let destination = afraid_destination(actor, &mut random).expect("fear point");
-        let delta = glam::Vec2::new(destination[0], destination[1]);
-        let distance = delta.length();
-        assert!((10.0..=40.0).contains(&distance));
+    for _ in 0..64 {
+        let destination = afraid_destination(actor, threat, &mut random);
+        let distance = glam::Vec2::new(destination[0], destination[1]).length();
+        assert!((39.9..=240.1).contains(&distance));
+        assert!(destination[0] <= 0.01);
+        sides.insert(destination[1] > 0.0);
     }
+    assert_eq!(sides.len(), 2);
 }
 
 #[test]
@@ -303,32 +307,95 @@ pub(crate) fn pedwander_mind_flag_1000_uses_short_cadence() {
     assert!((Duration::from_millis(1000)..=Duration::from_millis(2000)).contains(&delay));
 }
 
-#[test]
-pub(crate) fn afraid_actor_does_not_restore_from_missing_target_during_update() {
+/// Actor 5 afraid of actor 7, which stands `threat_distance` away.
+fn afraid_runtime(threat_distance: f32) -> GameRuntime {
     let mut world_state = crate::RuntimeWorldState::default();
-    world_state.seed_actor_health_profile_bits(5, 10.0f32.to_bits(), 100.0f32.to_bits());
+    for actor_guid in [5, 7] {
+        world_state.seed_actor_health_profile_bits(
+            actor_guid,
+            100.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+    }
     world_state.seed_actor_ai_mode(5, Some(AI_MODE_RAW_AFRAID));
     world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
         actor_guid: 5,
         target_guid: 7,
     });
     let mut runtime = GameRuntime::from_world_state(world_state);
-    runtime.actor_ai_profiles.insert(5, test_actor_ai_profile());
+    let mut profile = test_actor_ai_profile();
+    profile.initial_mode_raw = AI_MODE_RAW_PEDWANDER;
+    runtime.actor_ai_profiles.insert(5, profile);
+    runtime.render_positions.insert((0, 5), [0.0, 0.0, 0.0]);
     runtime
-        .actor_afraid_previous_mode
-        .insert(5, AI_MODE_RAW_ENEMYSEARCH);
+        .render_positions
+        .insert((0, 7), [threat_distance, 0.0, 0.0]);
+    runtime.seed_thing_position(5, [0.0, 0.0, 0.0]);
+    runtime.seed_thing_position(7, [threat_distance, 0.0, 0.0]);
+    runtime
+}
 
-    let tick = runtime.advance_afraid_locomotion(1.0 / 60.0, None, &BTreeSet::new());
-
-    let actor = runtime.world_state.actor(5).expect("afraid actor");
-    assert_eq!(actor.target_guid, Some(7));
+#[test]
+pub(crate) fn a_fright_lasts_while_its_cause_is_in_sight() {
+    let none = BTreeSet::new();
+    let mut near = afraid_runtime(300.0);
+    near.advance_afraid_locomotion(1.0 / 60.0, None, &none, &none);
+    let actor = near.world_state.actor(5).expect("afraid actor");
     assert_eq!(actor.ai_mode_raw, Some(AI_MODE_RAW_AFRAID));
-    assert!(tick.render_updates.is_empty());
-    assert!(tick.motion_updates.is_empty());
-    assert_eq!(
-        runtime.actor_afraid_previous_mode.get(&5),
-        Some(&AI_MODE_RAW_ENEMYSEARCH)
-    );
+    assert_eq!(actor.target_guid, Some(7));
+    let destination = near.actor_afraid_destinations[&5];
+    assert!(destination[0] <= 0.01);
+
+    // It keeps to the way it chose until it gets there.
+    near.actor_next_afraid_at.remove(&5);
+    near.advance_afraid_locomotion(1.0 / 60.0, None, &none, &none);
+    assert_eq!(near.actor_afraid_destinations[&5], destination);
+
+    let mut far = afraid_runtime(5000.0);
+    far.actor_afraid_previous_mode
+        .insert(5, AI_MODE_RAW_ENEMYSEARCH);
+    far.advance_afraid_locomotion(1.0 / 60.0, None, &none, &none);
+    let actor = far.world_state.actor(5).expect("calmed actor");
+    assert_eq!(actor.ai_mode_raw, Some(AI_MODE_RAW_PEDWANDER));
+    assert_eq!(actor.target_guid, None);
+    assert!(far.actor_afraid_destinations.is_empty());
+}
+
+#[test]
+pub(crate) fn a_busy_frightened_actor_neither_runs_nor_cries_out() {
+    let none = BTreeSet::new();
+    let mut runtime = afraid_runtime(300.0);
+    runtime.sync_actor_action_recovery_deadlines(BTreeMap::from([(
+        5,
+        re_core::clock::now() + Duration::from_secs(5),
+    )]));
+    let tick = runtime.advance_afraid_locomotion(1.0 / 60.0, None, &none, &none);
+    assert!(tick.cries.is_empty());
+    assert!(runtime.actor_afraid_destinations.is_empty());
+    assert!(!runtime.actor_next_afraid_foley_at.contains_key(&5));
+}
+
+#[test]
+pub(crate) fn fright_stops_the_walk_it_finds() {
+    let none = BTreeSet::new();
+    let mut runtime = afraid_runtime(300.0);
+    runtime.seed_actor_ai_mode(5, Some(AI_MODE_RAW_PEDWANDER));
+    runtime
+        .actor_pedwander_destinations
+        .insert(5, [100.0, 0.0, 0.0]);
+    assert!(runtime.play_actor_motion_set_mode(5, MOTION_WALK, true, 1.0));
+    runtime.pedwander_locomotion.insert(5);
+
+    let now = re_core::clock::now();
+    let mut effects = ScriptEffects::default();
+    assert!(runtime.apply_afraid_transition(5, 7, now, false, &mut effects));
+    assert!(runtime.actor_pedwander_destinations.is_empty());
+    runtime
+        .actor_next_afraid_at
+        .insert(5, now + Duration::from_secs(5));
+    let tick = runtime.advance_afraid_locomotion(1.0 / 60.0, None, &none, &none);
+    assert_eq!(tick.motion_updates.len(), 1);
+    assert_eq!(tick.motion_updates[0].motion_mode, MOTION_STAND);
 }
 
 #[test]
@@ -494,47 +561,18 @@ pub(crate) fn mind_effect_start_guards_match_mindflags_and_mode_matrix() {
 }
 
 #[test]
-pub(crate) fn afraid_panic_foley_preserves_trigger_and_variant_rng_order() {
-    let build_runtime = || {
-        let mut world_state = crate::RuntimeWorldState::default();
-        world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
-        world_state.seed_actor_ai_mode(5, Some(AI_MODE_RAW_AFRAID));
-        world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
-            actor_guid: 5,
-            target_guid: 7,
-        });
-        let mut runtime = GameRuntime::from_world_state(world_state);
-        runtime.actor_ai_profiles.insert(5, test_actor_ai_profile());
-        runtime
-            .actor_next_afraid_foley_at
-            .insert(5, Instant::now() - Duration::from_millis(1));
-        runtime
-            .actor_next_afraid_alert_at
-            .insert(5, Instant::now() + Duration::from_secs(30));
-        runtime
-    };
+pub(crate) fn a_frightened_actor_cries_out_by_chance_then_holds_its_tongue() {
+    let none = BTreeSet::new();
+    let mut expected = re_core::rng::Random::default();
+    assert!(expected.next_unit() < 0.5);
+    let destination = afraid_destination([0.0; 3], [300.0, 0.0, 0.0], &mut expected);
 
-    let mut expected_multi = re_core::rng::Random::default();
-    assert!(expected_multi.next_unit() < 0.5);
-    let _ = expected_multi.next_unit();
-    let expected_multi_next = expected_multi.next_unit();
-    let mut multi = build_runtime();
-    let before = Instant::now();
-    let _ = multi.advance_afraid_locomotion(1.0 / 60.0, None, &BTreeSet::from([5]));
-    assert_eq!(multi.next_game_random_unit(), expected_multi_next);
-    assert!(
-        multi
-            .actor_next_afraid_foley_at
-            .get(&5)
-            .is_some_and(|deadline| *deadline >= before + Duration::from_millis(4900))
-    );
-
-    let mut expected_single = re_core::rng::Random::default();
-    assert!(expected_single.next_unit() < 0.5);
-    let expected_single_next = expected_single.next_unit();
-    let mut single = build_runtime();
-    let _ = single.advance_afraid_locomotion(1.0 / 60.0, None, &BTreeSet::new());
-    assert_eq!(single.next_game_random_unit(), expected_single_next);
+    let mut runtime = afraid_runtime(300.0);
+    let before = re_core::clock::now();
+    let tick = runtime.advance_afraid_locomotion(1.0 / 60.0, None, &none, &none);
+    assert_eq!(tick.cries, vec![5]);
+    assert_eq!(runtime.actor_afraid_destinations[&5], destination);
+    assert!(runtime.actor_next_afraid_foley_at[&5] >= before + Duration::from_millis(4900));
 }
 
 #[test]

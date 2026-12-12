@@ -417,27 +417,28 @@ pub(crate) fn viewer_visibility_scale(
     }
 }
 
+/// Where a frightened actor runs: away from the threat, up to square to either side of it.
 pub(crate) fn afraid_destination(
     actor_position: [f32; 3],
+    threat_position: [f32; 3],
     random: &mut re_core::rng::Random,
-) -> Option<[f32; 3]> {
-    let angle_degrees = random.next_unit() * 359.0;
-    let angle = angle_degrees.to_radians();
-    let (sin, cos) = angle.sin_cos();
-    let distance = random.next_unit() * 30.0 + 10.0;
-    Some([
-        actor_position[0] + cos * distance,
-        actor_position[1] + sin * distance,
-        actor_position[2],
-    ])
+) -> [f32; 3] {
+    let actor_position = glam::Vec3::from_array(actor_position);
+    let to_threat = (glam::Vec3::from_array(threat_position) - actor_position).normalize_or_zero();
+    let mut turn_degrees = random.next_unit() * 90.0 + 90.0;
+    if random.next_unit() < 0.5 {
+        turn_degrees = -turn_degrees;
+    }
+    let distance = random.next_unit() * 200.0 + 40.0;
+    let away = glam::Quat::from_rotation_z(turn_degrees.to_radians()) * to_threat;
+    (actor_position + away * distance).to_array()
 }
 
 pub(crate) fn dazed_destination(
     actor_position: [f32; 3],
     random: &mut re_core::rng::Random,
 ) -> Option<[f32; 3]> {
-    // Uses the same two RNG draws as AFRAID's short random step: heading in
-    // [0,359) and distance in [10,40).
+    // Heading in [0,359) and distance in [10,40).
     let angle_degrees = random.next_unit() * 359.0;
     let angle = angle_degrees.to_radians();
     let (sin, cos) = angle.sin_cos();
