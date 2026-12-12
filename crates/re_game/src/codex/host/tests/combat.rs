@@ -540,3 +540,38 @@ pub(crate) fn weapon_shot_at_a_point_fires_at_that_position() {
         }) if *projectile_guid == guid && *bits == point.map(f32::to_bits)
     ));
 }
+
+#[test]
+pub(crate) fn lowering_an_actors_max_health_lowers_its_health_and_none_left_kills_it() {
+    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+    host.seed_actor_health_profile_bits(22, 100.0f32.to_bits(), 100.0f32.to_bits());
+    let set_max_health = |host: &mut RuntimeCodexHost, max_health: f32| {
+        host.call_native(CodexNativeCall {
+            class_name: "CodexActor",
+            method_name: "SetActorMaxHealth",
+            descriptor: "(F)F",
+            static_method: false,
+            args: &[
+                CodexHostValue::Object(22),
+                CodexHostValue::FloatBits(max_health.to_bits()),
+            ],
+        })
+    };
+
+    set_max_health(&mut host, 40.0);
+    assert_eq!(f32::from_bits(host.actor_health_bits(22)), 40.0);
+    assert!(matches!(
+        host.world_commands().last(),
+        Some(RuntimeWorldCommand::ActorSetMaxHealth { .. })
+    ));
+
+    set_max_health(&mut host, 0.0);
+    assert!(matches!(
+        host.world_commands().last(),
+        Some(RuntimeWorldCommand::ActorSetHealth {
+            actor_guid: 22,
+            old_health_bits,
+            new_health_bits,
+        }) if *old_health_bits == 40.0f32.to_bits() && *new_health_bits == 0.0f32.to_bits()
+    ));
+}

@@ -694,6 +694,26 @@ impl RuntimeCodexHost {
                 old_max_health_bits,
                 new_max_health_bits,
             });
+        if actor_guid != 0 {
+            let new_max_health = f32::from_bits(new_max_health_bits);
+            let old_health_bits = self.actor_health_bits(actor_guid);
+            if new_max_health == 0.0
+                && flags_value(&self.actor_flags_by_guid, actor_guid) & THING_AF_INVUL == 0
+            {
+                // Left no health at all, the actor dies.
+                self.actor_health_by_guid
+                    .insert(actor_guid, new_max_health_bits);
+                self.world_commands
+                    .push(RuntimeWorldCommand::ActorSetHealth {
+                        actor_guid,
+                        old_health_bits,
+                        new_health_bits: new_max_health_bits,
+                    });
+            } else if new_max_health != 0.0 && new_max_health < f32::from_bits(old_health_bits) {
+                self.actor_health_by_guid
+                    .insert(actor_guid, new_max_health_bits);
+            }
+        }
         CodexNativeOutcome::Returned(CodexHostValue::FloatBits(old_max_health_bits))
     }
 

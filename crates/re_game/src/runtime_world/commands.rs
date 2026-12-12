@@ -957,6 +957,12 @@ impl RuntimeWorldState {
             } => {
                 if let Some(actor) = self.actor_mut(actor_guid) {
                     actor.max_health_bits = new_max_health_bits;
+                    let new_max_health = f32::from_bits(new_max_health_bits);
+                    // Health never stays above the most it can be. One left with none is
+                    // killed by the command that follows.
+                    if new_max_health != 0.0 && new_max_health < f32::from_bits(actor.health_bits) {
+                        actor.health_bits = new_max_health_bits;
+                    }
                 }
             }
             RuntimeWorldCommand::ActorSetBaseSoak {
