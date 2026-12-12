@@ -314,7 +314,7 @@ pub(crate) fn passive_ai_modes_do_not_promote_on_damage_aggro() {
         runtime.actor_ai_profiles.insert(5, profile);
         let mut effects = ScriptEffects::default();
 
-        runtime.aggro_actor_on_damage(5, 7, &mut effects, 0);
+        runtime.react_to_damage(5, 7, 1.0, &mut effects);
 
         let actor = runtime.world_state.actor(5).expect("actor");
         assert_eq!(actor.target_guid, None);

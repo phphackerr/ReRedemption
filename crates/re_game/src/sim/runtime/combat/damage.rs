@@ -535,8 +535,9 @@ impl GameRuntime {
                     0,
                 );
             }
-            self.aggro_actor_on_damage(target.actor_guid, killer_guid, &mut effects, 0);
-            self.aggro_nearby_actors_on_damage(target.actor_guid, killer_guid, &mut effects, 0);
+            if !health_crossed_death_threshold(old_health_bits, new_health.to_bits()) {
+                self.react_to_damage(target.actor_guid, killer_guid, damage, &mut effects);
+            }
         }
 
         let killed = health_crossed_death_threshold(old_health_bits, new_health.to_bits());

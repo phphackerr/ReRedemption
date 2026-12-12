@@ -815,6 +815,31 @@ impl GameRuntime {
         }
     }
 
+    /// Breaks the spell on a mesmerized actor before its time.
+    pub(crate) fn end_actor_mesmerize(&mut self, actor_guid: i32, effects: &mut ScriptEffects) {
+        let effect_guid = self.sessions.iter().find_map(|session| {
+            session
+                .session
+                .script_runtime
+                .host()
+                .actor_effect_guid_for_type(actor_guid, 0x17, 0)
+        });
+        if let Some(effect_guid) = effect_guid {
+            self.world_state
+                .apply_command(&crate::RuntimeWorldCommand::ActorRemoveEffect {
+                    actor_guid,
+                    effect_guid,
+                    effect_name: None,
+                });
+            self.seed_actor_effect_removed(actor_guid, effect_guid, None);
+            effects.new_world_commands += 1;
+        }
+        self.restore_actor_from_mesmerized(actor_guid);
+        if let Some(effect_guid) = effect_guid {
+            self.dispatch_actor_effect_ended(actor_guid, effect_guid, None, 2, effects, 1);
+        }
+    }
+
     pub(crate) fn restore_actor_from_mesmerized(&mut self, actor_guid: i32) {
         let Some(current_mode) = self
             .world_state

@@ -1194,7 +1194,7 @@ pub(crate) fn actor_damage_aggro_targets_damager_for_live_ai_actor() {
     runtime.actor_ai_profiles.insert(5, test_actor_ai_profile());
     let mut effects = ScriptEffects::default();
 
-    runtime.aggro_actor_on_damage(5, 7, &mut effects, 0);
+    runtime.react_to_damage(5, 7, 1.0, &mut effects);
 
     let actor = runtime.world_state.actor(5).expect("actor");
     assert_eq!(actor.target_guid, Some(7));
@@ -1268,53 +1268,97 @@ pub(crate) fn ai_hostile_event_normalizes_projectile_owner_and_rejects_player_pa
     );
 }
 
-#[test]
-pub(crate) fn actor_damage_aggro_does_not_promote_non_enemysearch_mode() {
+/// An actor (5) in an AI mode, fighting someone else (8), and the one who strikes it (7).
+fn runtime_with_fight(mode: i32, initial_mode: i32) -> GameRuntime {
     let mut world_state = crate::RuntimeWorldState::default();
-    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
-    world_state.seed_actor_health_profile_bits(7, 100.0f32.to_bits(), 100.0f32.to_bits());
-    world_state.seed_actor_ai_mode(5, Some(AI_MODE_RAW_PEDWANDER));
+    for actor_guid in [5, 7, 8] {
+        world_state.seed_actor_health_profile_bits(
+            actor_guid,
+            100.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+    }
+    world_state.apply_command(&crate::RuntimeWorldCommand::ActorActionAttack {
+        actor_guid: 5,
+        target_guid: 8,
+        attack_mode: MOTION_SWORDSLASH,
+        control_mod: 0,
+    });
+    world_state.seed_actor_ai_mode(5, Some(mode));
     let mut runtime = GameRuntime::from_world_state(world_state);
     let mut profile = test_actor_ai_profile();
-    profile.initial_mode_raw = AI_MODE_RAW_PEDWANDER;
+    profile.initial_mode_raw = initial_mode;
+    profile.high_damage_percent = 0.3;
     runtime.actor_ai_profiles.insert(5, profile);
-    let mut effects = ScriptEffects::default();
-
-    runtime.aggro_actor_on_damage(5, 7, &mut effects, 0);
-
-    let actor = runtime.world_state.actor(5).expect("actor");
-    assert_eq!(actor.target_guid, None);
-    assert_eq!(actor.ai_mode_raw, Some(AI_MODE_RAW_PEDWANDER));
-    assert_eq!(effects.new_world_commands, 0);
+    runtime
 }
 
 #[test]
-pub(crate) fn actor_damage_aggro_keeps_existing_script_target() {
-    let mut world_state = crate::RuntimeWorldState::default();
-    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
-    world_state.seed_actor_health_profile_bits(7, 100.0f32.to_bits(), 100.0f32.to_bits());
-    world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
-        actor_guid: 5,
-        target_guid: 8,
-    });
-    let mut runtime = GameRuntime::from_world_state(world_state);
-    runtime.actor_ai_profiles.insert(5, test_actor_ai_profile());
-    let mut effects = ScriptEffects::default();
+pub(crate) fn a_heavy_wound_turns_a_fighting_enemy_on_the_attacker() {
+    for mode in [AI_MODE_RAW_ENEMY, AI_MODE_RAW_GUARD] {
+        let mut runtime = runtime_with_fight(mode, AI_MODE_RAW_ENEMYSEARCH);
+        let mut effects = ScriptEffects::default();
 
-    runtime.aggro_actor_on_damage(5, 7, &mut effects, 0);
+        // A scratch does not distract it.
+        runtime.react_to_damage(5, 7, 29.0, &mut effects);
+        let actor = runtime.world_state.actor(5).expect("actor");
+        assert_eq!(actor.target_guid, Some(8));
+        assert_eq!(actor.ai_mode_raw, Some(mode));
 
+        runtime.react_to_damage(5, 7, 31.0, &mut effects);
+        let actor = runtime.world_state.actor(5).expect("actor");
+        assert_eq!(actor.target_guid, Some(7));
+        assert_eq!(actor.ai_mode_raw, Some(AI_MODE_RAW_ENEMY));
+        assert_eq!(actor.action_attack, None);
+    }
+}
+
+#[test]
+pub(crate) fn a_wound_is_weighed_against_the_health_it_leaves() {
+    let mut runtime = runtime_with_fight(AI_MODE_RAW_ENEMY, AI_MODE_RAW_ENEMYSEARCH);
+    runtime.render_positions.insert((0, 5), [0.0; 3]);
+    let target = runtime
+        .actor_target_for_guid(5, [0.0; 3])
+        .expect("damage target");
+    let report = runtime.damage_actor(target, 24.0, 0, 7, None);
+    assert!(!report.killed);
     assert_eq!(
         runtime
             .world_state
             .actor(5)
             .and_then(|actor| actor.target_guid),
-        Some(8)
+        Some(7)
     );
-    assert_eq!(effects.new_world_commands, 0);
 }
 
 #[test]
-pub(crate) fn actor_damage_alerts_nearby_idle_ai() {
+pub(crate) fn a_struck_passer_by_takes_fright() {
+    let mut runtime = runtime_with_fight(AI_MODE_RAW_PEDWANDER, AI_MODE_RAW_PEDWANDER);
+    let mut effects = ScriptEffects::default();
+
+    runtime.react_to_damage(5, 7, 1.0, &mut effects);
+
+    let actor = runtime.world_state.actor(5).expect("actor");
+    assert_eq!(actor.target_guid, Some(7));
+    assert_eq!(actor.ai_mode_raw, Some(AI_MODE_RAW_AFRAID));
+}
+
+#[test]
+pub(crate) fn blows_break_the_spell_on_a_mesmerized_enemy() {
+    let mut runtime = runtime_with_fight(AI_MODE_RAW_MESMERIZED, AI_MODE_RAW_ENEMYSEARCH);
+    let mut effects = ScriptEffects::default();
+
+    for _ in 0..64 {
+        runtime.react_to_damage(5, 7, 1.0, &mut effects);
+    }
+
+    let actor = runtime.world_state.actor(5).expect("actor");
+    assert_eq!(actor.target_guid, Some(7));
+    assert_eq!(actor.ai_mode_raw, Some(AI_MODE_RAW_ENEMY));
+}
+
+#[test]
+pub(crate) fn a_wound_alerts_watchful_actors_near_the_attacker() {
     let mut world_state = crate::RuntimeWorldState::default();
     for actor_guid in [5, 6, 7, 9] {
         world_state.seed_actor_health_profile_bits(
@@ -1324,44 +1368,25 @@ pub(crate) fn actor_damage_alerts_nearby_idle_ai() {
         );
     }
     world_state.seed_actor_ai_mode(7, Some(AI_MODE_RAW_PARTY));
-    world_state.seed_actor_ai_mode(6, Some(AI_MODE_RAW_PEDWANDER));
     let mut runtime = GameRuntime::from_world_state(world_state);
     runtime.actor_ai_profiles.insert(5, test_actor_ai_profile());
     let mut alerted_profile = test_actor_ai_profile();
     alerted_profile.search_style = 1;
-    alerted_profile.initial_mode_raw = AI_MODE_RAW_PEDWANDER;
     runtime.actor_ai_profiles.insert(6, alerted_profile.clone());
-    runtime.actor_ai_profiles.insert(7, test_actor_ai_profile());
     runtime.actor_ai_profiles.insert(9, alerted_profile);
     runtime.render_positions.insert((0, 5), [0.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 7), [0.0, 0.0, 0.0]);
     runtime.render_positions.insert((0, 6), [1500.0, 0.0, 0.0]);
     runtime.render_positions.insert((0, 9), [2100.0, 0.0, 0.0]);
     let mut effects = ScriptEffects::default();
 
-    runtime.aggro_nearby_actors_on_damage(5, 7, &mut effects, 0);
+    runtime.react_to_damage(5, 7, 1.0, &mut effects);
 
-    assert_eq!(
-        runtime
-            .world_state
-            .actor(6)
-            .and_then(|actor| actor.target_guid),
-        Some(7)
-    );
-    assert_eq!(
-        runtime
-            .world_state
-            .actor(6)
-            .and_then(|actor| actor.ai_mode_raw),
-        Some(AI_MODE_RAW_ENEMY)
-    );
-    assert_eq!(
-        runtime
-            .world_state
-            .actor(9)
-            .and_then(|actor| actor.target_guid),
-        None
-    );
-    assert_eq!(effects.new_world_commands, 2);
+    let alerted = runtime.world_state.actor(6).expect("alerted actor");
+    assert_eq!(alerted.target_guid, Some(7));
+    assert_eq!(alerted.ai_mode_raw, Some(AI_MODE_RAW_ENEMY));
+    let distant = runtime.world_state.actor(9).expect("distant actor");
+    assert_eq!(distant.target_guid, None);
 }
 
 #[test]

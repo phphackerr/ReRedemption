@@ -1322,77 +1322,174 @@ impl GameRuntime {
             .collect()
     }
 
-    pub fn aggro_actor_on_damage(
+    /// How a wound its victim lives through sets it against whoever dealt it. Beyond the
+    /// reaction to any hostile act, a wound heavy for the health that is left makes the victim
+    /// drop the foe it was fighting and turn on the attacker.
+    pub fn react_to_damage(
         &mut self,
         actor_guid: i32,
-        damager_guid: i32,
+        attacker_guid: i32,
+        damage: f32,
         effects: &mut ScriptEffects,
-        depth: usize,
     ) {
-        if actor_guid == 0
-            || damager_guid == 0
-            || actor_guid == damager_guid
-            || !self.enemy_combat_enabled()
-            || !self.actor_ai_profiles.contains_key(&actor_guid)
-        {
+        let party_member = self.world_state.players.contains_key(&actor_guid);
+        if !party_member && !self.enemy_combat_enabled() {
             return;
         }
-        if !(self.world_state.actors.contains_key(&damager_guid)
-            || self.world_state.players.contains_key(&damager_guid)
-            || self.current_player_guid() == damager_guid)
-        {
+        let Some(attacker_guid) = self.hostile_act_source(actor_guid, attacker_guid) else {
             return;
-        }
+        };
+        let Some(initial_mode) = self
+            .actor_ai_profiles
+            .get(&actor_guid)
+            .map(|profile| profile.initial_mode_raw)
+        else {
+            return;
+        };
+        let reaction = self.apply_ai_hostile_event(actor_guid, attacker_guid);
+        Self::merge_script_effects(effects, reaction);
+
         let Some(actor) = self.world_state.actor(actor_guid) else {
             return;
         };
-        let current_mode = actor
-            .ai_mode_raw
-            .or_else(|| {
-                self.actor_ai_profiles
-                    .get(&actor_guid)
-                    .map(|profile| profile.initial_mode_raw)
-            })
-            .unwrap_or(AI_MODE_RAW_DONOTHING);
-        let health = f32::from_bits(actor.health_bits);
-        if !health.is_finite()
-            || health <= 0.0
-            || actor.target_guid.is_some()
-            || current_mode != AI_MODE_RAW_ENEMYSEARCH
-            || actor.flags & (THING_AF_INVUL | THING_AF_AIPAUSED | THING_AF_NEUTRAL | THING_AF_DEAD)
-                != 0
+        let mode = actor.ai_mode_raw.unwrap_or(initial_mode);
+        let turns = actor.target_guid != Some(attacker_guid)
+            && self.actor_is_attack_target(attacker_guid)
+            && self.damage_is_high(actor_guid, damage);
+        match mode {
+            AI_MODE_RAW_PARTY if turns => {
+                if actor_guid == self.current_player_guid() {
+                    self.turn_actor_on(actor_guid, attacker_guid, None, effects);
+                } else {
+                    self.set_actor_attack_target(
+                        actor_guid,
+                        attacker_guid,
+                        MOTION_SWORDSLASH,
+                        effects,
+                        0,
+                    );
+                }
+                self.set_party_attack_targets(
+                    actor_guid,
+                    attacker_guid,
+                    MOTION_SWORDSLASH,
+                    effects,
+                );
+            }
+            AI_MODE_RAW_ENEMY if turns => {
+                self.turn_actor_on(actor_guid, attacker_guid, None, effects);
+            }
+            AI_MODE_RAW_GUARD if turns => {
+                self.forget_actor_guard(actor_guid);
+                self.turn_actor_on(
+                    actor_guid,
+                    attacker_guid,
+                    Some((mode, AI_MODE_RAW_ENEMY)),
+                    effects,
+                );
+            }
+            AI_MODE_RAW_MESMERIZED if self.next_game_random_unit() < 0.9 => {
+                self.end_actor_mesmerize(actor_guid, effects);
+                if initial_mode == AI_MODE_RAW_PEDWANDER {
+                    self.apply_afraid_transition(
+                        actor_guid,
+                        attacker_guid,
+                        re_core::clock::now(),
+                        false,
+                        effects,
+                    );
+                } else if initial_mode == AI_MODE_RAW_ENEMYSEARCH {
+                    self.turn_actor_on(
+                        actor_guid,
+                        attacker_guid,
+                        Some((initial_mode, AI_MODE_RAW_ENEMY)),
+                        effects,
+                    );
+                }
+            }
+            _ => {}
+        }
+
+        let now_fights_attacker = self.world_state.actor(actor_guid).is_some_and(|actor| {
+            actor.target_guid == Some(attacker_guid)
+                && actor.ai_mode_raw.unwrap_or(initial_mode) == AI_MODE_RAW_ENEMY
+        });
+        if now_fights_attacker
+            && self.actor_action_permission(actor_guid) == ActorActionPermission::Unstill
         {
-            return;
-        }
-        let action_permission = self.actor_action_permission(actor_guid);
-        if action_permission == ActorActionPermission::Blocked {
-            return;
-        }
-
-        self.world_state
-            .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
-                actor_guid,
-                target_guid: damager_guid,
-            });
-        self.world_state
-            .apply_command(&crate::RuntimeWorldCommand::ActorSetAiMode {
-                actor_guid,
-                old_mode: Some(current_mode),
-                new_mode: AI_MODE_RAW_ENEMY,
-            });
-        self.seed_actor_target(actor_guid, damager_guid);
-        self.seed_actor_ai_mode(actor_guid, Some(AI_MODE_RAW_ENEMY));
-        effects.new_world_commands += 2;
-
-        if action_permission == ActorActionPermission::Unstill {
-            self.dispatch_actor_unstill(actor_guid, effects, depth + 1);
+            self.dispatch_actor_unstill(actor_guid, effects, 1);
         }
     }
 
-    pub fn apply_ai_hostile_event(&mut self, target_guid: i32, source_guid: i32) -> ScriptEffects {
-        let mut effects = ScriptEffects::default();
+    /// Whether a wound is heavy for the health it left its victim.
+    fn damage_is_high(&self, actor_guid: i32, damage: f32) -> bool {
+        let Some((actor, profile)) = self
+            .world_state
+            .actor(actor_guid)
+            .zip(self.actor_ai_profiles.get(&actor_guid))
+        else {
+            return false;
+        };
+        let party_scale = self
+            .world_state
+            .players
+            .get(&actor_guid)
+            .filter(|player| player.in_party)
+            .map_or(1.0, |player| party_high_damage_scale(player.party_mode));
+        damage >= profile.high_damage_percent * f32::from_bits(actor.health_bits) * party_scale
+    }
+
+    /// Sets an actor on a new foe, changing its AI mode from one to another if asked. An attack
+    /// it was told to make on someone else is forgotten, unless the user controls it.
+    fn turn_actor_on(
+        &mut self,
+        actor_guid: i32,
+        foe_guid: i32,
+        mode_change: Option<(i32, i32)>,
+        effects: &mut ScriptEffects,
+    ) {
+        self.world_state
+            .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
+                actor_guid,
+                target_guid: foe_guid,
+            });
+        self.seed_actor_target(actor_guid, foe_guid);
+        self.actor_enemy_move_destinations.remove(&actor_guid);
+        self.actor_next_enemy_move_at.remove(&actor_guid);
+        self.actor_nav_paths.remove(&actor_guid);
+        effects.new_world_commands += 1;
+        if actor_guid != self.current_player_guid()
+            && let Some(actor) = self.world_state.actors.get_mut(&actor_guid)
+        {
+            actor.action_attack = None;
+        }
+        if let Some((old_mode, new_mode)) = mode_change {
+            self.world_state
+                .apply_command(&crate::RuntimeWorldCommand::ActorSetAiMode {
+                    actor_guid,
+                    old_mode: Some(old_mode),
+                    new_mode,
+                });
+            self.seed_actor_ai_mode(actor_guid, Some(new_mode));
+            effects.new_world_commands += 1;
+        }
+        self.mark_ai_update_due(actor_guid, re_core::clock::now());
+    }
+
+    fn forget_actor_guard(&mut self, actor_guid: i32) {
+        self.actor_guard_return_mode.remove(&actor_guid);
+        self.actor_guard_until.remove(&actor_guid);
+        self.actor_next_guard_update_at.remove(&actor_guid);
+        self.actor_guard_move_destinations.remove(&actor_guid);
+        self.actor_next_guard_move_at.remove(&actor_guid);
+        self.actor_guard_move_running.remove(&actor_guid);
+    }
+
+    /// The actor or player behind a hostile act at a target: the one who fired a projectile.
+    /// `None` where the act sets no one against anyone, as between players.
+    fn hostile_act_source(&self, target_guid: i32, source_guid: i32) -> Option<i32> {
         if target_guid == 0 || source_guid == 0 || target_guid == source_guid {
-            return effects;
+            return None;
         }
         let type_for = |guid: i32| {
             self.thing_game_types.get(&guid).copied().or_else(|| {
@@ -1414,15 +1511,20 @@ impl GameRuntime {
             source_guid
         };
         if source_guid == 0 || source_guid == target_guid {
-            return effects;
+            return None;
         }
         let source_type = type_for(source_guid);
-        let target_type = type_for(target_guid);
-        if !matches!(source_type, Some(THING_TYPE_ACTOR | THING_TYPE_PLAYER))
-            || (source_type == Some(THING_TYPE_PLAYER) && target_type == Some(THING_TYPE_PLAYER))
-        {
+        let between_players = source_type == Some(THING_TYPE_PLAYER)
+            && type_for(target_guid) == Some(THING_TYPE_PLAYER);
+        (matches!(source_type, Some(THING_TYPE_ACTOR | THING_TYPE_PLAYER)) && !between_players)
+            .then_some(source_guid)
+    }
+
+    pub fn apply_ai_hostile_event(&mut self, target_guid: i32, source_guid: i32) -> ScriptEffects {
+        let mut effects = ScriptEffects::default();
+        let Some(source_guid) = self.hostile_act_source(target_guid, source_guid) else {
             return effects;
-        }
+        };
         let source_has_ai_state = self
             .world_state
             .actor(source_guid)
@@ -1525,100 +1627,8 @@ impl GameRuntime {
         // radius broadcast when the normalized source itself owns AI state.
         if source_has_ai_state {
             let alert_effects = self.apply_discipline_ai_alert_event(source_guid);
-            effects.new_world_commands += alert_effects.new_world_commands;
-            effects.render_updates.extend(alert_effects.render_updates);
-            effects
-                .sequence_events
-                .extend(alert_effects.sequence_events);
+            Self::merge_script_effects(&mut effects, alert_effects);
         }
         effects
-    }
-
-    pub(crate) fn aggro_actor_on_damage_alert(
-        &mut self,
-        actor_guid: i32,
-        damager_guid: i32,
-        effects: &mut ScriptEffects,
-    ) {
-        if actor_guid == 0
-            || damager_guid == 0
-            || actor_guid == damager_guid
-            || !self.enemy_combat_enabled()
-        {
-            return;
-        }
-        let Some(profile) = self.actor_ai_profiles.get(&actor_guid) else {
-            return;
-        };
-        if profile.search_style != 1 {
-            return;
-        }
-        let Some(actor) = self.world_state.actor(actor_guid) else {
-            return;
-        };
-        let health = f32::from_bits(actor.health_bits);
-        if !health.is_finite() || health <= 0.0 || actor.flags & THING_AF_DEAD != 0 {
-            return;
-        }
-        let old_mode = actor.ai_mode_raw.or(Some(profile.initial_mode_raw));
-
-        self.world_state
-            .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
-                actor_guid,
-                target_guid: damager_guid,
-            });
-        self.world_state
-            .apply_command(&crate::RuntimeWorldCommand::ActorSetAiMode {
-                actor_guid,
-                old_mode,
-                new_mode: AI_MODE_RAW_ENEMY,
-            });
-        self.seed_actor_target(actor_guid, damager_guid);
-        self.seed_actor_ai_mode(actor_guid, Some(AI_MODE_RAW_ENEMY));
-        effects.new_world_commands += 2;
-    }
-
-    pub(crate) fn aggro_nearby_actors_on_damage(
-        &mut self,
-        actor_guid: i32,
-        damager_guid: i32,
-        effects: &mut ScriptEffects,
-        _depth: usize,
-    ) {
-        if actor_guid == 0
-            || damager_guid == 0
-            || actor_guid == damager_guid
-            || !self.enemy_combat_enabled()
-        {
-            return;
-        }
-        let damager_has_ai_state = self
-            .world_state
-            .actor(damager_guid)
-            .is_some_and(|actor| actor.ai_mode_raw.is_some())
-            || self.actor_ai_profiles.contains_key(&damager_guid);
-        if !damager_has_ai_state {
-            return;
-        }
-        let Some(damaged_position) = self.actor_position(actor_guid) else {
-            return;
-        };
-        let candidate_guids = self
-            .actor_ai_profiles
-            .keys()
-            .copied()
-            .filter(|candidate_guid| {
-                *candidate_guid != actor_guid && *candidate_guid != damager_guid
-            })
-            .filter_map(|candidate_guid| {
-                let candidate_position = self.actor_position(candidate_guid)?;
-                let distance = interaction_distance(damaged_position, candidate_position);
-                (distance <= NPC_DAMAGE_ALERT_RADIUS).then_some(candidate_guid)
-            })
-            .collect::<Vec<_>>();
-
-        for candidate_guid in candidate_guids {
-            self.aggro_actor_on_damage_alert(candidate_guid, damager_guid, effects);
-        }
     }
 }

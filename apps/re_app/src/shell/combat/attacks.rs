@@ -777,6 +777,7 @@ impl WindowShell {
                 started_at,
                 now,
             );
+            self.react_to_melee_miss(target.actor_guid, source.player_guid);
             return;
         }
         let (melee_damage, staked, stake_effects) = {
@@ -1239,21 +1240,8 @@ impl WindowShell {
             );
             return;
         }
-        if !script_runtime
-            .actor_current_attack_target_matches(source.actor_guid, source.target_guid)
-        {
-            self.print_combat_attack_whiff(
-                source.actor_guid,
-                source.target_guid,
-                "ai",
-                "target_changed",
-                None,
-                source.range,
-                started_at,
-                now,
-            );
-            return;
-        }
+        // The blow falls on whom it was aimed at, even if the actor turns on another foe
+        // while swinging.
         let Some(actor_position) = script_runtime.actor_position(source.actor_guid) else {
             self.print_combat_attack_whiff(
                 source.actor_guid,
@@ -1524,6 +1512,7 @@ impl WindowShell {
                         started_at,
                         now,
                     );
+                    self.react_to_melee_miss(source.target_guid, source.actor_guid);
                     return;
                 }
                 melee_hit_margin
@@ -1939,6 +1928,7 @@ impl WindowShell {
                 started_at,
                 now,
             );
+            self.react_to_melee_miss(target.actor_guid, source.actor_guid);
             return;
         }
         let (melee_damage, staked, stake_effects) = {
@@ -2054,6 +2044,16 @@ impl WindowShell {
             self.apply_window_script_effects("script_party_assist", effects);
         }
         self.emit_pending_console_output();
+    }
+
+    /// A blow that misses is a hostile act all the same.
+    fn react_to_melee_miss(&mut self, target_guid: i32, attacker_guid: i32) {
+        let effects = self
+            .script_runtime
+            .as_mut()
+            .map(|runtime| runtime.apply_ai_hostile_event(target_guid, attacker_guid))
+            .unwrap_or_default();
+        self.apply_window_script_effects("combat_melee_miss", effects);
     }
 
     /// A melee blow lands only on a target still within the weapon's reach when it

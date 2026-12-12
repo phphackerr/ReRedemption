@@ -138,6 +138,7 @@ pub(crate) fn test_actor_ai_profile() -> ActorAiProfile {
         break_distance: 768.0,
         very_low_health_percent: 0.3,
         low_health_percent: 0.15,
+        high_damage_percent: 0.2,
         low_blood_percent: 0.3,
         discipline_heal_rate_ms: 2000,
         item_heal_rate_ms: 2000,

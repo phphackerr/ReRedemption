@@ -932,6 +932,16 @@ pub(crate) fn party_health_threshold_scale(party_mode: i32) -> f32 {
     }
 }
 
+/// How much more of its health than usual a party member must lose to one wound to turn on
+/// whoever dealt it, by its party mode.
+pub(crate) fn party_high_damage_scale(party_mode: i32) -> f32 {
+    match party_mode {
+        0 => 0.8,
+        2 => 1.8,
+        _ => 1.0,
+    }
+}
+
 pub(crate) fn possessing_resource_threshold(
     current: f32,
     max_resource: f32,

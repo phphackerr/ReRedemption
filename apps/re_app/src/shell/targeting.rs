@@ -1064,6 +1064,7 @@ pub(crate) fn build_window_actor_ai_profiles(
                     break_distance: f32::from_bits(ai.break_distance_bits),
                     very_low_health_percent: f32::from_bits(ai.very_low_health_percent_bits),
                     low_health_percent: f32::from_bits(ai.low_health_percent_bits),
+                    high_damage_percent: f32::from_bits(ai.high_damage_percent_bits),
                     low_blood_percent: f32::from_bits(ai.low_blood_percent_bits),
                     discipline_heal_rate_ms: ai.discipline_heal_rate_ms,
                     item_heal_rate_ms: ai.item_heal_rate_ms,

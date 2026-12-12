@@ -1053,6 +1053,8 @@ pub struct ActorAiProfile {
     pub break_distance: f32,
     pub very_low_health_percent: f32,
     pub low_health_percent: f32,
+    /// The share of its health an actor must lose to one wound to turn on whoever dealt it.
+    pub high_damage_percent: f32,
     pub low_blood_percent: f32,
     pub discipline_heal_rate_ms: i32,
     pub item_heal_rate_ms: i32,
