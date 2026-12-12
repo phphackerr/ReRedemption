@@ -975,9 +975,7 @@ impl GameRuntime {
         (dx * dx + dy * dy).sqrt() - self.actor_collision_radius(user_guid) <= USE_REACH
     }
 
-    /// Where `user_guid` walks to use `interactable`: the floor under the thing, or failing
-    /// that the floor just before it on the user's side, then a little further back. `None`
-    /// when no floor is found there (or the thing is an actor standing on none).
+    /// Where `user_guid` walks to use `interactable`.
     pub fn use_approach_point(
         &self,
         user_guid: i32,
@@ -986,9 +984,28 @@ impl GameRuntime {
         collision: &crate::WorldCollisionMesh,
     ) -> Option<[f32; 3]> {
         let thing_guid = i32::try_from(interactable.thing_handle).unwrap_or(0);
-        let thing = self
-            .thing_position(thing_guid)
-            .unwrap_or(interactable.position);
+        self.thing_approach_point(
+            user_guid,
+            user_position,
+            thing_guid,
+            interactable.position,
+            collision,
+        )
+    }
+
+    /// Where `user_guid` walks to get to a thing (at `placed` when its position is not known):
+    /// the floor under it, or failing that the floor just before it on the user's side, then a
+    /// little further back. `None` when no floor is found there (or the thing is an actor
+    /// standing on none).
+    pub fn thing_approach_point(
+        &self,
+        user_guid: i32,
+        user_position: [f32; 3],
+        thing_guid: i32,
+        placed: [f32; 3],
+        collision: &crate::WorldCollisionMesh,
+    ) -> Option<[f32; 3]> {
+        let thing = self.thing_position(thing_guid).unwrap_or(placed);
         let thing_state = self.world_state.thing(thing_guid);
         let floor_below = |x: f32, y: f32, z: f32, depth: f32| {
             collision

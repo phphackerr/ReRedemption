@@ -6,6 +6,8 @@ use super::*;
 const MOVE_RUN_DISTANCE: f32 = 300.0;
 /// How close a plain walk gets to its spot before it ends.
 const MOVE_ARRIVE_DISTANCE: f32 = 0.1;
+/// How long the player sent to a thing there is no way to waits before looking again.
+const NO_WAY_RETRY: std::time::Duration = std::time::Duration::from_millis(250);
 /// The speed above which the player moves with the running motion.
 const MOVE_RUN_MOTION_SPEED: f32 = 200.0;
 
@@ -225,6 +227,8 @@ impl WindowShell {
                 let mut max_distance = None;
                 // The stop a walk along a route heads for this step.
                 let mut next_stop = None;
+                // There is no way to what the player was sent to.
+                let mut order_dropped = false;
                 let (local_right, local_forward, run, yaw_radians) = if manual_move {
                     self.game_control.move_target = None;
                     self.game_control.pending_interactable = None;
@@ -257,36 +261,66 @@ impl WindowShell {
                             self.game_control.move_detour = None;
                         }
                     }
-                    let held = flinching
+                    let mut held = flinching
                         || matches!(
                             self.game_control.move_hold,
                             Some((spot, until)) if spot == target && now < until
                         );
-                    if held {
-                        (0.0, 0.0, false, standing_yaw)
-                    } else {
-                        if self
+                    if !held
+                        && self
                             .game_control
                             .move_route
                             .as_ref()
                             .is_none_or(|route| route.goal != target)
-                        {
-                            let stops = match player.collision.walk_route(
-                                player.controller.position,
-                                target,
-                                walker_radius,
-                                true,
-                            ) {
-                                re_game::WalkRoute::Through(stops) => stops.into(),
-                                re_game::WalkRoute::Unknown | re_game::WalkRoute::Closed => {
-                                    Default::default()
-                                }
-                            };
-                            self.game_control.move_route = Some(MoveRoute {
-                                goal: target,
-                                stops,
-                            });
+                    {
+                        let position = player.controller.position;
+                        // The walk up to a thing ends on the floor by it.
+                        let end = match (
+                            self.script_runtime.as_ref(),
+                            self.game_control.approached_thing_guid(),
+                        ) {
+                            (Some(runtime), Some(thing_guid))
+                                if self.game_control.move_detour.is_none() =>
+                            {
+                                runtime.thing_approach_point(
+                                    runtime.current_player_guid(),
+                                    position,
+                                    thing_guid,
+                                    target,
+                                    &player.collision,
+                                )
+                            }
+                            _ => Some(target),
+                        };
+                        let route = end.map_or(re_game::WalkRoute::Closed, |end| {
+                            player
+                                .collision
+                                .walk_route(position, end, walker_radius, true)
+                        });
+                        let stops: Option<std::collections::VecDeque<_>> = match route {
+                            re_game::WalkRoute::Through(stops) => Some(stops.into()),
+                            re_game::WalkRoute::Unknown => Some(Default::default()),
+                            re_game::WalkRoute::Closed => None,
+                        };
+                        if stops.is_none() {
+                            held = true;
+                            if self.game_control.pending_attack_target.is_some()
+                                || self.game_control.approached_thing_guid().is_none()
+                            {
+                                order_dropped = true;
+                            } else {
+                                // The player waits where they are for a way to open.
+                                self.game_control.move_hold = Some((target, now + NO_WAY_RETRY));
+                            }
                         }
+                        self.game_control.move_route = stops.map(|stops| MoveRoute {
+                            goal: target,
+                            stops,
+                        });
+                    }
+                    if held {
+                        (0.0, 0.0, false, standing_yaw)
+                    } else {
                         // A stop the player already stands on is passed at once.
                         if let Some(route) = self.game_control.move_route.as_mut() {
                             while route.stops.len() > 1
@@ -456,6 +490,12 @@ impl WindowShell {
                                 .game_control
                                 .move_detour
                                 .filter(|detour| detour.aside == target);
+                            let end = self
+                                .game_control
+                                .move_route
+                                .as_ref()
+                                .and_then(|route| route.stops.back().copied())
+                                .unwrap_or(target);
                             let stand_at = |spot: [f32; 3]| {
                                 if routed.is_some() {
                                     player.collision.walker_floor(spot, walker_radius).map(
@@ -507,7 +547,7 @@ impl WindowShell {
                                     let (spot, _) = stand_at(spot)?;
                                     // The walk has to be able to go on from there.
                                     (routed.is_none()
-                                        || [(before, spot), (spot, target)].into_iter().all(
+                                        || [(before, spot), (spot, end)].into_iter().all(
                                             |(from, to)| {
                                                 player.collision.walk_route(
                                                     from,
@@ -545,6 +585,9 @@ impl WindowShell {
                 } else if player.noclip {
                     player.current_sector_index = None;
                 }
+                if order_dropped {
+                    self.game_control.reset();
+                }
                 if self.game_control.move_target.is_some() && report.blocked && !report.moved {
                     self.game_control.move_target = None;
                     self.game_control.pending_interactable = None;
@@ -562,7 +605,7 @@ impl WindowShell {
                 });
                 (
                     sync_window_player_visual_state_to_controller(player),
-                    stop_player_action,
+                    stop_player_action || order_dropped,
                     true,
                     report.moved,
                     running_motion,

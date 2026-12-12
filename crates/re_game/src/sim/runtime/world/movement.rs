@@ -963,6 +963,11 @@ impl GameRuntime {
         if !on_the_way {
             match collision.walk_route(from, nav_target, radius, is_player) {
                 crate::WalkRoute::Unknown => return None,
+                crate::WalkRoute::Closed
+                    if collision.path_node_at(nav_target, radius).is_none() =>
+                {
+                    return None;
+                }
                 crate::WalkRoute::Closed => {
                     self.actor_nav_paths.remove(&actor_guid);
                     return Some(from);

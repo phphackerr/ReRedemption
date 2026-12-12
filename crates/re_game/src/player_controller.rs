@@ -239,9 +239,9 @@ pub struct WorldCollisionMesh {
 /// The way a walk takes to its goal.
 #[derive(Debug, Clone, PartialEq)]
 pub enum WalkRoute {
-    /// The floors at one end are not known, so there is nothing to route over.
+    /// The walker stands on no floor of the level (or the level has none to route over).
     Unknown,
-    /// The floors at the two ends are not joined.
+    /// No floor joined to the walker's lies at the goal.
     Closed,
     /// The spots the walk goes through, the goal last.
     Through(Vec<[f32; 3]>),
@@ -474,7 +474,8 @@ impl WorldCollisionMesh {
         )
     }
 
-    fn path_node_at(&self, position: [f32; 3], radius: f32) -> Option<(u32, f32)> {
+    /// The path node of the floor under a walker, and the floor's height there.
+    pub(crate) fn path_node_at(&self, position: [f32; 3], radius: f32) -> Option<(u32, f32)> {
         let floor = self.walker_floor(position, radius)?;
         let source = self.triangles[floor.triangle_index].source_index;
         Some(((*self.triangle_path_nodes.get(source)?)?, floor.z))
@@ -488,14 +489,14 @@ impl WorldCollisionMesh {
         radius: f32,
         is_player: bool,
     ) -> WalkRoute {
-        if self.walk_graph.is_empty() {
+        if self.walk_graph.is_empty() || self.walker_floor(from, radius).is_none() {
             return WalkRoute::Unknown;
         }
         let (Some((from_node, _)), Some((to_node, to_z))) = (
             self.path_node_at(from, radius),
             self.path_node_at(to, radius),
         ) else {
-            return WalkRoute::Unknown;
+            return WalkRoute::Closed;
         };
         let goal = [to[0], to[1], to_z];
         match self
@@ -881,8 +882,8 @@ impl WorldCollisionMesh {
     ) -> Option<Vec<[f32; 3]>> {
         match self.walk_route(from, to, radius, false) {
             WalkRoute::Through(stops) => return Some(stops),
-            WalkRoute::Closed => return None,
-            WalkRoute::Unknown => {}
+            WalkRoute::Closed if self.path_node_at(to, radius).is_some() => return None,
+            WalkRoute::Closed | WalkRoute::Unknown => {}
         }
         let start = self.floor_at_xy_near(
             from[0],
@@ -1606,6 +1607,17 @@ mod tests {
         assert_eq!(
             mesh.walk_route(from, [90.0, 50.0, 80.0], 20.0, true),
             WalkRoute::Through(vec![[90.0, 50.0, 80.0]])
+        );
+        // Nothing to stand on at the goal is no way either, while a walker that stands on no
+        // floor has nothing to route over.
+        let off_the_floors = [2000.0, 50.0, 0.0];
+        assert_eq!(
+            mesh.walk_route(from, off_the_floors, 20.0, true),
+            WalkRoute::Closed
+        );
+        assert_eq!(
+            mesh.walk_route(off_the_floors, from, 20.0, true),
+            WalkRoute::Unknown
         );
     }
 
