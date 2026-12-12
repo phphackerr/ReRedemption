@@ -482,6 +482,15 @@ impl GameRuntime {
         }
     }
 
+    /// Reaches the conversation lines that are due. Conversations move on after everything
+    /// else in a frame, so one a script has just started, and whatever the script did before
+    /// it (a party teleport), shows its first line in the very same frame.
+    pub fn advance_conversations(&mut self) -> ScriptAdvanceReport {
+        let mut report = ScriptAdvanceReport::default();
+        self.advance_live_conversations(re_core::clock::now(), &mut report);
+        report
+    }
+
     pub fn advance_timers(&mut self) -> ScriptAdvanceReport {
         let now = re_core::clock::now();
         let mut report = ScriptAdvanceReport::default();
@@ -489,7 +498,6 @@ impl GameRuntime {
         self.game_touch_frame_token = self.game_touch_frame_token.wrapping_add(1);
         self.advance_proximity_triggers(touch_frame_token, &mut report);
         self.advance_expired_things(now, &mut report);
-        self.advance_live_conversations(now, &mut report);
         for session_index in 0..self.sessions.len() {
             let invocations = {
                 let session = &mut self.sessions[session_index];

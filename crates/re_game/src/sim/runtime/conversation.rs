@@ -765,8 +765,9 @@ impl GameRuntime {
                     talking_actor_guid: None,
                     weapon_enabled_before,
                     playback,
-                    // The first line is reached with the conversations due next, once what
-                    // the starting script did before it (a party teleport) has taken hold.
+                    // The first line is reached when conversations move on at the end of this
+                    // frame, once what the starting script did before it (a party teleport)
+                    // has taken hold.
                     next_advance_at: re_core::clock::now(),
                 });
                 continue;

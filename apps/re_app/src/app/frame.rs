@@ -115,6 +115,37 @@ impl WindowShell {
         }
     }
 
+    /// Fits the camera to the part of the window the world shows in: above the status bar
+    /// while it is up, and in the half an open side pane leaves free.
+    fn sync_camera_view_area(&mut self) {
+        let view_half = self.world_view_half();
+        let above_status_bar = self.status_bar_shown();
+        if let Some(camera) = &mut self.camera {
+            camera.view_half = view_half;
+            camera.above_status_bar = above_status_bar;
+        }
+    }
+
+    /// Shows what scripts did in a step of the world.
+    fn apply_script_advance_report(&mut self, report: ScriptAdvanceReport) {
+        if report.new_world_commands != 0
+            && let Some(script_runtime) = &self.script_runtime
+        {
+            self.sequence_exit_state
+                .apply_script_runtime(script_runtime);
+        }
+        self.apply_script_render_updates(&report.render_updates);
+        self.apply_actor_motion_updates(&report.actor_motion_updates);
+        if report.world_move_stopped {
+            self.game_control.move_target = None;
+        }
+        self.console_print_script_sequence_events(&report.sequence_events);
+        self.apply_script_sequence_events(&report.sequence_events);
+        if !report.sequence_events.is_empty() {
+            self.emit_pending_console_output();
+        }
+    }
+
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
         self.scene_just_loaded = false;
@@ -132,12 +163,7 @@ impl WindowShell {
         self.advance_cutscene_camera(simulation_dt);
         self.apply_keyboard_camera_motion();
         self.advance_player_camera();
-        let view_half = self.world_view_half();
-        let above_status_bar = self.status_bar_shown();
-        if let Some(camera) = &mut self.camera {
-            camera.view_half = view_half;
-            camera.above_status_bar = above_status_bar;
-        }
+        self.sync_camera_view_area();
         self.sync_cursor_confinement();
         self.sync_spatial_audio();
         let camera_ms = elapsed_ms(camera_start);
@@ -347,22 +373,7 @@ impl WindowShell {
             .as_ref()
             .is_some_and(|report| report.world_move_stopped);
         if let Some(report) = script_advance_report {
-            if report.new_world_commands != 0
-                && let Some(script_runtime) = &self.script_runtime
-            {
-                self.sequence_exit_state
-                    .apply_script_runtime(script_runtime);
-            }
-            self.apply_script_render_updates(&report.render_updates);
-            self.apply_actor_motion_updates(&report.actor_motion_updates);
-            if report.world_move_stopped {
-                self.game_control.move_target = None;
-            }
-            self.console_print_script_sequence_events(&report.sequence_events);
-            self.apply_script_sequence_events(&report.sequence_events);
-            if !report.sequence_events.is_empty() {
-                self.emit_pending_console_output();
-            }
+            self.apply_script_advance_report(report);
         }
         self.advance_actor_discipline_casts();
         self.advance_majesty_state();
@@ -394,6 +405,16 @@ impl WindowShell {
         self.advance_npc_combat();
         self.advance_actor_effects();
         self.play_actor_hurts();
+        // A conversation started this frame reaches its first line in it too, so the camera
+        // the line takes and the status bar the conversation hides go together.
+        if !self.scene_just_loaded
+            && let Some(report) = self
+                .script_runtime
+                .as_mut()
+                .map(|runtime| runtime.advance_conversations())
+        {
+            self.apply_script_advance_report(report);
+        }
         self.sync_runtime_model_rollover(simulation_dt);
         self.sync_runtime_model_viewer_visibility();
         self.sync_runtime_model_surface_visibility();
@@ -458,6 +479,8 @@ impl WindowShell {
             return;
         }
 
+        // Scripts may have hidden or shown the status bar since the frame began.
+        self.sync_camera_view_area();
         let render_start = Instant::now();
         let world_hidden = self.world_view_hidden();
         let result = match (
