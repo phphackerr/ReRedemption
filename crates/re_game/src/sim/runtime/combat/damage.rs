@@ -600,15 +600,15 @@ impl GameRuntime {
     }
 
     /// Whether a wound makes the actor flinch: the harder the blow and the lower its stamina
-    /// the likelier, though never certain either way. Staked actors do not move.
+    /// the likelier, though never certain either way. Staked and held actors do not move.
     pub fn roll_actor_flinch(&mut self, actor_guid: i32, damage: f32) -> bool {
         let chance = (damage * 8.0 - self.actor_current_stat_value(actor_guid, 2)).clamp(5.0, 95.0);
         let flinches = self.next_game_random_unit() * 100.0 <= chance;
         flinches
-            && self
-                .world_state
-                .actor(actor_guid)
-                .is_none_or(|actor| actor.flags & (THING_AF_STAKED | THING_AF_DEAD) == 0)
+            && self.world_state.actor(actor_guid).is_none_or(|actor| {
+                actor.flags & (THING_AF_STAKED | THING_AF_DEAD) == 0
+                    && actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 == 0
+            })
     }
 
     pub(crate) fn seed_actor_health_bits(&mut self, actor_guid: i32, health_bits: u32) {

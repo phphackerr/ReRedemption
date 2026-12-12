@@ -17,6 +17,11 @@ pub(crate) struct WindowCombatState {
     pub(crate) attack_sequence: u64,
     /// When each actor last flinched from a wound: for a while after, new ones go unvoiced.
     pub(crate) actor_flinched_at: BTreeMap<i32, Instant>,
+    /// When each flinching actor's clip ends and it may act again.
+    pub(crate) flinch_ends_at: BTreeMap<i32, Instant>,
+    /// Until when each actor is taken up by a throw, as the thrower or the thrown: no wound
+    /// makes it flinch meanwhile.
+    pub(crate) throw_ends_at: BTreeMap<i32, Instant>,
     /// The shot a weapon attack is launching right now. Its fire event reaches the script
     /// projectile handler too, which must leave the flight to the attack.
     pub(crate) launching_projectile_guid: Option<i32>,

@@ -93,6 +93,12 @@ impl WindowShell {
         self.combat
             .action_recovery_until
             .insert(victim_guid, now + victim_duration);
+        self.combat
+            .throw_ends_at
+            .insert(attacker_guid, now + attacker_duration);
+        self.combat
+            .throw_ends_at
+            .insert(victim_guid, now + victim_duration);
         self.replace_shown_action(attacker_guid);
         self.replace_shown_action(victim_guid);
 

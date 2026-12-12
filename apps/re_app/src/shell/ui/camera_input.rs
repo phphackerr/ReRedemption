@@ -140,7 +140,9 @@ impl WindowShell {
         };
         let local_right = (axes.right - touch_right).clamp(-1.0, 1.0);
         let local_forward = (axes.forward + touch_forward).clamp(-1.0, 1.0);
-        let manual_move = local_right.abs() > 0.001 || local_forward.abs() > 0.001;
+        // A player flinching from a wound stands until it is over.
+        let flinching = self.player_flinches(re_core::clock::now());
+        let manual_move = !flinching && (local_right.abs() > 0.001 || local_forward.abs() > 0.001);
         if manual_move || self.game_control.move_target.is_some() {
             let action_permission = self
                 .script_runtime
@@ -246,10 +248,11 @@ impl WindowShell {
                             self.game_control.move_detour = None;
                         }
                     }
-                    let held = matches!(
-                        self.game_control.move_hold,
-                        Some((spot, until)) if spot == target && now < until
-                    );
+                    let held = flinching
+                        || matches!(
+                            self.game_control.move_hold,
+                            Some((spot, until)) if spot == target && now < until
+                        );
                     if held {
                         (0.0, 0.0, false, standing_yaw)
                     } else {

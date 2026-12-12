@@ -814,3 +814,23 @@ pub(crate) fn a_wound_is_kept_once_until_its_actor_is_dead() {
     );
     assert!(runtime.take_actor_hurts().is_empty());
 }
+
+#[test]
+pub(crate) fn how_likely_a_wound_makes_an_actor_flinch_has_bounds() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(20, crate::RuntimeThingKind::Actor);
+    world.seed_thing_kind(21, crate::RuntimeThingKind::Actor);
+    world.seed_actor_start_flags(21, THING_AF_STAKED);
+    let mut runtime = GameRuntime::from_world_state(world);
+    let mut flinches = |guid: i32, damage: f32| {
+        (0..2000)
+            .filter(|_| runtime.roll_actor_flinch(guid, damage))
+            .count()
+    };
+    let light = flinches(20, 0.1);
+    let heavy = flinches(20, 100.0);
+    assert!((40..200).contains(&light), "{light}");
+    assert!((1800..1990).contains(&heavy), "{heavy}");
+    // One with a stake in the heart does not stir.
+    assert_eq!(flinches(21, 100.0), 0);
+}

@@ -644,8 +644,8 @@ impl WindowShell {
                     None,
                 )
             };
-            if report.damage > 0.0 {
-                self.play_actor_reaction_motion(report.target.actor_guid, report.killed);
+            if report.killed {
+                self.play_actor_death_motion(report.target.actor_guid);
             }
             if self
                 .script_runtime

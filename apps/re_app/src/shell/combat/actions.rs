@@ -388,14 +388,82 @@ impl WindowShell {
         )
     }
 
-    pub(crate) fn play_actor_reaction_motion(&mut self, actor_guid: i32, killed: bool) -> bool {
+    pub(crate) fn play_actor_death_motion(&mut self, actor_guid: i32) -> bool {
         self.cancel_actor_idle(actor_guid, "reaction");
-        let motion_mode = if killed {
-            MOTION_DEATHQUICK
-        } else {
-            MOTION_DAMAGELIGHT
+        self.combat
+            .pending_motion_restores
+            .retain(|restore| restore.actor_guid != actor_guid);
+        self.combat.flinch_ends_at.remove(&actor_guid);
+        self.play_actor_reaction_clip(actor_guid, MOTION_DEATHQUICK)
+            .0
+    }
+
+    /// Makes an actor flinch from a wound. The flinch breaks off the blow or the cast the
+    /// actor was about, and until it is over the actor neither strikes nor walks.
+    pub(crate) fn play_actor_flinch(&mut self, actor_guid: i32, now: Instant) {
+        let weapon_class = self
+            .script_runtime
+            .as_ref()
+            .map_or(0, |runtime| runtime.actor_weapon_motion_class(actor_guid));
+        // A flinch made for the weapon in hand, or else the plain one.
+        let motion_mode = [MOTION_HURT + weapon_class, MOTION_HURT]
+            .into_iter()
+            .find(|&mode| {
+                self.resolve_actor_motion_mode(actor_guid, mode)
+                    .animation_name
+                    != "none"
+            });
+        let Some(motion_mode) = motion_mode else {
+            return;
         };
+        self.cancel_actor_idle(actor_guid, "reaction");
+        self.cancel_actor_discipline_cast(actor_guid, "flinch");
+        if self.combat.clear_pending_attack(actor_guid) {
+            self.end_actor_weapon_throw(actor_guid);
+        }
+        let is_player = self
+            .script_runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.current_player_guid() == actor_guid);
+        if is_player && self.game_control.pending_attack_target.is_none() {
+            self.game_control.reset();
+        }
+        self.combat
+            .pending_motion_restores
+            .retain(|restore| restore.actor_guid != actor_guid);
+        let (started, duration) = self.play_actor_reaction_clip(actor_guid, motion_mode);
+        if let Some(duration) = duration.filter(|_| started) {
+            let ends_at = now + duration;
+            self.combat
+                .action_recovery_until
+                .insert(actor_guid, ends_at);
+            self.combat.flinch_ends_at.insert(actor_guid, ends_at);
+            self.finish_attack_clip(actor_guid, Some(ends_at));
+        }
+        if started {
+            self.status_bar_head_impact(actor_guid);
+        }
+    }
+
+    pub(crate) fn player_flinches(&self, now: Instant) -> bool {
+        self.script_runtime.as_ref().is_some_and(|runtime| {
+            self.combat
+                .flinch_ends_at
+                .get(&runtime.current_player_guid())
+                .is_some_and(|&ends_at| now < ends_at)
+        })
+    }
+
+    /// Plays a clip on an actor at once. Returns whether it started and how long it lasts.
+    fn play_actor_reaction_clip(
+        &mut self,
+        actor_guid: i32,
+        motion_mode: i32,
+    ) -> (bool, Option<Duration>) {
         let motion_resolution = self.resolve_actor_motion_mode(actor_guid, motion_mode);
+        let duration = self
+            .load_actor_motion_animation(actor_guid, &motion_resolution)
+            .and_then(|animation| clip_play_duration(&animation, COMBAT_MOTION_SPEED));
         let motion_clip_started =
             self.apply_actor_motion_animation(actor_guid, &motion_resolution, COMBAT_MOTION_SPEED);
         let motion_started = self.script_runtime.as_mut().is_some_and(|script_runtime| {
@@ -406,29 +474,19 @@ impl WindowShell {
                 COMBAT_MOTION_SPEED,
             )
         });
-        if killed {
-            self.combat
-                .pending_motion_restores
-                .retain(|restore| restore.actor_guid != actor_guid);
-        } else if motion_clip_started {
-            self.schedule_actor_motion_restore(actor_guid, DAMAGE_REACTION_DURATION);
-        }
-        if !killed && (motion_clip_started || motion_started) {
-            self.status_bar_head_impact(actor_guid);
-        }
         self.console.runtime.print(format!(
-            "combat_reaction actor={} killed={} motion_mode={} motion_name={} motion_set={} motion_entry={} motion_anim={} motion_clip_started={} motion_started={}",
+            "combat_reaction actor={} motion_mode={} motion_name={} motion_set={} motion_entry={} motion_anim={} duration_ms={} motion_clip_started={} motion_started={}",
             actor_guid,
-            killed,
             motion_mode,
             motion_resolution.mode_name,
             motion_resolution.motion_set_name,
             motion_resolution.entry_mode,
             motion_resolution.animation_name,
+            duration.map_or(0, |duration| duration.as_millis()),
             motion_clip_started,
             motion_started
         ));
-        motion_clip_started || motion_started
+        (motion_clip_started || motion_started, duration)
     }
 
     pub(crate) fn schedule_actor_motion_restore(&mut self, actor_guid: i32, delay: Duration) {
@@ -904,11 +962,8 @@ impl WindowShell {
         for tick in report.ticks {
             let moved_drawables =
                 self.apply_script_render_updates(&tick.combat_report.render_updates);
-            if tick.combat_report.damage > 0.0 {
-                self.play_actor_reaction_motion(
-                    tick.combat_report.target.actor_guid,
-                    tick.combat_report.killed,
-                );
+            if tick.combat_report.killed {
+                self.play_actor_death_motion(tick.combat_report.target.actor_guid);
             }
             self.console.runtime.print(format!(
                 "actor_effect_tick actor={} effect_guid={} effect={} damage={:.1} health={:.1}->{:.1} killed={} new_commands={} render_updates={} moved_drawables={}",
