@@ -1669,68 +1669,87 @@ impl WindowShell {
             }
             ClickTarget::Attack(target) => {
                 // Shift (or the middle button) attacks with the weapon's second attack mode;
-                // a plain click uses the first.
+                // a plain click uses the first. Ctrl sends the whole party at the target.
                 let alternate = self.desktop_input.keys.shift() || self.middle_click;
-                // Ctrl sends the whole party at the target; Space attacks from where the
-                // player stands instead of closing in.
                 let commanded = self.desktop_input.keys.control();
-                let stationary = self.desktop_input.keys.space();
-                if let Some(script_runtime) = &mut self.script_runtime {
-                    let player_guid = script_runtime.current_player_guid();
-                    script_runtime
-                        .select_actor_weapon_attack_mode(player_guid, u32::from(alternate));
-                }
-                let distance_to_player = interaction_distance(player_position, target.position);
-                let reach = self
-                    .script_runtime
-                    .as_ref()
-                    .map(|script_runtime| {
-                        script_runtime.actor_attack_reach(
-                            script_runtime.current_player_guid(),
-                            player_position,
-                            target.actor_guid,
-                            target.position,
-                        )
-                    })
-                    .unwrap_or(distance_to_player);
-                let approach_radius = self
-                    .script_runtime
-                    .as_ref()
-                    .map(|script_runtime| {
-                        script_runtime.player_attack_approach_radius(
-                            script_runtime.current_player_guid(),
-                            MOTION_SWORDSLASH,
-                        )
-                    })
-                    .unwrap_or(ATTACK_APPROACH_RADIUS);
-                self.game_control.move_target =
-                    (!stationary && reach > approach_radius).then_some(target.position);
-                self.game_control.pending_interactable = None;
-                self.game_control.pending_teleporter = None;
-                self.game_control.pending_pickup_item = None;
-                self.game_control.pending_drop_item = None;
-                self.game_control.pending_unstake = None;
-                self.game_control.pending_attack_target =
-                    (!stationary).then_some(target.actor_guid);
-                self.game_control.pending_discipline_approach = None;
-                let attack_effects = if commanded {
-                    self.set_game_player_party_attack_target(target.actor_guid, MOTION_SWORDSLASH)
-                } else {
-                    self.set_game_player_attack_target(target.actor_guid, MOTION_SWORDSLASH)
-                };
-                if let Some(effects) = attack_effects {
-                    self.apply_window_script_effects("script_actor_unstill", effects);
-                } else if reach <= approach_radius {
-                    self.game_control.move_target = None;
-                    self.game_control.pending_attack_target = None;
-                }
-                self.console.runtime.print(format!(
-                    "mouse_attack target={} distance={:.1}",
-                    target.actor_guid, distance_to_player
-                ));
-                self.emit_pending_console_output();
+                self.order_player_attack(target, player_position, alternate, commanded);
             }
         }
+    }
+
+    /// Sends the player to attack a target, once: `alternate` picks the weapon's second attack
+    /// mode, `commanded` sends the whole party along. With Space held the player attacks from
+    /// where they stand instead of closing in. A player still busy with the last attack
+    /// ignores the order.
+    pub(crate) fn order_player_attack(
+        &mut self,
+        target: CombatTarget,
+        player_position: [f32; 3],
+        alternate: bool,
+        commanded: bool,
+    ) {
+        let player_guid = self
+            .script_runtime
+            .as_ref()
+            .map(GameRuntime::current_player_guid)
+            .unwrap_or(0);
+        if self.actor_attack_busy(player_guid, re_core::clock::now()) {
+            return;
+        }
+        self.combat.swung_player = None;
+        let stationary = self.desktop_input.keys.space();
+        if let Some(script_runtime) = &mut self.script_runtime {
+            let player_guid = script_runtime.current_player_guid();
+            script_runtime.select_actor_weapon_attack_mode(player_guid, u32::from(alternate));
+        }
+        let distance_to_player = interaction_distance(player_position, target.position);
+        let reach = self
+            .script_runtime
+            .as_ref()
+            .map(|script_runtime| {
+                script_runtime.actor_attack_reach(
+                    script_runtime.current_player_guid(),
+                    player_position,
+                    target.actor_guid,
+                    target.position,
+                )
+            })
+            .unwrap_or(distance_to_player);
+        let approach_radius = self
+            .script_runtime
+            .as_ref()
+            .map(|script_runtime| {
+                script_runtime.player_attack_approach_radius(
+                    script_runtime.current_player_guid(),
+                    MOTION_SWORDSLASH,
+                )
+            })
+            .unwrap_or(ATTACK_APPROACH_RADIUS);
+        self.game_control.move_target =
+            (!stationary && reach > approach_radius).then_some(target.position);
+        self.game_control.pending_interactable = None;
+        self.game_control.pending_teleporter = None;
+        self.game_control.pending_pickup_item = None;
+        self.game_control.pending_drop_item = None;
+        self.game_control.pending_unstake = None;
+        self.game_control.pending_attack_target = (!stationary).then_some(target.actor_guid);
+        self.game_control.pending_discipline_approach = None;
+        let attack_effects = if commanded {
+            self.set_game_player_party_attack_target(target.actor_guid, MOTION_SWORDSLASH)
+        } else {
+            self.set_game_player_attack_target(target.actor_guid, MOTION_SWORDSLASH)
+        };
+        if let Some(effects) = attack_effects {
+            self.apply_window_script_effects("script_actor_unstill", effects);
+        } else if reach <= approach_radius {
+            self.game_control.move_target = None;
+            self.game_control.pending_attack_target = None;
+        }
+        self.console.runtime.print(format!(
+            "mouse_attack target={} distance={:.1}",
+            target.actor_guid, distance_to_player
+        ));
+        self.emit_pending_console_output();
     }
 
     pub(crate) fn advance_pending_mouse_action(&mut self) {

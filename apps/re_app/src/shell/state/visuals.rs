@@ -35,6 +35,9 @@ pub(crate) fn run_window_shell_with_event_loop(
         .flag(re_config::GAME_OPTIONS, "AutoSlew")
         .unwrap_or(false)
         .then(re_input::AutoSlew::default);
+    let repeat_attack = game_settings
+        .flag(re_config::GAME_OPTIONS, "RepeatAttack")
+        .unwrap_or(true);
     let rollover_large_backgrounds = load_window_rollover_large_backgrounds(&provider);
     let advancement_skin = load_window_advancement_skin(&provider);
     let frontend_menu_skin = load_window_frontend_menu_skin(&provider);
@@ -77,6 +80,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         message_log,
         player_camera,
         player_camera_auto_slew,
+        repeat_attack,
         advancement_skin,
         frontend_menu_skin,
         quest_skin,
@@ -197,6 +201,8 @@ pub(crate) struct WindowShell {
     pub(crate) player_camera: re_input::PlayerCameraRig,
     /// Turns the camera behind the player when the game's AutoSlew option is on.
     pub(crate) player_camera_auto_slew: Option<re_input::AutoSlew>,
+    /// The game's RepeatAttack option: holding the button over an enemy strikes it again.
+    pub(crate) repeat_attack: bool,
     pub(crate) player_camera_clock: f32,
     pub(crate) player_camera_last_frame: Option<Instant>,
     /// Where free look holds the cursor while it lasts.

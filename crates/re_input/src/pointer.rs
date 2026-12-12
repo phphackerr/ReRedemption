@@ -13,6 +13,10 @@ pub struct PointerState {
     /// Raw mouse motion since the camera last read it, in mouse counts. It keeps coming while
     /// the cursor is held against a window edge.
     pub raw_motion: [f64; 2],
+    /// The left button is down.
+    pub left_button: bool,
+    /// The middle button is down.
+    pub middle_button: bool,
     /// The mouse button that holds free look is down.
     pub free_look_button: bool,
     /// The mouse button that holds the first-person view is down.

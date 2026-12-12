@@ -7,6 +7,9 @@ pub(crate) struct WindowCombatState {
     pub(crate) last_actor_attacks: BTreeMap<i32, Instant>,
     pub(crate) action_recovery_until: BTreeMap<i32, Instant>,
     pub(crate) pending_attacks: BTreeMap<i32, WindowPendingCombatAttack>,
+    /// The controlled player whose ordered attack has been swung: the order is good for one
+    /// attack, and ends once the player has recovered from it.
+    pub(crate) swung_player: Option<i32>,
     pub(crate) active_projectiles: Vec<WindowActiveProjectile>,
     pub(crate) active_explosions: Vec<WindowActiveExplosion>,
     pub(crate) active_nex_things: Vec<WindowActiveNexThing>,

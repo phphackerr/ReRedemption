@@ -257,6 +257,23 @@ impl GameRuntime {
         self.restore_actor_from_majesty(actor_guid);
     }
 
+    /// Whether something has taken an actor's mind over, so that it acts by itself even while
+    /// the user controls it.
+    pub fn actor_mind_controlled(&self, actor_guid: i32) -> bool {
+        self.world_state.actor(actor_guid).is_some_and(|actor| {
+            actor.ai_mode_locked
+                || matches!(
+                    actor.ai_mode_raw,
+                    Some(
+                        AI_MODE_RAW_FRENZIED
+                            | AI_MODE_RAW_MESMERIZED
+                            | AI_MODE_RAW_DAZED
+                            | AI_MODE_RAW_AFRAID
+                    )
+                )
+        })
+    }
+
     pub(crate) fn mind_effect_start_allowed(&self, actor_guid: i32, effect_type: u32) -> bool {
         let Some(actor) = self.world_state.actor(actor_guid) else {
             return false;

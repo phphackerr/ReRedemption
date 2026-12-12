@@ -195,6 +195,112 @@ pub(crate) fn released_attack_starts_action_recovery_window() {
     assert!(until >= before + recovery);
 }
 
+/// The player (5) beside an enemy (7), with another one (8) standing near.
+fn shell_beside_enemies() -> WindowShell {
+    let mut world_state = re_game::RuntimeWorldState::default();
+    for actor_guid in [5, 7, 8] {
+        world_state.seed_actor_health_profile_bits(
+            actor_guid,
+            100.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+    }
+    world_state.apply_command(&re_game::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime.render_positions.insert((0, 7), [40.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 8), [0.0, 40.0, 0.0]);
+    WindowShell {
+        player: Some(test_player_state()),
+        script_runtime: Some(runtime),
+        repeat_attack: true,
+        ..WindowShell::default()
+    }
+}
+
+fn order_attack(shell: &mut WindowShell, target_guid: i32) {
+    let target = shell
+        .script_runtime
+        .as_ref()
+        .and_then(|runtime| runtime.actor_target_for_guid(target_guid, [0.0; 3]))
+        .expect("attack target");
+    shell.order_player_attack(target, [0.0; 3], false, false);
+}
+
+/// Takes the swing under way as landed and recovered from.
+fn recover_from_swing(shell: &mut WindowShell) {
+    shell.combat.pending_attacks.clear();
+    shell.combat.action_recovery_until.clear();
+    shell.combat.last_actor_attacks.clear();
+}
+
+fn swing_target(shell: &WindowShell) -> Option<i32> {
+    shell
+        .combat
+        .pending_attacks
+        .get(&5)
+        .map(|attack| attack.source.target_guid())
+}
+
+#[test]
+pub(crate) fn a_click_orders_one_attack() {
+    let mut shell = shell_beside_enemies();
+    shell.model_rollover_target = Some(7);
+    order_attack(&mut shell, 7);
+    shell.advance_player_combat();
+    assert_eq!(swing_target(&shell), Some(7));
+    assert_eq!(shell.game_control.pending_attack_target, None);
+
+    recover_from_swing(&mut shell);
+    shell.advance_player_combat();
+    assert_eq!(swing_target(&shell), None);
+    let runtime = shell.script_runtime.as_ref().expect("runtime");
+    assert!(!runtime.actor_current_attack_target_matches(5, 7));
+
+    order_attack(&mut shell, 7);
+    shell.advance_player_combat();
+    assert_eq!(swing_target(&shell), Some(7));
+}
+
+#[test]
+pub(crate) fn a_button_held_over_an_enemy_strikes_it_again() {
+    let mut shell = shell_beside_enemies();
+    order_attack(&mut shell, 7);
+    shell.advance_player_combat();
+    shell.desktop_input.pointer.left_button = true;
+    shell.model_rollover_target = Some(8);
+
+    recover_from_swing(&mut shell);
+    shell.advance_player_combat();
+    assert_eq!(swing_target(&shell), Some(8));
+
+    // Over nothing to attack, the fight stops even with the button down.
+    shell.model_rollover_target = None;
+    recover_from_swing(&mut shell);
+    shell.advance_player_combat();
+    assert_eq!(swing_target(&shell), None);
+
+    let mut shell = shell_beside_enemies();
+    shell.repeat_attack = false;
+    order_attack(&mut shell, 7);
+    shell.advance_player_combat();
+    shell.desktop_input.pointer.left_button = true;
+    shell.model_rollover_target = Some(7);
+    recover_from_swing(&mut shell);
+    shell.advance_player_combat();
+    assert_eq!(swing_target(&shell), None);
+}
+
+#[test]
+pub(crate) fn a_busy_player_ignores_attack_orders() {
+    let mut shell = shell_beside_enemies();
+    order_attack(&mut shell, 7);
+    shell.advance_player_combat();
+    order_attack(&mut shell, 8);
+    assert_eq!(swing_target(&shell), Some(7));
+    let runtime = shell.script_runtime.as_ref().expect("runtime");
+    assert!(runtime.actor_current_attack_target_matches(5, 7));
+}
+
 #[test]
 pub(crate) fn passive_ai_modes_do_not_promote_on_damage_aggro() {
     for passive_mode in [AI_MODE_RAW_ASLEEP, AI_MODE_RAW_NEUTRAL, AI_MODE_RAW_STATIC] {

@@ -287,6 +287,7 @@ impl WindowShell {
         {
             return;
         }
+        self.finish_swung_player_attack(now);
         if self
             .script_runtime
             .as_ref()
@@ -336,7 +337,79 @@ impl WindowShell {
         }
     }
 
+    /// Whether an actor is in the middle of an attack or still recovering from one.
+    pub(crate) fn actor_attack_busy(&self, actor_guid: i32, now: Instant) -> bool {
+        self.combat.pending_attacks.contains_key(&actor_guid)
+            || self
+                .combat
+                .action_recovery_until
+                .get(&actor_guid)
+                .is_some_and(|until| now < *until)
+    }
+
+    /// Ends the controlled player's attack once the player has recovered from its swing: a
+    /// click orders one attack. With a mouse button still held over something to attack, the
+    /// player strikes at that again instead.
+    fn finish_swung_player_attack(&mut self, now: Instant) {
+        let Some(swung_guid) = self.combat.swung_player else {
+            return;
+        };
+        let Some(runtime) = self.script_runtime.as_ref() else {
+            self.combat.swung_player = None;
+            return;
+        };
+        // Once another party member is controlled, or the player's mind is not its own, the
+        // fight goes on without orders.
+        if runtime.current_player_guid() != swung_guid
+            || runtime.actor_mind_controlled(swung_guid)
+            || self.active_discipline_casts.contains_key(&swung_guid)
+        {
+            self.combat.swung_player = None;
+            return;
+        }
+        if self.actor_attack_busy(swung_guid, now) {
+            return;
+        }
+        self.combat.swung_player = None;
+        self.halt_player_attack();
+        if self.repeat_attack {
+            self.repeat_held_player_attack();
+        }
+    }
+
+    /// Orders another attack at the thing under the cursor while the left button, or the
+    /// middle one for the weapon's second attack mode, is held down.
+    fn repeat_held_player_attack(&mut self) {
+        let pointer = &self.desktop_input.pointer;
+        if !pointer.left_button && !pointer.middle_button {
+            return;
+        }
+        let alternate = !pointer.left_button || self.desktop_input.keys.shift();
+        let Some(player_position) = self.player_position_for_interaction() else {
+            return;
+        };
+        let target = self.model_rollover_target.and_then(|thing_guid| {
+            self.script_runtime
+                .as_ref()?
+                .click_target_for_thing(thing_guid, player_position)
+        });
+        if let Some(ClickTarget::Attack(target)) = target {
+            self.order_player_attack(target, player_position, alternate, false);
+        }
+    }
+
     pub(crate) fn start_pending_player_attack(&mut self, source: PlayerCombatSource, now: Instant) {
+        if self.script_runtime.as_ref().is_some_and(|runtime| {
+            runtime.current_player_guid() == source.player_guid
+                && !runtime.actor_mind_controlled(source.player_guid)
+        }) {
+            // The swing ends the walk up to the target; it is not taken up again for this
+            // attack should the target get away.
+            if self.game_control.pending_attack_target.take().is_some() {
+                self.game_control.move_target = None;
+            }
+            self.combat.swung_player = Some(source.player_guid);
+        }
         self.cancel_actor_discipline_cast(source.player_guid, "attack_started");
         let (turn_updates, turned_drawables) =
             self.face_actor_towards_position(source.player_guid, source.target.position);

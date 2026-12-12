@@ -311,12 +311,18 @@ impl ApplicationHandler for WindowShell {
                 state: ElementState::Pressed,
                 button: MouseButton::Left,
                 ..
-            } => self.on_left_mouse_pressed(),
+            } => {
+                self.desktop_input.pointer.left_button = true;
+                self.on_left_mouse_pressed();
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Released,
                 button: MouseButton::Left,
                 ..
-            } => self.on_left_mouse_released(event_loop),
+            } => {
+                self.desktop_input.pointer.left_button = false;
+                self.on_left_mouse_released(event_loop);
+            }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Forward,
@@ -325,10 +331,16 @@ impl ApplicationHandler for WindowShell {
                 self.desktop_input.pointer.free_look_button = state == ElementState::Pressed;
             }
             WindowEvent::MouseInput {
-                state: ElementState::Pressed,
+                state,
                 button: MouseButton::Middle,
                 ..
-            } => self.on_middle_mouse_pressed(),
+            } => {
+                let pressed = state == ElementState::Pressed;
+                self.desktop_input.pointer.middle_button = pressed;
+                if pressed {
+                    self.on_middle_mouse_pressed();
+                }
+            }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Back,
@@ -340,6 +352,8 @@ impl ApplicationHandler for WindowShell {
                 self.window_focused = focused;
                 if !focused {
                     self.desktop_input.keys.clear();
+                    self.desktop_input.pointer.left_button = false;
+                    self.desktop_input.pointer.middle_button = false;
                     self.desktop_input.pointer.free_look_button = false;
                     self.desktop_input.pointer.first_person_button = false;
                 }
