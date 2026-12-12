@@ -1502,6 +1502,13 @@ impl WindowShell {
                 return;
             }
         }
+        // Only a floor meant for it is walked on: not water, a wall or a roof.
+        if !floor_click_hit
+            .zip(self.player.as_ref())
+            .is_some_and(|(hit, player)| player.collision.can_walk_on(hit.triangle_index))
+        {
+            return;
+        }
         // Ctrl gathers the party where the player is going.
         if self.desktop_input.keys.control() {
             self.recall_active_party();
@@ -1539,6 +1546,22 @@ impl WindowShell {
                 )
             })
             .unwrap_or(click_position);
+        // A floor there is no way to is not walked to.
+        if self
+            .player
+            .as_ref()
+            .zip(self.script_runtime.as_ref())
+            .is_some_and(|(player, runtime)| {
+                player.collision.walk_route(
+                    player.controller.position,
+                    click_position,
+                    runtime.actor_collision_radius(runtime.current_player_guid()),
+                    true,
+                ) == re_game::WalkRoute::Closed
+            })
+        {
+            return;
+        }
         self.game_control.move_target = Some(click_position);
         self.game_control.pending_interactable = None;
         self.game_control.pending_teleporter = None;
@@ -2132,7 +2155,21 @@ impl WindowShell {
             }
             return true;
         }
-        self.start_held_inventory_drop(hit.position)
+        // The player has to be able to walk there.
+        let closed = self
+            .player
+            .as_ref()
+            .zip(self.script_runtime.as_ref())
+            .is_some_and(|(player, runtime)| {
+                !player.collision.can_walk_on(hit.triangle_index)
+                    || player.collision.walk_route(
+                        player.controller.position,
+                        hit.position,
+                        runtime.actor_collision_radius(runtime.current_player_guid()),
+                        true,
+                    ) == re_game::WalkRoute::Closed
+            });
+        !closed && self.start_held_inventory_drop(hit.position)
     }
 
     pub(crate) fn start_held_inventory_drop(&mut self, target_position: [f32; 3]) -> bool {

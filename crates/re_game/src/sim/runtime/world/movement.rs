@@ -867,6 +867,10 @@ impl GameRuntime {
         );
         let radius = shape.radius.clamp(10.0, 24.0);
         let height = shape.height.clamp(48.0, 128.0);
+        if let Some(to) = self.actor_route_step(actor_guid, from, desired_to, nav_target, collision)
+        {
+            return to;
+        }
         let direct_delta = [desired_to[0] - from[0], desired_to[1] - from[1]];
         let direct = collision.resolve_ground_move(from, direct_delta, radius, height, 18.0, 64.0);
         if direct.moved {
@@ -937,6 +941,58 @@ impl GameRuntime {
             self.actor_nav_paths.remove(&actor_guid);
             from
         }
+    }
+
+    /// An actor's step along the way over the level's floors to `nav_target`, as long as the
+    /// step towards `desired_to`. The actor stays where it is when there is no way there;
+    /// `None` when the floors at either end are not known.
+    fn actor_route_step(
+        &mut self,
+        actor_guid: i32,
+        from: [f32; 3],
+        desired_to: [f32; 3],
+        nav_target: [f32; 3],
+        collision: &crate::WorldCollisionMesh,
+    ) -> Option<[f32; 3]> {
+        let radius = self.actor_collision_radius(actor_guid);
+        let is_player = self.thing_game_types.get(&actor_guid) == Some(&THING_TYPE_PLAYER);
+        let on_the_way = self.actor_nav_paths.get(&actor_guid).is_some_and(|path| {
+            path.next_waypoint < path.waypoints.len()
+                && interaction_distance(path.target, nav_target) <= NPC_NAV_REPATH_DISTANCE
+        });
+        if !on_the_way {
+            match collision.walk_route(from, nav_target, radius, is_player) {
+                crate::WalkRoute::Unknown => return None,
+                crate::WalkRoute::Closed => {
+                    self.actor_nav_paths.remove(&actor_guid);
+                    return Some(from);
+                }
+                crate::WalkRoute::Through(waypoints) => {
+                    self.actor_nav_paths.insert(
+                        actor_guid,
+                        ActorNavPath {
+                            target: nav_target,
+                            waypoints,
+                            next_waypoint: 0,
+                        },
+                    );
+                }
+            }
+        }
+        let path = self.actor_nav_paths.get_mut(&actor_guid)?;
+        let step = interaction_distance(from, desired_to);
+        while let Some(&stop) = path.waypoints.get(path.next_waypoint) {
+            let (to, _, arrived) = collision.walk_towards(from, stop, step, radius);
+            if arrived {
+                path.next_waypoint += 1;
+            }
+            // A stop the actor already stands on is passed at once.
+            if !arrived || interaction_distance(from, to) > 0.1 {
+                return Some(to);
+            }
+        }
+        self.actor_nav_paths.remove(&actor_guid);
+        Some(from)
     }
 
     pub fn seed_thing_position(&mut self, thing_guid: i32, position: [f32; 3]) {

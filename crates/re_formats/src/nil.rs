@@ -113,9 +113,21 @@ pub struct NilPathGraph {
 /// A floor region of the path graph: a convex outline in the ground plane.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NilPathNode {
-    pub link_count: u8,
+    /// The ways from this floor onto the ones beside it.
+    pub links: Vec<NilPathLink>,
     /// Edge lines `[nx, ny, d]`: a point is inside where `nx * x + ny * y - d >= 0`.
     pub edges: Vec<[f32; 3]>,
+}
+
+/// A stretch of a floor's outline that is stepped over onto a neighbouring floor.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NilPathLink {
+    pub flags: u16,
+    /// The floor it leads to, if it names one the graph has.
+    pub node: Option<u32>,
+    pub length: f32,
+    pub direction: [f32; 3],
+    pub start: [f32; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -413,13 +425,24 @@ fn read_path_graph(cursor: &mut Reader<'_>) -> Result<NilPathGraph, NilError> {
     let mut nodes = Vec::with_capacity(num_nodes as usize);
     for _ in 0..num_nodes {
         let link_count = cursor.u8()?;
-        cursor.skip(usize::from(link_count) * 34)?;
+        let mut links = Vec::with_capacity(usize::from(link_count));
+        for _ in 0..link_count {
+            let flags = cursor.u16()?;
+            let node = cursor.u32()?;
+            links.push(NilPathLink {
+                flags,
+                node: (node < num_nodes).then_some(node),
+                length: cursor.f32()?,
+                direction: [cursor.f32()?, cursor.f32()?, cursor.f32()?],
+                start: [cursor.f32()?, cursor.f32()?, cursor.f32()?],
+            });
+        }
         let plane_count = cursor.u8()? as usize;
         let mut edges = Vec::with_capacity(plane_count);
         for _ in 0..plane_count {
             edges.push([cursor.f32()?, cursor.f32()?, cursor.f32()?]);
         }
-        nodes.push(NilPathNode { link_count, edges });
+        nodes.push(NilPathNode { links, edges });
     }
 
     Ok(NilPathGraph {

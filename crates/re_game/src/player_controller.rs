@@ -3,6 +3,8 @@ use std::{
     collections::{BTreeMap, BinaryHeap},
 };
 
+use crate::walk_graph::WalkGraph;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerController {
     pub position: [f32; 3],
@@ -54,13 +56,11 @@ impl PlayerController {
     }
 
     pub fn snap_to_world(&mut self, world: &WorldCollisionMesh) -> Option<WorldFloorHit> {
-        let hit = world.floor_at_xy_near(
-            self.position[0],
-            self.position[1],
-            self.position[2],
-            self.height,
-            self.snap_down.max(512.0),
-        )?;
+        let [x, y, z] = self.position;
+        let drop = self.snap_down.max(512.0);
+        let hit = world
+            .walk_floor_near(x, y, z, self.height, drop)
+            .or_else(|| world.floor_at_xy_near(x, y, z, self.height, drop))?;
         self.position[2] = hit.z;
         self.grounded = true;
         Some(hit)
@@ -84,6 +84,32 @@ impl PlayerController {
             self.snap_down,
         );
         (walk.moved && !walk.blocked).then_some((walk.position, walk.sector_index))
+    }
+
+    /// Walks (or runs) straight towards the next stop on a routed walk. Returns whether it was
+    /// reached.
+    pub fn step_towards(
+        &mut self,
+        world: &WorldCollisionMesh,
+        stop: [f32; 3],
+        run: bool,
+        radius: f32,
+        dt_seconds: f32,
+    ) -> (PlayerMoveReport, bool) {
+        let speed = self.move_speed * if run { self.run_multiplier } else { 1.0 };
+        let distance = speed * dt_seconds.clamp(0.0, 0.05);
+        let before = self.position;
+        let (position, sector_index, arrived) = world.walk_towards(before, stop, distance, radius);
+        self.position = position;
+        self.grounded = true;
+        let report = PlayerMoveReport {
+            position,
+            moved: position != before,
+            blocked: false,
+            grounded: true,
+            sector_index,
+        };
+        (report, arrived)
     }
 
     pub fn step(
@@ -204,9 +230,29 @@ pub struct WorldCollisionMesh {
     /// The plane `[nx, ny, nz, d]` each source triangle stops a view from the front of; `None`
     /// for one that is seen past.
     triangle_view_planes: Vec<Option<[f32; 4]>>,
-    /// Each path node's wall edge lines `[nx, ny, d]`, inside where positive.
-    path_node_edges: Vec<Vec<[f32; 3]>>,
+    /// The floors a walk is routed over.
+    walk_graph: WalkGraph,
+    /// The triangles that can be walked on, in mesh order; `None` when the level does not say.
+    walk_floors: Option<Vec<usize>>,
 }
+
+/// The way a walk takes to its goal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WalkRoute {
+    /// The floors at one end are not known, so there is nothing to route over.
+    Unknown,
+    /// The floors at the two ends are not joined.
+    Closed,
+    /// The spots the walk goes through, the goal last.
+    Through(Vec<[f32; 3]>),
+}
+
+/// How far above a walker's feet the floor under it is looked for.
+const WALK_FLOOR_RISE: f32 = 50.0;
+/// How far below its feet, on top of its radius.
+const WALK_FLOOR_DROP: f32 = 90.0;
+/// How much lower than a walker's step up a floor may lie to be stepped down onto.
+const STEP_DOWN_ALLOWANCE: f32 = 10.0;
 
 impl WorldCollisionMesh {
     pub fn from_indexed_vertices(vertices: &[[f32; 3]], indices: &[u32]) -> Self {
@@ -279,7 +325,8 @@ impl WorldCollisionMesh {
             game_sector_topology: Vec::new(),
             triangle_path_nodes: Vec::new(),
             triangle_view_planes: Vec::new(),
-            path_node_edges: Vec::new(),
+            walk_graph: WalkGraph::default(),
+            walk_floors: None,
         }
     }
 
@@ -302,6 +349,18 @@ impl WorldCollisionMesh {
         direction: [f32; 3],
         max_distance: f32,
     ) -> Option<f32> {
+        self.raycast_seen(origin, direction, max_distance)
+            .map(|hit| hit.distance)
+    }
+
+    /// The nearest surface seen from `origin` along `direction`, up to `max_distance`: one that
+    /// faces it and that a view does not pass through.
+    pub fn raycast_seen(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Option<WorldRayHit> {
         let length = dot3(direction, direction).sqrt();
         if !(length > 0.0001 && length.is_finite() && max_distance > 0.0) {
             return None;
@@ -309,27 +368,171 @@ impl WorldCollisionMesh {
         let direction = direction.map(|value| value / length);
         self.triangles
             .iter()
-            .filter_map(|triangle| {
+            .enumerate()
+            .filter_map(|(triangle_index, triangle)| {
                 let [x, y, z, d] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
                 let normal = [x, y, z];
                 if dot3(origin, normal) - d < -0.00001 || dot3(direction, normal) >= 0.0 {
                     return None;
                 }
-                ray_triangle_distance(origin, direction, triangle)
+                let distance = ray_triangle_distance(origin, direction, triangle)?;
+                (distance <= max_distance).then_some(WorldRayHit {
+                    position: [
+                        origin[0] + direction[0] * distance,
+                        origin[1] + direction[1] * distance,
+                        origin[2] + direction[2] * distance,
+                    ],
+                    normal,
+                    triangle_index,
+                    distance,
+                })
             })
-            .filter(|distance| *distance <= max_distance)
-            .min_by(f32::total_cmp)
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))
     }
 
     /// The floor's path nodes: the node of each source triangle (in the order the mesh was
-    /// built from) and each node's wall edges.
+    /// built from), and the nodes with their wall edges and the ways between them.
     pub fn set_path_nodes(
         &mut self,
         triangle_path_nodes: Vec<Option<u32>>,
-        path_node_edges: Vec<Vec<[f32; 3]>>,
+        path_nodes: Vec<re_formats::NilPathNode>,
     ) {
         self.triangle_path_nodes = triangle_path_nodes;
-        self.path_node_edges = path_node_edges;
+        self.walk_graph = WalkGraph::new(path_nodes);
+    }
+
+    /// Which source triangles (in the order the mesh was built from) can be walked on.
+    pub fn set_walk_floors(&mut self, walked_on: &[bool]) {
+        self.walk_floors = Some(
+            self.triangles
+                .iter()
+                .enumerate()
+                .filter(|(_, triangle)| walked_on.get(triangle.source_index) == Some(&true))
+                .map(|(index, _)| index)
+                .collect(),
+        );
+    }
+
+    /// Whether a click on `triangle_index` can send the player there.
+    pub fn can_walk_on(&self, triangle_index: usize) -> bool {
+        match &self.walk_floors {
+            Some(floors) => floors.binary_search(&triangle_index).is_ok(),
+            None => self
+                .triangles
+                .get(triangle_index)
+                .is_some_and(CollisionTriangle::is_walkable),
+        }
+    }
+
+    /// Whether `triangle` is water, a curtain, trim or the like, which nothing runs into.
+    fn passed_through(&self, triangle: &CollisionTriangle) -> bool {
+        matches!(
+            self.triangle_view_planes.get(triangle.source_index),
+            Some(None)
+        )
+    }
+
+    /// The floor nearest in height to `z` at a spot that can be walked on, from `rise` above it
+    /// to `drop` below.
+    pub fn walk_floor_near(
+        &self,
+        x: f32,
+        y: f32,
+        z: f32,
+        rise: f32,
+        drop: f32,
+    ) -> Option<WorldFloorHit> {
+        let hit = |triangle_index: usize| {
+            let triangle = &self.triangles[triangle_index];
+            let floor_z = triangle.plane_z_at_xy(x, y)?;
+            (floor_z >= z - drop.max(0.0) && floor_z <= z + rise.max(0.0)).then(|| WorldFloorHit {
+                z: floor_z,
+                normal: triangle.up_normal(),
+                triangle_index,
+                sector_index: triangle.sector_index,
+            })
+        };
+        let nearer =
+            |a: &WorldFloorHit, b: &WorldFloorHit| (a.z - z).abs().total_cmp(&(b.z - z).abs());
+        match &self.walk_floors {
+            Some(floors) => floors.iter().copied().filter_map(hit).min_by(nearer),
+            None => (0..self.triangles.len())
+                .filter(|&index| self.triangles[index].is_walkable())
+                .filter_map(hit)
+                .min_by(nearer),
+        }
+    }
+
+    /// The floor under a walker of `radius` whose feet are at `position`.
+    pub fn walker_floor(&self, position: [f32; 3], radius: f32) -> Option<WorldFloorHit> {
+        self.walk_floor_near(
+            position[0],
+            position[1],
+            position[2],
+            WALK_FLOOR_RISE,
+            WALK_FLOOR_DROP + radius.max(0.0),
+        )
+    }
+
+    fn path_node_at(&self, position: [f32; 3], radius: f32) -> Option<(u32, f32)> {
+        let floor = self.walker_floor(position, radius)?;
+        let source = self.triangles[floor.triangle_index].source_index;
+        Some(((*self.triangle_path_nodes.get(source)?)?, floor.z))
+    }
+
+    /// The way a walker of `radius` takes from `from` to `to` over the level's floors.
+    pub fn walk_route(
+        &self,
+        from: [f32; 3],
+        to: [f32; 3],
+        radius: f32,
+        is_player: bool,
+    ) -> WalkRoute {
+        if self.walk_graph.is_empty() {
+            return WalkRoute::Unknown;
+        }
+        let (Some((from_node, _)), Some((to_node, to_z))) = (
+            self.path_node_at(from, radius),
+            self.path_node_at(to, radius),
+        ) else {
+            return WalkRoute::Unknown;
+        };
+        let goal = [to[0], to[1], to_z];
+        match self
+            .walk_graph
+            .route(from, from_node, goal, to_node, radius, is_player)
+        {
+            Some(mut stops) => {
+                stops.push(goal);
+                WalkRoute::Through(stops)
+            }
+            None => WalkRoute::Closed,
+        }
+    }
+
+    /// Where a walker of `radius` at `from` stands after going `distance` straight towards
+    /// `stop`, in which sector, and whether that took it there.
+    pub fn walk_towards(
+        &self,
+        from: [f32; 3],
+        stop: [f32; 3],
+        distance: f32,
+        radius: f32,
+    ) -> ([f32; 3], Option<u32>, bool) {
+        let way = sub3(stop, from);
+        let length = dot3(way, way).sqrt();
+        let arrived = length <= distance.max(0.1);
+        let part = if arrived { 1.0 } else { distance / length };
+        let mut at = [
+            from[0] + way[0] * part,
+            from[1] + way[1] * part,
+            from[2] + way[2] * part,
+        ];
+        let floor = self.walker_floor(at, radius);
+        if let Some(floor) = floor {
+            at[2] = floor.z;
+        }
+        (at, floor.and_then(|floor| floor.sector_index), arrived)
     }
 
     /// Where a walker of `radius` stands when sent to `point` on the floor triangle
@@ -344,7 +547,7 @@ impl WorldCollisionMesh {
     ) -> Option<[f32; 3]> {
         let triangle = self.triangles.get(triangle_index)?;
         let node = (*self.triangle_path_nodes.get(triangle.source_index)?)?;
-        let edges = self.path_node_edges.get(node as usize)?;
+        let edges = self.walk_graph.edges(node)?;
         let (mut x, mut y) = (point[0], point[1]);
         let mut moved = false;
         let mut pushes = 0;
@@ -541,6 +744,22 @@ impl WorldCollisionMesh {
         }
     }
 
+    /// The floor a walker steps onto: one that can be walked on, where the level says which can.
+    fn ground_floor_near(
+        &self,
+        x: f32,
+        y: f32,
+        z: f32,
+        step_up: f32,
+        snap_down: f32,
+    ) -> Option<WorldFloorHit> {
+        if self.walk_floors.is_some() {
+            self.walk_floor_near(x, y, z, step_up, snap_down)
+        } else {
+            self.floor_at_xy_near(x, y, z, step_up, snap_down)
+        }
+    }
+
     fn resolve_ground_move_once(
         &self,
         from: [f32; 3],
@@ -551,7 +770,7 @@ impl WorldCollisionMesh {
         snap_down: f32,
     ) -> WorldGroundMoveReport {
         if delta_xy[0].abs() <= 0.0001 && delta_xy[1].abs() <= 0.0001 {
-            let floor = self.floor_at_xy_near(from[0], from[1], from[2], step_up, snap_down);
+            let floor = self.ground_floor_near(from[0], from[1], from[2], step_up, snap_down);
             return floor.map_or(
                 WorldGroundMoveReport {
                     position: from,
@@ -572,7 +791,7 @@ impl WorldCollisionMesh {
 
         let target = [from[0] + delta_xy[0], from[1] + delta_xy[1], from[2]];
         if self.blocks_capsule_segment(from, target, radius, height, step_up) {
-            let floor = self.floor_at_xy_near(from[0], from[1], from[2], step_up, snap_down);
+            let floor = self.ground_floor_near(from[0], from[1], from[2], step_up, snap_down);
             return WorldGroundMoveReport {
                 position: from,
                 moved: false,
@@ -582,7 +801,14 @@ impl WorldCollisionMesh {
             };
         }
 
-        let Some(floor) = self.floor_at_xy_near(target[0], target[1], from[2], step_up, snap_down)
+        // A step never goes over the edge of the floor it starts on.
+        let drop = match self.ground_floor_near(from[0], from[1], from[2], step_up, snap_down) {
+            Some(floor) if self.walk_floors.is_some() => {
+                (from[2] - floor.z + step_up + STEP_DOWN_ALLOWANCE).clamp(0.0, snap_down)
+            }
+            _ => snap_down,
+        };
+        let Some(floor) = self.ground_floor_near(target[0], target[1], from[2], step_up, drop)
         else {
             return WorldGroundMoveReport {
                 position: from,
@@ -631,7 +857,7 @@ impl WorldCollisionMesh {
         self.triangles
             .iter()
             .enumerate()
-            .filter(|(_, triangle)| triangle.is_walkable())
+            .filter(|(_, triangle)| triangle.is_walkable() && !self.passed_through(triangle))
             .filter_map(|(triangle_index, triangle)| {
                 let z = triangle.plane_z_at_xy(x, y)?;
                 (z >= min_z && z <= max_z).then_some(WorldFloorHit {
@@ -653,6 +879,11 @@ impl WorldCollisionMesh {
         step_up: f32,
         snap_down: f32,
     ) -> Option<Vec<[f32; 3]>> {
+        match self.walk_route(from, to, radius, false) {
+            WalkRoute::Through(stops) => return Some(stops),
+            WalkRoute::Closed => return None,
+            WalkRoute::Unknown => {}
+        }
         let start = self.floor_at_xy_near(
             from[0],
             from[1],
@@ -783,7 +1014,7 @@ impl WorldCollisionMesh {
         for triangle in self
             .triangles
             .iter()
-            .filter(|triangle| triangle.is_wall_like())
+            .filter(|triangle| triangle.is_wall_like() && !self.passed_through(triangle))
         {
             if triangle.max[2] < z_min || triangle.min[2] > z_max {
                 continue;
@@ -811,7 +1042,7 @@ impl WorldCollisionMesh {
         let radius_sq = radius.max(0.0) * radius.max(0.0);
         self.triangles
             .iter()
-            .filter(|triangle| triangle.is_wall_like())
+            .filter(|triangle| triangle.is_wall_like() && !self.passed_through(triangle))
             .filter(|triangle| triangle.max[2] >= z_min && triangle.min[2] <= z_max)
             .any(|triangle| triangle.min_distance_sq_xy([position[0], position[1]]) <= radius_sq)
     }
@@ -841,7 +1072,7 @@ impl WorldCollisionMesh {
         self.triangles
             .iter()
             .enumerate()
-            .filter(|(_, triangle)| triangle.is_walkable())
+            .filter(|(_, triangle)| triangle.is_walkable() && !self.passed_through(triangle))
             .filter_map(|(triangle_index, triangle)| {
                 let distance = ray_triangle_distance(origin, direction, triangle)?;
                 (distance <= max_distance).then_some(WorldRayHit {
@@ -1269,7 +1500,10 @@ mod tests {
         // Walls at x = 200 (inside towards -x) and y = 0 (inside towards +y).
         mesh.set_path_nodes(
             vec![None, Some(0), Some(0)],
-            vec![vec![[-1.0, 0.0, -200.0], [0.0, 1.0, 0.0]]],
+            vec![re_formats::NilPathNode {
+                links: Vec::new(),
+                edges: vec![[-1.0, 0.0, -200.0], [0.0, 1.0, 0.0]],
+            }],
         );
         let hit = mesh
             .raycast_walkable([195.0, 5.0, 100.0], [0.0, 0.0, -1.0], 500.0)
@@ -1284,6 +1518,94 @@ mod tests {
         assert_eq!(
             mesh.keep_off_walls([100.0, 50.0, 10.0], hit.triangle_index, 20.0),
             None
+        );
+    }
+
+    /// A floor at height 80 ending in a drop at x = 100, a lower floor beyond it, and water
+    /// lying over part of the lower floor.
+    fn ledge_mesh() -> WorldCollisionMesh {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        for (from, to, z) in [
+            (0.0, 100.0, 80.0),
+            (100.0, 300.0, 0.0),
+            (200.0, 300.0, 20.0),
+        ] {
+            push_quad(
+                &mut vertices,
+                &mut indices,
+                [
+                    [from, 0.0, z],
+                    [to, 0.0, z],
+                    [to, 100.0, z],
+                    [from, 100.0, z],
+                ],
+            );
+        }
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &indices);
+        let facing_up = |z| Some([0.0, 0.0, 1.0, z]);
+        mesh.set_view_planes(vec![
+            facing_up(80.0),
+            facing_up(80.0),
+            facing_up(0.0),
+            facing_up(0.0),
+            None,
+            None,
+        ]);
+        mesh.set_walk_floors(&[true, true, true, true, false, false]);
+        mesh
+    }
+
+    #[test]
+    fn a_step_never_goes_over_a_ledge() {
+        let mesh = ledge_mesh();
+        let over = mesh.resolve_ground_move([98.0, 50.0, 80.0], [4.0, 0.0], 14.0, 72.0, 22.0, 96.0);
+        assert!(!over.moved && over.blocked);
+        let along =
+            mesh.resolve_ground_move([98.0, 50.0, 80.0], [0.0, 4.0], 14.0, 72.0, 22.0, 96.0);
+        assert!(along.moved && along.position[2] == 80.0);
+    }
+
+    #[test]
+    fn a_click_goes_through_water_to_the_floor_under_it() {
+        let hit = ledge_mesh()
+            .raycast_seen([250.0, 50.0, 200.0], [0.0, 0.0, -1.0], 500.0)
+            .expect("the floor under the water");
+        assert_eq!(hit.position[2], 0.0);
+        assert!(ledge_mesh().can_walk_on(hit.triangle_index));
+        assert_eq!(
+            ledge_mesh()
+                .walker_floor([250.0, 50.0, 20.0], 20.0)
+                .map(|floor| floor.z),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn a_floor_not_meant_for_walking_is_not_walked_on() {
+        let mut mesh = ledge_mesh();
+        mesh.set_walk_floors(&[true, true, false, false, false, false]);
+        let hit = mesh
+            .raycast_seen([150.0, 50.0, 200.0], [0.0, 0.0, -1.0], 500.0)
+            .expect("the lower floor");
+        assert!(!mesh.can_walk_on(hit.triangle_index));
+        assert!(mesh.walker_floor([150.0, 50.0, 0.0], 20.0).is_none());
+    }
+
+    #[test]
+    fn floors_with_no_way_between_them_are_closed_to_a_walk() {
+        let mut mesh = ledge_mesh();
+        mesh.set_path_nodes(
+            vec![Some(0), Some(0), Some(1), Some(1), None, None],
+            vec![re_formats::NilPathNode::default(); 2],
+        );
+        let from = [50.0, 50.0, 80.0];
+        assert_eq!(
+            mesh.walk_route(from, [150.0, 50.0, 0.0], 20.0, true),
+            WalkRoute::Closed
+        );
+        assert_eq!(
+            mesh.walk_route(from, [90.0, 50.0, 80.0], 20.0, true),
+            WalkRoute::Through(vec![[90.0, 50.0, 80.0]])
         );
     }
 

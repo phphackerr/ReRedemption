@@ -80,7 +80,7 @@ pub(crate) struct WindowActiveDisciplineCast {
     pub(crate) max_distance_bits: u32,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct WindowControlState {
     pub(crate) move_target: Option<[f32; 3]>,
     /// The spot the current walk set out for, and whether the player runs there. The pace is
@@ -90,6 +90,8 @@ pub(crate) struct WindowControlState {
     /// walked to, and the spot the walk is really for. Holds only while `move_target` is the
     /// spot beside the way.
     pub(crate) move_detour: Option<MoveDetour>,
+    /// The way the walk to `move_target` takes over the level's floors.
+    pub(crate) move_route: Option<MoveRoute>,
     /// The walk to this spot stands still until then, before it tries again.
     pub(crate) move_hold: Option<([f32; 3], Instant)>,
     /// The walk to this spot has already waited once for someone in the way.
@@ -103,6 +105,15 @@ pub(crate) struct WindowControlState {
     pub(crate) pending_unstake: Option<WindowPendingUnstake>,
     pub(crate) pending_attack_target: Option<i32>,
     pub(crate) pending_discipline_approach: Option<WindowPendingDisciplineApproach>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MoveRoute {
+    /// The spot the way was found for.
+    pub(crate) goal: [f32; 3],
+    /// The spots left to walk through, the goal last. Empty when there is no known way and the
+    /// walk just heads straight there.
+    pub(crate) stops: std::collections::VecDeque<[f32; 3]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

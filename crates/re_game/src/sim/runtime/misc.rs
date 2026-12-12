@@ -112,7 +112,7 @@ impl GameRuntime {
             }
             _ => 140.0,
         };
-        collision.floor_at_xy_near(
+        collision.walk_floor_near(
             position[0],
             position[1],
             position[2] + 50.0,

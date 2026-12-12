@@ -1,5 +1,6 @@
 use crate::*;
 
+/// The surface of the level under the pointer.
 pub(crate) fn screen_floor_hit_from_camera(
     camera: &re_scene::SceneDebugCamera,
     cursor: [f64; 2],
@@ -8,7 +9,7 @@ pub(crate) fn screen_floor_hit_from_camera(
     collision: &re_game::WorldCollisionMesh,
 ) -> Option<re_game::WorldRayHit> {
     let ray = screen_ray_from_camera(camera, cursor, width, height)?;
-    collision.raycast_walkable(
+    collision.raycast_seen(
         ray.origin.to_array(),
         ray.direction.to_array(),
         ray.max_distance,
@@ -578,10 +579,12 @@ pub(crate) fn build_world_collision_mesh_from_upload(
         collision.set_sector_topology(&level.sector_topology);
         let mut triangle_path_nodes = vec![None; triangle_count];
         let mut triangle_view_planes = vec![None; triangle_count];
+        let mut triangle_walked_on = vec![false; triangle_count];
         for batch in &level.geometry.batches {
             if batch.flags & re_scene::LEVEL_BATCH_SEEN_PAST != 0 {
                 continue;
             }
+            let walked_on = batch.flags & re_scene::LEVEL_BATCH_WALKED_ON != 0;
             let first_polygon = batch.first_polygon as usize;
             let polygons = level
                 .geometry
@@ -595,9 +598,11 @@ pub(crate) fn build_world_collision_mesh_from_upload(
                     .saturating_add(polygon.index_count as usize / 3)
                     .min(triangle_view_planes.len());
                 triangle_view_planes[first_triangle.min(end)..end].fill(Some(polygon.plane));
+                triangle_walked_on[first_triangle.min(end)..end].fill(walked_on);
             }
         }
         collision.set_view_planes(triangle_view_planes);
+        collision.set_walk_floors(&triangle_walked_on);
         for polygon in &level.geometry.polygons {
             if polygon.path_node_index_raw == u32::MAX {
                 continue;
@@ -610,7 +615,7 @@ pub(crate) fn build_world_collision_mesh_from_upload(
                 *node = Some(polygon.path_node_index_raw);
             }
         }
-        collision.set_path_nodes(triangle_path_nodes, level.path_node_edges.clone());
+        collision.set_path_nodes(triangle_path_nodes, level.path_nodes.clone());
     }
     (!collision.is_empty()).then_some((collision, triangle_foley_ids))
 }

@@ -6,6 +6,7 @@ mod data_check;
 mod player_controller;
 mod runtime_world;
 pub mod sim;
+mod walk_graph;
 
 #[allow(unused_imports)]
 pub(crate) use camera_path::{
@@ -63,7 +64,7 @@ pub(crate) use conversation_playback::{
 pub use data_check::GameDataCheckReport;
 pub use data_check::check_game_data_smoke;
 pub use player_controller::{PlayerController, PlayerMoveInput, WorldCollisionMesh, WorldRayHit};
-pub use player_controller::{PlayerMoveReport, WorldFloorHit};
+pub use player_controller::{PlayerMoveReport, WalkRoute, WorldFloorHit};
 use re_assets::DataError;
 use re_assets::{
     AssetClass, AssetDirectoryEntry, AssetError, AssetProvider, mount_default_game_data,

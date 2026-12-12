@@ -130,6 +130,10 @@ impl WindowShell {
     }
 
     pub(crate) fn apply_keyboard_player_motion(&mut self, dt: f32) {
+        // The way is found anew for each walk, even one to the same spot.
+        if self.game_control.move_target.is_none() {
+            self.game_control.move_route = None;
+        }
         let [touch_right, touch_forward] = self.touch_movement_axis();
         // The classic controls move the player by clicking; the movement keys only steer the
         // player under the free scheme.
@@ -180,6 +184,9 @@ impl WindowShell {
             }
         }
         let move_speeds = self.current_player_move_speeds();
+        let walker_radius = self.script_runtime.as_ref().map_or(0.0, |runtime| {
+            runtime.actor_collision_radius(runtime.current_player_guid())
+        });
         let (
             visual_update,
             stop_player_action,
@@ -216,6 +223,8 @@ impl WindowShell {
                     player.controller.yaw_radians
                 };
                 let mut max_distance = None;
+                // The stop a walk along a route heads for this step.
+                let mut next_stop = None;
                 let (local_right, local_forward, run, yaw_radians) = if manual_move {
                     self.game_control.move_target = None;
                     self.game_control.pending_interactable = None;
@@ -256,6 +265,46 @@ impl WindowShell {
                     if held {
                         (0.0, 0.0, false, standing_yaw)
                     } else {
+                        if self
+                            .game_control
+                            .move_route
+                            .as_ref()
+                            .is_none_or(|route| route.goal != target)
+                        {
+                            let stops = match player.collision.walk_route(
+                                player.controller.position,
+                                target,
+                                walker_radius,
+                                true,
+                            ) {
+                                re_game::WalkRoute::Through(stops) => stops.into(),
+                                re_game::WalkRoute::Unknown | re_game::WalkRoute::Closed => {
+                                    Default::default()
+                                }
+                            };
+                            self.game_control.move_route = Some(MoveRoute {
+                                goal: target,
+                                stops,
+                            });
+                        }
+                        // A stop the player already stands on is passed at once.
+                        if let Some(route) = self.game_control.move_route.as_mut() {
+                            while route.stops.len() > 1
+                                && planar_distance(player.controller.position, route.stops[0])
+                                    <= MOVE_ARRIVE_DISTANCE
+                            {
+                                route.stops.pop_front();
+                            }
+                        }
+                        let stops = self
+                            .game_control
+                            .move_route
+                            .as_ref()
+                            .map(|route| &route.stops);
+                        next_stop = stops.and_then(|stops| stops.front().copied());
+                        // Short of the last stretch the walk is never near enough yet: what it
+                        // is for may lie right below a ledge.
+                        let on_last_stretch = stops.is_none_or(|stops| stops.len() <= 1);
                         let delta = [
                             target[0] - player.controller.position[0],
                             target[1] - player.controller.position[1],
@@ -309,13 +358,24 @@ impl WindowShell {
                                     MOVE_STOP_RADIUS
                                 })
                         };
-                        if distance <= move_stop_radius {
+                        if on_last_stretch && distance <= move_stop_radius {
+                            next_stop = None;
                             self.game_control.move_target = None;
                             self.game_control.move_pace = None;
                             sync_camera_to_player(camera, Some(player));
                             (0.0, 0.0, false, standing_yaw)
                         } else {
-                            let yaw_radians = movement_yaw_from_direction(delta);
+                            let way = next_stop.map_or(delta, |stop| {
+                                [
+                                    stop[0] - player.controller.position[0],
+                                    stop[1] - player.controller.position[1],
+                                ]
+                            });
+                            let yaw_radians = if way[0].hypot(way[1]) > MOVE_ARRIVE_DISTANCE {
+                                movement_yaw_from_direction(way)
+                            } else {
+                                player.controller.yaw_radians
+                            };
                             max_distance = Some(distance);
                             (0.0, 1.0, run, yaw_radians)
                         }
@@ -334,11 +394,24 @@ impl WindowShell {
                     max_distance,
                 };
                 let before = player.controller.position;
-                let mut report = player.controller.step(
-                    input,
-                    dt,
-                    (!player.noclip).then_some(&player.collision),
-                );
+                let routed = next_stop.filter(|_| !player.noclip);
+                let mut stop_reached = false;
+                let mut report = if let Some(stop) = routed {
+                    player.controller.yaw_radians = yaw_radians;
+                    let (report, reached) = player.controller.step_towards(
+                        &player.collision,
+                        stop,
+                        run,
+                        walker_radius,
+                        dt,
+                    );
+                    stop_reached = reached;
+                    report
+                } else {
+                    player
+                        .controller
+                        .step(input, dt, (!player.noclip).then_some(&player.collision))
+                };
                 // A thing in the way stops the step. The thing being walked up to is reached
                 // as it is; a walk to a spot glances off a thing that is not dead ahead, waits
                 // once for someone in the way, and otherwise steps aside around it, trying
@@ -364,6 +437,7 @@ impl WindowShell {
                         0.0,
                     ];
                     let step = planar_distance(before, report.position);
+                    stop_reached = false;
                     player.controller.position = before;
                     report.position = before;
                     report.moved = false;
@@ -382,12 +456,33 @@ impl WindowShell {
                                 .game_control
                                 .move_detour
                                 .filter(|detour| detour.aside == target);
+                            let stand_at = |spot: [f32; 3]| {
+                                if routed.is_some() {
+                                    player.collision.walker_floor(spot, walker_radius).map(
+                                        |floor| ([spot[0], spot[1], floor.z], floor.sector_index),
+                                    )
+                                } else {
+                                    player.controller.straight_walk_to(&player.collision, spot)
+                                }
+                            };
+                            let on_the_way = routed.is_some_and(|stop| stop != target)
+                                && self
+                                    .game_control
+                                    .move_route
+                                    .as_ref()
+                                    .is_some_and(|route| route.stops.len() > 1);
+                            let near_stop = routed.is_some_and(|stop| {
+                                glam::Vec3::from_array(stop)
+                                    .distance(glam::Vec3::from_array(before))
+                                    < walker_radius
+                            });
                             let glanced = runtime
                                 .walker_glance_off(walker, before, direction, step, blocker)
-                                .and_then(|spot| {
-                                    player.controller.straight_walk_to(&player.collision, spot)
-                                });
-                            if remaining < player.controller.radius {
+                                .and_then(stand_at);
+                            if on_the_way && near_stop {
+                                // Near enough to a stop something stands on: on to the next.
+                                stop_reached = true;
+                            } else if remaining < player.controller.radius {
                                 report.blocked = true;
                             } else if let Some((spot, sector_index)) = glanced {
                                 player.controller.position = spot;
@@ -409,10 +504,20 @@ impl WindowShell {
                                 self.game_control.move_hold = Some((detour.goal, hold(100)));
                             } else if let Some(aside) =
                                 runtime.walker_step_aside(walker, before, direction, |spot| {
-                                    player
-                                        .controller
-                                        .straight_walk_to(&player.collision, spot)
-                                        .map(|(spot, _)| spot)
+                                    let (spot, _) = stand_at(spot)?;
+                                    // The walk has to be able to go on from there.
+                                    (routed.is_none()
+                                        || [(before, spot), (spot, target)].into_iter().all(
+                                            |(from, to)| {
+                                                player.collision.walk_route(
+                                                    from,
+                                                    to,
+                                                    walker_radius,
+                                                    true,
+                                                ) != re_game::WalkRoute::Closed
+                                            },
+                                        ))
+                                    .then_some(spot)
                                 })
                             {
                                 self.game_control.move_detour = Some(MoveDetour {
@@ -428,6 +533,12 @@ impl WindowShell {
                     }
                 } else if report.moved {
                     self.game_control.move_waited_for = None;
+                }
+                if stop_reached && let Some(route) = self.game_control.move_route.as_mut() {
+                    // The goal itself stays until the walk is told it has arrived.
+                    if route.stops.len() > 1 {
+                        route.stops.pop_front();
+                    }
                 }
                 if let Some(sector_index) = report.sector_index {
                     player.current_sector_index = Some(sector_index);

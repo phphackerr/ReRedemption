@@ -34,9 +34,9 @@ pub struct RenderLevelPlan {
     pub material_names: Vec<String>,
     pub sector_count: usize,
     pub sector_topology: Vec<RenderLevelSectorTopologyPlan>,
-    /// Floor regions of the path graph, each a convex outline of edge lines `[nx, ny, d]`
-    /// (inside where `nx * x + ny * y - d >= 0`). Floor polygons name theirs by index.
-    pub path_node_edges: Vec<Vec<[f32; 3]>>,
+    /// The floors of the path graph and the ways between them. Floor polygons name theirs by
+    /// index.
+    pub path_nodes: Vec<re_formats::NilPathNode>,
     pub lightmap_count: usize,
     pub lightmap_rgba_bytes: u64,
     pub lightmap_textures: Vec<RenderLevelLightmapTexture>,
@@ -172,6 +172,8 @@ pub struct RenderLevelPolygon {
 
 /// Marks a level batch whose surfaces (water, curtains, trim) a view passes through.
 pub const LEVEL_BATCH_SEEN_PAST: u32 = 4;
+/// Marks a level batch whose surfaces can be walked on.
+pub const LEVEL_BATCH_WALKED_ON: u32 = 0x1000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderLevelBatch {
@@ -410,12 +412,6 @@ pub(crate) fn load_level_plan(
     let local_lights = decode_level_local_lights(&world);
     let sector_count = world.sectors.len();
     let sector_topology = build_level_sector_topology(&world);
-    let path_node_edges = world
-        .path_graph
-        .nodes
-        .iter()
-        .map(|node| node.edges.clone())
-        .collect();
     let lightmap_count = world.lightmaps.len();
     let lightmap_textures = lightmap_images
         .iter()
@@ -441,7 +437,7 @@ pub(crate) fn load_level_plan(
         material_names: world.materials,
         sector_count,
         sector_topology,
-        path_node_edges,
+        path_nodes: world.path_graph.nodes,
         lightmap_count,
         lightmap_rgba_bytes,
         lightmap_textures,

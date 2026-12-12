@@ -992,7 +992,7 @@ impl GameRuntime {
         let thing_state = self.world_state.thing(thing_guid);
         let floor_below = |x: f32, y: f32, z: f32, depth: f32| {
             collision
-                .floor_at_xy_near(x, y, z + USE_FLOOR_PROBE_RISE, 0.0, depth)
+                .walk_floor_near(x, y, z + USE_FLOOR_PROBE_RISE, 0.0, depth)
                 .map(|hit| [x, y, hit.z])
         };
         let thing_radius = thing_state

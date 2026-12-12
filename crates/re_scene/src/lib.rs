@@ -55,12 +55,12 @@ pub use particle_runtime::{
 };
 pub use render_scene::{
     ActorTemplateOverlayRenderProfile, ITEM_EFFECT_SLOT_COUNT, LEVEL_BATCH_SEEN_PAST,
-    PlayerTemplateRuntimePlan, ProjectileTemplateCombatStats, RenderGlobalLightPlan,
-    RenderLevelBatch, RenderLevelBatchPlan, RenderLevelGeometry, RenderLevelLightmapBinding,
-    RenderLevelLightmapRef, RenderLevelLightmapTexture, RenderLevelMaterialPassSource,
-    RenderLevelMaterialPlan, RenderLevelPassPlan, RenderLevelPlan, RenderLevelPlanePlan,
-    RenderLevelPolygon, RenderLevelPortalPlan, RenderLevelSectorTopologyPlan, RenderLevelVertex,
-    RenderLocalLightPlan, RenderMaterialPlan, RenderModelAnimationEventPlan,
+    LEVEL_BATCH_WALKED_ON, PlayerTemplateRuntimePlan, ProjectileTemplateCombatStats,
+    RenderGlobalLightPlan, RenderLevelBatch, RenderLevelBatchPlan, RenderLevelGeometry,
+    RenderLevelLightmapBinding, RenderLevelLightmapRef, RenderLevelLightmapTexture,
+    RenderLevelMaterialPassSource, RenderLevelMaterialPlan, RenderLevelPassPlan, RenderLevelPlan,
+    RenderLevelPlanePlan, RenderLevelPolygon, RenderLevelPortalPlan, RenderLevelSectorTopologyPlan,
+    RenderLevelVertex, RenderLocalLightPlan, RenderMaterialPlan, RenderModelAnimationEventPlan,
     RenderModelAnimationKey, RenderModelAnimationPlan, RenderModelAnimationTrack, RenderModelBatch,
     RenderModelBatchPlan, RenderModelBonePlan, RenderModelGeometry, RenderModelInstanceRuntime,
     RenderModelInstanceSurface, RenderModelLighting, RenderModelMaterialPlan,
