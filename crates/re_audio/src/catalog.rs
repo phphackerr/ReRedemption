@@ -109,9 +109,7 @@ pub fn load_voice_duration_catalog(
     BTreeMap<String, String>,
 ) {
     fn audio_duration_ms(provider: &re_assets::AssetProvider, audio_name: &str) -> Option<u32> {
-        let blob = provider
-            .open(audio_name, re_assets::AssetClass::StreamedAudio)
-            .ok()?;
+        let blob = crate::AudioRuntime::open_streamed_audio_asset(provider, audio_name).ok()?;
         if blob.bytes.is_empty() {
             return None;
         }
@@ -199,14 +197,38 @@ pub fn load_voice_duration_catalog(
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_mp3_recording_tells_its_length() {
-        // Silent 44.1 kHz mono frames of 64 kbit/s, 1152 samples each.
+    /// Eighty silent 44.1 kHz mono frames of 64 kbit/s, 1152 samples each.
+    fn silent_mp3() -> Vec<u8> {
         let mut frame = [0u8; 208];
         frame[..4].copy_from_slice(&[0xff, 0xfb, 0x50, 0xc0]);
-        let bytes = frame.repeat(80);
+        frame.repeat(80)
+    }
 
-        let duration = recording_duration(&bytes, "mp3").expect("duration");
+    #[test]
+    fn a_line_is_timed_by_a_recording_named_without_its_extension() {
+        let root = std::env::temp_dir().join(format!("re_audio_lines_{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Strings")).expect("strings");
+        std::fs::create_dir_all(root.join("Sounds/Dialog")).expect("dialog");
+        std::fs::write(
+            root.join("Strings/game.nvo"),
+            "Line_1  Recording_1  Nay.\r\n",
+        )
+        .expect("voice table");
+        std::fs::write(root.join("Sounds/Dialog/Recording_1.mp3"), silent_mp3())
+            .expect("recording");
+        let mut provider = re_assets::AssetProvider::new();
+        assert!(provider.mount_loose_root(&root));
+
+        let (seconds, milliseconds, _) = load_voice_duration_catalog(&provider);
+        std::fs::remove_dir_all(&root).expect("clean up");
+
+        assert_eq!(seconds.get("line_1"), Some(&2));
+        assert!(milliseconds["line_1"].abs_diff(2090) < 50);
+    }
+
+    #[test]
+    fn an_mp3_recording_tells_its_length() {
+        let duration = recording_duration(&silent_mp3(), "mp3").expect("duration");
 
         assert!((duration.as_secs_f64() - 80.0 * 1152.0 / 44100.0).abs() < 0.05);
     }

@@ -1057,13 +1057,19 @@ pub(crate) fn load_headless_scene_pipeline(
     ))
 }
 
-/// Measures voice line timings for the game runtime.
+/// Voice line timings for the game runtime. Measuring every recording takes a while, so it is
+/// done for the first scene only: the game data stays the same while the game runs.
 pub(crate) fn voice_timing_catalog(provider: &re_assets::AssetProvider) -> VoiceTimingCatalog {
-    let (voice_duration, conversation_voice_duration_ms, conversation_voice_subtitles) =
-        re_audio::load_voice_duration_catalog(provider);
-    VoiceTimingCatalog {
-        voice_duration,
-        conversation_voice_duration_ms,
-        conversation_voice_subtitles,
-    }
+    static CATALOG: std::sync::OnceLock<VoiceTimingCatalog> = std::sync::OnceLock::new();
+    CATALOG
+        .get_or_init(|| {
+            let (voice_duration, conversation_voice_duration_ms, conversation_voice_subtitles) =
+                re_audio::load_voice_duration_catalog(provider);
+            VoiceTimingCatalog {
+                voice_duration,
+                conversation_voice_duration_ms,
+                conversation_voice_subtitles,
+            }
+        })
+        .clone()
 }
