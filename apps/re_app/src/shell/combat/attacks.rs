@@ -424,6 +424,7 @@ impl WindowShell {
             turn_updates,
             turned_drawables,
         ));
+        self.play_attack_start_foley(source.player_guid, source.weapon_attack_mode);
         self.combat.pending_attacks.insert(
             source.player_guid,
             WindowPendingCombatAttack {
@@ -646,7 +647,6 @@ impl WindowShell {
             target.position,
             source.range_far.unwrap_or(source.range),
         ) {
-            self.consume_melee_finish_foley_rng(source.player_guid, source.weapon_attack_mode);
             self.play_melee_contact_foley(source.player_guid, None);
             self.print_combat_attack_whiff(
                 source.player_guid,
@@ -693,8 +693,6 @@ impl WindowShell {
             )
         };
         if melee_hit_margin <= 0 {
-            let weapon_attack_mode = source.weapon_attack_mode;
-            self.consume_melee_finish_foley_rng(source.player_guid, weapon_attack_mode);
             self.play_melee_contact_foley(source.player_guid, None);
             self.print_combat_attack_whiff(
                 source.player_guid,
@@ -769,8 +767,6 @@ impl WindowShell {
                 ),
             )
         };
-        let weapon_attack_mode = source.weapon_attack_mode;
-        self.consume_melee_finish_foley_rng(source.player_guid, weapon_attack_mode);
         self.play_melee_contact_foley(
             source.player_guid,
             Some((report.target.actor_guid, report.damage)),
@@ -831,12 +827,11 @@ impl WindowShell {
         started_at: Instant,
         now: Instant,
     ) -> bool {
-        let weapon_attack_mode = source.weapon_attack_mode;
         let (ammo_ready, reloaded_ammo_guid) = self
             .script_runtime
             .as_mut()
             .map(|runtime| {
-                runtime.weapon_projectile_ammo_ready(source.player_guid, weapon_attack_mode)
+                runtime.weapon_projectile_ammo_ready(source.player_guid, source.weapon_attack_mode)
             })
             .unwrap_or((false, None));
         if let Some(ammo_guid) = reloaded_ammo_guid {
@@ -1110,6 +1105,7 @@ impl WindowShell {
             turn_updates,
             turned_drawables,
         ));
+        self.play_attack_start_foley(source.actor_guid, source.attack_mode);
         self.combat.pending_attacks.insert(
             source.actor_guid,
             WindowPendingCombatAttack {
@@ -1394,7 +1390,6 @@ impl WindowShell {
                 player_position,
                 source.range_far.unwrap_or(source.range),
             ) {
-                self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
                 self.play_melee_contact_foley(source.actor_guid, None);
                 self.print_combat_attack_whiff(
                     source.actor_guid,
@@ -1445,7 +1440,6 @@ impl WindowShell {
                     )
                 };
                 if melee_hit_margin <= 0 {
-                    self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
                     self.play_melee_contact_foley(source.actor_guid, None);
                     self.print_combat_attack_whiff(
                         source.actor_guid,
@@ -1541,7 +1535,6 @@ impl WindowShell {
                 (ProjectileFireReport::default(), None)
             };
             if player_guid != 0 {
-                self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
                 let landed = report.as_ref().map(|report| (player_guid, report.damage));
                 self.play_melee_contact_foley(source.actor_guid, landed);
             }
@@ -1816,7 +1809,6 @@ impl WindowShell {
             target.position,
             source.range_far.unwrap_or(source.range),
         ) {
-            self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
             self.play_melee_contact_foley(source.actor_guid, None);
             self.print_combat_attack_whiff(
                 source.actor_guid,
@@ -1863,7 +1855,6 @@ impl WindowShell {
             )
         };
         if melee_hit_margin <= 0 {
-            self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
             self.play_melee_contact_foley(source.actor_guid, None);
             self.print_combat_attack_whiff(
                 source.actor_guid,
@@ -1938,7 +1929,6 @@ impl WindowShell {
                 ),
             )
         };
-        self.consume_melee_finish_foley_rng(source.actor_guid, source.attack_mode);
         self.play_melee_contact_foley(
             source.actor_guid,
             Some((report.target.actor_guid, report.damage)),

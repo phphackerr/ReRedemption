@@ -550,39 +550,24 @@ impl WindowShell {
         consumed_random && self.script_runtime.is_some()
     }
 
-    pub(crate) fn consume_melee_finish_foley_rng(&mut self, actor_guid: i32, attack_mode: u32) {
-        let weapon_guid = self.actor_weapon_foley_guid(actor_guid);
-        if let Some(weapon_guid) = weapon_guid {
-            if attack_mode != 0 {
-                let swing2_variants =
-                    self.thing_foley_mode_variant_count(weapon_guid, WEAPON_SWING2_FOLEY_MODE);
-                if swing2_variants > 1 {
-                    if let Some(runtime) = &mut self.script_runtime {
-                        let _ = runtime.next_game_random_unit();
-                    }
-                } else if swing2_variants == 0 {
-                    let _ = self.consume_thing_foley_rng_at(
-                        weapon_guid,
-                        WEAPON_SWING_FOLEY_MODE,
-                        actor_guid,
-                    );
-                }
+    /// The sounds an attack begins with: the weapon's swing, its second one for the weapon's
+    /// other attack when it has one, and half the time the attacker's own cry.
+    pub(crate) fn play_attack_start_foley(&mut self, actor_guid: i32, attack_mode: u32) {
+        if let Some(weapon_guid) = self.actor_weapon_foley_guid(actor_guid) {
+            let mode_name = if attack_mode != 0
+                && self.thing_foley_mode_variant_count(weapon_guid, WEAPON_SWING2_FOLEY_MODE) != 0
+            {
+                WEAPON_SWING2_FOLEY_MODE
             } else {
-                let _ = self.consume_thing_foley_rng_at(
-                    weapon_guid,
-                    WEAPON_SWING_FOLEY_MODE,
-                    actor_guid,
-                );
-            }
+                WEAPON_SWING_FOLEY_MODE
+            };
+            let _ = self.consume_thing_foley_rng_at(weapon_guid, mode_name, actor_guid);
         }
-
-        // Attack resolution always rolls once after the weapon Foley;
-        // only rolls below 0.5 dispatch actor Foley mode 0x56 ("vox_attack").
-        let play_attack_vox = self
+        let cries_out = self
             .script_runtime
             .as_mut()
             .is_some_and(|runtime| runtime.next_game_random_unit() < 0.5);
-        if play_attack_vox {
+        if cries_out {
             let _ = self.consume_thing_foley_rng(actor_guid, ACTOR_ATTACK_VOX_FOLEY_MODE);
         }
     }
