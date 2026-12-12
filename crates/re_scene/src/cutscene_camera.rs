@@ -118,7 +118,7 @@ fn two_actor_frame(
                 fov_degrees: 45.0,
                 far_point,
                 near_point: second_head,
-                back: turn_about_vertical(across, -120.0),
+                back: turn_about_vertical(across, -60.0),
                 max_reach,
                 min_reach,
                 reaches: [
@@ -275,8 +275,10 @@ mod tests {
         let second_leg = first_leg * 22.5f32.to_radians().sin() / 120.0f32.to_radians().sin();
         let target = Vec3::new(100.0 - second_leg, 0.0, 36.0);
         assert!(Vec3::from_array(full.target).distance(target) < 1.0e-3);
-        // Looking back from across the pair turned a third of a turn clockwise.
-        let back = turn_about_vertical(Vec3::new(0.0, -1.0, 0.0), -120.0);
+        // Looking back from across the pair turned a sixth of a turn clockwise, which puts
+        // the camera behind the first actor.
+        let back = turn_about_vertical(Vec3::new(0.0, -1.0, 0.0), -60.0);
+        assert!(back.x < 0.0 && back.y < 0.0);
         let reach = second_leg * 37.5f32.to_radians().sin() / 22.5f32.to_radians().sin();
         let eye = target + Vec3::new(back.x, back.y, 0.1).normalize() * reach;
         assert!(Vec3::from_array(full.eye).distance(eye) < 1.0e-3);
