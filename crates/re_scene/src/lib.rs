@@ -39,7 +39,7 @@ pub use chronicle_map::{
 };
 pub use cutscene_camera::{
     CUTSCENE_SHOT_ANGULAR_A, CUTSCENE_SHOT_ANGULAR_B, CUTSCENE_SHOT_POV_A, CutsceneShot,
-    CutsceneShotActor, cutscene_move_progress, cutscene_shot,
+    CutsceneShotActor, CutsceneShotFrame, cutscene_move_progress, cutscene_shot_frame,
 };
 pub use light_style::LightStyleRuntime;
 pub use particle_fx::{

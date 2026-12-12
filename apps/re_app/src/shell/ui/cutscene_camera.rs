@@ -8,12 +8,44 @@ use super::*;
 const CUTSCENE_OPENING_SHOT: (i32, i32, i32, bool, i32) =
     (re_scene::CUTSCENE_SHOT_POV_A, 1, 2, false, 100);
 
+/// How many shot kinds a script can number.
+const CUTSCENE_SHOT_KINDS: usize = 10;
+
+/// How far an actor moves before the shots on it are framed anew.
+const CUTSCENE_FRAMING_DRIFT: f32 = 1.0;
+
 /// The cutscene camera a script holds, framed on up to two actors.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WindowCutsceneCamera {
     pub(crate) first_guid: i32,
     pub(crate) second_guid: i32,
+    /// The framings worked out so far, by shot kind: a shot asked for again keeps its framing
+    /// while the actors stand where they did, whatever their poses and facing have become.
+    pub(crate) framings: [Option<WindowCutsceneFraming>; CUTSCENE_SHOT_KINDS],
     pub(crate) shot_move: Option<WindowCutsceneCameraMove>,
+}
+
+/// A shot kind's framing and where the actors stood when it was worked out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowCutsceneFraming {
+    frame: re_scene::CutsceneShotFrame,
+    first_position: [f32; 3],
+    second_position: Option<[f32; 3]>,
+}
+
+impl WindowCutsceneFraming {
+    /// Whether the actors still stand where the framing was worked out for.
+    fn holds(&self, first_position: [f32; 3], second_position: Option<[f32; 3]>) -> bool {
+        let stayed = |then: [f32; 3], now: [f32; 3]| {
+            glam::Vec3::from_array(then).distance(glam::Vec3::from_array(now))
+                <= CUTSCENE_FRAMING_DRIFT
+        };
+        stayed(self.first_position, first_position)
+            && second_position.is_none_or(|position| {
+                self.second_position
+                    .is_some_and(|then| stayed(then, position))
+            })
+    }
 }
 
 /// A move from where the camera was to the shot last asked for.
@@ -37,6 +69,7 @@ impl WindowShell {
         self.cutscene_camera = Some(WindowCutsceneCamera {
             first_guid,
             second_guid,
+            framings: [None; CUTSCENE_SHOT_KINDS],
             shot_move: None,
         });
         self.camera_path = None;
@@ -64,12 +97,9 @@ impl WindowShell {
         let Some(cutscene) = self.cutscene_camera else {
             return;
         };
-        let first = self.cutscene_shot_actor(cutscene.first_guid);
-        let second = (cutscene.second_guid != 0)
-            .then(|| self.cutscene_shot_actor(cutscene.second_guid))
-            .flatten();
-        let framed = first
-            .and_then(|first| re_scene::cutscene_shot(shot, angle, distance, side, first, second));
+        let framed = self
+            .cutscene_framing(shot)
+            .and_then(|frame| frame.shot(angle, distance, side));
         let Some(framed) = framed else {
             self.console.runtime.print(format!(
                 "cutscene_camera_shot_unframed shot={shot} angle={angle} distance={distance} side={side} first={} second={}",
@@ -84,7 +114,12 @@ impl WindowShell {
         let shot_move = WindowCutsceneCameraMove {
             start_target: camera.target,
             start_eye: camera.eye_position(),
-            fov_degrees: camera.horizontal_fov_degrees,
+            // Only a cut takes on the shot's field of view; a move keeps the one there was.
+            fov_degrees: if total_ms == 0 {
+                framed.fov_degrees
+            } else {
+                camera.horizontal_fov_degrees
+            },
             shot: framed,
             total_ms,
             remaining_ms: total_ms,
@@ -115,14 +150,6 @@ impl WindowShell {
         else {
             return;
         };
-        // The field of view closes in on the shot's in even steps over the time left.
-        if shot_move.remaining_ms > 0 && frame_ms < shot_move.remaining_ms {
-            shot_move.fov_degrees += (shot_move.shot.fov_degrees - shot_move.fov_degrees)
-                / shot_move.remaining_ms as f32
-                * frame_ms as f32;
-        } else {
-            shot_move.fov_degrees = shot_move.shot.fov_degrees;
-        }
         shot_move.remaining_ms = (shot_move.remaining_ms - frame_ms).max(0);
         self.apply_cutscene_camera_pose();
     }
@@ -202,18 +229,47 @@ impl WindowShell {
         runtime.actor_orientation_degrees(actor_guid)
     }
 
+    /// The framing of a shot kind: the one already worked out while the actors stay put, or a
+    /// new one from where they stand now.
+    fn cutscene_framing(&mut self, shot: i32) -> Option<re_scene::CutsceneShotFrame> {
+        let cutscene = self.cutscene_camera?;
+        let kind = usize::try_from(shot)
+            .ok()
+            .filter(|kind| *kind < CUTSCENE_SHOT_KINDS)?;
+        let first_position = self.cutscene_actor_position(cutscene.first_guid)?;
+        let second_position = (cutscene.second_guid != 0)
+            .then(|| self.cutscene_actor_position(cutscene.second_guid))
+            .flatten();
+        if let Some(framing) = &cutscene.framings[kind]
+            && framing.holds(first_position, second_position)
+        {
+            return Some(framing.frame);
+        }
+        let first = self.cutscene_shot_actor(cutscene.first_guid)?;
+        let second = second_position.and_then(|_| self.cutscene_shot_actor(cutscene.second_guid));
+        let frame = re_scene::cutscene_shot_frame(shot, first, second)?;
+        if let Some(cutscene) = &mut self.cutscene_camera {
+            cutscene.framings[kind] = Some(WindowCutsceneFraming {
+                frame,
+                first_position,
+                second_position,
+            });
+        }
+        Some(frame)
+    }
+
     /// Where an actor stands, which way it faces and where its head is: its model's helmet tag
-    /// in its current pose, or a fixed height above it when the model has none.
+    /// in its current pose, or the top of the space it takes up when the model has none.
     fn cutscene_shot_actor(&mut self, actor_guid: i32) -> Option<re_scene::CutsceneShotActor> {
         let position = self.cutscene_actor_position(actor_guid)?;
+        let top = self
+            .script_runtime
+            .as_ref()
+            .map_or(0.0, |runtime| runtime.thing_top_height(actor_guid));
         let head = self
             .render_actor_thing_guid(actor_guid)
             .and_then(|thing_guid| self.thing_helmet_point(thing_guid))
-            .unwrap_or([
-                position[0],
-                position[1],
-                position[2] + re_input::PLAYER_CAMERA_AIM_HEIGHT,
-            ]);
+            .unwrap_or([position[0], position[1], position[2] + top]);
         let forward = self
             .cutscene_actor_orientation(actor_guid)
             .and_then(|orientation| {

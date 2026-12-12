@@ -360,6 +360,22 @@ impl GameRuntime {
             .unwrap_or(0.0)
     }
 
+    /// How far above its position a thing reaches: a cylinder's height, or the radius of
+    /// anything else.
+    pub fn thing_top_height(&self, thing_guid: i32) -> f32 {
+        self.world_state
+            .thing(thing_guid)
+            .map(|thing| {
+                f32::from_bits(if thing.collide_type == THING_COLLIDE_CYL {
+                    thing.collide_height_bits
+                } else {
+                    thing.collide_radius_bits
+                })
+            })
+            .filter(|height| height.is_finite() && *height >= 0.0)
+            .unwrap_or(0.0)
+    }
+
     pub(crate) fn has_active_actor_move_animation(&self, actor_guid: i32) -> bool {
         let Some(thing_handle) = u32::try_from(actor_guid).ok() else {
             return false;

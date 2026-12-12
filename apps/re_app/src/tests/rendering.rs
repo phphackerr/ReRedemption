@@ -851,3 +851,70 @@ fn a_scene_can_open_on_a_cutscene_shot() {
     assert!(shell.status_bar_shown());
     assert!(shell.cutscene_camera.is_none());
 }
+
+#[test]
+fn a_cutscene_shot_keeps_its_framing_until_an_actor_moves() {
+    let mut world_state = re_game::RuntimeWorldState::default();
+    world_state.sequence.current_player_guid = Some(1);
+    world_state.seed_thing_kind(1, re_game::RuntimeThingKind::Actor);
+    world_state.seed_thing_collision_profile(1, 2, 16.0f32.to_bits(), 72.0f32.to_bits());
+    let mut shell = WindowShell {
+        player: Some(test_player_state()),
+        camera: Some(re_scene::SceneDebugCamera::from_bounds(None)),
+        script_runtime: Some(GameRuntime::from_world_state(world_state)),
+        ..WindowShell::default()
+    };
+    let full_shot = |shell: &mut WindowShell| {
+        shell.set_cutscene_camera_shot(re_scene::CUTSCENE_SHOT_POV_A, 2, 3, false, 0);
+        shell
+            .cutscene_camera
+            .and_then(|cutscene| cutscene.shot_move)
+            .expect("shot")
+            .shot
+    };
+    shell.setup_cutscene_camera(1, 0);
+    let first = full_shot(&mut shell);
+
+    // Turning or shifting a little leaves the shot as it was first framed.
+    let controller = &mut shell.player.as_mut().expect("player").controller;
+    controller.yaw_radians += 1.0;
+    controller.position[0] += 0.5;
+    assert_eq!(full_shot(&mut shell), first);
+
+    // Walking off frames it again, and so does setting the cutscene up anew.
+    shell.player.as_mut().expect("player").controller.position[0] += 10.0;
+    assert_ne!(full_shot(&mut shell), first);
+    shell
+        .player
+        .as_mut()
+        .expect("player")
+        .controller
+        .yaw_radians += 1.0;
+    let turned = full_shot(&mut shell);
+    shell.setup_cutscene_camera(1, 0);
+    assert_ne!(full_shot(&mut shell), turned);
+}
+
+#[test]
+fn only_a_cut_changes_the_field_of_view() {
+    let mut world_state = re_game::RuntimeWorldState::default();
+    world_state.sequence.current_player_guid = Some(1);
+    let mut shell = WindowShell {
+        player: Some(test_player_state()),
+        camera: Some(re_scene::SceneDebugCamera::from_bounds(None)),
+        script_runtime: Some(GameRuntime::from_world_state(world_state)),
+        ..WindowShell::default()
+    };
+    let fov = |shell: &WindowShell| shell.camera.expect("camera").horizontal_fov_degrees;
+    let usual = fov(&shell);
+    shell.setup_cutscene_camera(1, 0);
+    shell.advance_cutscene_camera(0.2);
+    assert_eq!(fov(&shell), usual);
+    shell.set_cutscene_camera_shot(re_scene::CUTSCENE_SHOT_ANGULAR_B, 2, 1, false, 0);
+    assert_eq!(fov(&shell), 45.0);
+    shell.set_cutscene_camera_shot(re_scene::CUTSCENE_SHOT_POV_A, 2, 1, false, 1000);
+    shell.advance_cutscene_camera(2.0);
+    assert_eq!(fov(&shell), 45.0);
+    shell.release_cutscene_camera();
+    assert_eq!(fov(&shell), usual);
+}

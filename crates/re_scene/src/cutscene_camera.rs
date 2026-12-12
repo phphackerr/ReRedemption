@@ -10,10 +10,19 @@ pub const CUTSCENE_SHOT_ANGULAR_A: i32 = 1;
 pub const CUTSCENE_SHOT_ANGULAR_B: i32 = 2;
 /// Two-actor shot: the first actor over the second, seen from off the second one's side.
 pub const CUTSCENE_SHOT_ANGULAR_C: i32 = 3;
+/// Over the first actor's shoulder: its face from off its side, widening to both faces; one
+/// actor alone, its face from off its side.
+pub const CUTSCENE_SHOT_OTS_A: i32 = 4;
+/// The same over the second actor's shoulder; one actor alone, from off its other side.
+pub const CUTSCENE_SHOT_OTS_C: i32 = 5;
 /// Looking at the first actor from beside the second; one actor alone, from in front.
 pub const CUTSCENE_SHOT_POV_A: i32 = 6;
 /// Looking at the second actor from beside the first; one actor alone, from behind.
 pub const CUTSCENE_SHOT_POV_C: i32 = 7;
+/// The first actor side on, with room left in front of its face.
+pub const CUTSCENE_SHOT_PROFILE_A: i32 = 8;
+/// The second actor side on; one actor alone, with room left behind its head.
+pub const CUTSCENE_SHOT_PROFILE_C: i32 = 9;
 
 /// How far each shot height raises (or lowers) the direction the camera looks back from.
 const ANGLE_RAISE: [f32; 5] = [-0.3, -0.25, 0.1, 0.5, 0.7];
@@ -45,7 +54,8 @@ pub struct CutsceneShot {
 }
 
 /// The framing a shot kind sets up before a height, distance and side are picked.
-struct ShotFrame {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CutsceneShotFrame {
     fov_degrees: f32,
     /// Framing point at the shot's longest reach.
     far_point: Vec3,
@@ -95,7 +105,7 @@ fn two_actor_frame(
     shot: i32,
     first: CutsceneShotActor,
     second: CutsceneShotActor,
-) -> Option<ShotFrame> {
+) -> Option<CutsceneShotFrame> {
     let first_position = Vec3::from_array(first.position);
     let second_position = Vec3::from_array(second.position);
     let first_head = Vec3::from_array(first.head);
@@ -123,7 +133,7 @@ fn two_actor_frame(
                 + (second_position - first_position) * along
                 + Vec3::Z * (middle_height * 0.5);
             let span = max_reach - min_reach;
-            Some(ShotFrame {
+            Some(CutsceneShotFrame {
                 fov_degrees: 45.0,
                 far_point,
                 near_point: second_head,
@@ -146,7 +156,7 @@ fn two_actor_frame(
             // from across it.
             let back = turn_about_vertical(across, 90.0);
             let (max_reach, min_reach) = (height / width, height * 0.2 / width);
-            Some(ShotFrame {
+            Some(CutsceneShotFrame {
                 fov_degrees: 60.0,
                 far_point: first_position + Vec3::Z * (height * 0.5),
                 near_point: first_head,
@@ -163,7 +173,7 @@ fn two_actor_frame(
             let feet_middle = (first_position + second_position) * 0.5;
             let middle = (head_middle + feet_middle) * 0.5;
             let (max_reach, min_reach) = (span * 4.0 / width, span / width);
-            Some(ShotFrame {
+            Some(CutsceneShotFrame {
                 fov_degrees: 55.0,
                 far_point: middle,
                 near_point: middle,
@@ -188,7 +198,7 @@ fn two_actor_frame(
             let point = second_position
                 + (first_position - second_position) * along
                 + Vec3::Z * (middle_height * 0.5);
-            Some(ShotFrame {
+            Some(CutsceneShotFrame {
                 fov_degrees: 45.0,
                 far_point: point,
                 near_point: point,
@@ -201,11 +211,52 @@ fn two_actor_frame(
         CUTSCENE_SHOT_POV_C => {
             let width = view_width_per_unit(22.556_39);
             let (max_reach, min_reach) = (second_height / width, second_height * 0.2 / width);
-            Some(ShotFrame {
+            Some(CutsceneShotFrame {
                 fov_degrees: 60.0,
                 far_point: (second_head + second_position) * 0.5,
                 near_point: second_head,
                 back: turn_about_vertical(across, -90.0),
+                max_reach,
+                min_reach,
+                reaches: spread_reaches(min_reach, max_reach),
+            })
+        }
+        CUTSCENE_SHOT_OTS_A | CUTSCENE_SHOT_OTS_C => {
+            let (head, height, turn) = if shot == CUTSCENE_SHOT_OTS_A {
+                (first_head, first_height, -60.0)
+            } else {
+                (second_head, second_height, 60.0)
+            };
+            let width = view_width_per_unit(16.917_294);
+            let (max_reach, min_reach) = (height / width, height * 0.2 / width);
+            Some(CutsceneShotFrame {
+                fov_degrees: 45.0,
+                far_point: (first_head + second_head) * 0.5,
+                near_point: head,
+                back: turn_about_vertical(across, turn),
+                max_reach,
+                min_reach,
+                reaches: spread_reaches(min_reach, max_reach),
+            })
+        }
+        CUTSCENE_SHOT_PROFILE_A | CUTSCENE_SHOT_PROFILE_C => {
+            // Both stand as far off as the first actor's height asks for.
+            let width = view_width_per_unit(16.917_294);
+            let (max_reach, min_reach) = (first_height / width, first_height * 0.2 / width);
+            let (near_point, far_point) = if shot == CUTSCENE_SHOT_PROFILE_A {
+                let facing = (second_head - first_head).normalize_or_zero();
+                (
+                    first_head + facing * (first_height * 0.2),
+                    (first_head + first_position) * 0.5,
+                )
+            } else {
+                (second_head, (second_head + second_position) * 0.5)
+            };
+            Some(CutsceneShotFrame {
+                fov_degrees: 45.0,
+                far_point,
+                near_point,
+                back: across,
                 max_reach,
                 min_reach,
                 reaches: spread_reaches(min_reach, max_reach),
@@ -216,7 +267,7 @@ fn two_actor_frame(
 }
 
 /// A shot of one actor alone, seen from around it by the way it faces.
-fn lone_actor_frame(shot: i32, actor: CutsceneShotActor) -> Option<ShotFrame> {
+fn lone_actor_frame(shot: i32, actor: CutsceneShotActor) -> Option<CutsceneShotFrame> {
     let position = Vec3::from_array(actor.position);
     let head = Vec3::from_array(actor.head);
     let forward = Vec3::from_array(actor.forward);
@@ -234,6 +285,15 @@ fn lone_actor_frame(shot: i32, actor: CutsceneShotActor) -> Option<ShotFrame> {
         ),
         CUTSCENE_SHOT_ANGULAR_B => (45.0, 22.5, 1.0, 4.0, right),
         CUTSCENE_SHOT_ANGULAR_C => (45.0, 16.917_294, 0.2, 1.0, turn_about_vertical(right, 50.0)),
+        CUTSCENE_SHOT_OTS_A => (
+            45.0,
+            16.917_294,
+            0.2,
+            1.0,
+            turn_about_vertical(right, -60.0),
+        ),
+        CUTSCENE_SHOT_OTS_C => (45.0, 16.917_294, 0.2, 1.0, turn_about_vertical(right, 60.0)),
+        CUTSCENE_SHOT_PROFILE_A | CUTSCENE_SHOT_PROFILE_C => (45.0, 16.917_294, 0.2, 1.0, right),
         CUTSCENE_SHOT_POV_A => (60.0, 22.556_39, 0.25, 1.0, forward),
         CUTSCENE_SHOT_POV_C => (60.0, 22.556_39, 0.2, 1.0, -forward),
         _ => return None,
@@ -246,10 +306,18 @@ fn lone_actor_frame(shot: i32, actor: CutsceneShotActor) -> Option<ShotFrame> {
         reaches[1] = min_reach + span * 0.35;
         reaches[2] = min_reach + span * 0.75;
     }
-    Some(ShotFrame {
+    let middle = (head + position) * 0.5;
+    let (near_point, far_point) = match shot {
+        // Over the shoulder the face stays framed however far off the camera stands.
+        CUTSCENE_SHOT_OTS_A | CUTSCENE_SHOT_OTS_C => (head, head),
+        CUTSCENE_SHOT_PROFILE_A => (head + forward * (height * 0.2), middle),
+        CUTSCENE_SHOT_PROFILE_C => (head - forward * (height * 0.2), middle),
+        _ => (head, middle),
+    };
+    Some(CutsceneShotFrame {
         fov_degrees,
-        far_point: (head + position) * 0.5,
-        near_point: head,
+        far_point,
+        near_point,
         back,
         max_reach,
         min_reach,
@@ -257,41 +325,45 @@ fn lone_actor_frame(shot: i32, actor: CutsceneShotActor) -> Option<ShotFrame> {
     })
 }
 
-/// The camera a script's shot asks for, framed on `first` and `second`, or on `first` alone.
-/// `side` set looks from the other side. `None` for a shot this camera cannot frame.
-pub fn cutscene_shot(
+/// The framing of a shot kind on `first` and `second`, or on `first` alone. `None` for a kind
+/// there is no framing for.
+pub fn cutscene_shot_frame(
     shot: i32,
-    angle: i32,
-    distance: i32,
-    side: bool,
     first: CutsceneShotActor,
     second: Option<CutsceneShotActor>,
-) -> Option<CutsceneShot> {
-    let angle_raise = *ANGLE_RAISE.get(usize::try_from(angle).ok()?)?;
-    let frame = match second {
-        Some(second) => two_actor_frame(shot, first, second)?,
-        None => lone_actor_frame(shot, first)?,
-    };
-    let reach = *frame.reaches.get(usize::try_from(distance).ok()?)?;
-    let span = frame.max_reach - frame.min_reach;
-    let framing = if span.is_finite() && span != 0.0 {
-        (reach.clamp(frame.min_reach, frame.max_reach) - frame.min_reach) / span
-    } else {
-        0.0
-    };
-    let target = (frame.far_point - frame.near_point) * framing + frame.near_point;
-    let mut back = if side { -frame.back } else { frame.back };
-    back.z += angle_raise;
-    let back = back.normalize_or_zero();
-    let eye = target + back * reach;
-    if !target.is_finite() || !eye.is_finite() {
-        return None;
+) -> Option<CutsceneShotFrame> {
+    match second {
+        Some(second) => two_actor_frame(shot, first, second),
+        None => lone_actor_frame(shot, first),
     }
-    Some(CutsceneShot {
-        target: target.to_array(),
-        eye: eye.to_array(),
-        fov_degrees: frame.fov_degrees.clamp(0.0, 360.0),
-    })
+}
+
+impl CutsceneShotFrame {
+    /// The camera at a height and distance of this framing. `side` set looks from the other
+    /// side. `None` for a height or distance that is not among the five of each.
+    pub fn shot(&self, angle: i32, distance: i32, side: bool) -> Option<CutsceneShot> {
+        let angle_raise = *ANGLE_RAISE.get(usize::try_from(angle).ok()?)?;
+        let reach = *self.reaches.get(usize::try_from(distance).ok()?)?;
+        let span = self.max_reach - self.min_reach;
+        let framing = if span.is_finite() && span != 0.0 {
+            (reach.clamp(self.min_reach, self.max_reach) - self.min_reach) / span
+        } else {
+            0.0
+        };
+        let target = (self.far_point - self.near_point) * framing + self.near_point;
+        let mut back = if side { -self.back } else { self.back };
+        back.z += angle_raise;
+        let back = back.normalize_or_zero();
+        let eye = target + back * reach;
+        if !target.is_finite() || !eye.is_finite() {
+            return None;
+        }
+        Some(CutsceneShot {
+            target: target.to_array(),
+            eye: eye.to_array(),
+            fov_degrees: self.fov_degrees.clamp(0.0, 360.0),
+        })
+    }
 }
 
 /// How far along a camera move is, eased in and out: `elapsed_ms` of `total_ms`.
@@ -307,6 +379,17 @@ pub fn cutscene_move_progress(elapsed_ms: i32, total_ms: i32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cutscene_shot(
+        shot: i32,
+        angle: i32,
+        distance: i32,
+        side: bool,
+        first: CutsceneShotActor,
+        second: Option<CutsceneShotActor>,
+    ) -> Option<CutsceneShot> {
+        cutscene_shot_frame(shot, first, second)?.shot(angle, distance, side)
+    }
 
     fn actor(x: f32, y: f32) -> CutsceneShotActor {
         CutsceneShotActor {
@@ -419,9 +502,59 @@ mod tests {
     }
 
     #[test]
-    fn other_shots_and_out_of_range_picks_frame_nothing() {
+    fn an_over_the_shoulder_shot_widens_from_one_face_to_both() {
         let (first, second) = (actor(0.0, 0.0), Some(actor(100.0, 0.0)));
-        assert!(cutscene_shot(4, 2, 2, false, first, second).is_none());
+        let near = cutscene_shot(CUTSCENE_SHOT_OTS_A, 2, 0, false, first, second).expect("shot");
+        assert_eq!(near.target, [0.0, 0.0, 60.0]);
+        assert_eq!(near.fov_degrees, 45.0);
+        let full = cutscene_shot(CUTSCENE_SHOT_OTS_A, 2, 3, false, first, second).expect("shot");
+        assert_eq!(full.target, [50.0, 0.0, 60.0]);
+        let other = cutscene_shot(CUTSCENE_SHOT_OTS_C, 2, 0, false, first, second).expect("shot");
+        assert_eq!(other.target, [100.0, 0.0, 60.0]);
+        // The two stand off opposite ends of the pair.
+        assert!(near.eye[0] < 0.0 && other.eye[0] > 100.0);
+        let lone = cutscene_shot(CUTSCENE_SHOT_OTS_C, 2, 3, false, first, None).expect("shot");
+        assert_eq!(lone.target, [0.0, 0.0, 60.0]);
+    }
+
+    #[test]
+    fn a_profile_shot_leaves_room_in_front_of_the_face() {
+        let (first, second) = (actor(0.0, 0.0), Some(actor(100.0, 0.0)));
+        let near =
+            cutscene_shot(CUTSCENE_SHOT_PROFILE_A, 2, 0, false, first, second).expect("shot");
+        assert!((near.target[0] - 72.0 * 0.2).abs() < 1.0e-3);
+        // Side on: level with the framed point along the pair, off across it.
+        assert!((near.eye[0] - near.target[0]).abs() < 1.0e-3);
+        assert!(near.eye[1] < 0.0);
+        let full =
+            cutscene_shot(CUTSCENE_SHOT_PROFILE_C, 2, 3, false, first, second).expect("shot");
+        assert_eq!(full.target, [100.0, 0.0, 30.0]);
+        let lone = cutscene_shot(CUTSCENE_SHOT_PROFILE_A, 2, 0, false, first, None).expect("shot");
+        assert!((lone.target[1] - 75.0 * 0.2).abs() < 1.0e-3);
+        assert!(lone.eye[0] > 0.0);
+    }
+
+    #[test]
+    fn every_shot_height_distance_and_side_is_framed() {
+        let first = actor(0.0, 0.0);
+        for second in [None, Some(actor(100.0, 40.0))] {
+            for shot in CUTSCENE_SHOT_ANGULAR_A..=CUTSCENE_SHOT_PROFILE_C {
+                for pick in 0..50 {
+                    let (angle, distance, side) = (pick % 5, pick / 5 % 5, pick >= 25);
+                    assert!(
+                        cutscene_shot(shot, angle, distance, side, first, second).is_some(),
+                        "shot {shot} angle {angle} distance {distance} side {side}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_shots_and_out_of_range_picks_frame_nothing() {
+        let (first, second) = (actor(0.0, 0.0), Some(actor(100.0, 0.0)));
+        assert!(cutscene_shot(0, 2, 2, false, first, second).is_none());
+        assert!(cutscene_shot(10, 2, 2, false, first, second).is_none());
         assert!(cutscene_shot(CUTSCENE_SHOT_POV_A, 5, 2, false, first, second).is_none());
         assert!(cutscene_shot(CUTSCENE_SHOT_POV_A, 2, 5, false, first, second).is_none());
     }
