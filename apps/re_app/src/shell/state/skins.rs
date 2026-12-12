@@ -291,6 +291,46 @@ pub(crate) fn load_window_inventory_skin(
     Some(re_ui::InventorySkinAssets { pane, icons, vault })
 }
 
+/// The image of a piece of UI art. Some layouts name their art with the file's extension, some
+/// without.
+fn load_ui_material(
+    provider: &re_assets::AssetProvider,
+    material: &str,
+) -> Option<re_ui::RolloverTextureAsset> {
+    let extension = if material.contains('.') { "" } else { ".tga" };
+    let path = format!(r"ui\Materials\{material}{extension}");
+    let blob = provider.open(&path, re_assets::AssetClass::UiLookup).ok()?;
+    let image = re_formats::decode_tga(&blob.bytes).ok()?;
+    Some(re_ui::RolloverTextureAsset {
+        width: u32::from(image.width),
+        height: u32::from(image.height),
+        rgba_pixels: image.rgba,
+    })
+}
+
+/// The window books and letters are read in, from `ui\ReadTextBox.nui`, with its art.
+pub(crate) fn load_window_read_text_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::ReadTextSkinAssets> {
+    let file = provider
+        .open(r"ui\ReadTextBox.nui", re_assets::AssetClass::UiLookup)
+        .ok()?;
+    let layout = re_ui::ReadTextLayout::from_layout(&re_ui::UiLayout::from_nui(
+        &re_formats::parse_nui(&file.bytes),
+    ));
+    let pane = layout
+        .pane
+        .iter()
+        .map(|quad| load_ui_material(provider, &quad.material))
+        .collect::<Option<Vec<_>>>()?;
+    Some(re_ui::ReadTextSkinAssets {
+        pane,
+        slider: load_ui_material(provider, &layout.slider)?,
+        ok_depressed: load_ui_material(provider, &layout.ok_depressed)?,
+        layout,
+    })
+}
+
 /// The conversation's boxes from `ui\subtitle.nui` and `ui\conversationPane.nui`, with the
 /// answer box's art.
 pub(crate) fn load_window_conversation_skin(
@@ -309,26 +349,7 @@ pub(crate) fn load_window_conversation_skin(
     let pane = layout
         .choice_pane
         .iter()
-        .map(|quad| {
-            // Some layouts name their art with the file's extension, some without.
-            let file = if quad.material.contains('.') {
-                quad.material.clone()
-            } else {
-                format!("{}.tga", quad.material)
-            };
-            let blob = provider
-                .open(
-                    &format!(r"ui\Materials\{file}"),
-                    re_assets::AssetClass::UiLookup,
-                )
-                .ok()?;
-            let image = re_formats::decode_tga(&blob.bytes).ok()?;
-            Some(re_ui::RolloverTextureAsset {
-                width: u32::from(image.width),
-                height: u32::from(image.height),
-                rgba_pixels: image.rgba,
-            })
-        })
+        .map(|quad| load_ui_material(provider, &quad.material))
         .collect::<Option<Vec<_>>>()?;
     Some(re_ui::ConversationSkinAssets { layout, pane })
 }

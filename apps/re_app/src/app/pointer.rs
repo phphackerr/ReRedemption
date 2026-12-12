@@ -50,6 +50,7 @@ impl WindowShell {
             }
         }
         self.desktop_input.pointer.last_cursor = Some(position);
+        self.drag_read_text_slider();
     }
 
     pub(crate) fn on_mouse_wheel(&mut self, delta: MouseScrollDelta) {

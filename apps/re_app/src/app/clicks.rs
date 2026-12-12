@@ -535,28 +535,4 @@ impl WindowShell {
         }
         false
     }
-
-    /// Readable-text dialog. Returns `true` when the click was consumed.
-    pub(crate) fn click_read_text(&mut self) -> bool {
-        if self.read_text.is_some() {
-            if let (Some(cursor), Some((width, height))) =
-                (self.desktop_input.pointer.last_cursor, self.surface_size())
-                && point_in_rect(
-                    [cursor.x as f32, cursor.y as f32],
-                    re_ui::read_text_overlay_ok_rect(
-                        width,
-                        height,
-                        self.console_ui_scale(width, height),
-                    ),
-                )
-            {
-                self.close_read_text();
-            }
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
-            return true;
-        }
-        false
-    }
 }

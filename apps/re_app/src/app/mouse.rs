@@ -257,6 +257,9 @@ impl WindowShell {
             self.press_escape_menu_button();
             return;
         }
+        if self.press_read_text_at_cursor() {
+            return;
+        }
         // While a conversation runs, the mouse only picks its answers.
         if self.conversation_ui_open {
             self.click_conversation_choice();
@@ -294,9 +297,6 @@ impl WindowShell {
         if self.click_buy_sell() {
             return;
         }
-        if self.click_read_text() {
-            return;
-        }
         // With an item in hand, a click on the world puts it down there.
         if self.current_player_holds_item() {
             self.put_held_item_in_world();
@@ -317,6 +317,9 @@ impl WindowShell {
         }
         if self.escape_menu.is_some() {
             self.release_escape_menu_button(event_loop);
+            return;
+        }
+        if self.release_read_text() {
             return;
         }
         if let Some(menu) = self.frontend_menu {

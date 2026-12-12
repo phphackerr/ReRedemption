@@ -1559,7 +1559,10 @@ impl WindowShell {
                     {
                         eprintln!("audio_read_text failed sound={audio_name}: {error:#}");
                     }
+                    self.close_vault();
                     self.read_text = Some(text);
+                    self.read_text_scroll = 0;
+                    self.read_text_pressed = None;
                     self.read_text_script_guid = script_guid;
                     self.read_text_owner_guid = owner_guid;
                     self.desktop_input.keys.clear();

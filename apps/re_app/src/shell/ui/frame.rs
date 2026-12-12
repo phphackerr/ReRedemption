@@ -791,23 +791,7 @@ impl WindowShell {
             }
         });
         let read_text = if self.advancement.is_none() {
-            self.read_text
-                .as_ref()
-                .map(|text| re_ui::ReadTextOverlayFrame {
-                    title: text.title.clone(),
-                    lines: text
-                        .paragraphs
-                        .iter()
-                        .enumerate()
-                        .flat_map(|(index, paragraph)| {
-                            let mut lines = paragraph.lines.clone();
-                            if index + 1 < text.paragraphs.len() {
-                                lines.push(String::new());
-                            }
-                            lines
-                        })
-                        .collect(),
-                })
+            self.read_text_overlay_frame()
         } else {
             None
         };

@@ -255,11 +255,6 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
         return vertices;
     }
 
-    if let Some(read_text) = frame.read_text.as_ref() {
-        push_read_text_overlay_vertices(&mut vertices, width, height, read_text, frame.ui_scale);
-        return vertices;
-    }
-
     if let Some(buy_sell) = frame.buy_sell.as_ref() {
         push_buy_sell_overlay_vertices(&mut vertices, width, height, buy_sell, frame.ui_scale);
         return vertices;

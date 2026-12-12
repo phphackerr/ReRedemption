@@ -1173,26 +1173,6 @@ fn the_vault_pane_is_drawn_under_the_inventory_and_its_items() {
 }
 
 #[test]
-fn read_text_overlay_draws_modal_and_exposes_ok_hit_rect() {
-    let frame = ConsoleOverlayFrame {
-        read_text: Some(ReadTextOverlayFrame {
-            title: "Book Entry".to_owned(),
-            lines: vec!["A readable paragraph that wraps across the panel.".to_owned()],
-        }),
-        ..ConsoleOverlayFrame::default()
-    };
-
-    let vertices = build_console_overlay_vertices(1280, 720, &frame);
-    let [x, y, w, h] = read_text_overlay_ok_rect(1280, 720, None);
-    assert!(!vertices.is_empty());
-    assert!(x > 0.0 && y > 0.0 && w > 0.0 && h > 0.0);
-    let first = read_text_overlay_line_rect(1280, 720, None, 0);
-    let second = read_text_overlay_line_rect(1280, 720, None, 1);
-    assert!(first[2] > 0.0 && first[3] > 0.0);
-    assert_eq!(second[1], first[1] + first[3]);
-}
-
-#[test]
 fn advancement_overlay_draws_control_groups_and_separate_hit_rects() {
     let frame = ConsoleOverlayFrame {
         advancement: Some(AdvancementOverlayFrame {

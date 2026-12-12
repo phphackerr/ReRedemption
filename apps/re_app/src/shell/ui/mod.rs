@@ -8,6 +8,7 @@ mod dialogs;
 mod disciplines;
 mod frame;
 mod player_camera;
+mod read_text;
 mod rollover;
 mod rollover_fade;
 mod scene_title;

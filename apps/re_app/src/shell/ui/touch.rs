@@ -219,14 +219,12 @@ impl WindowShell {
             return;
         }
         if self.read_text.is_some() {
-            if point_in_rect(
+            self.press_read_text(re_ui::ui_canvas_point(
+                width as f32,
+                height as f32,
                 position,
-                re_ui::read_text_overlay_ok_rect(
-                    width,
-                    height,
-                    self.console_ui_scale(width, height),
-                ),
-            ) {
+            ));
+            if self.read_text_pressed.take() == Some(re_ui::ReadTextControl::Ok) {
                 self.close_read_text();
             }
             return;

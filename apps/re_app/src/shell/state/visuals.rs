@@ -50,6 +50,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     );
     let escape_menu_skin = load_window_escape_menu_skin(&provider);
     let conversation_skin = load_window_conversation_skin(&provider);
+    let read_text_skin = load_window_read_text_skin(&provider);
     let audio = match AudioRuntime::open() {
         Ok(audio) => Some(audio),
         Err(error) => {
@@ -83,6 +84,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         status_bar_skin,
         escape_menu_skin,
         conversation_skin,
+        read_text_skin,
         game_fast_random: re_core::rng::SharedFastRandom::from_seed(fast_random_seed_ms()),
         game_data: args.game_data.clone(),
         current_request: args.window_request.clone(),
@@ -151,6 +153,12 @@ pub(crate) struct WindowShell {
     pub(crate) read_text: Option<re_formats::ChronicleText>,
     pub(crate) read_text_script_guid: i32,
     pub(crate) read_text_owner_guid: i32,
+    pub(crate) read_text_skin: Option<re_ui::ReadTextSkinAssets>,
+    /// How far the open text is pushed up, what of its window is held down, and where on the
+    /// slider the cursor took hold of it.
+    pub(crate) read_text_scroll: i32,
+    pub(crate) read_text_pressed: Option<re_ui::ReadTextControl>,
+    pub(crate) read_text_slider_grip: f32,
     pub(crate) buy_sell: Option<WindowBuySellState>,
     pub(crate) advancement: Option<WindowAdvancementState>,
     pub(crate) quest_open: bool,

@@ -64,7 +64,7 @@ impl Default for ConversationLayout {
 
 /// A text box's item gap as its layout gives it: a plain decimal number, so a hexadecimal
 /// one reads as its leading zero.
-fn item_spacing(element: &UiLayoutElement) -> Option<i32> {
+pub(crate) fn item_spacing(element: &UiLayoutElement) -> Option<i32> {
     let value = element.attributes.get("itemspacing")?.trim();
     let digits_end = value
         .char_indices()

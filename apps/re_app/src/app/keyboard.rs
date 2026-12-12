@@ -118,7 +118,7 @@ impl WindowShell {
                 && let PhysicalKey::Code(code) = event.physical_key
                 && matches!(
                     code,
-                    KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space
+                    KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter
                 )
             {
                 self.close_read_text();
