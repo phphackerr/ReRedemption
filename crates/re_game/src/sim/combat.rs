@@ -1278,6 +1278,7 @@ pub fn load_script_runtime(
         pedfly_locomotion: BTreeSet::new(),
         send_to_pos_locomotion: BTreeSet::new(),
         game_random: template_runtime.host().random_stream(),
+        actor_hurts: Vec::new(),
         actor_effect_runtimes: BTreeMap::new(),
         actor_effect_script_instances: BTreeMap::new(),
         discipline_script_instances: BTreeMap::new(),

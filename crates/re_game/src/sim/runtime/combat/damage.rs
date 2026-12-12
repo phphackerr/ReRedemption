@@ -508,6 +508,13 @@ impl GameRuntime {
             self.world_state.apply_command(&health_command);
             self.seed_actor_health_bits(target.actor_guid, new_health.to_bits());
             new_world_commands += 1;
+            self.note_actor_hurt(
+                target.actor_guid,
+                old_health_bits,
+                new_health.to_bits(),
+                damage,
+                damage_type,
+            );
         }
 
         if actual_damage > 0.0 {
@@ -565,6 +572,43 @@ impl GameRuntime {
             render_updates: effects.render_updates,
             sequence_events: effects.sequence_events,
         }
+    }
+
+    /// Keeps a wound for its sounds. One already dead takes no more of them.
+    pub(crate) fn note_actor_hurt(
+        &mut self,
+        actor_guid: i32,
+        old_health_bits: u32,
+        new_health_bits: u32,
+        damage: f32,
+        damage_type: i32,
+    ) {
+        let killed = health_crossed_death_threshold(old_health_bits, new_health_bits);
+        let was_alive = f32::from_bits(old_health_bits) >= 1.0;
+        if damage > 0.0 && (killed || was_alive) {
+            self.actor_hurts.push(ActorHurt {
+                actor_guid,
+                damage,
+                damage_type,
+                killed,
+            });
+        }
+    }
+
+    pub fn take_actor_hurts(&mut self) -> Vec<ActorHurt> {
+        std::mem::take(&mut self.actor_hurts)
+    }
+
+    /// Whether a wound makes the actor flinch: the harder the blow and the lower its stamina
+    /// the likelier, though never certain either way. Staked actors do not move.
+    pub fn roll_actor_flinch(&mut self, actor_guid: i32, damage: f32) -> bool {
+        let chance = (damage * 8.0 - self.actor_current_stat_value(actor_guid, 2)).clamp(5.0, 95.0);
+        let flinches = self.next_game_random_unit() * 100.0 <= chance;
+        flinches
+            && self
+                .world_state
+                .actor(actor_guid)
+                .is_none_or(|actor| actor.flags & (THING_AF_STAKED | THING_AF_DEAD) == 0)
     }
 
     pub(crate) fn seed_actor_health_bits(&mut self, actor_guid: i32, health_bits: u32) {

@@ -120,3 +120,21 @@ pub(crate) fn foley_surface_rng_requires_multiple_variants_of_same_mode() {
         CONTAINER_DESTROY_FOLEY_MODE,
     ));
 }
+
+#[test]
+pub(crate) fn a_wound_sounds_by_its_damage_type() {
+    let names = |damage_type, killed| hurt_foley_mode_names(damage_type, killed);
+    assert_eq!(
+        names(0, false),
+        Some(["damage".to_owned(), "vox_damage".to_owned()])
+    );
+    assert_eq!(
+        names(9, false),
+        Some(["damage_disease".to_owned(), "vox_damage_disease".to_owned()])
+    );
+    assert_eq!(
+        names(1, true),
+        Some(["vox_death_lethal".to_owned(), "death_lethal".to_owned()])
+    );
+    assert_eq!(names(10, false), None);
+}

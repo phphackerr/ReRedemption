@@ -78,6 +78,31 @@ pub(crate) const INVENTORY_FULL_FOLEY_MODE: &str = "vox_inventoryfull";
 
 pub(crate) const CANNOT_AFFORD_FOLEY_MODE: &str = "vox_cannotafford";
 
+/// How long an actor that flinched from a wound stays silent at the next ones.
+pub(crate) const FLINCH_SILENCE: Duration = Duration::from_millis(3500);
+
+/// A wound's own sound and the cry it draws, by the kind of damage.
+pub(crate) fn hurt_foley_mode_names(damage_type: i32, killed: bool) -> Option<[String; 2]> {
+    let kind = match damage_type {
+        0 => "",
+        1 => "_lethal",
+        2 => "_aggravated",
+        3 => "_electric",
+        4 => "_fire",
+        5 => "_sun",
+        6 => "_holy",
+        7 => "_cold",
+        8 => "_poison",
+        9 => "_disease",
+        _ => return None,
+    };
+    Some(if killed {
+        [format!("vox_death{kind}"), format!("death{kind}")]
+    } else {
+        [format!("damage{kind}"), format!("vox_damage{kind}")]
+    })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FoleyEntry {
     pub(crate) sound_name: String,
@@ -569,6 +594,43 @@ impl WindowShell {
             .is_some_and(|runtime| runtime.next_game_random_unit() < 0.5);
         if cries_out {
             let _ = self.consume_thing_foley_rng(actor_guid, ACTOR_ATTACK_VOX_FOLEY_MODE);
+        }
+    }
+
+    /// Sounds the wounds taken this frame. A death is always heard; a lesser wound only when it
+    /// is more than a scratch and the actor has not flinched from another a moment ago.
+    pub(crate) fn play_actor_hurt_foley(&mut self) {
+        let hurts = self
+            .script_runtime
+            .as_mut()
+            .map(|runtime| runtime.take_actor_hurts())
+            .unwrap_or_default();
+        let now = re_core::clock::now();
+        for hurt in hurts {
+            if !hurt.killed {
+                let silent = self
+                    .combat
+                    .actor_flinched_at
+                    .get(&hurt.actor_guid)
+                    .is_some_and(|&at| now.saturating_duration_since(at) <= FLINCH_SILENCE);
+                if silent || hurt.damage <= 1.0 {
+                    continue;
+                }
+            }
+            for mode_name in hurt_foley_mode_names(hurt.damage_type, hurt.killed)
+                .into_iter()
+                .flatten()
+            {
+                let _ = self.consume_thing_foley_rng(hurt.actor_guid, &mode_name);
+            }
+            if !hurt.killed
+                && self
+                    .script_runtime
+                    .as_mut()
+                    .is_some_and(|runtime| runtime.roll_actor_flinch(hurt.actor_guid, hurt.damage))
+            {
+                self.combat.actor_flinched_at.insert(hurt.actor_guid, now);
+            }
         }
     }
 

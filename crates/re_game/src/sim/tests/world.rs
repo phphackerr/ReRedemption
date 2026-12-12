@@ -1226,6 +1226,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         pedfly_locomotion: BTreeSet::new(),
         send_to_pos_locomotion: BTreeSet::new(),
         game_random: re_core::rng::SharedRandom::default(),
+        actor_hurts: Vec::new(),
         actor_move_animations: BTreeMap::from([(
             key,
             ScriptActorMoveAnimation {

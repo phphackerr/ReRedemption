@@ -575,6 +575,8 @@ pub struct GameRuntime {
     /// Actors walking to a point a script sent them to.
     pub(crate) send_to_pos_locomotion: BTreeSet<i32>,
     pub game_random: re_core::rng::SharedRandom,
+    /// Wounds taken since they were last sounded.
+    pub(crate) actor_hurts: Vec<ActorHurt>,
     pub(crate) actor_effect_runtimes: BTreeMap<i32, ActorEffectRuntimeState>,
     pub(crate) actor_effect_script_instances: BTreeMap<i32, ActorEffectScriptInstanceRef>,
     pub(crate) discipline_script_instances: BTreeMap<(usize, i32, u32, i32), (String, u32)>,
@@ -1083,6 +1085,15 @@ pub struct PartyDisciplineRequest {
 pub struct PartySelfPreservationTick {
     pub effects: ScriptEffects,
     pub discipline_requests: Vec<PartyDisciplineRequest>,
+}
+
+/// A wound an actor took, for the sounds it draws from them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActorHurt {
+    pub actor_guid: i32,
+    pub damage: f32,
+    pub damage_type: i32,
+    pub killed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1916,6 +1927,7 @@ impl GameRuntime {
             pedfly_locomotion: BTreeSet::new(),
             send_to_pos_locomotion: BTreeSet::new(),
             game_random: re_core::rng::SharedRandom::default(),
+            actor_hurts: Vec::new(),
             actor_effect_runtimes: BTreeMap::new(),
             actor_effect_script_instances: BTreeMap::new(),
             discipline_script_instances: BTreeMap::new(),

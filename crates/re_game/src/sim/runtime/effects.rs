@@ -612,6 +612,25 @@ impl GameRuntime {
             .sequence_events
             .extend(self.sequence_events_for_recent_world_commands(session_index, command_count));
 
+        for command in &new_commands {
+            if let crate::RuntimeWorldCommand::ActorDamage {
+                actor_guid,
+                old_health_bits,
+                new_health_bits,
+                damage_bits,
+                damage_type,
+                ..
+            } = *command
+            {
+                self.note_actor_hurt(
+                    actor_guid,
+                    old_health_bits,
+                    new_health_bits,
+                    f32::from_bits(damage_bits),
+                    damage_type,
+                );
+            }
+        }
         for damage_event in actor_damage_events_from_world_commands(&new_commands) {
             if damage_event.damager_guid != 0 {
                 self.dispatch_actor_hit(

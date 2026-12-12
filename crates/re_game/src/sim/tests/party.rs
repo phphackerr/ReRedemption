@@ -786,3 +786,31 @@ pub(crate) fn killing_an_actor_earns_its_experience_for_the_living_party() {
     runtime.award_kill_experience(20, 21);
     assert_eq!(earned(&runtime, 7).1, 20 + ACTOR_DEFAULT_EXPERIENCE);
 }
+
+#[test]
+pub(crate) fn a_wound_is_kept_once_until_its_actor_is_dead() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    let bits = f32::to_bits;
+    runtime.note_actor_hurt(20, bits(30.0), bits(20.0), 10.0, 1);
+    runtime.note_actor_hurt(20, bits(20.0), bits(20.0), 0.0, 1);
+    runtime.note_actor_hurt(20, bits(20.0), bits(0.0), 25.0, 4);
+    runtime.note_actor_hurt(20, bits(0.0), bits(0.0), 25.0, 4);
+    assert_eq!(
+        runtime.take_actor_hurts(),
+        vec![
+            ActorHurt {
+                actor_guid: 20,
+                damage: 10.0,
+                damage_type: 1,
+                killed: false,
+            },
+            ActorHurt {
+                actor_guid: 20,
+                damage: 25.0,
+                damage_type: 4,
+                killed: true,
+            },
+        ]
+    );
+    assert!(runtime.take_actor_hurts().is_empty());
+}

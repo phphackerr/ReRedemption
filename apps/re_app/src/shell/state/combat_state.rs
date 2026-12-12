@@ -15,6 +15,8 @@ pub(crate) struct WindowCombatState {
     /// The actions scripts put on models, by rendered thing.
     pub(crate) shown_actions: BTreeMap<u32, WindowShownAction>,
     pub(crate) attack_sequence: u64,
+    /// When each actor last flinched from a wound: for a while after, new ones go unvoiced.
+    pub(crate) actor_flinched_at: BTreeMap<i32, Instant>,
     /// The shot a weapon attack is launching right now. Its fire event reaches the script
     /// projectile handler too, which must leave the flight to the attack.
     pub(crate) launching_projectile_guid: Option<i32>,

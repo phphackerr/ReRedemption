@@ -382,6 +382,7 @@ impl WindowShell {
         self.advance_player_combat();
         self.advance_npc_combat();
         self.advance_actor_effects();
+        self.play_actor_hurt_foley();
         self.sync_runtime_model_rollover(simulation_dt);
         self.sync_runtime_model_viewer_visibility();
         self.sync_runtime_model_surface_visibility();
