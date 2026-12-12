@@ -554,6 +554,7 @@ impl WindowShell {
                 self.scene_path = Some(loaded.scene_path.clone());
                 self.start_scene_title();
                 self.animation_start = Some(re_core::clock::now());
+                self.scene_just_loaded = true;
                 self.schedule_neighbor_static_preloads();
                 self.console.runtime.print(format!(
                     "loaded {} -> {} load_ms={:.1}",

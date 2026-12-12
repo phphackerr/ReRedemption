@@ -259,6 +259,8 @@ pub(crate) struct WindowShell {
     pub(crate) touch_input: TouchInputState,
     pub(crate) console: WindowConsoleState,
     pub(crate) animation_start: Option<Instant>,
+    /// A scene was loaded during the current frame.
+    pub(crate) scene_just_loaded: bool,
     pub(crate) perf: WindowPerfDiagnostics,
     pub(crate) bitmap_cache: BitmapTextureLoadCache,
     pub(crate) particle_texture_cache: ParticleTextureLoadCache,

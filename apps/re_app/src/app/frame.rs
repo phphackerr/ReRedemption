@@ -117,6 +117,7 @@ impl WindowShell {
 
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
+        self.scene_just_loaded = false;
         self.sync_game_pause();
         self.sync_background_volume();
         // The world moves on by the game clock's step: nothing while the game is paused.
@@ -447,6 +448,15 @@ impl WindowShell {
             );
         }
         let console_update_ms = elapsed_ms(console_update_start);
+
+        // A scene loaded during this frame has had no turn to move its camera, pose its models
+        // or fade yet: the last picture stays up until the next frame has done that.
+        if self.scene_just_loaded {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+            return;
+        }
 
         let render_start = Instant::now();
         let world_hidden = self.world_view_hidden();
