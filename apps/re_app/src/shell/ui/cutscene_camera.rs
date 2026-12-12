@@ -127,10 +127,10 @@ impl WindowShell {
         self.apply_cutscene_camera_pose();
     }
 
-    /// Whether a script holding the camera keeps the player's input away. A cutscene camera
-    /// over a conversation still lets the conversation be read on and answered.
+    /// Whether a script holding the camera keeps the player's input away. A conversation
+    /// under it can still be read on and answered.
     pub(crate) fn script_camera_holds_input(&self) -> bool {
-        self.script_camera_owned && !(self.cutscene_camera.is_some() && self.conversation_ui_open)
+        self.script_camera_owned && !self.conversation_ui_open
     }
 
     /// Lets go of the cutscene camera, back at the usual field of view.

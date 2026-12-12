@@ -27,6 +27,8 @@ impl WindowShell {
             path,
             distance,
         });
+        // A path takes over from a cutscene shot, at the usual field of view.
+        self.release_cutscene_camera();
         // Taking the camera closes the status bar's panes along with hiding the bar.
         self.script_camera_owned = true;
         self.close_status_bar_panes();
