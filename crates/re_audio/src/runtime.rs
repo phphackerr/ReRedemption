@@ -565,7 +565,6 @@ impl AudioRuntime {
         }
         let player = rodio::Player::connect_new(self.device_sink.mixer());
         player.set_volume(0.8);
-        player.set_speed(0.5);
         player.append(decoder);
         self.read_text = Some(player);
         Ok(())
