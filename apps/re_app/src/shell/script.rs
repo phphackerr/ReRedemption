@@ -2150,6 +2150,14 @@ impl WindowShell {
     pub(crate) fn sync_initial_script_render_state(&mut self) {
         if let Some(scene_renderer) = &mut self.scene_renderer {
             scene_renderer.clear_model_thing_hidden();
+            // A scene drawn before keeps the fades it was left with; they end with the visit.
+            if let Some(renderer) = &self.renderer {
+                scene_renderer.apply_camera_screen_effect_command(
+                    renderer.queue(),
+                    0,
+                    re_scene::CameraScreenEffectCommand::Clear,
+                );
+            }
         }
         let updates = self
             .script_runtime
@@ -2228,18 +2236,18 @@ impl WindowShell {
         self.set_player_visual_motion_mode(MOTION_STAND, COMBAT_MOTION_SPEED);
     }
 
-    pub(crate) fn sync_initial_script_camera_path(&mut self) {
-        let camera_paths = self
+    /// Lets go of the last scene's camera and does with it what this scene's opening scripts
+    /// asked for, so a scene can start on a camera path or a cutscene shot.
+    pub(crate) fn sync_initial_script_camera(&mut self) {
+        let camera_events = self
             .script_runtime
             .as_ref()
-            .map(|runtime| runtime.initial_camera_paths.clone())
+            .map(|runtime| runtime.initial_camera_events.clone())
             .unwrap_or_default();
         self.camera_path = None;
         self.release_cutscene_camera();
         self.script_camera_owned = false;
-        for request in camera_paths {
-            let _ = self.start_camera_path(request);
-        }
+        self.apply_local_script_sequence_event_effects(&camera_events);
     }
 
     pub(crate) fn sync_and_apply_player_visual_to_controller(&mut self) -> usize {

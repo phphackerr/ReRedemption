@@ -2135,62 +2135,12 @@ impl GameRuntime {
             crate::RuntimeWorldCommand::ThingEndShell { thing_guid } => {
                 Some(ScriptRenderUpdate::ModelShellClear { thing_guid })
             }
-            crate::RuntimeWorldCommand::CameraFade {
-                fade_guid,
-                initial_bits,
-                target_bits,
-                fade_time_bits,
-                bounce,
-                ..
-            } => Some(ScriptRenderUpdate::CameraScreenEffect {
-                start_time_ms: self.game_time_ms_at(re_core::clock::now()),
-                command: re_scene::CameraScreenEffectCommand::Fade {
-                    effect_guid: fade_guid,
-                    initial: f32::from_bits(initial_bits),
-                    target: f32::from_bits(target_bits),
-                    duration_seconds: f32::from_bits(fade_time_bits),
-                    bounce,
-                },
-            }),
-            crate::RuntimeWorldCommand::CameraFlash {
-                flash_guid,
-                initial_bits,
-                target_bits,
-                fade_time_bits,
-                color,
-                bounce,
-                ..
-            } => Some(ScriptRenderUpdate::CameraScreenEffect {
-                start_time_ms: self.game_time_ms_at(re_core::clock::now()),
-                command: re_scene::CameraScreenEffectCommand::Flash {
-                    effect_guid: flash_guid,
-                    initial: f32::from_bits(initial_bits),
-                    target: f32::from_bits(target_bits),
-                    duration_seconds: f32::from_bits(fade_time_bits),
-                    color: color as u32,
-                    bounce,
-                },
-            }),
-            crate::RuntimeWorldCommand::CameraFilter {
-                filter_guid,
-                filter_time_bits,
-                color,
-                ..
-            } => Some(ScriptRenderUpdate::CameraScreenEffect {
-                start_time_ms: self.game_time_ms_at(re_core::clock::now()),
-                command: re_scene::CameraScreenEffectCommand::Filter {
-                    effect_guid: filter_guid,
-                    duration_seconds: f32::from_bits(filter_time_bits),
-                    color: color as u32,
-                },
-            }),
-            crate::RuntimeWorldCommand::CameraClearAllEffects { .. } => {
-                Some(ScriptRenderUpdate::CameraScreenEffect {
+            _ => camera_screen_effect_command(command).map(|command| {
+                ScriptRenderUpdate::CameraScreenEffect {
                     start_time_ms: self.game_time_ms_at(re_core::clock::now()),
-                    command: re_scene::CameraScreenEffectCommand::Clear,
-                })
-            }
-            _ => None,
+                    command,
+                }
+            }),
         }
     }
 
@@ -2277,48 +2227,6 @@ impl GameRuntime {
                         destination_location,
                         direction,
                         player_guid,
-                    }),
-                    crate::RuntimeWorldCommand::CameraPlayPath {
-                        client_guid,
-                        script_guid,
-                        path_name,
-                        speed_bits,
-                    } => Some(ScriptSequenceEvent::CameraPathStarted {
-                        source_session_index: session_index,
-                        client_guid,
-                        script_guid,
-                        path_name: path_name
-                            .and_then(|handle| host.string_value(handle).map(str::to_owned)),
-                        speed_bits,
-                    }),
-                    crate::RuntimeWorldCommand::CameraRelease { client_guid } => {
-                        Some(ScriptSequenceEvent::CameraReleased { client_guid })
-                    }
-                    crate::RuntimeWorldCommand::CameraSetupCutscene {
-                        client_guid,
-                        target0_guid,
-                        target1_guid,
-                    } => Some(ScriptSequenceEvent::CameraCutsceneSetup {
-                        client_guid,
-                        target0_guid,
-                        target1_guid,
-                    }),
-                    crate::RuntimeWorldCommand::CameraSetShot {
-                        client_guid,
-                        shot,
-                        angle,
-                        distance,
-                        side,
-                        lerp_time_bits,
-                    } => Some(ScriptSequenceEvent::CameraShotSet {
-                        client_guid,
-                        shot,
-                        angle,
-                        distance,
-                        side,
-                        // The move time is given in seconds and kept in whole milliseconds,
-                        // cut toward zero.
-                        lerp_ms: (f32::from_bits(lerp_time_bits) * 1000.0) as i32,
                     }),
                     crate::RuntimeWorldCommand::ThingFoley { thing_guid, mode } => {
                         Some(ScriptSequenceEvent::ThingFoley { thing_guid, mode })
@@ -2416,7 +2324,7 @@ impl GameRuntime {
                     crate::RuntimeWorldCommand::SoundSetAmbientVolume { volume } => {
                         Some(ScriptSequenceEvent::SoundSetAmbientVolume { volume })
                     }
-                    _ => None,
+                    _ => camera_sequence_event(session_index, host, command),
                 }
             }));
 
@@ -2538,5 +2446,111 @@ impl GameRuntime {
             session.applied_console_print_event_count = console_print_event_count;
         }
         events
+    }
+}
+
+/// What a script's camera command puts over the picture, if anything.
+pub(crate) fn camera_screen_effect_command(
+    command: &crate::RuntimeWorldCommand,
+) -> Option<re_scene::CameraScreenEffectCommand> {
+    match *command {
+        crate::RuntimeWorldCommand::CameraFade {
+            fade_guid,
+            initial_bits,
+            target_bits,
+            fade_time_bits,
+            bounce,
+            ..
+        } => Some(re_scene::CameraScreenEffectCommand::Fade {
+            effect_guid: fade_guid,
+            initial: f32::from_bits(initial_bits),
+            target: f32::from_bits(target_bits),
+            duration_seconds: f32::from_bits(fade_time_bits),
+            bounce,
+        }),
+        crate::RuntimeWorldCommand::CameraFlash {
+            flash_guid,
+            initial_bits,
+            target_bits,
+            fade_time_bits,
+            color,
+            bounce,
+            ..
+        } => Some(re_scene::CameraScreenEffectCommand::Flash {
+            effect_guid: flash_guid,
+            initial: f32::from_bits(initial_bits),
+            target: f32::from_bits(target_bits),
+            duration_seconds: f32::from_bits(fade_time_bits),
+            color: color as u32,
+            bounce,
+        }),
+        crate::RuntimeWorldCommand::CameraFilter {
+            filter_guid,
+            filter_time_bits,
+            color,
+            ..
+        } => Some(re_scene::CameraScreenEffectCommand::Filter {
+            effect_guid: filter_guid,
+            duration_seconds: f32::from_bits(filter_time_bits),
+            color: color as u32,
+        }),
+        crate::RuntimeWorldCommand::CameraClearAllEffects { .. } => {
+            Some(re_scene::CameraScreenEffectCommand::Clear)
+        }
+
+        _ => None,
+    }
+}
+
+/// What a script's command does to the camera itself: a path, a cutscene, a shot or letting go.
+pub(crate) fn camera_sequence_event(
+    session_index: usize,
+    host: &crate::RuntimeCodexHost,
+    command: &crate::RuntimeWorldCommand,
+) -> Option<ScriptSequenceEvent> {
+    match *command {
+        crate::RuntimeWorldCommand::CameraPlayPath {
+            client_guid,
+            script_guid,
+            path_name,
+            speed_bits,
+        } => Some(ScriptSequenceEvent::CameraPathStarted {
+            source_session_index: session_index,
+            client_guid,
+            script_guid,
+            path_name: path_name.and_then(|handle| host.string_value(handle).map(str::to_owned)),
+            speed_bits,
+        }),
+        crate::RuntimeWorldCommand::CameraRelease { client_guid } => {
+            Some(ScriptSequenceEvent::CameraReleased { client_guid })
+        }
+        crate::RuntimeWorldCommand::CameraSetupCutscene {
+            client_guid,
+            target0_guid,
+            target1_guid,
+        } => Some(ScriptSequenceEvent::CameraCutsceneSetup {
+            client_guid,
+            target0_guid,
+            target1_guid,
+        }),
+        crate::RuntimeWorldCommand::CameraSetShot {
+            client_guid,
+            shot,
+            angle,
+            distance,
+            side,
+            lerp_time_bits,
+        } => Some(ScriptSequenceEvent::CameraShotSet {
+            client_guid,
+            shot,
+            angle,
+            distance,
+            side,
+            // The move time is given in seconds and kept in whole milliseconds,
+            // cut toward zero.
+            lerp_ms: (f32::from_bits(lerp_time_bits) * 1000.0) as i32,
+        }),
+
+        _ => None,
     }
 }

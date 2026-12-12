@@ -797,3 +797,57 @@ pub(crate) fn merged_scene_layers_keep_one_copy_of_level_lights() {
     assert_eq!(merged.local_lights[0], level_light);
     assert_eq!(merged.local_lights[1].position, [20.0, 0.0, 0.0]);
 }
+
+#[test]
+fn a_scene_can_open_on_a_cutscene_shot() {
+    let mut world_state = re_game::RuntimeWorldState::default();
+    world_state.sequence.current_player_guid = Some(1);
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime.initial_camera_events = vec![
+        ScriptSequenceEvent::CameraCutsceneSetup {
+            client_guid: 1,
+            target0_guid: 1,
+            target1_guid: 0,
+        },
+        ScriptSequenceEvent::CameraShotSet {
+            client_guid: 1,
+            shot: re_scene::CUTSCENE_SHOT_POV_A,
+            angle: 1,
+            distance: 1,
+            side: 0,
+            lerp_ms: 0,
+        },
+    ];
+    let mut shell = WindowShell {
+        current_request: Some(WindowLoadRequest::Scene("test.nsd".to_owned())),
+        player: Some(test_player_state()),
+        camera: Some(re_scene::SceneDebugCamera::from_bounds(None)),
+        script_runtime: Some(runtime),
+        ..WindowShell::default()
+    };
+    assert!(shell.status_bar_shown());
+
+    shell.sync_initial_script_camera();
+
+    // The bar is hidden and the camera is in place before the scene is first drawn.
+    assert!(!shell.status_bar_shown());
+    let shot_move = shell
+        .cutscene_camera
+        .and_then(|cutscene| cutscene.shot_move)
+        .expect("shot");
+    let eye = shell.camera.expect("camera").eye_position();
+    assert!(
+        glam::Vec3::from_array(eye).distance(glam::Vec3::from_array(shot_move.shot.eye)) < 0.01
+    );
+
+    // A scene whose scripts leave the camera alone starts behind the player.
+    shell
+        .script_runtime
+        .as_mut()
+        .expect("runtime")
+        .initial_camera_events
+        .clear();
+    shell.sync_initial_script_camera();
+    assert!(shell.status_bar_shown());
+    assert!(shell.cutscene_camera.is_none());
+}

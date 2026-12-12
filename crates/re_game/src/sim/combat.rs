@@ -441,7 +441,7 @@ pub fn load_script_runtime(
         .filter_map(|instance| Some((instance.thing_index, instance.first_frame_aux_vector?)))
         .collect::<BTreeMap<_, _>>();
     let mut initial_render_updates = Vec::new();
-    let mut initial_camera_paths = Vec::new();
+    let mut initial_camera_events = Vec::new();
     let mut authored_template_handles = BTreeMap::<i32, u32>::new();
     let mut effective_thing_types = thing_game_types.clone();
     let mut effective_thing_flags = thing_flags.clone();
@@ -1140,26 +1140,12 @@ pub fn load_script_runtime(
                 command,
             )
         }));
-        for command in &effective_commands {
-            if let crate::RuntimeWorldCommand::CameraPlayPath {
-                client_guid,
-                script_guid,
-                path_name,
-                speed_bits,
-            } = *command
-                && let Some(path_name) = path_name
-                    .and_then(|handle| session.session.script_runtime.host().string_value(handle))
-                    .map(str::to_owned)
-            {
-                initial_camera_paths.push(CameraPathRequest {
-                    source_session_index: session_index,
-                    client_guid,
-                    script_guid,
-                    path_name,
-                    speed: f32::from_bits(speed_bits),
-                });
-            }
-        }
+        let host = session.session.script_runtime.host();
+        initial_camera_events.extend(
+            effective_commands
+                .iter()
+                .filter_map(|command| camera_sequence_event(session_index, host, command)),
+        );
         if !effective_commands.is_empty() {
             world_state.apply_commands(&effective_commands);
             session.applied_world_command_count = commands.len();
@@ -1194,7 +1180,7 @@ pub fn load_script_runtime(
         world_move_stop_pending: false,
         started_at: re_core::clock::now(),
         initial_render_updates,
-        initial_camera_paths,
+        initial_camera_events,
         render_positions,
         render_orientations,
         pending_move_near: BTreeMap::new(),
@@ -1499,6 +1485,13 @@ pub(crate) fn initial_render_update_for_world_command(
     }
     if let Some(update) = initial_static_render_update_for_world_command(session_index, command) {
         return Some(update);
+    }
+    // A fade the scene opens with runs from the start of its clock.
+    if let Some(command) = camera_screen_effect_command(command) {
+        return Some(ScriptRenderUpdate::CameraScreenEffect {
+            start_time_ms: 0,
+            command,
+        });
     }
     match *command {
         crate::RuntimeWorldCommand::ThingSetPosition {

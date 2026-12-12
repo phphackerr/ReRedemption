@@ -547,9 +547,9 @@ impl WindowShell {
                         PLAYER_CAMERA_SCENE_START_DISTANCE,
                     );
                 }
-                self.sync_initial_script_camera_path();
                 self.sync_and_apply_player_visual_to_controller();
                 self.seed_default_player_motion_if_unscripted();
+                self.sync_initial_script_camera();
                 self.current_request = Some(resolved_request);
                 self.scene_path = Some(loaded.scene_path.clone());
                 self.start_scene_title();

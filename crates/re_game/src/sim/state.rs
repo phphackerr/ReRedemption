@@ -491,7 +491,8 @@ pub struct GameRuntime {
     pub(crate) world_move_stop_pending: bool,
     pub started_at: Instant,
     pub initial_render_updates: Vec<ScriptRenderUpdate>,
-    pub initial_camera_paths: Vec<CameraPathRequest>,
+    /// What the scene's opening scripts did with the camera, in order.
+    pub initial_camera_events: Vec<ScriptSequenceEvent>,
     pub render_positions: BTreeMap<(usize, u32), [f32; 3]>,
     pub(crate) render_orientations: BTreeMap<(usize, u32), [f32; 3]>,
     pub(crate) pending_move_near: BTreeMap<i32, PendingMoveNear>,
@@ -1857,7 +1858,7 @@ impl GameRuntime {
             world_move_stop_pending: false,
             started_at: re_core::clock::now(),
             initial_render_updates: Vec::new(),
-            initial_camera_paths: Vec::new(),
+            initial_camera_events: Vec::new(),
             render_positions: BTreeMap::new(),
             render_orientations: BTreeMap::new(),
             pending_move_near: BTreeMap::new(),

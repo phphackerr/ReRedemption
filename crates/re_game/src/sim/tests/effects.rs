@@ -315,3 +315,27 @@ pub(crate) fn composed_actor_sim_effect_state_maps_alpha_scale_and_neutral_zero(
         Some(0.0f32.to_bits())
     );
 }
+
+#[test]
+fn a_camera_fade_maps_to_its_screen_effect_and_other_commands_to_none() {
+    let fade = crate::RuntimeWorldCommand::CameraFade {
+        fade_guid: 1,
+        client_guid: 1,
+        initial_bits: 0.0f32.to_bits(),
+        target_bits: 255.0f32.to_bits(),
+        fade_time_bits: 3.0f32.to_bits(),
+        bounce: false,
+    };
+    assert_eq!(
+        camera_screen_effect_command(&fade),
+        Some(re_scene::CameraScreenEffectCommand::Fade {
+            effect_guid: 1,
+            initial: 0.0,
+            target: 255.0,
+            duration_seconds: 3.0,
+            bounce: false,
+        })
+    );
+    let release = crate::RuntimeWorldCommand::CameraRelease { client_guid: 1 };
+    assert_eq!(camera_screen_effect_command(&release), None);
+}
