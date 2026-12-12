@@ -1114,7 +1114,9 @@ impl GameRuntime {
         let mut updates = Vec::new();
         let mut moving_actors = BTreeSet::new();
         for actor_guid in actor_guids {
-            let dispatch_allowed = self.ai_dispatch_update_allowed_in_world(actor_guid, collision);
+            // One still busy with a flinch or a blow neither cries out nor runs.
+            let dispatch_allowed = self.ai_dispatch_update_allowed_in_world(actor_guid, collision)
+                && !self.actor_is_busy(actor_guid, now);
             // The panic voice timer is checked before the nearby event-1 broadcast
             // and before choosing a new flee point. The first RNG controls the 50%
             // trigger; voice selection consumes a second RNG only when vox_fear has

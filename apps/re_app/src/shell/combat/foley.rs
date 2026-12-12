@@ -597,8 +597,8 @@ impl WindowShell {
         }
     }
 
-    /// Whether a wound makes an actor flinch. One in the middle of a throw or of an action a
-    /// script gave it does not.
+    /// Whether a wound makes an actor flinch. One in the middle of a throw does not; an action
+    /// a script gave it does not hold it back, the flinch takes the action's place.
     fn actor_flinches(&mut self, actor_guid: i32, damage: f32, now: Instant) -> bool {
         if self
             .combat
@@ -608,18 +608,14 @@ impl WindowShell {
         {
             return false;
         }
-        let flinches = self
-            .script_runtime
+        self.script_runtime
             .as_mut()
-            .is_some_and(|runtime| runtime.roll_actor_flinch(actor_guid, damage));
-        flinches
-            && !self
-                .render_motion_thing_guid_for_actor(actor_guid)
-                .is_some_and(|render_guid| self.render_thing_shows_action(render_guid))
+            .is_some_and(|runtime| runtime.roll_actor_flinch(actor_guid, damage))
     }
 
-    /// Sounds the wounds taken this frame and makes actors flinch from them. A death is always heard; a lesser wound only when it
-    /// is more than a scratch and the actor has not flinched from another a moment ago.
+    /// Sounds the wounds taken this frame and makes actors flinch from them. A death is always
+    /// heard; a lesser wound only when it is more than a scratch and the actor has not
+    /// flinched from another a moment ago.
     pub(crate) fn play_actor_hurts(&mut self) {
         let hurts = self
             .script_runtime

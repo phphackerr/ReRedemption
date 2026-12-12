@@ -59,6 +59,14 @@ impl WindowCombatState {
             .map(|restore| restore.actor_guid)
     }
 
+    /// The actors still flinching from a wound.
+    pub(crate) fn flinching_actors(&self, now: Instant) -> impl Iterator<Item = i32> + '_ {
+        self.flinch_ends_at
+            .iter()
+            .filter(move |&(_, &ends_at)| now < ends_at)
+            .map(|(&actor_guid, _)| actor_guid)
+    }
+
     /// Notes a motion played on an actor whose attack clip still plays, to start once the
     /// clip ends. Returns whether it waits.
     pub(crate) fn defer_motion_after_attack(

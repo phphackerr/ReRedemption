@@ -408,6 +408,26 @@ impl GameRuntime {
         }
     }
 
+    /// Stops an actor where it stands: whatever walk it was on is given up, with no arrival.
+    /// It walks again once ordered to, or once its AI next chooses where to go.
+    pub fn halt_actor_walk(&mut self, actor_guid: i32) {
+        self.cancel_actor_move_animation(actor_guid);
+        self.actor_nav_paths.remove(&actor_guid);
+        for destinations in [
+            &mut self.actor_mesmerized_destinations,
+            &mut self.actor_dazed_destinations,
+            &mut self.actor_pet_destinations,
+            &mut self.actor_party_follow_destinations,
+            &mut self.actor_afraid_destinations,
+            &mut self.actor_pedwander_destinations,
+            &mut self.actor_pedfly_destinations,
+            &mut self.actor_enemy_move_destinations,
+            &mut self.actor_guard_move_destinations,
+        ] {
+            destinations.remove(&actor_guid);
+        }
+    }
+
     pub(crate) fn consume_world_move_stop(&mut self) -> Option<Vec<ActorMotionUpdate>> {
         if !std::mem::take(&mut self.world_move_stop_pending) {
             return None;

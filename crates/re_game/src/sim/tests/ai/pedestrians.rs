@@ -293,3 +293,30 @@ pub(crate) fn pedfly_main_flag_stops_flight_action_and_schedules_retry() {
     assert_eq!(tick.motion_updates[0].actor_guid, 5);
     assert_eq!(tick.motion_updates[0].motion_mode, MOTION_STAND);
 }
+
+#[test]
+pub(crate) fn a_halted_pedestrian_stands_until_it_is_free_to_walk_again() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_ai_mode(5, Some(AI_MODE_RAW_PEDWANDER));
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime.actor_ai_profiles.insert(5, test_actor_ai_profile());
+    runtime
+        .actor_pedwander_destinations
+        .insert(5, [100.0, 0.0, 0.0]);
+    assert!(runtime.play_actor_motion_set_mode(5, MOTION_WALK, true, 1.0));
+    runtime.pedwander_locomotion.insert(5);
+
+    runtime.halt_actor_walk(5);
+    let tick = runtime.advance_pedwander_locomotion(1.0 / 60.0, None);
+    assert!(runtime.actor_pedwander_destinations.is_empty());
+    assert!(tick.render_updates.is_empty());
+    assert_eq!(tick.motion_updates.len(), 1);
+    assert_eq!(tick.motion_updates[0].motion_mode, MOTION_STAND);
+
+    let now = Instant::now();
+    assert!(!runtime.actor_is_busy(5, now));
+    let until = now + Duration::from_secs(1);
+    runtime.sync_actor_action_recovery_deadlines(BTreeMap::from([(5, until)]));
+    assert!(runtime.actor_is_busy(5, now));
+    assert!(!runtime.actor_is_busy(5, until));
+}

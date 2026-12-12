@@ -173,10 +173,16 @@ impl GameRuntime {
                 .get(&actor_guid)
                 .is_none_or(|next| now >= *next);
             if decision_due && self.ai_dispatch_update_allowed_in_world(actor_guid, collision) {
+                // One still busy goes nowhere and weighs it again later.
+                let interest_num = if self.actor_is_busy(actor_guid, now) {
+                    -1
+                } else {
+                    profile.interest_num
+                };
                 let (destination, delay) = self.game_random.with_mut(|random| {
                     pedwander_decision(
                         &self.interest_points,
-                        profile.interest_num,
+                        interest_num,
                         actor_position,
                         profile.wander_radius,
                         profile.mind_flags,
@@ -335,10 +341,15 @@ impl GameRuntime {
                 .get(&actor_guid)
                 .is_none_or(|next| now >= *next);
             if decision_due && self.ai_dispatch_update_allowed_in_world(actor_guid, collision) {
+                let interest_num = if self.actor_is_busy(actor_guid, now) {
+                    -1
+                } else {
+                    profile.interest_num
+                };
                 let (destination, delay) = self.game_random.with_mut(|random| {
                     pedfly_decision(
                         &self.interest_points,
-                        profile.interest_num,
+                        interest_num,
                         actor_position,
                         collision,
                         random,

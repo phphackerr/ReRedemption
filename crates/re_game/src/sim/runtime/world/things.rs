@@ -226,6 +226,18 @@ impl GameRuntime {
         self.actor_action_permission_with_recovery(actor_guid, true)
     }
 
+    /// Whether an actor is still taken up by a blow, a cast or a flinch, or held from any
+    /// action: its AI starts no walk until that is over.
+    pub(crate) fn actor_is_busy(&self, actor_guid: i32, now: Instant) -> bool {
+        self.actor_action_recovery_deadlines
+            .get(&actor_guid)
+            .is_some_and(|&until| now < until)
+            || self
+                .world_state
+                .actor(actor_guid)
+                .is_some_and(|actor| actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 != 0)
+    }
+
     /// Whether an actor in the middle of an attack can still land its next blow: as for any
     /// action, except that the recovery its earlier blow began does not hold it back.
     pub fn actor_can_land_follow_up_blow(&self, actor: &crate::RuntimeActorState) -> bool {

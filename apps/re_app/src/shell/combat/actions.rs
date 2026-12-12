@@ -413,10 +413,19 @@ impl WindowShell {
                     .animation_name
                     != "none"
             });
+        if let Some(runtime) = &mut self.script_runtime {
+            runtime.halt_actor_walk(actor_guid);
+        }
         let Some(motion_mode) = motion_mode else {
             return;
         };
-        self.cancel_actor_idle(actor_guid, "reaction");
+        let interrupts_clip = self.combat.pending_attacks.contains_key(&actor_guid)
+            || self.active_discipline_casts.contains_key(&actor_guid)
+            || self
+                .combat
+                .pending_motion_restores
+                .iter()
+                .any(|restore| restore.actor_guid == actor_guid);
         self.cancel_actor_discipline_cast(actor_guid, "flinch");
         if self.combat.clear_pending_attack(actor_guid) {
             self.end_actor_weapon_throw(actor_guid);
@@ -431,18 +440,54 @@ impl WindowShell {
         self.combat
             .pending_motion_restores
             .retain(|restore| restore.actor_guid != actor_guid);
-        let (started, duration) = self.play_actor_reaction_clip(actor_guid, motion_mode);
-        if let Some(duration) = duration.filter(|_| started) {
-            let ends_at = now + duration;
+        let (started, ends_at) = if interrupts_clip {
+            self.cancel_actor_idle(actor_guid, "reaction");
+            let (started, duration) = self.play_actor_reaction_clip(actor_guid, motion_mode);
+            let ends_at = duration.filter(|_| started).map(|duration| now + duration);
+            if ends_at.is_some() {
+                self.finish_attack_clip(actor_guid, ends_at);
+            }
+            (started, ends_at)
+        } else {
+            self.play_actor_flinch_over_motion(actor_guid, motion_mode)
+        };
+        if let Some(ends_at) = ends_at {
             self.combat
                 .action_recovery_until
                 .insert(actor_guid, ends_at);
             self.combat.flinch_ends_at.insert(actor_guid, ends_at);
-            self.finish_attack_clip(actor_guid, Some(ends_at));
         }
         if started {
             self.status_bar_head_impact(actor_guid);
         }
+    }
+
+    /// Plays a flinch as an action over what the actor shows, which carries on afterwards.
+    /// It takes the place of an action a script gave the actor. Returns whether it started
+    /// and when it ends.
+    fn play_actor_flinch_over_motion(
+        &mut self,
+        actor_guid: i32,
+        motion_mode: i32,
+    ) -> (bool, Option<Instant>) {
+        let Some(render_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
+            return (false, None);
+        };
+        let Ok(thing_guid) = i32::try_from(render_guid) else {
+            return (false, None);
+        };
+        if let Some(runtime) = &mut self.script_runtime {
+            runtime.end_thing_action(thing_guid);
+        }
+        let started =
+            self.play_scripted_motion_set_mode(thing_guid, motion_mode, false, COMBAT_MOTION_SPEED);
+        let ends_at = self
+            .combat
+            .shown_actions
+            .get(&render_guid)
+            .filter(|_| started)
+            .and_then(|action| action.ends_at);
+        (started, ends_at)
     }
 
     pub(crate) fn player_flinches(&self, now: Instant) -> bool {
@@ -696,6 +741,7 @@ impl WindowShell {
                 self.combat
                     .attack_follow_through_actors(re_core::clock::now()),
             )
+            .chain(self.combat.flinching_actors(re_core::clock::now()))
             .collect::<BTreeSet<_>>();
         let discipline_casting_actors = self
             .active_discipline_casts
@@ -906,6 +952,7 @@ impl WindowShell {
                 self.combat
                     .attack_follow_through_actors(re_core::clock::now()),
             )
+            .chain(self.combat.flinching_actors(re_core::clock::now()))
             .collect::<BTreeSet<_>>();
         let tick = {
             let Some(script_runtime) = &mut self.script_runtime else {
