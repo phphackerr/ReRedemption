@@ -493,6 +493,10 @@ impl WindowShell {
                 {
                     scene_renderer.set_screen_effects(renderer.queue(), screen_effects);
                 }
+                // The scene's animations are timed from here. What the opening script plays has to
+                // start by the new scene's clock: by the last one's it would stand in its bind
+                // pose for as long as that scene had lasted.
+                self.animation_start = Some(re_core::clock::now());
                 self.sync_initial_script_render_state();
                 self.sync_player_controller_to_initial_script_transform();
                 if let Some(script_runtime) = &self.script_runtime {
@@ -568,7 +572,6 @@ impl WindowShell {
                 self.current_request = Some(resolved_request);
                 self.scene_path = Some(loaded.scene_path.clone());
                 self.start_scene_title();
-                self.animation_start = Some(re_core::clock::now());
                 self.scene_just_loaded = true;
                 self.schedule_neighbor_static_preloads();
                 self.console.runtime.print(format!(
