@@ -61,6 +61,9 @@ pub(crate) const NPC_ATTACK_COOLDOWN: Duration = Duration::from_millis(1250);
 
 pub const NPC_CHASE_SPEED: f32 = 120.0;
 
+/// How fast an actor a script sends somewhere walks when the script names no speed.
+pub(crate) const SEND_TO_POS_DEFAULT_SPEED: f32 = 150.0;
+
 pub(crate) const NPC_NAV_REPATH_DISTANCE: f32 = 64.0;
 
 pub(crate) const NPC_NAV_WAYPOINT_REACHED: f32 = 18.0;

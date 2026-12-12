@@ -491,7 +491,12 @@ impl GameRuntime {
         report
     }
 
-    pub fn advance_timers(&mut self) -> ScriptAdvanceReport {
+    /// Runs what the scripts' clocks call for this frame. `collision` is the level the actors
+    /// they send about walk over.
+    pub fn advance_timers(
+        &mut self,
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> ScriptAdvanceReport {
         let now = re_core::clock::now();
         let mut report = ScriptAdvanceReport::default();
         let touch_frame_token = self.game_touch_frame_token;
@@ -532,7 +537,8 @@ impl GameRuntime {
             report.actor_motion_updates.extend(motion_updates);
             Vec::new()
         } else {
-            let (actor_move_updates, actor_move_arrivals) = self.advance_actor_move_animations(now);
+            let (actor_move_updates, actor_move_arrivals) =
+                self.advance_actor_move_animations(now, collision);
             report.render_updates.extend(actor_move_updates);
             actor_move_arrivals
         };

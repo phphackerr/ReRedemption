@@ -1407,16 +1407,7 @@ pub(crate) fn party_chase_actor_guids_exclude_current_pending_and_moving_actors(
     let mut runtime = GameRuntime::from_world_state(world_state);
     runtime.actor_move_animations.insert(
         (0, 9),
-        ScriptActorMoveAnimation {
-            thing_index: 0,
-            thing_handle: 9,
-            actor_guid: 9,
-            from: [0.0, 0.0, 0.0],
-            to: [10.0, 0.0, 0.0],
-            duration_ms: 100.0,
-            started_at: now,
-            last_progress: 0.0,
-        },
+        ScriptActorWalk::new(0, 9, 9, [10.0, 0.0, 0.0], 100.0, now),
     );
     let pending_attack_actors = BTreeSet::from([7]);
 

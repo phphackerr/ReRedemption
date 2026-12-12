@@ -902,9 +902,9 @@ pub(crate) fn conversation_move_stop_is_one_shot_and_motion_only() {
     assert!(runtime.consume_world_move_stop().is_none());
 
     runtime.world_move_stop_pending = true;
-    let report = runtime.advance_timers();
+    let report = runtime.advance_timers(None);
     assert!(report.world_move_stopped);
-    let report = runtime.advance_timers();
+    let report = runtime.advance_timers(None);
     assert!(!report.world_move_stopped);
 }
 

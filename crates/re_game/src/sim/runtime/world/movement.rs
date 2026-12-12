@@ -1274,62 +1274,218 @@ impl GameRuntime {
         (updates, arrivals)
     }
 
+    /// Takes every actor a script sent somewhere a step further along its way, and tells which
+    /// of them got there.
     pub(crate) fn advance_actor_move_animations(
         &mut self,
         now: Instant,
+        collision: Option<&crate::WorldCollisionMesh>,
     ) -> (Vec<ScriptRenderUpdate>, Vec<ScriptActorArrival>) {
-        if self.actor_move_animations.is_empty() {
-            return (Vec::new(), Vec::new());
-        }
-
         let mut updates = Vec::new();
         let mut arrivals = Vec::new();
-        let mut finished = Vec::new();
-        let mut position_seeds = Vec::new();
-        for (key, animation) in &mut self.actor_move_animations {
-            let elapsed_ms = now.duration_since(animation.started_at).as_secs_f32() * 1000.0;
-            let progress = (elapsed_ms / animation.duration_ms).clamp(0.0, 1.0);
-            let delta_progress = progress - animation.last_progress;
-            if delta_progress > 0.0001 {
-                // A walker chasing or pushed in the same stretch has its model somewhere
-                // other than this walk alone would have put it: move it on from there.
-                let from = self.render_positions.get(key).copied().unwrap_or_else(|| {
-                    lerp_vec3(animation.from, animation.to, animation.last_progress)
-                });
-                let to = lerp_vec3(animation.from, animation.to, progress);
-                if interaction_distance(from, to) > 0.001 {
-                    updates.push(ScriptRenderUpdate::Translate {
-                        thing_index: animation.thing_index,
-                        thing_handle: animation.thing_handle,
-                        from,
-                        to,
-                    });
+        let keys = self
+            .actor_move_animations
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        for key in keys {
+            let Some(mut walk) = self.actor_move_animations.remove(&key) else {
+                continue;
+            };
+            match self.step_script_actor_walk(key, &mut walk, now, collision, &mut updates) {
+                ScriptWalkStep::Walking => {
+                    self.actor_move_animations.insert(key, walk);
+                    continue;
                 }
-                self.render_positions.insert(*key, to);
-                position_seeds.push((animation.actor_guid, to));
-                animation.last_progress = progress;
-            }
-            if progress >= 1.0 {
-                finished.push(*key);
-            }
-        }
-        for (actor_guid, position) in position_seeds {
-            self.seed_thing_position(actor_guid, position);
-        }
-        for key in finished {
-            if let Some(animation) = self.actor_move_animations.remove(&key) {
-                self.render_positions.insert(key, animation.to);
-                self.seed_thing_position(animation.actor_guid, animation.to);
-                if let Some(actor) = self.world_state.actors.get_mut(&animation.actor_guid) {
-                    actor.send_to_pos = None;
-                }
-                arrivals.push(ScriptActorArrival {
+                ScriptWalkStep::Arrived => arrivals.push(ScriptActorArrival {
                     session_index: key.0,
-                    thing_handle: animation.thing_handle,
-                });
+                    thing_handle: walk.thing_handle,
+                }),
+                ScriptWalkStep::GivenUp => {}
+            }
+            if let Some(actor) = self.world_state.actors.get_mut(&walk.actor_guid) {
+                actor.send_to_pos = None;
             }
         }
         (updates, arrivals)
+    }
+
+    /// One step of a walk a script ordered. It goes over the level's floors and around what
+    /// stands on them as the player's own walks do; only where no floor is marked to be
+    /// walked on does it run straight to its goal.
+    fn step_script_actor_walk(
+        &mut self,
+        key: (usize, u32),
+        walk: &mut ScriptActorWalk,
+        now: Instant,
+        collision: Option<&crate::WorldCollisionMesh>,
+        updates: &mut Vec<ScriptRenderUpdate>,
+    ) -> ScriptWalkStep {
+        let actor_guid = walk.actor_guid;
+        let seconds = now
+            .saturating_duration_since(walk.last_step_at)
+            .as_secs_f32();
+        walk.last_step_at = walk.last_step_at.max(now);
+        if walk.held_until.is_some_and(|until| now < until) {
+            return ScriptWalkStep::Walking;
+        }
+        walk.held_until = None;
+        let Some(from) = self
+            .render_positions
+            .get(&key)
+            .copied()
+            .or_else(|| self.thing_position(actor_guid))
+        else {
+            return ScriptWalkStep::GivenUp;
+        };
+        let radius = self.actor_collision_radius(actor_guid);
+        let is_player = self.thing_game_types.get(&actor_guid) == Some(&THING_TYPE_PLAYER);
+        if walk.stops.is_none() {
+            let goal = walk.aside.unwrap_or(walk.to);
+            let route =
+                collision.map(|mesh| (mesh, mesh.walk_route(from, goal, radius, is_player)));
+            walk.over_floors = false;
+            walk.stops = Some(match route {
+                Some((_, crate::WalkRoute::Through(stops))) => {
+                    walk.over_floors = true;
+                    stops.into()
+                }
+                Some((mesh, crate::WalkRoute::Closed))
+                    if mesh.path_node_at(goal, radius).is_some() =>
+                {
+                    return ScriptWalkStep::GivenUp;
+                }
+                _ => VecDeque::from([goal]),
+            });
+        }
+        let floors = collision.filter(|_| walk.over_floors);
+        let step = walk.speed * seconds;
+        let stops = walk.stops.get_or_insert_default();
+        let (to, stop, reached) = loop {
+            let Some(&stop) = stops.front() else {
+                return Self::end_of_script_actor_way(walk);
+            };
+            let (to, reached) = match floors {
+                Some(mesh) => {
+                    let (to, _, reached) = mesh.walk_towards(from, stop, step, radius);
+                    (to, reached)
+                }
+                None => {
+                    let length = glam::Vec3::from_array(stop).distance(from.into());
+                    let reached = length <= step.max(0.1);
+                    let part = if reached { 1.0 } else { step / length };
+                    (lerp_vec3(from, stop, part), reached)
+                }
+            };
+            // A stop the actor already stands on is passed at once.
+            if reached && interaction_distance(from, to) <= 0.1 {
+                stops.pop_front();
+                continue;
+            }
+            break (to, stop, reached);
+        };
+        if walk.faced != Some(stop) {
+            walk.faced = Some(stop);
+            updates.extend(self.face_actor_towards_render_update(
+                actor_guid,
+                key,
+                walk.thing_index,
+                from,
+                stop,
+            ));
+        }
+        let mut to = to;
+        let mut reached = reached;
+        let blocker = floors.and_then(|mesh| {
+            let blocker = self.walker_step_blocker(actor_guid, from, to)?;
+            Some((mesh, blocker))
+        });
+        if let Some((mesh, blocker)) = blocker {
+            let way = glam::Vec3::from_array(stop) - glam::Vec3::from_array(from);
+            let direction = way.to_array();
+            let hold = |ms: u64| Some(now + std::time::Duration::from_millis(ms));
+            let stand_at = |spot: [f32; 3]| {
+                mesh.walker_floor(spot, radius)
+                    .map(|floor| [spot[0], spot[1], floor.z])
+            };
+            if way.length() < radius {
+                // Near enough to a stop something stands on: on to the next, if there is one.
+                stops.pop_front();
+                return if stops.is_empty() {
+                    ScriptWalkStep::GivenUp
+                } else {
+                    ScriptWalkStep::Walking
+                };
+            }
+            if let Some(spot) = self
+                .walker_glance_off(actor_guid, from, direction, step, blocker)
+                .and_then(stand_at)
+            {
+                to = spot;
+                reached = false;
+            } else {
+                let someone = matches!(
+                    self.thing_game_types.get(&blocker),
+                    Some(&(THING_TYPE_ACTOR | THING_TYPE_PLAYER))
+                );
+                if someone && !walk.waited {
+                    walk.waited = true;
+                    walk.held_until = hold(300);
+                } else if walk.aside.take().is_some() {
+                    walk.stops = None;
+                    walk.held_until = hold(100);
+                } else {
+                    let goal = walk.to;
+                    walk.aside = self.walker_step_aside(actor_guid, from, direction, |spot| {
+                        let spot = stand_at(spot)?;
+                        // The walk has to be able to go on from there.
+                        [(from, spot), (spot, goal)]
+                            .into_iter()
+                            .all(|(from, to)| {
+                                mesh.walk_route(from, to, radius, is_player)
+                                    != crate::WalkRoute::Closed
+                            })
+                            .then_some(spot)
+                    });
+                    if walk.aside.is_some() {
+                        walk.stops = None;
+                    } else {
+                        walk.held_until = hold(500);
+                    }
+                }
+                // Whatever comes next, the actor turns to it anew.
+                walk.faced = None;
+                return ScriptWalkStep::Walking;
+            }
+        } else {
+            walk.waited = false;
+        }
+        if interaction_distance(from, to) > 0.001 {
+            updates.push(ScriptRenderUpdate::Translate {
+                thing_index: walk.thing_index,
+                thing_handle: walk.thing_handle,
+                from,
+                to,
+            });
+        }
+        self.render_positions.insert(key, to);
+        self.seed_thing_position(actor_guid, to);
+        if reached {
+            stops.pop_front();
+            if stops.is_empty() {
+                return Self::end_of_script_actor_way(walk);
+            }
+        }
+        ScriptWalkStep::Walking
+    }
+
+    /// The end of the way: the walk's own, or only that of a step aside to go on from.
+    fn end_of_script_actor_way(walk: &mut ScriptActorWalk) -> ScriptWalkStep {
+        if walk.aside.take().is_some() {
+            walk.stops = None;
+            return ScriptWalkStep::Walking;
+        }
+        ScriptWalkStep::Arrived
     }
 
     pub(crate) fn set_position_render_update(

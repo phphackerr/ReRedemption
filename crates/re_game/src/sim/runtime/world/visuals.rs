@@ -132,6 +132,7 @@ impl GameRuntime {
         self.look_at_position_render_update(thing_guid, target_position)
     }
 
+    /// Sends an actor walking to `to` at `speed` units a second.
     pub(crate) fn start_actor_send_to_pos_render_update(
         &mut self,
         _session_index: usize,
@@ -139,7 +140,7 @@ impl GameRuntime {
         to: [f32; 3],
         speed: f32,
     ) -> Option<ScriptRenderUpdate> {
-        let Some((render_session_index, thing_handle, thing_index, from)) =
+        let Some((render_session_index, thing_handle, thing_index, _)) =
             self.actor_render_position(actor_guid)
         else {
             if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
@@ -148,29 +149,26 @@ impl GameRuntime {
             return None;
         };
         let key = (render_session_index, thing_handle);
-        let distance = interaction_distance(from, to);
-        let duration_ms = if speed.is_finite() && speed.abs() > 0.001 {
-            (distance / speed.abs() * 1000.0).clamp(1.0, 120_000.0)
+        let speed = if speed.is_finite() && speed != 0.0 {
+            speed.abs()
         } else {
-            1.0
+            SEND_TO_POS_DEFAULT_SPEED
         };
         self.frame_animations.remove(&key);
         self.pivot_animations.remove(&key);
-        let facing = self.face_actor_towards_render_update(actor_guid, key, thing_index, from, to);
+        // The way is looked for, and the actor turned along it, with its first step.
         self.actor_move_animations.insert(
             key,
-            ScriptActorMoveAnimation {
+            ScriptActorWalk::new(
                 thing_index,
                 thing_handle,
                 actor_guid,
-                from,
                 to,
-                duration_ms,
-                started_at: re_core::clock::now(),
-                last_progress: 0.0,
-            },
+                speed,
+                re_core::clock::now(),
+            ),
         );
-        facing
+        None
     }
 
     /// Turns an actor to look along the line from `from` to `to`.
@@ -220,7 +218,8 @@ impl GameRuntime {
         let moving = self
             .actor_move_animations
             .values()
-            .map(|animation| animation.actor_guid)
+            .filter(|walk| walk.held_until.is_none())
+            .map(|walk| walk.actor_guid)
             .collect::<BTreeSet<_>>();
         let previous = std::mem::replace(&mut self.send_to_pos_locomotion, moving.clone());
         let mut updates = Vec::new();

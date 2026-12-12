@@ -365,7 +365,8 @@ impl WindowShell {
             }
         }
         let script_advance_report = if let Some(script_runtime) = &mut self.script_runtime {
-            Some(script_runtime.advance_timers())
+            let collision = self.player.as_ref().map(|player| &player.collision);
+            Some(script_runtime.advance_timers(collision))
         } else {
             None
         };

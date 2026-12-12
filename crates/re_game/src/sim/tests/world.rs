@@ -1230,16 +1230,14 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         actor_hurts: Vec::new(),
         actor_move_animations: BTreeMap::from([(
             key,
-            ScriptActorMoveAnimation {
-                thing_index: 2,
-                thing_handle: 5,
-                actor_guid: 5,
-                from: [0.0, 0.0, 0.0],
-                to: [10.0, 0.0, 0.0],
-                duration_ms: 100.0,
-                started_at: now - Duration::from_millis(100),
-                last_progress: 0.0,
-            },
+            ScriptActorWalk::new(
+                2,
+                5,
+                5,
+                [10.0, 0.0, 0.0],
+                100.0,
+                now - Duration::from_millis(100),
+            ),
         )]),
         actor_effect_runtimes: BTreeMap::new(),
         actor_effect_script_instances: BTreeMap::new(),
@@ -1261,7 +1259,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
     );
     assert!(runtime.sync_send_to_pos_locomotion().is_empty());
 
-    let (updates, arrivals) = runtime.advance_actor_move_animations(now);
+    let (updates, arrivals) = runtime.advance_actor_move_animations(now, None);
 
     assert_eq!(
         runtime.sync_send_to_pos_locomotion(),
@@ -1271,9 +1269,17 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
             speed: 1.0,
         }]
     );
+    // The actor turns along its way first.
+    assert!(matches!(
+        updates[0],
+        ScriptRenderUpdate::RotatePivot {
+            pivot: [0.0, 0.0, 0.0],
+            ..
+        }
+    ));
     assert_eq!(
-        updates,
-        vec![ScriptRenderUpdate::Translate {
+        updates[1..],
+        [ScriptRenderUpdate::Translate {
             thing_index: 2,
             thing_handle: 5,
             from: [0.0, 0.0, 0.0],
@@ -1427,31 +1433,118 @@ pub(crate) fn use_approach_goes_to_the_floor_under_the_thing_or_before_it() {
     );
 }
 
+/// Two level floors side by side, 400 by 400 each, with no way from the one to the other.
+fn two_floors() -> crate::WorldCollisionMesh {
+    let floor = |x: f32| {
+        [
+            [x, 0.0, 0.0],
+            [x + 400.0, 0.0, 0.0],
+            [x + 400.0, 400.0, 0.0],
+            [x, 400.0, 0.0],
+        ]
+    };
+    let vertices = [floor(0.0), floor(400.0)].concat();
+    let mut mesh = crate::WorldCollisionMesh::from_indexed_vertices(
+        &vertices,
+        &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+    );
+    mesh.set_path_nodes(
+        vec![Some(0), Some(0), Some(1), Some(1)],
+        vec![re_formats::NilPathNode::default(); 2],
+    );
+    mesh
+}
+
+/// Actor 5 sent from (50, 200) to `to` at 100 units a second, with actor 6 at (200, 200).
+fn sent_actor_runtime(to: [f32; 3], now: Instant) -> GameRuntime {
+    let mut world = crate::RuntimeWorldState::default();
+    for guid in [5, 6] {
+        world.seed_thing_kind(guid, crate::RuntimeThingKind::Actor);
+        world.seed_actor_health_profile_bits(guid, 100.0f32.to_bits(), 100.0f32.to_bits());
+        world.seed_thing_collision_profile(
+            guid,
+            THING_COLLIDE_CYL,
+            20.0f32.to_bits(),
+            70.0f32.to_bits(),
+        );
+    }
+    let mut runtime = GameRuntime::from_world_state(world);
+    for guid in [5, 6] {
+        runtime.thing_game_types.insert(guid, THING_TYPE_ACTOR);
+    }
+    runtime.seed_thing_position(5, [50.0, 200.0, 0.0]);
+    runtime.seed_thing_position(6, [200.0, 200.0, 0.0]);
+    runtime
+        .actor_move_animations
+        .insert((0, 5), ScriptActorWalk::new(2, 5, 5, to, 100.0, now));
+    runtime
+}
+
+#[test]
+fn an_actor_a_script_sends_stands_for_whoever_is_in_the_way_then_goes_round_them() {
+    let start = Instant::now();
+    let mesh = two_floors();
+    let mut runtime = sent_actor_runtime([350.0, 200.0, 0.0], start);
+    let mut stood = false;
+    let arrived = (1..2000).any(|frame| {
+        let now = start + Duration::from_millis(16 * frame);
+        let (_, arrivals) = runtime.advance_actor_move_animations(now, Some(&mesh));
+        stood |= runtime
+            .sync_send_to_pos_locomotion()
+            .iter()
+            .any(|update| update.motion_mode == MOTION_STAND)
+            && runtime.has_active_actor_move_animation(5);
+        let at = runtime.thing_position(5).expect("the walker's place");
+        let apart = (at[0] - 200.0).hypot(at[1] - 200.0);
+        assert!(apart >= 39.0, "walked into the other at {at:?}");
+        !arrivals.is_empty()
+    });
+    assert!(arrived && stood);
+    assert_eq!(runtime.thing_position(5), Some([350.0, 200.0, 0.0]));
+}
+
+#[test]
+fn an_actor_sent_where_no_way_leads_stays_and_never_arrives() {
+    let start = Instant::now();
+    let mut runtime = sent_actor_runtime([600.0, 200.0, 0.0], start);
+    let (updates, arrivals) = runtime
+        .advance_actor_move_animations(start + Duration::from_millis(16), Some(&two_floors()));
+    assert!(updates.is_empty() && arrivals.is_empty());
+    assert!(!runtime.has_active_actor_move_animation(5));
+    assert_eq!(runtime.thing_position(5), Some([50.0, 200.0, 0.0]));
+}
+
 #[test]
 fn a_walk_moves_the_model_on_from_where_another_move_left_it() {
     let now = Instant::now();
     let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
     runtime.actor_move_animations.insert(
         (0, 5),
-        ScriptActorMoveAnimation {
-            thing_index: 2,
-            thing_handle: 5,
-            actor_guid: 5,
-            from: [0.0, 0.0, 0.0],
-            to: [10.0, 0.0, 0.0],
-            duration_ms: 100.0,
-            started_at: now - Duration::from_millis(100),
-            last_progress: 0.0,
-        },
+        ScriptActorWalk::new(
+            2,
+            5,
+            5,
+            [10.0, 0.0, 0.0],
+            100.0,
+            now - Duration::from_millis(100),
+        ),
     );
     // A chase stepped the model on while the walk was under way.
     runtime.render_positions.insert((0, 5), [3.0, 4.0, 0.0]);
 
-    let (updates, _) = runtime.advance_actor_move_animations(now);
+    let (updates, _) = runtime.advance_actor_move_animations(now, None);
 
+    // The actor turns along its way first.
+    assert!(matches!(
+        updates[0],
+        ScriptRenderUpdate::RotatePivot {
+            pivot: [3.0, 4.0, 0.0],
+            ..
+        }
+    ));
     assert_eq!(
-        updates,
-        vec![ScriptRenderUpdate::Translate {
+        updates[1..],
+        [ScriptRenderUpdate::Translate {
             thing_index: 2,
             thing_handle: 5,
             from: [3.0, 4.0, 0.0],

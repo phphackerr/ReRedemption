@@ -540,7 +540,7 @@ pub struct GameRuntime {
     pub(crate) weapon_active_attack_modes: BTreeMap<i32, u32>,
     pub(crate) pivot_animations: BTreeMap<(usize, u32), ScriptPivotAnimation>,
     pub(crate) frame_animations: BTreeMap<(usize, u32), ScriptFrameAnimation>,
-    pub(crate) actor_move_animations: BTreeMap<(usize, u32), ScriptActorMoveAnimation>,
+    pub(crate) actor_move_animations: BTreeMap<(usize, u32), ScriptActorWalk>,
     pub actor_nav_paths: BTreeMap<i32, ActorNavPath>,
     pub actor_next_search_at: BTreeMap<i32, Instant>,
     pub(crate) actor_next_frenzied_at: BTreeMap<i32, Instant>,
@@ -1789,16 +1789,65 @@ pub(crate) struct ScriptFrameArrival {
     pub frame_num: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ScriptActorMoveAnimation {
+/// An actor walking where a script sent it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ScriptActorWalk {
     pub thing_index: usize,
     pub thing_handle: u32,
     pub actor_guid: i32,
-    pub from: [f32; 3],
     pub to: [f32; 3],
-    pub duration_ms: f32,
-    pub started_at: Instant,
-    pub(crate) last_progress: f32,
+    /// Units a second.
+    pub speed: f32,
+    pub last_step_at: Instant,
+    /// The stops still ahead, the last of them being where the walk leads. `None` until the
+    /// way is found.
+    pub stops: Option<VecDeque<[f32; 3]>>,
+    /// Whether the way follows the level's floors, or is a straight line for want of any.
+    pub over_floors: bool,
+    /// The stop the actor has turned to.
+    pub faced: Option<[f32; 3]>,
+    /// The spot beside the way the actor is stepping to, around something it got stuck behind.
+    pub aside: Option<[f32; 3]>,
+    /// The actor stands until then, letting someone out of the way.
+    pub held_until: Option<Instant>,
+    /// Whether it has already stood for the one in its way.
+    pub waited: bool,
+}
+
+/// How a step of such a walk left it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScriptWalkStep {
+    Walking,
+    /// The actor is where it was sent.
+    Arrived,
+    /// There is no way there, or someone stands on the spot. Nobody is told.
+    GivenUp,
+}
+
+impl ScriptActorWalk {
+    pub(crate) fn new(
+        thing_index: usize,
+        thing_handle: u32,
+        actor_guid: i32,
+        to: [f32; 3],
+        speed: f32,
+        now: Instant,
+    ) -> Self {
+        Self {
+            thing_index,
+            thing_handle,
+            actor_guid,
+            to,
+            speed,
+            last_step_at: now,
+            stops: None,
+            over_floors: false,
+            faced: None,
+            aside: None,
+            held_until: None,
+            waited: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
