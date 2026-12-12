@@ -215,7 +215,8 @@ impl WindowShell {
                 }
                 return;
             }
-            // Space stops what the player is doing; held, it changes what a click does.
+            // Space stops what the player is doing, save for a swing under way; held, it
+            // changes what a click does.
             if code == KeyCode::Space
                 && event.state == ElementState::Pressed
                 && !event.repeat
@@ -226,7 +227,9 @@ impl WindowShell {
                     .is_some_and(WindowPlayerState::can_accept_control)
             {
                 self.game_control.reset();
-                self.stop_player_action();
+                if !self.player_attack_busy() {
+                    self.stop_player_action();
+                }
             }
             match event.state {
                 ElementState::Pressed => {

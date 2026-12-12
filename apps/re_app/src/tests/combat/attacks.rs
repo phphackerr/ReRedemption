@@ -302,6 +302,27 @@ pub(crate) fn a_busy_player_ignores_attack_orders() {
 }
 
 #[test]
+pub(crate) fn a_click_elsewhere_does_not_call_off_a_swing() {
+    let teleporter = || {
+        ClickTarget::Teleporter(TeleporterTarget {
+            teleporter_guid: 30,
+            position: [500.0, 0.0, 0.0],
+            distance: 500.0,
+        })
+    };
+    let mut shell = shell_beside_enemies();
+    order_attack(&mut shell, 7);
+    shell.advance_player_combat();
+    shell.handle_click_target(teleporter(), [0.0; 3]);
+    assert_eq!(swing_target(&shell), Some(7));
+    assert_eq!(shell.game_control.move_target, None);
+
+    recover_from_swing(&mut shell);
+    shell.handle_click_target(teleporter(), [0.0; 3]);
+    assert_eq!(shell.game_control.move_target, Some([500.0, 0.0, 0.0]));
+}
+
+#[test]
 pub(crate) fn passive_ai_modes_do_not_promote_on_damage_aggro() {
     for passive_mode in [AI_MODE_RAW_ASLEEP, AI_MODE_RAW_NEUTRAL, AI_MODE_RAW_STATIC] {
         let mut world_state = re_game::RuntimeWorldState::default();

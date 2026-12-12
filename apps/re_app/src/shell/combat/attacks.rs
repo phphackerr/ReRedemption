@@ -347,6 +347,14 @@ impl WindowShell {
                 .is_some_and(|until| now < *until)
     }
 
+    /// Whether the controlled player is too busy with an attack to take an order from the
+    /// mouse. Such clicks are lost: the swing goes on and nothing follows it.
+    pub(crate) fn player_attack_busy(&self) -> bool {
+        self.script_runtime.as_ref().is_some_and(|runtime| {
+            self.actor_attack_busy(runtime.current_player_guid(), re_core::clock::now())
+        })
+    }
+
     /// Ends the controlled player's attack once the player has recovered from its swing: a
     /// click orders one attack. With a mouse button still held over something to attack, the
     /// player strikes at that again instead.

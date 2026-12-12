@@ -1490,6 +1490,9 @@ impl WindowShell {
         if self.desktop_input.keys.control() {
             self.recall_active_party();
         }
+        if self.player_attack_busy() {
+            return;
+        }
         // Space turns the player to face the spot instead of walking there.
         if self.desktop_input.keys.space() {
             let player_guid = self
@@ -1539,6 +1542,9 @@ impl WindowShell {
         click_target: ClickTarget,
         player_position: [f32; 3],
     ) {
+        if self.player_attack_busy() {
+            return;
+        }
         match click_target {
             ClickTarget::Interactable(hit) => {
                 let (in_reach, approach_point) = self.player_use_reach(&hit.interactable);
@@ -1688,12 +1694,7 @@ impl WindowShell {
         alternate: bool,
         commanded: bool,
     ) {
-        let player_guid = self
-            .script_runtime
-            .as_ref()
-            .map(GameRuntime::current_player_guid)
-            .unwrap_or(0);
-        if self.actor_attack_busy(player_guid, re_core::clock::now()) {
+        if self.player_attack_busy() {
             return;
         }
         self.combat.swung_player = None;
@@ -2090,6 +2091,9 @@ impl WindowShell {
     }
 
     pub(crate) fn put_held_item_in_world(&mut self) -> bool {
+        if self.player_attack_busy() {
+            return false;
+        }
         let Some(hit) = self.mouse_world_hit() else {
             return false;
         };
