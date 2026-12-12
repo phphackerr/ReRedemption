@@ -81,6 +81,26 @@ pub fn load_voice_catalog(
     (audio_catalog, subtitle_catalog, lipsync_catalog)
 }
 
+/// How long a recording plays. An MP3 says so only to a decoder that knows the file's size;
+/// one that still does not is decoded to its end.
+fn recording_duration(bytes: &[u8], hint: &str) -> Option<std::time::Duration> {
+    use rodio::Source as _;
+
+    let decoder = rodio::decoder::DecoderBuilder::new()
+        .with_data(std::io::Cursor::new(bytes.to_vec()))
+        .with_hint(hint)
+        .with_byte_len(bytes.len() as u64)
+        .build()
+        .ok()?;
+    decoder.total_duration().or_else(|| {
+        let samples_per_second =
+            f64::from(decoder.sample_rate().get()) * f64::from(decoder.channels().get());
+        Some(std::time::Duration::from_secs_f64(
+            decoder.count() as f64 / samples_per_second,
+        ))
+    })
+}
+
 pub fn load_voice_duration_catalog(
     provider: &re_assets::AssetProvider,
 ) -> (
@@ -88,8 +108,6 @@ pub fn load_voice_duration_catalog(
     BTreeMap<String, u32>,
     BTreeMap<String, String>,
 ) {
-    use rodio::Source as _;
-
     fn audio_duration_ms(provider: &re_assets::AssetProvider, audio_name: &str) -> Option<u32> {
         let blob = provider
             .open(audio_name, re_assets::AssetClass::StreamedAudio)
@@ -102,12 +120,7 @@ pub fn load_voice_duration_catalog(
             .rsplit_once('.')
             .map(|(_, extension)| extension)
             .unwrap_or("");
-        let decoder = rodio::decoder::DecoderBuilder::new()
-            .with_data(std::io::Cursor::new(blob.bytes))
-            .with_hint(hint)
-            .build()
-            .ok()?;
-        let duration = decoder.total_duration()?;
+        let duration = recording_duration(&blob.bytes, hint)?;
         Some(u32::try_from(duration.as_millis()).unwrap_or(u32::MAX))
     }
 
@@ -180,4 +193,21 @@ pub fn load_voice_duration_catalog(
         &mut by_audio_name_ms,
     );
     (seconds_catalog, milliseconds_catalog, subtitles_catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_mp3_recording_tells_its_length() {
+        // Silent 44.1 kHz mono frames of 64 kbit/s, 1152 samples each.
+        let mut frame = [0u8; 208];
+        frame[..4].copy_from_slice(&[0xff, 0xfb, 0x50, 0xc0]);
+        let bytes = frame.repeat(80);
+
+        let duration = recording_duration(&bytes, "mp3").expect("duration");
+
+        assert!((duration.as_secs_f64() - 80.0 * 1152.0 / 44100.0).abs() < 0.05);
+    }
 }
