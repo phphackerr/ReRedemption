@@ -269,7 +269,7 @@ pub(crate) struct WindowShell {
     pub(crate) particle_runtime_config_cache: Option<Vec<re_scene::ParticleEmitterRuntimeConfig>>,
     pub(crate) codex_runtime_template: Option<re_game::CodexScriptRuntime>,
     pub(crate) persistent_rpg_state: PersistentRpgState,
-    pub(crate) motion_animation_cache: BTreeMap<String, Option<re_scene::ModelAnimationUpload>>,
+    pub(crate) motion_animation_cache: BTreeMap<String, Option<re_formats::NadAnimation>>,
     pub(crate) status_bar_heads: StatusBarHeadsState,
     pub(crate) sequence_exit_state: SequenceExitState,
     pub(crate) static_scene_cache: BTreeMap<String, WindowStaticSceneCacheEntry>,

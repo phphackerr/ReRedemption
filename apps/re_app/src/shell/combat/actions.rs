@@ -662,7 +662,8 @@ impl WindowShell {
     }
 
     /// `animation_name`, the `entry_mode` motion of `motion_set_name`, fitted to the model
-    /// `base` animates. Each is read once.
+    /// `base` animates. Each file is read once; the fitting is the model's own, as another
+    /// with as many bones and vertices may have them in other places.
     pub(crate) fn cached_motion_animation(
         &mut self,
         base_animation: &re_scene::ModelAnimationUpload,
@@ -670,39 +671,27 @@ impl WindowShell {
         entry_mode: &str,
         animation_name: &str,
     ) -> Option<re_scene::ModelAnimationUpload> {
-        let cache_key = format!(
-            "{}:{}:{}:{}:{}",
-            motion_set_name.to_ascii_lowercase(),
-            entry_mode.to_ascii_lowercase(),
-            animation_name.to_ascii_lowercase(),
-            base_animation.bones.len(),
-            base_animation.base_vertices.len()
-        );
-        if !self.motion_animation_cache.contains_key(&cache_key) {
-            let loaded = self
-                .provider
-                .open(
-                    with_asset_extension(animation_name, ".nad"),
-                    re_assets::AssetClass::Anim,
-                )
-                .ok()
-                .and_then(|blob| re_formats::parse_nad(blob.resolved_path, &blob.bytes).ok())
-                .map(|animation| {
-                    model_animation_upload_from_nad(
-                        base_animation,
-                        motion_set_name,
-                        entry_mode,
-                        animation_name,
-                        animation,
+        let provider = &self.provider;
+        let animation = self
+            .motion_animation_cache
+            .entry(animation_name.to_ascii_lowercase())
+            .or_insert_with(|| {
+                provider
+                    .open(
+                        with_asset_extension(animation_name, ".nad"),
+                        re_assets::AssetClass::Anim,
                     )
-                });
-            self.motion_animation_cache
-                .insert(cache_key.clone(), loaded);
-        }
-        self.motion_animation_cache
-            .get(&cache_key)
-            .cloned()
-            .flatten()
+                    .ok()
+                    .and_then(|blob| re_formats::parse_nad(blob.resolved_path, &blob.bytes).ok())
+            })
+            .clone()?;
+        Some(model_animation_upload_from_nad(
+            base_animation,
+            motion_set_name,
+            entry_mode,
+            animation_name,
+            animation,
+        ))
     }
 
     pub(crate) fn current_scene_animation_time_ms(&mut self) -> u64 {
