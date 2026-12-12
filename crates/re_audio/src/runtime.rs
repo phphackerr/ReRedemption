@@ -8,10 +8,39 @@ use crate::spatial::{spatial_audio_geometry, stereo_pan_gains};
 pub struct AudioRuntime {
     device_sink: rodio::stream::MixerDeviceSink,
     sounds: BTreeMap<i32, ManagedAudio>,
-    music: Option<rodio::Player>,
-    ambient: Option<rodio::Player>,
+    music: StreamedLoop,
+    ambient: StreamedLoop,
+    /// Whether music and ambience stay back behind someone speaking.
+    background_lowered: bool,
     read_text: Option<rodio::Player>,
     conversation_voice: Option<rodio::Player>,
+}
+
+/// Music or ambience: the player it loops in, and how loud it was asked to be.
+#[derive(Default)]
+struct StreamedLoop {
+    player: Option<rodio::Player>,
+    volume: f32,
+}
+
+impl StreamedLoop {
+    fn stop(&mut self) {
+        if let Some(player) = self.player.take() {
+            player.stop();
+        }
+    }
+
+    fn set_volume(&mut self, volume: f32, lowered: bool) {
+        self.volume = volume;
+        if let Some(player) = &self.player {
+            player.set_volume(background_volume(volume, lowered));
+        }
+    }
+}
+
+/// How loud music or ambience asked to play at `volume` is: half of it while it is lowered.
+fn background_volume(volume: f32, lowered: bool) -> f32 {
+    volume.clamp(0.0, 1.0) * if lowered { 0.5 } else { 1.0 }
 }
 
 pub enum ManagedAudio {
@@ -128,8 +157,9 @@ impl AudioRuntime {
         Ok(Self {
             device_sink,
             sounds: BTreeMap::new(),
-            music: None,
-            ambient: None,
+            music: StreamedLoop::default(),
+            ambient: StreamedLoop::default(),
+            background_lowered: false,
             read_text: None,
             conversation_voice: None,
         })
@@ -503,19 +533,19 @@ impl AudioRuntime {
         path: &str,
         volume: f32,
     ) -> Result<()> {
-        Self::start_streamed_loop(&self.device_sink, &mut self.music, provider, path, volume)
+        let player = Self::start_streamed_loop(&self.device_sink, provider, path)?;
+        self.music.stop();
+        self.music.player = Some(player);
+        self.music.set_volume(volume, self.background_lowered);
+        Ok(())
     }
 
     pub fn stop_music(&mut self) {
-        if let Some(player) = self.music.take() {
-            player.stop();
-        }
+        self.music.stop();
     }
 
     pub fn set_music_volume(&mut self, volume: f32) {
-        if let Some(player) = &self.music {
-            player.set_volume(volume.clamp(0.0, 1.0));
-        }
+        self.music.set_volume(volume, self.background_lowered);
     }
 
     pub fn start_ambient(
@@ -524,18 +554,30 @@ impl AudioRuntime {
         path: &str,
         volume: f32,
     ) -> Result<()> {
-        Self::start_streamed_loop(&self.device_sink, &mut self.ambient, provider, path, volume)
+        let player = Self::start_streamed_loop(&self.device_sink, provider, path)?;
+        self.ambient.stop();
+        self.ambient.player = Some(player);
+        self.ambient.set_volume(volume, self.background_lowered);
+        Ok(())
     }
 
     pub fn stop_ambient(&mut self) {
-        if let Some(player) = self.ambient.take() {
-            player.stop();
-        }
+        self.ambient.stop();
     }
 
     pub fn set_ambient_volume(&mut self, volume: f32) {
-        if let Some(player) = &self.ambient {
-            player.set_volume(volume.clamp(0.0, 1.0));
+        self.ambient.set_volume(volume, self.background_lowered);
+    }
+
+    /// Plays music and ambience at half their volume while `lowered`, so that a conversation or a
+    /// letter being read aloud is heard over them.
+    pub fn set_background_lowered(&mut self, lowered: bool) {
+        if self.background_lowered == lowered {
+            return;
+        }
+        self.background_lowered = lowered;
+        for streamed in [&mut self.music, &mut self.ambient] {
+            streamed.set_volume(streamed.volume, lowered);
         }
     }
 
@@ -576,13 +618,11 @@ impl AudioRuntime {
         }
     }
 
-    pub fn start_streamed_loop(
+    fn start_streamed_loop(
         device_sink: &rodio::stream::MixerDeviceSink,
-        slot: &mut Option<rodio::Player>,
         provider: &re_assets::AssetProvider,
         path: &str,
-        volume: f32,
-    ) -> Result<()> {
+    ) -> Result<rodio::Player> {
         use rodio::Source as _;
 
         let blob = Self::open_streamed_audio_asset(provider, path)?;
@@ -596,17 +636,24 @@ impl AudioRuntime {
             .with_hint(hint)
             .build()
             .with_context(|| format!("decoding streamed audio asset {}", blob.resolved_path))?;
-        if let Some(old) = slot.take() {
-            old.stop();
-        }
         let player = rodio::Player::connect_new(device_sink.mixer());
-        player.set_volume(volume.clamp(0.0, 1.0));
         player.append(decoder.repeat_infinite());
-        *slot = Some(player);
-        Ok(())
+        Ok(player)
     }
 }
 
 pub fn codex_sound_prefers_streamed_audio(path: &str, flags: i32) -> bool {
     flags & AudioRuntime::SOUND_FLAG_STREAM != 0 || path.to_ascii_lowercase().ends_with(".mp3")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn music_is_half_as_loud_behind_a_voice() {
+        assert_eq!(background_volume(0.8, false), 0.8);
+        assert_eq!(background_volume(0.8, true), 0.4);
+        assert_eq!(background_volume(1.5, true), 0.5);
+    }
 }

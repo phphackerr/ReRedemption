@@ -107,9 +107,18 @@ impl WindowShell {
         self.emit_pending_console_output();
     }
 
+    /// Music and ambience stay back while a conversation runs or a letter is read aloud.
+    fn sync_background_volume(&mut self) {
+        let voice_heard = self.read_text.is_some() || self.conversation_ui_open;
+        if let Some(audio) = &mut self.audio {
+            audio.set_background_lowered(voice_heard);
+        }
+    }
+
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
         self.sync_game_pause();
+        self.sync_background_volume();
         // The world moves on by the game clock's step: nothing while the game is paused.
         let game_step = re_core::clock::tick(frame_start);
         let game_now = re_core::clock::now();
