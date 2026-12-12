@@ -170,6 +170,9 @@ pub struct RenderLevelPolygon {
     pub index_count: u32,
 }
 
+/// Marks a level batch whose surfaces (water, curtains, trim) a view passes through.
+pub const LEVEL_BATCH_SEEN_PAST: u32 = 4;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderLevelBatch {
     pub sector_index: u32,

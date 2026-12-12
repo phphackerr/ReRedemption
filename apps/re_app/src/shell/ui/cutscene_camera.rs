@@ -157,7 +157,16 @@ impl WindowShell {
         let target = start_target.lerp(glam::Vec3::from_array(shot_move.shot.target), progress);
         let eye = start_eye.lerp(glam::Vec3::from_array(shot_move.shot.eye), progress);
         let offset = eye - target;
-        let distance = offset.length().max(0.0001);
+        let mut distance = offset.length().max(0.0001);
+        // A wall between the camera and what it looks at brings the camera up to the wall.
+        if let Some(player) = &self.player
+            && let Some(hit) =
+                player
+                    .collision
+                    .raycast_facing(target.to_array(), offset.to_array(), distance)
+        {
+            distance = hit;
+        }
         let horizontal = glam::Vec2::new(offset.x, offset.y).length().max(0.0001);
         camera.target = target.to_array();
         camera.up_direction = None;

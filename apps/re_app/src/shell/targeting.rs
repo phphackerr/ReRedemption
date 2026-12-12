@@ -577,6 +577,27 @@ pub(crate) fn build_world_collision_mesh_from_upload(
     if let Some(level) = &plan.level {
         collision.set_sector_topology(&level.sector_topology);
         let mut triangle_path_nodes = vec![None; triangle_count];
+        let mut triangle_view_planes = vec![None; triangle_count];
+        for batch in &level.geometry.batches {
+            if batch.flags & re_scene::LEVEL_BATCH_SEEN_PAST != 0 {
+                continue;
+            }
+            let first_polygon = batch.first_polygon as usize;
+            let polygons = level
+                .geometry
+                .polygons
+                .iter()
+                .skip(first_polygon)
+                .take(batch.polygon_count as usize);
+            for polygon in polygons {
+                let first_triangle = polygon.first_index as usize / 3;
+                let end = first_triangle
+                    .saturating_add(polygon.index_count as usize / 3)
+                    .min(triangle_view_planes.len());
+                triangle_view_planes[first_triangle.min(end)..end].fill(Some(polygon.plane));
+            }
+        }
+        collision.set_view_planes(triangle_view_planes);
         for polygon in &level.geometry.polygons {
             if polygon.path_node_index_raw == u32::MAX {
                 continue;

@@ -201,6 +201,9 @@ pub struct WorldCollisionMesh {
     game_sector_topology: Vec<crate::RenderLevelSectorTopologyPlan>,
     /// The path node each triangle's floor surface belongs to.
     triangle_path_nodes: Vec<Option<u32>>,
+    /// The plane `[nx, ny, nz, d]` each source triangle stops a view from the front of; `None`
+    /// for one that is seen past.
+    triangle_view_planes: Vec<Option<[f32; 4]>>,
     /// Each path node's wall edge lines `[nx, ny, d]`, inside where positive.
     path_node_edges: Vec<Vec<[f32; 3]>>,
 }
@@ -275,12 +278,47 @@ impl WorldCollisionMesh {
             walkable_neighbors,
             game_sector_topology: Vec::new(),
             triangle_path_nodes: Vec::new(),
+            triangle_view_planes: Vec::new(),
             path_node_edges: Vec::new(),
         }
     }
 
     pub fn set_sector_topology(&mut self, topology: &[crate::RenderLevelSectorTopologyPlan]) {
         self.game_sector_topology = topology.to_vec();
+    }
+
+    /// The plane each source triangle (in the order the mesh was built from) stops a view from
+    /// the front of, `None` for surfaces a view passes through.
+    pub fn set_view_planes(&mut self, triangle_view_planes: Vec<Option<[f32; 4]>>) {
+        self.triangle_view_planes = triangle_view_planes;
+    }
+
+    /// How far along `direction` from `origin` the nearest surface facing it stands, up to
+    /// `max_distance`. Surfaces seen from behind and those a view passes through are no
+    /// hindrance.
+    pub fn raycast_facing(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Option<f32> {
+        let length = dot3(direction, direction).sqrt();
+        if !(length > 0.0001 && length.is_finite() && max_distance > 0.0) {
+            return None;
+        }
+        let direction = direction.map(|value| value / length);
+        self.triangles
+            .iter()
+            .filter_map(|triangle| {
+                let [x, y, z, d] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
+                let normal = [x, y, z];
+                if dot3(origin, normal) - d < -0.00001 || dot3(direction, normal) >= 0.0 {
+                    return None;
+                }
+                ray_triangle_distance(origin, direction, triangle)
+            })
+            .filter(|distance| *distance <= max_distance)
+            .min_by(f32::total_cmp)
     }
 
     /// The floor's path nodes: the node of each source triangle (in the order the mesh was
@@ -1426,6 +1464,31 @@ mod tests {
             .expect("ray hit");
         assert_eq!(hit.position, [2.0, 2.0, 5.0]);
         assert_eq!(hit.triangle_index, 1);
+    }
+
+    #[test]
+    fn a_view_is_stopped_only_by_surfaces_facing_it() {
+        // Two walls across the x axis at 10 and 20, the nearer one facing away.
+        let wall = |x: f32| [[x, -50.0, -50.0], [x, 50.0, -50.0], [x, 0.0, 50.0]];
+        let vertices = [wall(10.0), wall(20.0)].concat();
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices(&vertices, &[0, 1, 2, 3, 4, 5]);
+        let view = |mesh: &WorldCollisionMesh| {
+            mesh.raycast_facing([0.0, 0.0, 0.0], [2.0, 0.0, 0.0], 100.0)
+        };
+        mesh.set_view_planes(vec![
+            Some([1.0, 0.0, 0.0, 10.0]),
+            Some([-1.0, 0.0, 0.0, -20.0]),
+        ]);
+        assert_eq!(view(&mesh), Some(20.0));
+        assert_eq!(
+            mesh.raycast_facing([0.0; 3], [2.0, 0.0, 0.0], 15.0),
+            None,
+            "out of reach"
+        );
+        mesh.set_view_planes(vec![Some([-1.0, 0.0, 0.0, -10.0]), None]);
+        assert_eq!(view(&mesh), Some(10.0));
+        mesh.set_view_planes(vec![None, None]);
+        assert_eq!(view(&mesh), None);
     }
 
     #[test]
