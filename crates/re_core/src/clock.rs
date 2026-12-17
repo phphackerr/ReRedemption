@@ -18,6 +18,7 @@ pub struct GameClock {
     elapsed: Duration,
     last_tick: Option<Instant>,
     paused: bool,
+    scale: Option<f32>,
 }
 
 impl GameClock {
@@ -27,6 +28,7 @@ impl GameClock {
             elapsed: Duration::ZERO,
             last_tick: None,
             paused: false,
+            scale: None,
         }
     }
 
@@ -51,6 +53,7 @@ impl GameClock {
         let step = real_now
             .saturating_duration_since(last_tick)
             .clamp(MIN_STEP, MAX_STEP);
+        let step = step.mul_f32(self.scale.unwrap_or(1.)).min(MAX_STEP);
         self.elapsed += step;
         step
     }
@@ -91,6 +94,14 @@ pub fn set_paused(paused: bool) -> bool {
     with_clock(|clock| clock.set_paused(paused))
 }
 
+pub fn set_time_scale(scale: f32) {
+    if scale.is_finite() && (0.0..=20.).contains(&scale) {
+        with_clock(|clock| clock.scale = Some(scale));
+    }
+}
+pub fn time_scale() -> f32 {
+    with_clock(|clock| clock.scale.unwrap_or(1.))
+}
 pub fn is_paused() -> bool {
     with_clock(|clock| clock.paused())
 }
