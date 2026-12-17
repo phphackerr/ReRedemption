@@ -192,6 +192,7 @@ pub struct SceneResourceBlueprint {
     pub shadow_global_light: Option<WorldDynamicLightUpload>,
     pub world_lightblobs: Vec<WorldLightblobUpload>,
     pub world_shadowblobs: Vec<WorldShadowblobUpload>,
+    pub full_shadow_casters: std::collections::BTreeSet<(usize, u32)>,
     pub world_shadow_casters: Vec<WorldShadowCasterUpload>,
     pub world_shadow_sources: Vec<WorldShadowSourceUpload>,
     pub world_shadow_receivers: Vec<WorldShadowReceiverUpload>,
@@ -359,6 +360,12 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
             .as_ref()
             .map(|world| world.shadowblobs.clone())
             .unwrap_or_default(),
+        full_shadow_casters: upload
+            .drawables
+            .iter()
+            .filter(|d| d.casts_full_shadow)
+            .map(|d| (d.thing_index, d.thing_guid))
+            .collect(),
         world_shadow_casters: upload
             .world
             .as_ref()

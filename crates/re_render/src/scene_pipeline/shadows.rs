@@ -416,10 +416,16 @@ impl SceneRenderPipeline {
                 continue;
             }
             if let Some(camera_position) = self.current_camera_position {
-                if !crate::gpu_upload::shadow_distance_allows(
+                let scene = &self.resources.blueprint;
+                if !rough_shadow_visible(
+                    scene.visual.shadow_mode,
+                    scene
+                        .full_shadow_casters
+                        .contains(&(shadowblob.thing_index, shadowblob.thing_guid)),
                     shadowblob.center,
                     camera_position,
-                    self.resources.blueprint.visual.shadow_max_distance,
+                    scene.visual.shadow_full_distance,
+                    scene.visual.shadow_max_distance,
                 ) {
                     continue;
                 }
@@ -554,4 +560,32 @@ impl SceneRenderPipeline {
             );
         }
     }
+}
+
+// Full casters in modes 4 and 5 have no close-range pass. Beyond the
+// full-detail distance they fall back to rough shadows like mode 3.
+fn rough_shadow_visible(
+    mode: u32,
+    full: bool,
+    center: [f32; 3],
+    eye: [f32; 3],
+    near: f32,
+    far: f32,
+) -> bool {
+    use crate::gpu_upload::shadow_distance_allows;
+    mode != 0
+        && shadow_distance_allows(center, eye, far)
+        && !(full && matches!(mode, 4 | 5) && shadow_distance_allows(center, eye, near))
+}
+#[test]
+fn rough_shadow_distance_fallback() {
+    let visible = |mode, full, x| rough_shadow_visible(mode, full, [x, 0., 0.], [0.; 3], 30., 60.);
+    for mode in [4, 5] {
+        assert!(!visible(mode, true, 20.));
+        assert!(visible(mode, false, 20.));
+        assert!(visible(mode, true, 40.));
+        assert!(!visible(mode, true, 70.));
+    }
+    assert!(visible(2, true, 20.));
+    assert!(!visible(0, false, 20.));
 }
