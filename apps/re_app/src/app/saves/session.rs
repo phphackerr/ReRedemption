@@ -182,6 +182,7 @@ impl WindowShell {
                 .into_iter()
                 .zip(carried)
                 .map(|(mut plan, item)| {
+                    plan.guid = Some(item.guid);
                     plan.slot_code = item.slot_code;
                     plan.item_flags = item.flags;
                     plan.charges = item.charges;
@@ -205,6 +206,7 @@ impl WindowShell {
                 "Missing inventory template"
             );
             for (item, record) in items.iter_mut().zip(&actor.items) {
+                item.guid = Some(record.guid);
                 item.slot_code = record.slot;
                 item.item_flags = record.flags;
                 item.charges = record.charges;

@@ -1900,6 +1900,7 @@ impl PendingInteract {
 /// An item a player carries, as it goes with them to the next scene.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CarriedItem {
+    pub guid: u32,
     pub template_name: String,
     pub flags: u32,
     pub charges: i32,

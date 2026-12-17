@@ -42,6 +42,7 @@ impl GameRuntime {
             let thing = self.world_state.thing(item_guid)?;
             let placement = (!held).then(|| placement(item_guid)).flatten();
             Some(CarriedItem {
+                guid: u32::try_from(item_guid).ok()?,
                 template_name: self.thing_template_name(item_guid)?,
                 flags: self
                     .world_state

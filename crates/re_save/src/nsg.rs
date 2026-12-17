@@ -31,6 +31,7 @@ pub struct SavedLocation {
 
 #[derive(Clone, Debug)]
 pub struct SavedItem {
+    pub guid: u32,
     pub template: String,
     pub kind: u32,
     pub flags: u32,
@@ -210,6 +211,7 @@ impl SavedItem {
     fn from_thing(thing: &Thing) -> Option<Self> {
         let item = thing.item()?;
         Some(Self {
+            guid: thing.guid,
             template: thing.template.text(),
             kind: thing.kind,
             flags: item.flags,
@@ -567,6 +569,30 @@ impl NsgFile {
             .filter(|(_, change)| !matches!(change, MemberChange::Left))
             .map(|(member, _)| member)
             .collect();
+        // Things the game numbered may go by guids past the saved counter.
+        let end = data
+            .party
+            .iter()
+            .flat_map(|member| {
+                let actor = member.actor();
+                std::iter::once(member.guid)
+                    .chain(
+                        actor
+                            .into_iter()
+                            .flat_map(|a| a.inventory.iter().map(|i| i.guid)),
+                    )
+                    .chain(actor.into_iter().flat_map(|a| {
+                        [&a.held, &a.unarmed, &a.worn]
+                            .into_iter()
+                            .flatten()
+                            .map(|t| t.guid)
+                    }))
+            })
+            .max()
+            .map_or(0, |guid| guid.saturating_add(1));
+        if data.guid_counters[0] < end {
+            data.guid_counters[0] = end;
+        }
         write_quests(&mut data, &changes.quests)?;
         Self::from_campaign(data)
     }
@@ -595,23 +621,37 @@ fn apply_actor(
     );
     let mut inventory = Vec::new();
     for item in &change.inventory {
-        let mut record = if let Some(i) = unused
+        // An item saved before is the one with its guid; one saved by a version that gave
+        // items guids of their own is found by template.
+        let saved = unused
             .iter()
-            .position(|t| t.template.text().eq_ignore_ascii_case(&item.template))
-        {
+            .position(|t| item.guid != 0 && t.guid == item.guid)
+            .or_else(|| {
+                unused
+                    .iter()
+                    .position(|t| t.template.text().eq_ignore_ascii_case(&item.template))
+            });
+        let mut record = if let Some(i) = saved {
             unused.remove(i)
         } else {
             ensure!(
                 matches!(item.kind, KIND_ITEM | KIND_WEAPON | KIND_AMMO),
                 "Invalid inventory item"
             );
-            let mut record = Thing::new(item.kind, NsgFile::take_guid(data)?, &item.template);
+            let guid = match item.guid {
+                0 => NsgFile::take_guid(data)?,
+                guid => guid,
+            };
+            let mut record = Thing::new(item.kind, guid, &item.template);
             if let Some(fields) = record.item_mut() {
                 fields.category = item.category;
                 fields.subtype = item.subtype;
             }
             record
         };
+        if item.guid != 0 {
+            record.guid = item.guid;
+        }
         let fields = record
             .item_mut()
             .ok_or(SaveError("Inventory record is not an item"))?;
@@ -805,7 +845,7 @@ mod tests {
             xp: 11,
             total_xp: 12,
             inventory: vec![ItemUpdate {
-                guid: 900,
+                guid: 900 + x as u32,
                 template: "sword".into(),
                 kind: KIND_WEAPON,
                 category: 1,

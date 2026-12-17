@@ -514,9 +514,17 @@ pub fn load_script_runtime(
     if guid_counter.next() < scene_guid_end {
         guid_counter.set(scene_guid_end);
     }
+    // An item that already goes by a guid keeps it, unless something else here does.
+    let mut taken: BTreeSet<u32> = instances.iter().map(|i| i.thing_guid).collect();
     let starting_item_guids: Vec<i32> = effective_starting_items
         .iter()
-        .map(|_| i32::try_from(guid_counter.take()).unwrap_or(i32::MAX))
+        .map(|item| {
+            let guid = item
+                .guid
+                .filter(|&guid| guid != 0 && taken.insert(guid))
+                .unwrap_or_else(|| guid_counter.take());
+            i32::try_from(guid).unwrap_or(i32::MAX)
+        })
         .collect();
     // Starting items are things of their template's type, like any item made later; the UI
     // describes them by it.

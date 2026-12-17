@@ -174,6 +174,9 @@ pub(crate) const INVENTORY_ITEM_FLAG_TWO_HANDED_OR_BLOCKING: u32 = 0x0000_8000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderSceneStartingItemPlan {
     pub actor_guid: u32,
+    /// The guid the item already goes by in the game, when it was carried in from another
+    /// scene or loaded from a save.
+    pub guid: Option<u32>,
     pub template_name: String,
     pub slot_name: String,
     pub slot_code: u32,
@@ -1011,6 +1014,7 @@ pub(crate) fn append_actor_starting_item_plans(
         );
         out.push(RenderSceneStartingItemPlan {
             actor_guid,
+            guid: None,
             template_name: template.name.clone(),
             slot_name: npc_item.slot_name.clone(),
             slot_code,

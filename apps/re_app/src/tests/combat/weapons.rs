@@ -73,6 +73,7 @@ pub(crate) fn direct_weapon_miss_dispatches_ai_hostile_event_three() {
 pub(crate) fn synthetic_player_initial_weapon_prefers_worn_starting_item_over_default() {
     let worn_weapon = re_scene::RenderSceneStartingItemPlan {
         actor_guid: PLAYER_VISUAL_THING_GUID,
+        guid: None,
         template_name: "broadsword".to_owned(),
         slot_name: "equip".to_owned(),
         slot_code: 0,

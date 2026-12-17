@@ -163,6 +163,7 @@ pub(crate) fn a_carried_item_keeps_its_cell_and_a_held_one_goes_to_the_backpack(
         carried,
         vec![
             CarriedItem {
+                guid: 30,
                 template_name: "bloodvial".to_owned(),
                 flags: 0x80,
                 charges: 0,
@@ -170,6 +171,7 @@ pub(crate) fn a_carried_item_keeps_its_cell_and_a_held_one_goes_to_the_backpack(
                 grid_cell: Some([3, 2]),
             },
             CarriedItem {
+                guid: 31,
                 template_name: "torch".to_owned(),
                 flags: 0,
                 charges: 0,
