@@ -25,6 +25,9 @@ pub(crate) const MOD_ACTOR_TEAM: u32 = 0xf9;
 pub(crate) const MOD_ACTOR_HEALTH: u32 = 0x34;
 /// The actor flags a template starts its actor with (invulnerable, paused, talkable...).
 pub(crate) const MOD_ACTOR_FLAGS: u32 = 0x72;
+const MOD_ACTOR_AURA: u32 = 0x1b;
+const MOD_TREASURE_CLASS: u32 = 0x5c;
+const MOD_DROP_TEMPLATE: u32 = 0x73;
 /// The experience the party gets for killing the actor.
 pub(crate) const MOD_ACTOR_EXPERIENCE: u32 = 0x35;
 
@@ -345,6 +348,9 @@ pub struct ThingItemRequirementMetadata {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ThingTemplateMetadata {
+    pub actor_aura: u8,
+    pub treasure_class: u32,
+    pub drop_template: [u8; 32],
     pub thing_type: Option<u32>,
     pub thing_flags: Option<u32>,
     pub script_class_name: [u8; 32],
@@ -532,6 +538,11 @@ pub(crate) fn thing_template_metadata_from_templates(
         .unwrap_or(0.0);
     let item_category = modifier_payload_u32_value(&flattened, MOD_ITEM_CATEGORY).unwrap_or(0);
     Ok(Some(ThingTemplateMetadata {
+        actor_aura: modifier_payload_u32_value(&flattened, MOD_ACTOR_AURA).unwrap_or_default()
+            as u8,
+        treasure_class: modifier_payload_u32_value(&flattened, MOD_TREASURE_CLASS)
+            .unwrap_or_default(),
+        drop_template: item_modifier_name(&flattened, MOD_DROP_TEMPLATE),
         thing_type,
         thing_flags: render_refs.thing_flags,
         script_class_name: item_modifier_name(&flattened, MOD_TEMPLATE_SCRIPT_CLASS),

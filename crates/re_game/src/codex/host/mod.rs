@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 mod actors;
 mod args;
 mod audio;
+mod aura;
 mod camera;
 mod catalog;
 mod combat;
@@ -126,6 +127,8 @@ pub struct RuntimeCodexHost {
     actor_soak_bits_by_guid: BTreeMap<i32, [u32; 10]>,
     actor_stats_by_guid: BTreeMap<(i32, i32), u32>,
     actor_base_stats_by_guid: BTreeMap<(i32, i32), u32>,
+    aura_names: Vec<String>,
+    actor_auras: BTreeMap<i32, String>,
     actor_archetypes_by_guid: BTreeMap<i32, u8>,
     actor_first_inventory_item_by_guid: BTreeMap<i32, i32>,
     actor_held_item_by_guid: BTreeMap<i32, i32>,
@@ -458,6 +461,14 @@ pub fn load_game_script_runtime(
 ) -> Result<crate::CodexScriptRuntime, DataError> {
     crate::CodexScriptRuntime::load_with_host(provider, |catalog| {
         let mut host = RuntimeCodexHost::new(catalog);
+        if let Ok(table) = provider.open("system.nls", AssetClass::StringTable) {
+            host.aura_names = re_formats::parse_nls("system.nls", &table.bytes)
+                .entries
+                .into_iter()
+                .filter(|e| e.key.starts_with("actor_aura_"))
+                .map(|e| e.text)
+                .collect();
+        }
         if let Ok(effect_definitions) = provider.open("effects.ned", AssetClass::Misc) {
             host.seed_effect_definitions(re_formats::parse_ned(&effect_definitions.bytes));
         }

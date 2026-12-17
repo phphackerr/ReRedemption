@@ -493,6 +493,13 @@ impl RuntimeCodexHost {
                 Some(self.thing_set_animations_frozen(call.args, false))
             }
             ("CodexThing", "RotatePivot", "(IF)Z") => Some(self.thing_rotate_pivot(call.args)),
+            ("CodexActor", "GetActorAura", "()Ljava/lang/String;") => {
+                Some(self.get_actor_aura(call.args))
+            }
+            ("CodexActor", "SetActorAura", "(Ljava/lang/String;)V")
+            | ("CodexActor", "SetActorPredefinedAura", "(I)V") => {
+                Some(self.set_actor_aura(call.args))
+            }
             ("CodexActor", "GetActorFlags", "()I") => Some(self.actor_get_flags(call.args, false)),
             ("CodexActor", "GetActorFlags2", "()I") => Some(self.actor_get_flags(call.args, true)),
             ("CodexActor", "SetActorFlags", "(I)I") => Some(self.actor_set_flags(call.args, false)),

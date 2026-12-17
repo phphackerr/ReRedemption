@@ -580,3 +580,58 @@ pub(crate) fn stopping_an_actors_action_only_takes_it_off_the_model() {
         Some(&RuntimeWorldCommand::ActorStopAction { actor_guid: 22 })
     );
 }
+
+#[test]
+fn script_aura_switches_between_localized_and_custom_text() {
+    use CodexHostValue::{Int, Object};
+    let mut host = RuntimeCodexHost::new(test_catalog(vec![
+        test_native_method(
+            0,
+            "CodexActor",
+            "GetActorAura",
+            "()Ljava/lang/String;",
+            false,
+        ),
+        test_native_method(
+            1,
+            "CodexActor",
+            "SetActorAura",
+            "(Ljava/lang/String;)V",
+            false,
+        ),
+        test_native_method(2, "CodexActor", "SetActorPredefinedAura", "(I)V", false),
+    ]));
+    host.aura_names = vec!["none".into(), "afraid".into()];
+    host.register_string(42, "custom");
+    for (method_name, descriptor, value, expected) in [
+        (
+            "SetActorAura",
+            "(Ljava/lang/String;)V",
+            Object(42),
+            "custom",
+        ),
+        ("SetActorPredefinedAura", "(I)V", Int(1), "afraid"),
+    ] {
+        assert_eq!(
+            host.call_native(CodexNativeCall {
+                class_name: "CodexActor",
+                method_name,
+                descriptor,
+                static_method: false,
+                args: &[Object(12), value]
+            }),
+            CodexNativeOutcome::Returned(CodexHostValue::Void)
+        );
+        let CodexNativeOutcome::Returned(Object(h)) = host.call_native(CodexNativeCall {
+            class_name: "CodexActor",
+            method_name: "GetActorAura",
+            descriptor: "()Ljava/lang/String;",
+            static_method: false,
+            args: &[Object(12)],
+        }) else {
+            panic!("expected aura string")
+        };
+        assert_eq!(host.string_value(h), Some(expected));
+        assert_eq!(host.actor_aura(13), "none");
+    }
+}
