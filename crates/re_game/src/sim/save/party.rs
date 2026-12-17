@@ -224,6 +224,7 @@ pub(super) fn capture(
                 .unarmed_guid
                 .and_then(|guid| u32::try_from(guid).ok())
                 .unwrap_or(0),
+            equipped: runtime.actor_equipped_guids(id),
             template: record.map_or_else(
                 || runtime.thing_template_name(id).unwrap_or_default(),
                 |r| r.name.clone(),

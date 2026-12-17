@@ -430,6 +430,24 @@ impl GameRuntime {
         ))
     }
 
+    /// The guids of what the actor has on, in the slots the game saves them in: the weapon it
+    /// fights with, the one an override put aside, its visible armour, its secondary armour,
+    /// the shield an override put aside and its utility item.
+    pub(crate) fn actor_equipped_guids(&self, actor_guid: i32) -> [u32; 6] {
+        let Some(actor) = self.world_state.actor(actor_guid) else {
+            return [0; 6];
+        };
+        let guid = |guid: Option<i32>| guid.and_then(|g| u32::try_from(g).ok()).unwrap_or(0);
+        [
+            guid(actor.current_weapon_guid.or(actor.unarmed_guid)),
+            0,
+            guid(actor.visible_armor_guid),
+            guid(actor.secondary_armor_guid),
+            0,
+            guid(actor.utility_item_guid),
+        ]
+    }
+
     pub fn thing_template_name(&self, thing_guid: i32) -> Option<String> {
         let handle = self.world_state.thing(thing_guid)?.template_name?;
         self.resolve_optional_string_handle(Some(handle))

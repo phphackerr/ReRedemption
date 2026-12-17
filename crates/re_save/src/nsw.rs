@@ -279,6 +279,9 @@ pub struct ObjectRecord<'a> {
     pub actor: Option<ActorState>,
     /// The guid and template of the weapon an actor fights with when it holds none.
     pub unarmed: Option<(u32, &'a str)>,
+    /// The guids of what an actor has on: [`crate::thing::Actor::equipped`]. With no current
+    /// weapon there, the actor fights with its unarmed one.
+    pub equipped: [u32; 6],
     pub container_flags: i32,
     pub container_health: u32,
     pub item_category: u32,
@@ -505,9 +508,12 @@ impl WorldWriter {
                     actor.stats = state.stats;
                     actor.base_stats = state.base_stats;
                 }
+                actor.equipped = obj.equipped;
                 if let Some((guid, template)) = obj.unarmed {
                     actor.unarmed = Some(Thing::new(KIND_WEAPON, guid, template));
-                    actor.equipped[0] = guid;
+                    if actor.equipped[0] == 0 {
+                        actor.equipped[0] = guid;
+                    }
                 }
             }
             ThingData::Item(item) => {
@@ -602,6 +608,7 @@ mod tests {
             script,
             actor: None,
             unarmed: None,
+            equipped: [0; 6],
             container_flags: 1,
             container_health: 9,
             item_category: 0,
@@ -659,6 +666,7 @@ mod tests {
             .push(ObjectRecord {
                 name: "convknight",
                 unarmed: Some((273, "halberd")),
+                equipped: [0, 0, 300, 0, 0, 0],
                 ..record(KIND_ACTOR, 274, None)
             })
             .unwrap();
@@ -668,7 +676,8 @@ mod tests {
         let world = World::parse(&bytes).unwrap();
         let actor = world.things[0].actor().unwrap();
         assert_eq!(actor.unarmed.as_ref().unwrap().template.text(), "halberd");
-        assert_eq!(actor.equipped[0], 273);
+        // With no weapon of its own on, the actor fights with its unarmed one.
+        assert_eq!(actor.equipped, [273, 0, 300, 0, 0, 0]);
     }
 
     #[test]

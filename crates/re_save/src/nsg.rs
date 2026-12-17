@@ -138,6 +138,8 @@ pub struct ActorUpdate {
     pub guid: u32,
     /// The guid of the member's unarmed weapon in the game; 0 keeps the saved one.
     pub unarmed_guid: u32,
+    /// The guids of what the member has on: [`crate::thing::Actor::equipped`].
+    pub equipped: [u32; 6],
     pub position: [f32; 3],
     pub yaw: f32,
     pub sector: Option<u32>,
@@ -615,6 +617,13 @@ fn apply_actor(
     {
         unarmed.guid = change.unarmed_guid;
     }
+    if let Some(actor) = thing.actor_mut() {
+        actor.equipped = change.equipped;
+        // With nothing else in hand the member fights with the unarmed weapon.
+        if actor.equipped[0] == 0 {
+            actor.equipped[0] = actor.unarmed.as_ref().map_or(0, |weapon| weapon.guid);
+        }
+    }
     if let Some(sector) = change.sector {
         thing.sector = sector as i32;
     }
@@ -845,6 +854,7 @@ mod tests {
         ActorUpdate {
             guid: 0,
             unarmed_guid: 0,
+            equipped: [0; 6],
             template: template.into(),
             position: [x, 2., 3.],
             yaw: 90.,
@@ -912,6 +922,9 @@ mod tests {
         assert_eq!(joined.items[0].template, "sword");
         assert_eq!(joined.items[0].slot, 1);
         assert_eq!(joined.items[0].grid, [2, 3]);
+        // With nothing in hand the member fights with the unarmed weapon, as the game saves it.
+        let actor = updated.campaign().party[1].actor().unwrap();
+        assert_eq!(actor.equipped[0], actor.unarmed.as_ref().unwrap().guid);
         assert_eq!(
             joined.effects,
             member("", 0.).effects,

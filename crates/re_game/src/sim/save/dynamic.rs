@@ -133,6 +133,7 @@ pub(super) fn finish(
             script,
             actor,
             unarmed: unarmed.as_ref().map(|(guid, name)| (*guid, name.as_str())),
+            equipped: runtime.actor_equipped_guids(id),
             container_flags: t.container_flags,
             container_health: t.container_health_bits,
             item_category: t.item_category,
