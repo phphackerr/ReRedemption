@@ -659,6 +659,11 @@ impl GameRuntime {
         actor_guid: i32,
         item_guid: i32,
     ) -> Option<bool> {
+        if self.console_switches.contains("noitemstatchecks")
+            && actor_guid == self.current_player_guid()
+        {
+            return Some(true);
+        }
         self.sessions.iter().find_map(|session| {
             session
                 .session
@@ -708,6 +713,11 @@ impl GameRuntime {
         actor_guid: i32,
         item_guid: i32,
     ) -> Option<bool> {
+        if self.console_switches.contains("noitemstatchecks")
+            && actor_guid == self.current_player_guid()
+        {
+            return Some(true);
+        }
         self.sessions.iter().find_map(|session| {
             session
                 .session

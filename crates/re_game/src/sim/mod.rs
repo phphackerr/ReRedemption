@@ -5,6 +5,8 @@
 //! and reads back state and per-frame reports to drive rendering, audio and UI.
 
 mod combat;
+mod commands;
+mod console_reports;
 mod constants;
 mod naming;
 mod runtime;

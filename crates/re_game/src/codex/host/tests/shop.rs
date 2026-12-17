@@ -1150,3 +1150,36 @@ pub(crate) fn inventory_placement_snapshot_preserves_grid_occupancy_across_host_
     assert_eq!(mirror.item_inventory_grid_x_by_guid.get(&31), Some(&1));
     assert_eq!(mirror.item_inventory_grid_y_by_guid.get(&31), Some(&0));
 }
+
+#[test]
+fn actor_drop_prefers_fixed_item_and_only_rolls_for_classes() {
+    let mut host = RuntimeCodexHost::new(story_command_test_catalog());
+    host.seed_treasure_catalog(re_formats::parse_ntt(
+        b"ALTER: amount P - 0 0 0 0 11 50\nCATEG: coins goldbag\nCLASS: 12\nCITEM: coins 100 amount 0 - 0 - 0\n",
+    ));
+    host.seed_treasure_random_state(1);
+    let mut actor = ThingTemplateMetadata {
+        treasure_class: 12,
+        ..Default::default()
+    };
+    host.seed_thing_template_defaults("guard", actor);
+    actor.drop_template[..6].copy_from_slice(b"Dagger");
+    host.seed_thing_template_defaults("boss", actor);
+    for name in ["dagger", "goldbag"] {
+        host.seed_thing_template_defaults(
+            name,
+            ThingTemplateMetadata {
+                thing_type: Some(1),
+                item_flags: 0x80,
+                item_charges: 3,
+                ..Default::default()
+            },
+        );
+    }
+    assert_eq!(host.roll_actor_drop("BOSS").unwrap().0, "Dagger");
+    assert_eq!(host.treasure_random_state(), 1);
+    assert_eq!(host.roll_actor_drop("guard").unwrap().0, "goldbag");
+    assert_ne!(host.treasure_random_state(), 1);
+    assert!((11..=50).contains(&host.roll_actor_drop("guard").unwrap().1.item_charges));
+    assert_eq!(host.roll_actor_drop("boss").unwrap().1.item_charges, 3);
+}

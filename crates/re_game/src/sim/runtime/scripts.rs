@@ -2435,6 +2435,13 @@ impl GameRuntime {
                 .min(host.console_print_events().len());
             for event in &host.console_print_events()[console_start..] {
                 events.push(ScriptSequenceEvent::ConsolePrint {
+                    operation: event.operation,
+                    argument: match event.operation {
+                        crate::ConsoleOperation::Format(h) => {
+                            host.string_value(h).map(str::to_owned)
+                        }
+                        _ => None,
+                    },
                     localized: event.localized,
                     client_guid: event.client_guid,
                     flags: event.flags,

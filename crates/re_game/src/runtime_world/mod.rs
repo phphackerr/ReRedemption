@@ -106,6 +106,8 @@ impl RuntimeActorState {
             health_bits: 100.0f32.to_bits(),
             max_health_bits: 100.0f32.to_bits(),
             gold: 0,
+            sense_override: None,
+            hide_override: None,
             base_soak_bits: [0; 10],
             stat_bits: BTreeMap::new(),
             base_stat_bits: BTreeMap::new(),

@@ -156,6 +156,7 @@ pub struct RuntimeCodexHost {
     changed_exits: BTreeMap<(Option<u32>, i32), (Option<u32>, i32)>,
     location_flags_by_handle: BTreeMap<Option<u32>, i32>,
     saved_booleans: VecDeque<bool>,
+    pub(crate) free_casting: bool,
     saved_ints: VecDeque<i32>,
     saved_floats: VecDeque<u32>,
     saved_strings: VecDeque<Option<u32>>,

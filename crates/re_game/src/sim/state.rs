@@ -508,6 +508,7 @@ pub struct GameRuntime {
     pub(crate) conversation_weapon_redraws: Vec<i32>,
     pub(crate) world_move_stop_pending: bool,
     pub started_at: Instant,
+    pub(crate) console_switches: BTreeSet<String>,
     pub initial_render_updates: Vec<ScriptRenderUpdate>,
     /// How each player looked when they came into the scene.
     pub(crate) carried_player_looks: BTreeMap<i32, PersistentPlayerLook>,
@@ -1480,6 +1481,8 @@ pub enum ScriptSequenceEvent {
         volume: i32,
     },
     ConsolePrint {
+        operation: crate::ConsoleOperation,
+        argument: Option<String>,
         localized: bool,
         client_guid: i32,
         flags: i32,
@@ -1926,6 +1929,7 @@ impl GameRuntime {
             conversation_weapon_redraws: Vec::new(),
             world_move_stop_pending: false,
             started_at: re_core::clock::now(),
+            console_switches: Default::default(),
             initial_render_updates: Vec::new(),
             carried_player_looks: BTreeMap::new(),
             initial_camera_events: Vec::new(),

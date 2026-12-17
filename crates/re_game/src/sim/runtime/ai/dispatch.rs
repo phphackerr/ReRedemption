@@ -4,7 +4,11 @@ use super::*;
 
 impl GameRuntime {
     pub(crate) fn ai_main_flags(&self) -> i32 {
-        self.world_state.ai_main_flags
+        if self.console_switches.contains("ai_disabled") {
+            self.world_state.ai_main_flags | AIMAIN_FLAG_PAUSED
+        } else {
+            self.world_state.ai_main_flags
+        }
     }
 
     pub(crate) fn ai_dispatch_update_allowed(&self, actor_guid: i32) -> bool {

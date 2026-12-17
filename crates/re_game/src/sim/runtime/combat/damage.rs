@@ -492,7 +492,11 @@ impl GameRuntime {
             .map(|actor| (actor.health_bits, actor.flags))
             .unwrap_or((target.health.to_bits(), target.flags));
         let old_health = f32::from_bits(old_health_bits);
-        let damage = damage.max(0.0);
+        let damage = if old_flags & THING_AF_INVUL != 0 {
+            0.
+        } else {
+            damage.max(0.)
+        };
         let new_health = (old_health - damage).max(0.0);
         let actual_damage = (old_health - new_health).max(0.0);
         let mut new_world_commands = 0usize;

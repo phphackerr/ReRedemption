@@ -74,6 +74,74 @@ impl RuntimeCodexHost {
             ("CodexQuest", "SetItemCurStep", "(II)I") => {
                 Some(self.quest_set_item_cur_step(call.args))
             }
+            ("CodexConsole", "PrintFormatNLS", "(IILjava/lang/String;Ljava/lang/String;I)V") => {
+                let [client, flags, key, CodexHostValue::Object(value), color] = call.args else {
+                    return Some(CodexNativeOutcome::Fault);
+                };
+                let result = self.console_print(
+                    &[client.clone(), flags.clone(), key.clone(), color.clone()],
+                    true,
+                );
+                if matches!(result, CodexNativeOutcome::Returned(_))
+                    && let Some(event) = self.console_print_events.last_mut()
+                {
+                    event.operation = crate::ConsoleOperation::Format(*value);
+                }
+                Some(result)
+            }
+            ("CodexConsole", "Clear", "(II)V") => {
+                let [CodexHostValue::Int(client), CodexHostValue::Int(flags)] = call.args else {
+                    return Some(CodexNativeOutcome::Fault);
+                };
+                self.console_print_events.push(RuntimeConsolePrintEvent {
+                    operation: crate::ConsoleOperation::Clear,
+                    client_guid: *client,
+                    flags: *flags,
+                    message: None,
+                    color: 0,
+                    localized: false,
+                });
+                Some(CodexNativeOutcome::Returned(CodexHostValue::Void))
+            }
+            ("CodexConsole", "Execute", "(Ljava/lang/String;)Z") => {
+                let [CodexHostValue::Object(text)] = call.args else {
+                    return Some(CodexNativeOutcome::Fault);
+                };
+                let allowed = self
+                    .string_value(*text)
+                    .and_then(crate::parse_console_line)
+                    .is_some_and(|line| {
+                        crate::CONSOLE_COMMANDS
+                            .iter()
+                            .any(|c| c.name == line.command)
+                            && !matches!(
+                                line.command.as_str(),
+                                "savepath"
+                                    | "advance"
+                                    | "enemycount"
+                                    | "totals"
+                                    | "stcmd"
+                                    | "stcmd2"
+                                    | "changechronicle"
+                                    | "changescene"
+                                    | "jump"
+                                    | "endgame"
+                            )
+                    });
+                if allowed {
+                    self.console_print_events.push(RuntimeConsolePrintEvent {
+                        operation: crate::ConsoleOperation::Execute,
+                        client_guid: 0,
+                        flags: 0,
+                        message: Some(*text),
+                        color: 0,
+                        localized: false,
+                    });
+                }
+                Some(CodexNativeOutcome::Returned(CodexHostValue::Boolean(
+                    allowed,
+                )))
+            }
             ("CodexConsole", "Print", "(IILjava/lang/String;I)V") => {
                 Some(self.console_print(call.args, false))
             }
@@ -765,6 +833,7 @@ impl RuntimeCodexHost {
             return CodexNativeOutcome::Fault;
         };
         self.console_print_events.push(RuntimeConsolePrintEvent {
+            operation: crate::ConsoleOperation::Print,
             client_guid,
             flags,
             message,

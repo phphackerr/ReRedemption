@@ -934,6 +934,7 @@ impl WindowShell {
                     flags,
                     message,
                     color,
+                    ..
                 } => {
                     self.console.runtime.print(format!(
                         "script_console_print nls={} client={} flags={} color=0x{:06x} message={}",

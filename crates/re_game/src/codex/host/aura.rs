@@ -16,6 +16,9 @@ impl RuntimeCodexHost {
         let index = self.thing_template_metadata(id).map_or(0, |m| m.actor_aura);
         self.aura_name(usize::from(index))
     }
+    pub(crate) fn seed_actor_aura(&mut self, id: i32, text: &str) {
+        self.actor_auras.insert(id, text.to_owned());
+    }
     pub(super) fn get_actor_aura(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         let Some(id) = receiver_guid(args) else {
             return CodexNativeOutcome::Fault;

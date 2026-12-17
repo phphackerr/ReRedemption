@@ -209,6 +209,7 @@ pub struct RuntimeActorDisciplineCastMetadata {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct RuntimeConsolePrintEvent {
+    pub operation: crate::ConsoleOperation,
     pub client_guid: i32,
     pub flags: i32,
     pub message: Option<u32>,

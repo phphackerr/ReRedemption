@@ -315,7 +315,11 @@ impl RuntimeCodexHost {
             .copied()
             .unwrap_or(0) as f32;
         let multiplier = self.actor_effect_type_value(actor_guid, EFFECT_TYPE_BLOODCOST, 0);
-        let resource_cost = base_cost * multiplier;
+        let resource_cost = if self.free_casting && actor_guid == self.current_player_guid() {
+            0.0
+        } else {
+            base_cost * multiplier
+        };
         let sufficient = if resource_cost <= 0.0 {
             Some(true)
         } else {

@@ -75,6 +75,7 @@ pub const CONSOLE_COMMANDS: &[ConsoleCommandSpec] = &[
     game_command("timescale"),
     game_command("pause"),
     game_command("resume"),
+    game_command("fog"),
     game_command("shadow"),
     game_command("vertexlight"),
     game_command("thinglights"),
@@ -90,6 +91,9 @@ pub const CONSOLE_COMMANDS: &[ConsoleCommandSpec] = &[
     game_command("jump"),
     game_command("scenelist"),
     game_command("revive"),
+    cheat("god"),
+    cheat("xp"),
+    cheat("ai"),
     cheat("aitrace"),
     cheat("freecasting"),
     cheat("addalldisciplines"),
@@ -103,6 +107,7 @@ pub const CONSOLE_COMMANDS: &[ConsoleCommandSpec] = &[
     cheat("changechronicle"),
     cheat("getcls"),
     cheat("stakeme"),
+    cheat("sky"),
     cheat("speed"),
     cheat("freeammo"),
     cheat("combatmessages"),
@@ -168,7 +173,6 @@ pub const PORT_DEBUG_CONSOLE_COMMANDS: &[ConsoleCommandSpec] = &[
     port_debug("lookat"),
     port_debug("gamma"),
     port_debug("gammaramp"),
-    port_debug("fog"),
     port_debug("stats"),
     port_debug("quit"),
     port_debug("exit"),
@@ -496,4 +500,13 @@ mod tests {
         assert_eq!(console.output()[0].text, "two");
         assert_eq!(console.output()[1].text, "three");
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ConsoleOperation {
+    #[default]
+    Print,
+    Clear,
+    Execute,
+    Format(u32),
 }

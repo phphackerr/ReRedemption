@@ -33,6 +33,9 @@ impl GameRuntime {
         actor_guid: i32,
         attack_mode: u32,
     ) -> (bool, Option<i32>) {
+        if self.console_switches.contains("freeammo") && actor_guid == self.current_player_guid() {
+            return (true, None);
+        }
         // Attack contact only blocks a shot when the selected mode has a real
         // magazine (ammo_max != 0), it is empty, and auto-reload fails.
         let Some((weapon_guid, template_name)) = self.actor_active_weapon_item(actor_guid) else {
@@ -78,6 +81,9 @@ impl GameRuntime {
         actor_guid: i32,
         attack_mode: u32,
     ) -> Option<([u32; 2], Option<i32>)> {
+        if self.console_switches.contains("freeammo") && actor_guid == self.current_player_guid() {
+            return None;
+        }
         // Ammo consumption only mutates player-owned weapons.
         if !self.world_state.players.contains_key(&actor_guid) {
             return None;

@@ -19,6 +19,18 @@ impl GameRuntime {
         effect_type: u32,
         subtype: u32,
     ) -> Option<f32> {
+        if subtype == 0
+            && let Some(actor) = self.world_state.actor(actor_guid)
+        {
+            let level = match effect_type {
+                EFFECT_TYPE_SENSE => actor.sense_override,
+                EFFECT_TYPE_HIDE => actor.hide_override,
+                _ => None,
+            };
+            if let Some(value) = level {
+                return Some(f32::from(value));
+            }
+        }
         self.sessions.iter().find_map(|session| {
             session
                 .session

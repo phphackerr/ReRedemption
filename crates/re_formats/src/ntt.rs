@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TreasureCatalog {
     pub categories: BTreeMap<String, Vec<String>>,
+    pub amount_ranges: BTreeMap<String, (i32, i32)>,
     pub classes: BTreeMap<u8, Vec<TreasureClassItem>>,
 }
 
@@ -11,12 +12,10 @@ pub struct TreasureClassItem {
     pub category: String,
     /// CITEM percentage normalized to 0..1.
     pub chance: f32,
+    pub alterations: [String; 3],
 }
 
-/// Parses the NTT fields needed when resolving store rows: CATEG
-/// definitions plus CLASS/CITEM ordering and probabilities. GROUP/ALTER
-/// data is intentionally ignored here because it mutates the cloned item
-/// after its base template has already been selected.
+/// Parses base item selection and the amount ranges used by treasure drops.
 pub fn parse_ntt(bytes: &[u8]) -> TreasureCatalog {
     let source = re_core::decode_game_text(bytes);
     let mut catalog = TreasureCatalog::default();
@@ -40,6 +39,13 @@ pub fn parse_ntt(bytes: &[u8]) -> TreasureCatalog {
         }
         let keyword = tokens[0].trim_end_matches(':');
         match keyword {
+            "alter" if tokens.len() == 10 => {
+                if let (Ok(min), Ok(max)) = (tokens[8].parse::<i32>(), tokens[9].parse::<i32>())
+                    && min <= max
+                {
+                    catalog.amount_ranges.insert(tokens[1].clone(), (min, max));
+                }
+            }
             "categ" if tokens.len() > 2 => {
                 let name = tokens[1].clone();
                 let templates = tokens[2..].to_vec();
@@ -77,6 +83,7 @@ pub fn parse_ntt(bytes: &[u8]) -> TreasureCatalog {
                     .push(TreasureClassItem {
                         category,
                         chance: chance_percent * 0.01,
+                        alterations: std::array::from_fn(|i| tokens[3 + 2 * i].clone()),
                     });
             }
             _ => {}
@@ -90,6 +97,14 @@ impl TreasureCatalog {
     /// Template-selection step of treasure generation.
     /// Returns the chosen base template and advances the shared treasure RNG.
     pub fn resolve_template(&self, class_id: u32, random_state: &mut u32) -> Option<&str> {
+        self.select_item(class_id, random_state)
+            .map(|(name, _)| name)
+    }
+    pub fn select_item(
+        &self,
+        class_id: u32,
+        random_state: &mut u32,
+    ) -> Option<(&str, &TreasureClassItem)> {
         let class_id = u8::try_from(class_id).ok()?;
         if class_id == 0 {
             return None;
@@ -105,7 +120,19 @@ impl TreasureCatalog {
         }
         let roll = treasure_random(random_state);
         let index = ((roll * templates.len() as f32).trunc() as usize).min(templates.len() - 1);
-        templates.get(index).map(String::as_str)
+        Some((templates.get(index)?.as_str(), selected))
+    }
+    pub fn roll_amount(&self, row: &TreasureClassItem, state: &mut u32) -> Option<i32> {
+        let mut amount = None;
+        for key in &row.alterations {
+            if let Some(&(min, max)) = self.amount_ranges.get(key) {
+                let span = f64::from(max) - f64::from(min) + 1.;
+                amount = Some(
+                    (f64::from(min) + (span * f64::from(treasure_random(state))).floor()) as i32,
+                );
+            }
+        }
+        amount
     }
 }
 
@@ -158,4 +185,17 @@ mod tests {
         }
         assert_eq!(state, expected);
     }
+}
+
+#[test]
+fn amounts_include_both_endpoints_and_preserve_selection_order() {
+    let catalog=parse_ntt(b"ALTER: PAY P - 0 0 0 0 11 50\nCATEG: coins bag\nCLASS: 1\nCITEM: coins 100 pay 0 - 0 - 0\n");
+    let mut state = 1;
+    let (name, row) = catalog.select_item(1, &mut state).unwrap();
+    assert_eq!(name, "bag");
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..1000 {
+        seen.insert(catalog.roll_amount(row, &mut state).unwrap());
+    }
+    assert_eq!(seen, (11..=50).collect());
 }

@@ -1179,6 +1179,7 @@ pub fn load_script_runtime(
         conversation_weapon_redraws: Vec::new(),
         world_move_stop_pending: false,
         started_at: re_core::clock::now(),
+        console_switches: Default::default(),
         initial_render_updates,
         carried_player_looks: persistent_rpg_state.carried_player_looks(),
         initial_camera_events,

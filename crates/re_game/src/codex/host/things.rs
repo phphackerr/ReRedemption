@@ -392,6 +392,42 @@ impl RuntimeCodexHost {
             .copied()
     }
 
+    /// Roll one drop without spawning an item or adding it to the inventory.
+    pub(crate) fn roll_actor_drop(
+        &mut self,
+        actor_name: &str,
+    ) -> Option<(String, ThingTemplateMetadata)> {
+        let actor = self
+            .thing_template_defaults
+            .get(&actor_name.to_ascii_lowercase())?;
+        let end = actor
+            .drop_template
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(actor.drop_template.len());
+        let (name, row) = if end > 0 {
+            (std::str::from_utf8(&actor.drop_template[..end]).ok()?, None)
+        } else {
+            let (name, row) = self
+                .treasure_catalog
+                .select_item(actor.treasure_class, &mut self.treasure_random_state)?;
+            (name, Some(row))
+        };
+        let mut item = *self
+            .thing_template_defaults
+            .get(&name.to_ascii_lowercase())?;
+        if let Some(row) = row
+            && item.item_flags & 0x20 == 0
+            && item.item_flags & 0x81 != 0
+            && let Some(amount) = self
+                .treasure_catalog
+                .roll_amount(row, &mut self.treasure_random_state)
+        {
+            item.item_charges = amount;
+        }
+        matches!(item.thing_type, Some(1 | 5 | 6)).then(|| (name.to_owned(), item))
+    }
+
     pub fn thing_template_metadata(&self, thing_guid: i32) -> Option<ThingTemplateMetadata> {
         let template_name = *self.thing_template_names_by_guid.get(&thing_guid)?;
         self.thing_template_defaults_for_handle(template_name)

@@ -187,6 +187,8 @@ pub struct RuntimeActorState {
     pub health_bits: u32,
     pub max_health_bits: u32,
     pub gold: i32,
+    pub sense_override: Option<u8>,
+    pub hide_override: Option<u8>,
     pub base_soak_bits: [u32; 10],
     pub stat_bits: BTreeMap<i32, u32>,
     pub base_stat_bits: BTreeMap<i32, u32>,
@@ -424,7 +426,6 @@ impl RuntimeWorldState {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn seed_actor_stat_bits(&mut self, actor_guid: i32, stat: i32, value_bits: u32) {
         if let Some(actor) = self.actor_mut(actor_guid) {
             actor.stat_bits.insert(stat, value_bits);

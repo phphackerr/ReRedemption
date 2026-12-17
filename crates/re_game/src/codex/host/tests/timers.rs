@@ -165,6 +165,7 @@ pub(crate) fn runtime_dispatch_records_story_commands() {
     assert_eq!(
         host.console_print_events(),
         &[RuntimeConsolePrintEvent {
+            operation: crate::ConsoleOperation::Print,
             client_guid: 200,
             flags: 0,
             message: Some(32),
@@ -1607,5 +1608,37 @@ pub(crate) fn exit_state_from_another_session_replaces_this_hosts_own() {
     assert_eq!(
         is_closed(&mut host),
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(false))
+    );
+}
+
+#[test]
+fn console_commands_queue_in_order_and_reject_script_file_writes() {
+    let mut host = RuntimeCodexHost::new(timer_test_catalog());
+    let mut run = |line: &str| {
+        let handle = host.intern_host_string(line);
+        host.call_real(CodexNativeCall {
+            class_name: "CodexConsole",
+            method_name: "Execute",
+            descriptor: "(Ljava/lang/String;)Z",
+            static_method: true,
+            args: &[CodexHostValue::Object(handle)],
+        })
+    };
+    for (line, ok) in [
+        ("echo test", true),
+        ("savepath test", false),
+        ("quit", false),
+        ("cash 10", true),
+    ] {
+        assert_eq!(
+            run(line),
+            Some(CodexNativeOutcome::Returned(CodexHostValue::Boolean(ok)))
+        );
+    }
+    let events = host.console_print_events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        host.string_value(events[1].message.unwrap()),
+        Some("cash 10")
     );
 }

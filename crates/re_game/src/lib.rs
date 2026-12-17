@@ -46,8 +46,8 @@ pub use codex::scene::{
 use codex::vm_scan::scan_codex_vm_exec;
 pub use console::ConsoleCommandScope;
 pub use console::{
-    CONSOLE_COMMANDS, ConsoleOutputKind, ConsoleRuntime, PORT_DEBUG_CONSOLE_COMMANDS,
-    parse_console_line,
+    CONSOLE_COMMANDS, ConsoleOperation, ConsoleOutputKind, ConsoleRuntime,
+    PORT_DEBUG_CONSOLE_COMMANDS, parse_console_line,
 };
 pub use console::{
     ConsoleCommandOutcome, ConsoleCommandSpec, ConsoleCommandStatus, ConsoleOutputLine,
