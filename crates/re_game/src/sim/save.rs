@@ -76,15 +76,10 @@ impl SaveGame {
             .map(|(id, saved)| (saved.guid, id as u32))
             .collect();
         names.insert(self.campaign.party[self.campaign.active].guid, guid as u32);
-        party::restore(
-            &self.campaign.party[self.campaign.active],
-            runtime,
-            guid,
-            self.campaign.gold,
-            &names,
-        );
+        let leader = &self.campaign.party[self.campaign.active];
+        party::restore(leader, runtime, guid, self.campaign.gold);
         for (id, saved) in companions() {
-            party::restore(saved, runtime, id, self.campaign.gold, &names);
+            party::restore(saved, runtime, id, self.campaign.gold);
             runtime
                 .render_positions
                 .insert((0, id as u32), saved.position);
@@ -94,6 +89,11 @@ impl SaveGame {
         }
         if let Some(world) = self.worlds.get(&self.campaign.current) {
             restore_world::restore(runtime, world, self.campaign.current)?;
+        }
+        // Effect scripts may name things spawned in the location, so these come back last.
+        party::restore_effects(leader, runtime, guid, &names);
+        for (id, saved) in companions() {
+            party::restore_effects(saved, runtime, id, &names);
         }
         runtime.initial_camera_events.clear();
         Ok(())
@@ -123,7 +123,7 @@ impl SaveGame {
         );
 
         let (active, party) = party::capture(&self.campaign, runtime, pos, yaw, sector)?;
-        let mut campaign = self.campaign.updated(CampaignUpdate {
+        let campaign = self.campaign.updated(CampaignUpdate {
             current,
             title: title.into(),
             gold: runtime.actor_gold(selected),
@@ -157,6 +157,14 @@ impl SaveGame {
         let bytes = world::save_world(
             runtime, current, old, provider, plan, first, &mut ids, &mut next,
         )?;
+        // Effect scripts kept the guids spawned things go by in the scene; the campaign names
+        // them by the guids they were saved with.
+        let spawned: BTreeMap<u32, u32> = ids
+            .iter()
+            .filter(|(_, id)| runtime.dynamic_things.contains(id))
+            .filter_map(|(&guid, &id)| Some((u32::try_from(id).ok()?, guid)))
+            .collect();
+        let mut campaign = campaign.with_effect_guids_renamed(&spawned)?;
         self.spawns.insert(current, ids);
         campaign.reserve_ids(next);
         self.campaign = campaign;

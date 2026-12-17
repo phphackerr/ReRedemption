@@ -1346,7 +1346,7 @@ pub fn load_script_runtime(
     }
     for (&player_guid, progress) in &persistent_rpg_state.players {
         if runtime.world_state.players.contains_key(&player_guid) {
-            runtime.restore_carried_effects(player_guid, &progress.effects);
+            runtime.restore_carried_effects(player_guid, &progress.effects, &Default::default());
         }
     }
     tracing::info!(

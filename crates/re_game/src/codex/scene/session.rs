@@ -1,6 +1,7 @@
 //! Scene script sessions.
 
 use super::*;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodexSceneRuntime {
@@ -863,30 +864,47 @@ impl CodexSceneSession {
         invocation
     }
 
-    /// What a script's own save callback writes, or `None` when it cannot run.
-    pub(crate) fn save_script_data(&mut self, instance_index: usize) -> Option<Vec<u8>> {
-        self.script_runtime.host_mut().save_stream = Some(Vec::new());
+    /// What a script's own save callback writes, or `None` when it cannot run. Whole numbers
+    /// it writes that `guids` lists are written as the guids given there.
+    pub(crate) fn save_script_data(
+        &mut self,
+        instance_index: usize,
+        guids: &BTreeMap<i32, i32>,
+    ) -> Option<Vec<u8>> {
+        let host = self.script_runtime.host_mut();
+        host.save_stream = Some(Vec::new());
+        host.stream_guids = guids.clone();
         let call = self.scene_runtime.invoke_callback(
             &mut self.script_runtime,
             instance_index,
             "save",
             &[CodexHostValue::Int(0)],
         );
-        let data = self.script_runtime.host_mut().save_stream.take()?;
+        let host = self.script_runtime.host_mut();
+        host.stream_guids.clear();
+        let data = host.save_stream.take()?;
         (call?.exit == re_codex::CodexScriptExit::ReturnedVoid).then_some(data)
     }
 
     /// Hands a script what its save callback wrote. The script is left as it was unless its
     /// restore callback runs to the end and reads all of it.
-    pub(crate) fn restore_script_data(&mut self, instance_index: usize, data: &[u8]) -> bool {
+    /// Whole numbers it reads that `guids` lists are read as the guids given there.
+    pub(crate) fn restore_script_data(
+        &mut self,
+        instance_index: usize,
+        data: &[u8],
+        guids: &BTreeMap<i32, i32>,
+    ) -> bool {
         let mut vm = self.script_runtime.clone();
         vm.host_mut().restore_stream = Some(re_save::nsw::ScriptInput::new(data.to_vec()));
+        vm.host_mut().stream_guids = guids.clone();
         let result = self.scene_runtime.invoke_callback(
             &mut vm,
             instance_index,
             "restore",
             &[CodexHostValue::Int(0)],
         );
+        vm.host_mut().stream_guids.clear();
         let read_all = vm
             .host_mut()
             .restore_stream

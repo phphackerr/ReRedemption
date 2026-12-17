@@ -159,6 +159,9 @@ pub struct RuntimeCodexHost {
     pub(crate) free_casting: bool,
     pub(crate) restore_stream: Option<re_save::nsw::ScriptInput>,
     pub(crate) save_stream: Option<Vec<u8>>,
+    /// Guids written or read through the streams under another name: the guid a thing has in
+    /// the saved world and the one it goes by in the scene.
+    pub(crate) stream_guids: BTreeMap<i32, i32>,
     saved_ints: VecDeque<i32>,
     saved_floats: VecDeque<u32>,
     saved_strings: VecDeque<Option<u32>>,

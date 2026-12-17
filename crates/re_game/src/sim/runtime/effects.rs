@@ -192,7 +192,8 @@ impl GameRuntime {
                         Some(re_save::nsg::EffectScript {
                             class_name: instance.class_name.clone(),
                             guid,
-                            data: session.save_script_data(instance.instance_index)?,
+                            data: session
+                                .save_script_data(instance.instance_index, &Default::default())?,
                         })
                     });
                 }
@@ -202,11 +203,13 @@ impl GameRuntime {
     }
 
     /// Puts carried effects back on an actor. One the actor already has, from its template
-    /// say, is not given twice.
+    /// say, is not given twice. Their scripts read the guids `guids` lists as the ones given
+    /// there.
     pub(crate) fn restore_carried_effects(
         &mut self,
         actor_guid: i32,
         effects: &[re_save::nsg::EffectState],
+        guids: &BTreeMap<i32, i32>,
     ) {
         for effect in effects {
             let has = self.world_state.actor(actor_guid).is_some_and(|actor| {
@@ -256,7 +259,13 @@ impl GameRuntime {
             }
             self.seed_actor_effect(actor_guid, effect_guid, Some(handle));
             if effect.script.as_ref().is_some_and(|script| {
-                self.restore_actor_effect_script(actor_guid, effect_guid, &effect.name, script)
+                self.restore_actor_effect_script(
+                    actor_guid,
+                    effect_guid,
+                    &effect.name,
+                    script,
+                    guids,
+                )
             }) {
                 continue;
             }
@@ -283,6 +292,7 @@ impl GameRuntime {
         effect_guid: i32,
         effect_name: &str,
         script: &re_save::nsg::EffectScript,
+        guids: &BTreeMap<i32, i32>,
     ) -> bool {
         let Some((session_index, class_name)) = self.effect_script_class_for_name(effect_name)
         else {
@@ -302,7 +312,7 @@ impl GameRuntime {
         else {
             return false;
         };
-        if !session.restore_script_data(instance_index, &script.data) {
+        if !session.restore_script_data(instance_index, &script.data, guids) {
             session.deactivate_transient_script(instance_index);
             return false;
         }
