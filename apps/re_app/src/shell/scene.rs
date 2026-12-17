@@ -482,6 +482,50 @@ pub(crate) fn load_window_plan_pipeline(
             .as_ref()
             .and_then(|context| context.player_template.as_deref())
     });
+    let synthetic_player_plan = if plan
+        .instances
+        .iter()
+        .any(|instance| instance.thing_type == Some(7))
+    {
+        None
+    } else if let Some(player_template) = leader_template {
+        let plan = render_build_cache
+            .player_template_runtime_plan(
+                provider,
+                player_template,
+                persistent_rpg_state
+                    .leader_guid
+                    .unwrap_or(PLAYER_VISUAL_THING_GUID),
+            )
+            .with_context(|| {
+                format!("building Chronicle player template {player_template} for {loaded_path}")
+            })?;
+        // The leader keeps their guid from scene to scene. One entering the first scene is
+        // made before its things: what their template makes takes guids first, then they do.
+        match (
+            plan,
+            persistent_rpg_state.leader_guid,
+            codex_runtime_template.as_ref(),
+        ) {
+            (Some(mut player), None, Some(runtime)) => {
+                let counter = runtime.host().thing_guids();
+                for made in player.made_first.clone() {
+                    let guid = counter.take();
+                    if let Some(item) = made.and_then(|i| player.starting_items.get_mut(i)) {
+                        item.guid = Some(guid);
+                    }
+                }
+                player.actor_guid = counter.take();
+                for item in &mut player.starting_items {
+                    item.actor_guid = player.actor_guid;
+                }
+                Some(player)
+            }
+            (plan, _, _) => plan,
+        }
+    } else {
+        None
+    };
     let mut thing_guids = match codex_runtime_template.as_ref() {
         Some(runtime) => scene_guids.number(
             runtime.host().thing_guids(),
@@ -535,30 +579,6 @@ pub(crate) fn load_window_plan_pipeline(
             );
         }
     }
-    let synthetic_player_plan = if plan
-        .instances
-        .iter()
-        .any(|instance| instance.thing_type == Some(7))
-    {
-        None
-    } else if let Some(player_template) = leader_template {
-        // The leader keeps their guid from scene to scene; one entering the first scene takes
-        // a new one.
-        let leader_guid = persistent_rpg_state.leader_guid.unwrap_or_else(|| {
-            codex_runtime_template
-                .as_ref()
-                .map_or(PLAYER_VISUAL_THING_GUID, |runtime| {
-                    runtime.host().thing_guids().take()
-                })
-        });
-        render_build_cache
-            .player_template_runtime_plan(provider, player_template, leader_guid)
-            .with_context(|| {
-                format!("building Chronicle player template {player_template} for {loaded_path}")
-            })?
-    } else {
-        None
-    };
     for (i, companion) in persistent_rpg_state.saved_companions.iter().enumerate() {
         re_scene::append_template_instance_to_render_scene_plan_with_cache(
             provider,

@@ -31,6 +31,38 @@ fn slot_numbers_and_scroll() {
 }
 #[test]
 #[ignore = "GAME_DATA with the game's own SP saves"]
+fn a_new_leader_takes_guids_as_the_game_gave_them() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut shell = WindowShell::default();
+    re_assets::mount_default_game_data(&mut shell.provider, &root)?;
+    let player = shell
+        .render_build_cache
+        .player_template_runtime_plan(&shell.provider, "christof", PLAYER_VISUAL_THING_GUID)?
+        .context("Unknown player")?;
+    // The game's first save has the letter at 1, the sword at 2, the sword's trail at 3, the
+    // fist at 4 and the leader at 5.
+    let names: Vec<_> = player
+        .made_first
+        .iter()
+        .map(|made| made.map(|i| player.starting_items[i].template_name.to_ascii_lowercase()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            Some("cuthbertletter".to_owned()),
+            Some("broadsword".to_owned()),
+            None,
+            None
+        ]
+    );
+    let saved = read_slot(&directory(&root, 0))?;
+    let leader = &saved.campaign.party[saved.campaign.active];
+    assert_eq!(leader.guid as usize, player.made_first.len() + 1);
+    Ok(())
+}
+
+#[test]
+#[ignore = "GAME_DATA with the game's own SP saves"]
 fn save_slot_roundtrip() -> Result<()> {
     let root = PathBuf::from(std::env::var("GAME_DATA")?);
     let temp = tempfile::tempdir()?;

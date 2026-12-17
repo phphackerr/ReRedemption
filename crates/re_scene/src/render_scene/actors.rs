@@ -10,6 +10,9 @@ pub(crate) const THING_TYPE_WEAPON: u32 = 5;
 
 pub(crate) const MOD_ACTOR_DEFAULT_WEAPON: u32 = 0x5d;
 
+/// A worn weapon with this flag makes a thing of its overlay template when it is put on.
+const WEAPON_FLAG_MAKES_OVERLAY: u32 = 0x200;
+
 pub(crate) const MOD_ACTOR_NPC_REFERENCE: u32 = 0x0b;
 
 pub(crate) const MOD_PLAYER_PROFILE: u32 = 0x3b;
@@ -425,6 +428,10 @@ pub struct PlayerTemplateRuntimePlan {
     pub archetype: Option<u8>,
     pub default_weapon_template: Option<String>,
     pub starting_items: Vec<RenderSceneStartingItemPlan>,
+    /// The things the template makes before the player, in the order they take guids: each
+    /// item of the profile, the trail of a worn weapon that leaves one, then the unarmed
+    /// weapon. An item kept names its place among the starting items.
+    pub made_first: Vec<Option<usize>>,
     pub head_model_name: Option<String>,
 }
 
@@ -2486,12 +2493,49 @@ impl RenderSceneBuildCache {
             })
             .collect::<Vec<_>>();
         let mut starting_items = Vec::new();
-        append_actor_starting_item_plans(
-            &template_files,
-            actor_guid,
-            &npc_items,
-            &mut starting_items,
-        )?;
+        let mut made_first = Vec::new();
+        for npc_item in &npc_items {
+            let Some(item_template) = find_not_template(&template_files, &npc_item.template_name)
+            else {
+                continue;
+            };
+            let kept = starting_items.len();
+            append_actor_starting_item_plans(
+                &template_files,
+                actor_guid,
+                std::slice::from_ref(npc_item),
+                &mut starting_items,
+            )?;
+            let worn = starting_items.len() > kept;
+            made_first.push(worn.then_some(kept));
+            // A weapon put on that leaves a trail makes the trail as it is put on.
+            if worn && npc_item.slot_name.eq_ignore_ascii_case("equip") {
+                let modifiers = flatten_not_template_modifiers(&template_files, item_template)?;
+                let flags = modifiers
+                    .iter()
+                    .rev()
+                    .find(|m| {
+                        matches!(
+                            m.modifier_type as u32,
+                            MOD_WEAPON_FLAGS | MOD_WEAPON_ATTACK0_FLAGS
+                        )
+                    })
+                    .map_or(0, re_formats::not_modifier_payload_u32);
+                if crate::templates::find_template_thing_type(&modifiers) == Some(THING_TYPE_WEAPON)
+                    && flags & WEAPON_FLAG_MAKES_OVERLAY != 0
+                    && modifier_payload_string(&modifiers, MOD_WEAPON_OVERLAY_TEMPLATE).is_some()
+                {
+                    made_first.push(None);
+                }
+            }
+        }
+        let default_weapon_template = modifier_payload_string(&flattened, MOD_ACTOR_DEFAULT_WEAPON);
+        if default_weapon_template
+            .as_deref()
+            .is_some_and(|name| find_not_template(&template_files, name).is_some())
+        {
+            made_first.push(None);
+        }
         let mut health_bits = actor_stat_bits(thing_type, Some(&flattened), MOD_ACTOR_HEALTH)
             .unwrap_or_else(|| 100.0f32.to_bits());
         let mut max_health_bits =
@@ -2521,8 +2565,9 @@ impl RenderSceneBuildCache {
             base_stat_bits,
             soak_bits,
             archetype: actor_archetype(thing_type, Some(&flattened)),
-            default_weapon_template: modifier_payload_string(&flattened, MOD_ACTOR_DEFAULT_WEAPON),
+            default_weapon_template,
             starting_items,
+            made_first,
             head_model_name: render_refs
                 .has_head_model_ref
                 .then_some(render_refs.head_model_name),

@@ -112,6 +112,7 @@ pub(crate) fn synthetic_player_initial_weapon_prefers_worn_starting_item_over_de
         archetype: None,
         default_weapon_template: Some("Punch".to_owned()),
         starting_items: vec![worn_weapon],
+        made_first: Vec::new(),
         head_model_name: None,
     };
 
