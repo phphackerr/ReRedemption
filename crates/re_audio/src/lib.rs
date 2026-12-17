@@ -1,6 +1,8 @@
 //! Audio playback: sound effects, spatial emitters, music, ambience and voice.
 
+mod cache;
 mod catalog;
+mod room;
 mod runtime;
 mod spatial;
 

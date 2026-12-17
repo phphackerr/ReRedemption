@@ -6,6 +6,9 @@ use anyhow::{Context, Result, bail};
 use crate::spatial::{spatial_audio_geometry, stereo_pan_gains};
 
 pub struct AudioRuntime {
+    sound_cache: std::cell::RefCell<crate::cache::SoundCache>,
+    room: crate::room::SpatialBus,
+    effects_gain: f32,
     device_sink: rodio::stream::MixerDeviceSink,
     sounds: BTreeMap<i32, ManagedAudio>,
     music: StreamedLoop,
@@ -19,6 +22,7 @@ pub struct AudioRuntime {
 /// Music or ambience: the player it loops in, and how loud it was asked to be.
 #[derive(Default)]
 struct StreamedLoop {
+    gain: f32,
     player: Option<rodio::Player>,
     volume: f32,
 }
@@ -33,7 +37,7 @@ impl StreamedLoop {
     fn set_volume(&mut self, volume: f32, lowered: bool) {
         self.volume = volume;
         if let Some(player) = &self.player {
-            player.set_volume(background_volume(volume, lowered));
+            player.set_volume(self.gain * background_volume(volume, lowered));
         }
     }
 }
@@ -77,6 +81,28 @@ impl ManagedAudio {
 }
 
 impl AudioRuntime {
+    pub fn sound_count(&self) -> usize {
+        self.sounds.len()
+    }
+    pub fn set_room_type(&mut self, room: u8) {
+        self.room.set(room);
+    }
+    pub fn room_type(&self) -> u8 {
+        self.room.current()
+    }
+    pub fn set_output_levels(&mut self, music: f32, effects: f32) {
+        self.effects_gain = effects.clamp(0., 1.);
+        self.music.gain = music.clamp(0., 1.);
+        self.ambient.gain = self.effects_gain;
+        for stream in [&mut self.music, &mut self.ambient] {
+            stream.set_volume(stream.volume, self.background_lowered);
+        }
+    }
+
+    pub fn video_player(&self) -> rodio::Player {
+        rodio::Player::connect_new(self.device_sink.mixer())
+    }
+
     /// Whether a managed sound with this guid is currently tracked.
     pub fn has_sound(&self, sound_guid: i32) -> bool {
         self.sounds.contains_key(&sound_guid)
@@ -87,6 +113,30 @@ impl AudioRuntime {
     pub const SCENE_SECTOR_SOUND_GUID_BASE: i32 = -1_000_000;
     pub const SCENE_POINT_SOUND_GUID_BASE: i32 = -2_000_000;
 
+    pub fn sound_cache_limit(&self) -> usize {
+        self.sound_cache.borrow().limit
+    }
+    pub fn set_sound_cache_limit(&mut self, bytes: usize) {
+        self.sound_cache.get_mut().resize(bytes);
+    }
+    fn cached_sound(
+        &self,
+        provider: &re_assets::AssetProvider,
+        path: &str,
+        flags: i32,
+    ) -> Result<crate::cache::Sound> {
+        if codex_sound_prefers_streamed_audio(path, flags) {
+            return Self::open_codex_sound_asset(provider, path, flags).map(Into::into);
+        }
+        if let Some(hit) = self.sound_cache.borrow_mut().get(path) {
+            return Ok(hit);
+        }
+        let data = crate::cache::Sound::from(Self::open_codex_sound_asset(provider, path, flags)?);
+        self.sound_cache
+            .borrow_mut()
+            .insert(path.to_owned(), data.clone());
+        Ok(data)
+    }
     pub fn open_codex_sound_asset(
         provider: &re_assets::AssetProvider,
         path: &str,
@@ -154,11 +204,22 @@ impl AudioRuntime {
         let mut device_sink = rodio::DeviceSinkBuilder::open_default_sink()
             .context("opening default audio output")?;
         device_sink.log_on_drop(false);
+        let (room, output) = crate::room::SpatialBus::new(device_sink.config().sample_rate());
+        device_sink.mixer().add(output);
         Ok(Self {
+            effects_gain: 1.0,
             device_sink,
+            sound_cache: std::cell::RefCell::new(crate::cache::SoundCache::new(8_000_000)),
+            room,
             sounds: BTreeMap::new(),
-            music: StreamedLoop::default(),
-            ambient: StreamedLoop::default(),
+            music: StreamedLoop {
+                gain: 1.,
+                ..Default::default()
+            },
+            ambient: StreamedLoop {
+                gain: 1.,
+                ..Default::default()
+            },
             background_lowered: false,
             read_text: None,
             conversation_voice: None,
@@ -189,7 +250,7 @@ impl AudioRuntime {
             old.stop();
         }
         let player = rodio::Player::connect_new(self.device_sink.mixer());
-        player.set_volume(volume.clamp(0.0, 1.0));
+        player.set_volume(self.effects_gain * volume.clamp(0.0, 1.0));
         player.append(decoder);
         self.conversation_voice = Some(player);
         Ok(())
@@ -217,9 +278,14 @@ impl AudioRuntime {
     ) -> Result<()> {
         use rodio::Source as _;
 
-        let blob = provider
-            .open(path, class)
-            .with_context(|| format!("opening audio asset {path}"))?;
+        let blob = if class == re_assets::AssetClass::Sound {
+            self.cached_sound(provider, path, 0)?
+        } else {
+            provider
+                .open(path, class)
+                .with_context(|| format!("opening audio asset {path}"))?
+                .into()
+        };
         if blob.bytes.is_empty() {
             bail!("audio asset is empty: {}", blob.resolved_path);
         }
@@ -235,7 +301,7 @@ impl AudioRuntime {
             .with_context(|| format!("decoding audio asset {}", blob.resolved_path))?;
         self.device_sink
             .mixer()
-            .add(decoder.amplify(volume.clamp(0.0, 1.0)));
+            .add(decoder.amplify(self.effects_gain * volume.clamp(0.0, 1.0)));
         Ok(())
     }
 
@@ -248,11 +314,12 @@ impl AudioRuntime {
         speed: f32,
     ) -> Result<()> {
         let blob = if class == re_assets::AssetClass::Sound {
-            Self::open_codex_sound_asset(provider, path, 0)?
+            self.cached_sound(provider, path, 0)?
         } else {
             provider
                 .open(path, class)
                 .with_context(|| format!("opening audio asset {path}"))?
+                .into()
         };
         let hint = blob
             .resolved_path
@@ -265,7 +332,7 @@ impl AudioRuntime {
             .build()
             .with_context(|| format!("decoding audio asset {}", blob.resolved_path))?;
         let player = rodio::Player::connect_new(self.device_sink.mixer());
-        player.set_volume(volume.clamp(0.0, 1.0));
+        player.set_volume(self.effects_gain * volume.clamp(0.0, 1.0));
         player.set_speed(speed.max(0.01));
         player.append(decoder);
         player.detach();
@@ -289,7 +356,7 @@ impl AudioRuntime {
         if distance > max_distance.max(min_distance) {
             return Ok(());
         }
-        let blob = Self::open_codex_sound_asset(provider, path, 0)?;
+        let blob = self.cached_sound(provider, path, 0)?;
         let hint = blob
             .resolved_path
             .rsplit_once('.')
@@ -307,13 +374,9 @@ impl AudioRuntime {
             min_distance,
             max_distance,
         );
-        let player = rodio::SpatialPlayer::connect_new(
-            self.device_sink.mixer(),
-            emitter,
-            left_ear,
-            right_ear,
-        );
-        player.set_volume((volume * gain).clamp(0.0, 1.0));
+        let player =
+            rodio::SpatialPlayer::connect_new(&self.room.mixer, emitter, left_ear, right_ear);
+        player.set_volume(self.effects_gain * (volume * gain).clamp(0.0, 1.0));
         player.set_speed(speed.max(0.01));
         player.append(decoder);
         player.detach();
@@ -331,11 +394,12 @@ impl AudioRuntime {
         pan: Option<i32>,
     ) -> Result<()> {
         let blob = if class == re_assets::AssetClass::Sound {
-            Self::open_codex_sound_asset(provider, path, flags)?
+            self.cached_sound(provider, path, flags)?
         } else {
             provider
                 .open(path, class)
                 .with_context(|| format!("opening audio asset {path}"))?
+                .into()
         };
         if blob.bytes.is_empty() {
             bail!("audio asset is empty: {}", blob.resolved_path);
@@ -354,7 +418,7 @@ impl AudioRuntime {
             old.stop();
         }
         let player = rodio::Player::connect_new(self.device_sink.mixer());
-        player.set_volume(volume.clamp(0.0, 1.0));
+        player.set_volume(self.effects_gain * volume.clamp(0.0, 1.0));
         if let Some(pan) = pan {
             let gains = stereo_pan_gains(pan);
             let panned = rodio::source::ChannelVolume::new(decoder, gains.to_vec());
@@ -400,7 +464,7 @@ impl AudioRuntime {
             return Ok(());
         }
 
-        let blob = Self::open_codex_sound_asset(provider, path, flags)?;
+        let blob = self.cached_sound(provider, path, flags)?;
         if blob.bytes.is_empty() {
             bail!("audio asset is empty: {}", blob.resolved_path);
         }
@@ -425,13 +489,9 @@ impl AudioRuntime {
             min_distance,
             max_distance,
         );
-        let player = rodio::SpatialPlayer::connect_new(
-            self.device_sink.mixer(),
-            emitter,
-            left_ear,
-            right_ear,
-        );
-        player.set_volume((volume * gain).clamp(0.0, 1.0));
+        let player =
+            rodio::SpatialPlayer::connect_new(&self.room.mixer, emitter, left_ear, right_ear);
+        player.set_volume(self.effects_gain * (volume * gain).clamp(0.0, 1.0));
         if flags & Self::SOUND_FLAG_LOOP != 0 {
             use rodio::Source as _;
             player.append(decoder.repeat_infinite());
@@ -524,7 +584,7 @@ impl AudioRuntime {
         player.set_emitter_position(emitter);
         player.set_left_ear_position(left_ear);
         player.set_right_ear_position(right_ear);
-        player.set_volume((*base_volume * gain).clamp(0.0, 1.0));
+        player.set_volume(self.effects_gain * (*base_volume * gain).clamp(0.0, 1.0));
     }
 
     pub fn start_music(
@@ -606,7 +666,7 @@ impl AudioRuntime {
             old.stop();
         }
         let player = rodio::Player::connect_new(self.device_sink.mixer());
-        player.set_volume(0.8);
+        player.set_volume(self.effects_gain * 0.8);
         player.append(decoder);
         self.read_text = Some(player);
         Ok(())
