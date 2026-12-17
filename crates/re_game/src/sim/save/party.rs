@@ -14,7 +14,15 @@ impl SavedCompanion {
         PLAYER_VISUAL_THING_GUID + 1 + index as u32
     }
 }
-pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, gold: i32) {
+/// Restores a party member as `id`. `names` gives the guid each saved member goes by in this
+/// scene, for the effect scripts that name them.
+pub(super) fn restore(
+    member: &SavedActor,
+    runtime: &mut GameRuntime,
+    id: i32,
+    gold: i32,
+    names: &BTreeMap<u32, u32>,
+) {
     let orientation = [0., 0., member.yaw];
     runtime.seed_thing_position(id, member.position);
     runtime.seed_thing_orientation(id, orientation);
@@ -27,7 +35,11 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
             break;
         }
     }
-    runtime.restore_carried_effects(id, &member.effects);
+    let mut effects = member.effects.clone();
+    for script in effects.iter_mut().filter_map(|e| e.script.as_mut()) {
+        script.rename_guids(names);
+    }
+    runtime.restore_carried_effects(id, &effects);
     if let Some(p) = runtime.world_state.players.get_mut(&id) {
         p.unspent_experience = member.xp;
         p.total_experience_awarded = member.total_xp;
@@ -224,6 +236,7 @@ pub(super) fn capture(
                 .unwrap_or(0)
         };
         changes.push(MemberChange::Update(ActorUpdate {
+            known_as: id as u32,
             template: record.map_or_else(
                 || runtime.thing_template_name(id).unwrap_or_default(),
                 |r| r.name.clone(),

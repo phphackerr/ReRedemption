@@ -119,7 +119,7 @@ impl GameRuntime {
             return Vec::new();
         };
         let now_ms = self.game_time_ms_at(re_core::clock::now());
-        actor
+        let effects = actor
             .effects
             .iter()
             .filter(|effect| effect.flags & 0x0200_0000 == 0)
@@ -168,7 +168,35 @@ impl GameRuntime {
                     value,
                     int_param,
                     float_param,
+                    script: None,
                 })
+                .map(|state| (effect.effect_guid, state))
+            })
+            .collect::<Vec<_>>();
+        // What each effect's script keeps, asked of a copy of its scene so the live one is
+        // left alone.
+        let mut copies = std::collections::BTreeMap::new();
+        effects
+            .into_iter()
+            .map(|(effect_guid, mut state)| {
+                if let Some(instance) = self.actor_effect_script_instances.get(&effect_guid) {
+                    state.script = self.sessions.get(instance.session_index).and_then(|s| {
+                        let session = copies
+                            .entry(instance.session_index)
+                            .or_insert_with(|| s.session.clone());
+                        let guid = session
+                            .scene_runtime
+                            .instances
+                            .get(instance.instance_index)?
+                            .script_handle;
+                        Some(re_save::nsg::EffectScript {
+                            class_name: instance.class_name.clone(),
+                            guid,
+                            data: session.save_script_data(instance.instance_index)?,
+                        })
+                    });
+                }
+                state
             })
             .collect()
     }
@@ -227,7 +255,12 @@ impl GameRuntime {
                 });
             }
             self.seed_actor_effect(actor_guid, effect_guid, Some(handle));
-            // The effect's script starts again in this scene, putting back what it shows.
+            if effect.script.as_ref().is_some_and(|script| {
+                self.restore_actor_effect_script(actor_guid, effect_guid, &effect.name, script)
+            }) {
+                continue;
+            }
+            // With nothing kept to read, the effect's script starts again in this scene.
             let mut started = ScriptEffects::default();
             self.start_actor_effect_script(
                 actor_guid,
@@ -240,6 +273,58 @@ impl GameRuntime {
             );
             self.initial_render_updates.extend(started.render_updates);
         }
+    }
+
+    /// Brings back the script of an effect an actor came into the scene with, handing it what
+    /// it kept, as a script read from a save is.
+    fn restore_actor_effect_script(
+        &mut self,
+        actor_guid: i32,
+        effect_guid: i32,
+        effect_name: &str,
+        script: &re_save::nsg::EffectScript,
+    ) -> bool {
+        let Some((session_index, class_name)) = self.effect_script_class_for_name(effect_name)
+        else {
+            return false;
+        };
+        let Some(session) = self.sessions.get_mut(session_index) else {
+            return false;
+        };
+        let session = &mut session.session;
+        let class_name = if session.script_runtime.has_class(&script.class_name) {
+            script.class_name.clone()
+        } else {
+            class_name
+        };
+        let Some(instance_index) = session
+            .instantiate_transient_script(&class_name, u32::try_from(actor_guid).unwrap_or(0))
+        else {
+            return false;
+        };
+        if !session.restore_script_data(instance_index, &script.data) {
+            session.deactivate_transient_script(instance_index);
+            return false;
+        }
+        let creator_guid = self
+            .world_state
+            .actor(actor_guid)
+            .and_then(|actor| actor.effects.iter().find(|e| e.effect_guid == effect_guid))
+            .map_or(0, |effect| effect.creator_guid);
+        self.actor_effect_script_instances.insert(
+            effect_guid,
+            ActorEffectScriptInstanceRef {
+                session_index,
+                instance_index,
+                class_name,
+                effect_name: Some(effect_name.to_owned()),
+                actor_guid,
+                creator_guid,
+            },
+        );
+        let (_, updates) = self.apply_new_world_commands_for_session(session_index);
+        self.initial_render_updates.extend(updates);
+        true
     }
 
     pub(crate) fn effect_creator_is_actor_or_player(&self, creator_guid: i32) -> bool {

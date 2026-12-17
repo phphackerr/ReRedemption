@@ -63,22 +63,28 @@ impl SaveGame {
             runtime.world_state.players.contains_key(&guid),
             "Scene has no player"
         );
+        let companions = || {
+            self.campaign
+                .party
+                .iter()
+                .enumerate()
+                .filter(|(n, _)| *n != self.campaign.active)
+                .enumerate()
+                .map(|(i, (_, saved))| (SavedCompanion::guid(i) as i32, saved))
+        };
+        let mut names: BTreeMap<u32, u32> = companions()
+            .map(|(id, saved)| (saved.guid, id as u32))
+            .collect();
+        names.insert(self.campaign.party[self.campaign.active].guid, guid as u32);
         party::restore(
             &self.campaign.party[self.campaign.active],
             runtime,
             guid,
             self.campaign.gold,
+            &names,
         );
-        for (i, (_, saved)) in self
-            .campaign
-            .party
-            .iter()
-            .enumerate()
-            .filter(|(n, _)| *n != self.campaign.active)
-            .enumerate()
-        {
-            let id = SavedCompanion::guid(i) as i32;
-            party::restore(saved, runtime, id, self.campaign.gold);
+        for (id, saved) in companions() {
+            party::restore(saved, runtime, id, self.campaign.gold, &names);
             runtime
                 .render_positions
                 .insert((0, id as u32), saved.position);

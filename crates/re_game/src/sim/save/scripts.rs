@@ -47,15 +47,7 @@ pub(super) fn capture(
 }
 
 fn save_data(session: &mut crate::CodexSceneSession, n: usize) -> Option<Vec<u8>> {
-    session.script_runtime.host_mut().save_stream = Some(Vec::new());
-    let call = session.scene_runtime.invoke_callback(
-        &mut session.script_runtime,
-        n,
-        "save",
-        &[crate::CodexHostValue::Int(0)],
-    );
-    let data = session.script_runtime.host_mut().save_stream.take()?;
-    (call?.exit == re_codex::CodexScriptExit::ReturnedVoid).then_some(data)
+    session.save_script_data(n)
 }
 
 struct Binding {
@@ -127,26 +119,11 @@ pub(super) fn restore(runtime: &mut GameRuntime, world: &nsw::NswFile) {
                 .iter()
                 .any(|c| c.name == "restore")
         {
-            let mut vm = session.script_runtime.clone();
-            vm.host_mut().restore_stream = Some(nsw::ScriptInput::new(data.clone()));
-            let result = session.scene_runtime.invoke_callback(
-                &mut vm,
-                n,
-                "restore",
-                &[crate::CodexHostValue::Int(0)],
-            );
-            if !result.is_some_and(|r| r.exit == re_codex::CodexScriptExit::ReturnedVoid)
-                || !vm
-                    .host_mut()
-                    .restore_stream
-                    .take()
-                    .is_some_and(|s| s.complete())
-            {
+            if !session.restore_script_data(n, data) {
                 runtime.unresolved_scripts.insert(guid);
                 continue;
             }
             runtime.unresolved_scripts.remove(&guid);
-            session.script_runtime = vm;
         }
         session.script_runtime.host_mut().replace_script_events(
             handle,

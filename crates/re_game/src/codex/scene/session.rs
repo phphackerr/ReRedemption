@@ -863,6 +863,43 @@ impl CodexSceneSession {
         invocation
     }
 
+    /// What a script's own save callback writes, or `None` when it cannot run.
+    pub(crate) fn save_script_data(&mut self, instance_index: usize) -> Option<Vec<u8>> {
+        self.script_runtime.host_mut().save_stream = Some(Vec::new());
+        let call = self.scene_runtime.invoke_callback(
+            &mut self.script_runtime,
+            instance_index,
+            "save",
+            &[CodexHostValue::Int(0)],
+        );
+        let data = self.script_runtime.host_mut().save_stream.take()?;
+        (call?.exit == re_codex::CodexScriptExit::ReturnedVoid).then_some(data)
+    }
+
+    /// Hands a script what its save callback wrote. The script is left as it was unless its
+    /// restore callback runs to the end and reads all of it.
+    pub(crate) fn restore_script_data(&mut self, instance_index: usize, data: &[u8]) -> bool {
+        let mut vm = self.script_runtime.clone();
+        vm.host_mut().restore_stream = Some(re_save::nsw::ScriptInput::new(data.to_vec()));
+        let result = self.scene_runtime.invoke_callback(
+            &mut vm,
+            instance_index,
+            "restore",
+            &[CodexHostValue::Int(0)],
+        );
+        let read_all = vm
+            .host_mut()
+            .restore_stream
+            .take()
+            .is_some_and(|stream| stream.complete());
+        let restored =
+            result.is_some_and(|r| r.exit == re_codex::CodexScriptExit::ReturnedVoid) && read_all;
+        if restored {
+            self.script_runtime = vm;
+        }
+        restored
+    }
+
     pub(crate) fn discard_actor_effect(&mut self, instance_index: usize) {
         self.deactivate_transient_script(instance_index);
     }
