@@ -18,7 +18,19 @@ impl WindowShell {
 }
 
 impl WindowShell {
-    pub(super) fn snapshot_slot(&self) -> Result<SaveGame> {
+    /// The game as it is now. The campaign in memory is brought up to date rather than copied;
+    /// if that fails it is left as it was.
+    pub(super) fn snapshot_slot(&mut self) -> Result<SaveGame> {
+        let mut kept = self.saves.loaded.take();
+        let result = self.snapshot_into(&mut kept);
+        if result.is_err() {
+            self.saves.loaded = kept;
+        }
+        result
+    }
+
+    /// Updates the campaign in `kept`, taking it out; on failure it stays there as it was.
+    fn snapshot_into(&self, kept: &mut Option<SaveGame>) -> Result<SaveGame> {
         let (chronicle, location) = match self.current_request.as_ref() {
             Some(
                 WindowLoadRequest::Chronicle {
@@ -36,13 +48,11 @@ impl WindowShell {
         };
         let runtime = self.script_runtime.as_ref().context("No active game")?;
         let player = self.player.as_ref().context("No player")?;
-        let mut save = if let Some(previous) = self
-            .saves
-            .loaded
+        let reuse = kept
             .as_ref()
-            .filter(|s| asset_stem_key(&s.campaign.chronicle) == asset_stem_key(chronicle))
-        {
-            previous.clone()
+            .is_some_and(|s| asset_stem_key(&s.campaign.chronicle) == asset_stem_key(chronicle));
+        let mut save = if reuse {
+            kept.take().context("No campaign")?
         } else {
             let info = re_scene::load_chronicle(&self.provider, chronicle)?;
             let name = runtime
@@ -67,10 +77,8 @@ impl WindowShell {
         let now = re_core::clock::now();
         let delta =
             now.saturating_duration_since(self.saves.since.or(self.animation_start).unwrap_or(now));
-        let ms = save
-            .campaign
-            .elapsed_ms()
-            .saturating_add(u32::try_from(delta.as_millis()).unwrap_or(u32::MAX));
+        let before = save.campaign.elapsed_ms();
+        let ms = before.saturating_add(u32::try_from(delta.as_millis()).unwrap_or(u32::MAX));
         save.campaign.set_elapsed_ms(ms);
         let secs = ms / 1000;
         let title = format!(
@@ -79,26 +87,40 @@ impl WindowShell {
             secs / 60 % 60,
             secs % 60
         );
-        save.update(
-            runtime,
-            location,
-            &title,
-            player.controller.position,
-            yaw,
-            player.current_sector_index,
-            &exits,
-            &self.provider,
-            self.scene_plan.as_ref().context("No save scene")?,
-        )?;
+        let result = self
+            .scene_plan
+            .as_ref()
+            .context("No save scene")
+            .and_then(|plan| {
+                save.update(
+                    runtime,
+                    location,
+                    &title,
+                    player.controller.position,
+                    yaw,
+                    player.current_sector_index,
+                    &exits,
+                    &self.provider,
+                    plan,
+                )
+            });
+        if let Err(error) = result {
+            if reuse {
+                save.campaign.set_elapsed_ms(before);
+                *kept = Some(save);
+            }
+            return Err(error);
+        }
         Ok(save)
     }
 
     pub(super) fn save_slot(&mut self, n: u8) -> Result<()> {
         let save = self.snapshot_slot()?;
-        write_slot(&self.game_data, n, &save, self.saves.confirm)?;
+        let written = write_slot(&self.game_data, n, &save, self.saves.confirm);
+        // The campaign is up to date whether or not the slot could take it.
         self.saves.since = Some(re_core::clock::now());
         self.saves.loaded = Some(save);
-        Ok(())
+        written
     }
 }
 
