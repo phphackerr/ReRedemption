@@ -929,27 +929,38 @@ impl WindowShell {
                         .print(format!("script_ambient_volume volume={volume}"));
                 }
                 ScriptSequenceEvent::ConsolePrint {
+                    operation,
+                    argument,
                     localized,
-                    client_guid,
-                    flags,
                     message,
                     color,
                     ..
                 } => {
-                    self.console.runtime.print(format!(
-                        "script_console_print nls={} client={} flags={} color=0x{:06x} message={}",
-                        localized,
-                        client_guid,
-                        flags,
-                        color,
-                        message.as_deref().unwrap_or("none"),
-                    ));
+                    if matches!(operation, re_game::ConsoleOperation::Clear) {
+                        self.console.runtime.clear();
+                        self.console.scroll = 0;
+                        continue;
+                    }
                     if let Some(message) = message.as_deref() {
+                        if matches!(operation, re_game::ConsoleOperation::Execute) {
+                            if !self.console.in_script_command {
+                                self.console.in_script_command = true;
+                                self.execute_window_console_line(message);
+                                self.console.in_script_command = false;
+                            }
+                            continue;
+                        }
                         let text = if *localized {
                             localized_ui_string(&self.localized_strings, message)
                         } else {
                             message.to_owned()
                         };
+                        let text = if let Some(arg) = argument {
+                            text.replacen("%s", arg, 1)
+                        } else {
+                            text
+                        };
+                        self.console.runtime.print(&text);
                         self.push_status_message(&text, (*color as u32).wrapping_add(0xff00_0000));
                     }
                 }
@@ -1229,7 +1240,7 @@ impl WindowShell {
             } = event
             {
                 let key = voice_key.to_ascii_lowercase();
-                self.add_conversation_subtitle(speaker_name, &key);
+
                 if let Some(previous) = self.conversation_lipsync.take()
                     && let Some(scene_renderer) = self.scene_renderer.as_mut()
                     && previous.speaker_guid > 0
@@ -1245,18 +1256,27 @@ impl WindowShell {
                         speaker_guid: *speaker_guid,
                         shape_timeline: timeline.clone(),
                     });
-                if let Some(audio_name) = self.voice_catalog.get(&key)
+                let voiced = if let Some(audio_name) = self.voice_catalog.get(&key)
                     && let Some(audio) = &mut self.audio
-                    && let Err(error) = audio.play_conversation_voice(
+                {
+                    match audio.play_conversation_voice(
                         &self.provider,
                         audio_name,
                         (*volume_percent).clamp(0, 100) as f32 * 0.01,
-                    )
-                {
-                    eprintln!(
-                        "audio_conversation_voice failed voice={} sound={}: {error:#}",
-                        voice_key, audio_name
-                    );
+                    ) {
+                        Ok(()) => true,
+                        Err(error) => {
+                            eprintln!(
+                                "audio_conversation_voice failed voice={voice_key} sound={audio_name}: {error:#}"
+                            );
+                            false
+                        }
+                    }
+                } else {
+                    false
+                };
+                if !voiced || self.options.checked("opgpsubtitling") {
+                    self.add_conversation_subtitle(speaker_name, &key);
                 }
             }
             if let ScriptSequenceEvent::ConversationClear = event {

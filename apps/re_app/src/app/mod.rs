@@ -1,11 +1,15 @@
 use crate::*;
 
 mod clicks;
+pub(crate) mod credits;
 mod frame;
 mod keyboard;
 mod mouse;
+pub(crate) mod options;
 mod pointer;
+pub(crate) mod saves;
 mod touch;
+pub(crate) mod video;
 
 pub(crate) fn status_party_current_only_modifier(keys: &re_input::KeyboardState) -> bool {
     keys.control() || keys.shift()
@@ -23,7 +27,7 @@ impl ApplicationHandler for WindowShell {
 
         let attrs = Window::default_attributes()
             .with_title("ReRedemption")
-            .with_inner_size(PhysicalSize::new(1280, 720));
+            .with_inner_size(self.options.window_size());
         let window = event_loop
             .create_window(attrs)
             .expect("winit window creation failed");
@@ -198,12 +202,6 @@ impl ApplicationHandler for WindowShell {
         );
         self.console_overlay = Some(console_overlay);
         self.renderer = Some(renderer);
-        if self.frontend_menu.is_some()
-            && let Some(audio) = &mut self.audio
-            && let Err(error) = audio.start_music(&self.provider, "RedemptionTheme", 1.0)
-        {
-            eprintln!("audio_main_menu_music failed: {error:#}");
-        }
         self.scene_renderer = scene_renderer;
         self.scene_plan = scene_plan;
         self.removed_dynamic_model_guids.clear();
@@ -262,6 +260,9 @@ impl ApplicationHandler for WindowShell {
         window.request_redraw();
         self.window = Some(window);
         self.window_focused = true;
+        if self.frontend_menu.is_some() {
+            self.start_frontend_videos();
+        }
         self.update_window_title();
     }
 
@@ -299,6 +300,27 @@ impl ApplicationHandler for WindowShell {
             return;
         }
 
+        if self.video.active() {
+            match &event {
+                WindowEvent::CloseRequested | WindowEvent::Focused(_) | WindowEvent::Resized(_) => {
+                }
+                WindowEvent::RedrawRequested => return self.draw_video(),
+                WindowEvent::KeyboardInput { event, .. }
+                    if event.state.is_pressed() && !event.repeat =>
+                {
+                    return self.video.skip();
+                }
+                WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    ..
+                }
+                | WindowEvent::Touch(winit::event::Touch {
+                    phase: winit::event::TouchPhase::Started,
+                    ..
+                }) => return self.video.skip(),
+                _ => return,
+            }
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::KeyboardInput { event, .. } => self.on_keyboard_input(event_loop, event),
@@ -351,6 +373,9 @@ impl ApplicationHandler for WindowShell {
             WindowEvent::Focused(focused) => {
                 self.window_focused = focused;
                 if !focused {
+                    self.frontend_menu_pressed_button = None;
+                    self.options.drag = None;
+                    self.options.pressed = None;
                     self.desktop_input.keys.clear();
                     self.desktop_input.pointer.left_button = false;
                     self.desktop_input.pointer.middle_button = false;
@@ -362,8 +387,28 @@ impl ApplicationHandler for WindowShell {
             WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(position),
             // A cursor outside the window has no position on it, so nothing (the edge zones
             // in particular) acts on where it last was.
-            WindowEvent::CursorLeft { .. } => self.desktop_input.pointer.last_cursor = None,
+            WindowEvent::CursorLeft { .. } => {
+                self.desktop_input.pointer.last_cursor = None;
+                if self.frontend_menu.is_some()
+                    && let Some(window) = &self.window
+                {
+                    window.request_redraw();
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } => self.on_mouse_wheel(delta),
+            WindowEvent::Touch(touch) if self.frontend_menu.is_some() => {
+                self.on_cursor_moved(touch.location);
+                match touch.phase {
+                    TouchPhase::Started => self.on_left_mouse_pressed(),
+                    TouchPhase::Ended => self.on_left_mouse_released(event_loop),
+                    TouchPhase::Cancelled => {
+                        self.options.drag = None;
+                        self.options.pressed = None;
+                        self.frontend_menu_pressed_button = None;
+                    }
+                    TouchPhase::Moved => {}
+                }
+            }
             WindowEvent::Touch(touch) => self.on_touch(touch),
             WindowEvent::Ime(event) => self.on_ime(event_loop, event),
             WindowEvent::Resized(size) => self.on_resized(size),
@@ -373,7 +418,22 @@ impl ApplicationHandler for WindowShell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.poll_video() {
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                self.video.wake_at(),
+            ));
+            return;
+        }
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
         if self.poll_stdin_console_commands(event_loop) {
+            return;
+        }
+        if self.frontend_menu == Some(WindowFrontendMenu::Credits) {
+            if self.credits.finished() {
+                self.open_frontend(WindowFrontendMenu::Main);
+            } else if let Some(window) = &self.window {
+                window.request_redraw();
+            }
             return;
         }
         let has_material_animation = self

@@ -197,6 +197,8 @@ pub(crate) fn runtime_dispatch_records_story_commands() {
             id: 7,
         }]
     );
+    assert_eq!(host.take_video_events().len(), 1);
+    assert!(host.take_video_events().is_empty());
 }
 
 #[test]

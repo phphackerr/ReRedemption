@@ -577,7 +577,11 @@ impl WindowShell {
         } else {
             None
         };
-        let description = if self.advancement.is_some() {
+        let description = if self.menu_blocks_rollover() {
+            // Never carry a fading world or HUD tooltip onto a menu.
+            self.rollover_fade = Default::default();
+            None
+        } else if self.advancement.is_some() {
             advancement_hint
         } else {
             discipline_pane_hint
@@ -795,28 +799,14 @@ impl WindowShell {
         } else {
             None
         };
-        let frontend_menu = self.frontend_menu.map(|menu| {
-            let page = match menu {
-                WindowFrontendMenu::Main => re_ui::FrontendMenuPage::Main,
-                WindowFrontendMenu::SinglePlayer => re_ui::FrontendMenuPage::SinglePlayer,
-            };
-            let button_count = match menu {
-                WindowFrontendMenu::Main => 5,
-                WindowFrontendMenu::SinglePlayer => 3,
-            };
-            let hovered_button = self.desktop_input.pointer.last_cursor.and_then(|cursor| {
-                let point = [cursor.x as f32, cursor.y as f32];
-                (0..button_count).find(|&button| {
-                    re_ui::frontend_menu_button_rect(width, height, page, button)
-                        .is_some_and(|rect| point_in_rect(point, rect))
-                })
-            });
-            re_ui::FrontendMenuOverlayFrame {
+        let frontend_menu = self
+            .frontend_menu
+            .map(|page| re_ui::FrontendMenuOverlayFrame {
+                controls: self.frontend_controls(page),
                 page,
-                hovered_button,
+                hovered_button: self.frontend_button_at_cursor(page),
                 pressed_button: self.frontend_menu_pressed_button,
-            }
-        });
+            });
         let quest = (self.quest_open && self.frontend_menu.is_none()).then(|| {
             let rows = self
                 .script_runtime
@@ -986,6 +976,11 @@ impl WindowShell {
                 messages: self.status_message_lines(),
             });
         re_ui::ConsoleOverlayFrame {
+            fps: self
+                .console
+                .show_fps
+                .then(|| self.perf.accumulated.summary().fps),
+            skin: self.console.skin.clone(),
             active: self.console.active,
             input: self.console.input.clone(),
             output: self
@@ -993,6 +988,13 @@ impl WindowShell {
                 .runtime
                 .output()
                 .iter()
+                .take(
+                    self.console
+                        .runtime
+                        .output()
+                        .len()
+                        .saturating_sub(self.console.scroll),
+                )
                 .map(|line| re_ui::ConsoleOverlayLine {
                     kind: console_overlay_line_kind(line.kind),
                     text: line.text.clone(),
@@ -1016,22 +1018,30 @@ impl WindowShell {
             status_bar,
             frontend_menu,
             scene_title: self.scene_title_overlay_frame(),
-            escape_menu: self.escape_menu.map(|menu| re_ui::EscapeMenuOverlayFrame {
-                hovered_button: self.desktop_input.pointer.last_cursor.and_then(|cursor| {
-                    self.escape_menu_skin.as_ref()?.layout.button_at(
-                        width,
-                        height,
-                        [cursor.x as f32, cursor.y as f32],
-                    )
+            escape_menu: self
+                .escape_menu
+                .filter(|_| self.frontend_menu.is_none())
+                .map(|menu| re_ui::EscapeMenuOverlayFrame {
+                    hovered_button: self.desktop_input.pointer.last_cursor.and_then(|cursor| {
+                        self.escape_menu_skin.as_ref()?.layout.button_at(
+                            width,
+                            height,
+                            [cursor.x as f32, cursor.y as f32],
+                        )
+                    }),
+                    pressed_button: menu.pressed_button,
                 }),
-                pressed_button: menu.pressed_button,
-            }),
             ui_scale: self.console_ui_scale(width, height),
         }
     }
 
     pub(crate) fn toggle_window_console(&mut self) {
         self.console.active = !self.console.active;
+        if self.console.active && self.console.skin.is_none() {
+            self.console.skin =
+                super::super::console::load_console_skin(&self.provider).map(std::sync::Arc::new);
+        }
+        self.console.scroll = 0;
         self.console.history_cursor = None;
         self.desktop_input.keys.clear();
         self.desktop_input.pointer.looking = false;
@@ -1068,6 +1078,9 @@ impl WindowShell {
     }
 
     pub(crate) fn console_input_rect(&self, width: u32, height: u32) -> [f32; 4] {
+        if let Some(skin) = &self.console.skin {
+            return re_ui::ui_screen_rect(width as f32, height as f32, skin.edit);
+        }
         re_ui::console_overlay_input_rect(
             width,
             height,

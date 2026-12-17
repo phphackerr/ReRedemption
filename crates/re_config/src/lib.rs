@@ -8,7 +8,10 @@
 
 use re_assets::{AssetClass, AssetProvider};
 
-/// The game's settings file, found in the game's folder.
+/// Settings changed in this engine, stored apart from the game's INI.
+pub const USER_SETTINGS_FILE: &str = "reredemption.ini";
+
+/// The game's own settings file.
 pub const GAME_SETTINGS_FILE: &str = "masquerade.ini";
 
 /// Section holding the rendering settings.
@@ -33,7 +36,98 @@ impl Settings {
     /// Reads the game's settings file; a game without one gets no settings, so every setting
     /// falls back to its default.
     pub fn load_game(provider: &AssetProvider) -> Self {
-        Self::load(provider, GAME_SETTINGS_FILE)
+        let mut settings = Self::load(provider, USER_SETTINGS_FILE);
+        let mut base = Self::load(provider, GAME_SETTINGS_FILE);
+        // The game's INI stores the calculated values alongside the preset.
+        // A new index must not inherit the old preset's calculated values.
+        for (index, derived) in [
+            (
+                "modelLODIndex",
+                &[
+                    "modelLODScale",
+                    "modelLODMax",
+                    "modelLODMin",
+                    "modelLODMinDist",
+                ][..],
+            ),
+            (
+                "shadowDetailIndex",
+                &[
+                    "shadowMode",
+                    "shadowDetail",
+                    "shadowHeight",
+                    "shadowMaxDist",
+                    "shadowFullDist",
+                ][..],
+            ),
+        ] {
+            if settings.u32(RENDER, index).is_some() {
+                for section in base
+                    .sections
+                    .iter_mut()
+                    .filter(|s| s.name.eq_ignore_ascii_case(RENDER))
+                {
+                    section
+                        .entries
+                        .retain(|(key, _)| !derived.iter().any(|d| key.eq_ignore_ascii_case(d)));
+                }
+            }
+        }
+        settings.sections.extend(base.sections);
+        settings
+    }
+
+    pub fn set(&mut self, section: &str, key: &str, value: impl ToString) {
+        let index = self
+            .sections
+            .iter()
+            .position(|s| s.name.eq_ignore_ascii_case(section))
+            .unwrap_or_else(|| {
+                self.sections.push(Section {
+                    name: section.to_owned(),
+                    entries: vec![],
+                });
+                self.sections.len() - 1
+            });
+        let entries = &mut self.sections[index].entries;
+        if let Some((_, v)) = entries
+            .iter_mut()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+        {
+            *v = value.to_string();
+        } else {
+            entries.push((key.to_owned(), value.to_string()));
+        }
+    }
+
+    pub fn set_float(&mut self, section: &str, key: &str, value: f32) {
+        let bytes = value.to_le_bytes();
+        let checksum = bytes.into_iter().fold(0u8, u8::wrapping_add);
+        self.set(
+            section,
+            key,
+            format!("{:08X}{checksum:02X}", u32::from_be_bytes(bytes)),
+        );
+    }
+
+    pub fn save_user(&self, root: &std::path::Path) -> std::io::Result<()> {
+        use std::io::Write;
+        let tmp = root.join("reredemption.ini.tmp");
+        let mut out = std::fs::File::create(&tmp)?;
+        for section in &self.sections {
+            if section.entries.is_empty() {
+                continue;
+            }
+            if !section.name.is_empty() {
+                writeln!(out, "[{}]", section.name)?;
+            }
+            for (key, value) in &section.entries {
+                writeln!(out, "{key}={value}")?;
+            }
+        }
+        out.sync_all()?;
+        drop(out);
+        std::fs::rename(tmp, root.join(USER_SETTINGS_FILE))
     }
 
     /// Reads the settings file at `path` among the game's files, or no settings without one.
@@ -167,4 +261,39 @@ MousePitch=1
         assert_eq!(settings.value(RENDER, "noEquals"), None);
         assert_eq!(Settings::default().u32(RENDER, "maxMips"), None);
     }
+}
+
+#[test]
+fn options_user_settings_override_game_ini_and_round_trip() {
+    let dir = std::env::temp_dir().join(format!(
+        "re-options-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let game_ini = "[render]\nmodelLODIndex=9\nmodelLODMax=0000803FBF\n[gameOptions]\nAutoSlew=0\n";
+    std::fs::write(dir.join(GAME_SETTINGS_FILE), game_ini).unwrap();
+    let mut provider = AssetProvider::new();
+    provider.mount_loose_root(&dir);
+    let mut user = Settings::default();
+    user.set_float(RENDER, "gamma", 1.4);
+    user.save_user(&dir).unwrap();
+    user.set(RENDER, "modelLODIndex", 3);
+    user.save_user(&dir).unwrap();
+    let settings = Settings::load_game(&provider);
+    assert_eq!(settings.u32(RENDER, "modelLODIndex"), Some(3));
+    assert_eq!(settings.float(RENDER, "modelLODMax"), None);
+    assert_eq!(settings.flag(GAME_OPTIONS, "AutoSlew"), Some(false));
+    assert_eq!(settings.value(RENDER, "gamma"), Some("3333B33F58"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join(GAME_SETTINGS_FILE)).unwrap(),
+        game_ini
+    );
+    for name in [GAME_SETTINGS_FILE, USER_SETTINGS_FILE] {
+        std::fs::remove_file(dir.join(name)).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
 }

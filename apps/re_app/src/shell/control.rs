@@ -48,6 +48,9 @@ impl WindowShell {
             _ => None,
         };
         if event.state == ElementState::Pressed && code == Some(KeyCode::Backquote) {
+            if event.repeat {
+                return true;
+            }
             self.toggle_window_console();
             if let Some(window) = &self.window {
                 window.request_redraw();
@@ -84,6 +87,28 @@ impl WindowShell {
                 self.console.input.clear();
                 self.console.history_cursor = None;
                 self.update_window_title();
+            }
+            Some(KeyCode::PageUp) => {
+                self.console.scroll = (self.console.scroll + 6)
+                    .min(self.console.runtime.output().len().saturating_sub(1));
+            }
+            Some(KeyCode::PageDown) => {
+                self.console.scroll = self.console.scroll.saturating_sub(6);
+            }
+            Some(KeyCode::Tab) => {
+                let prefix = self.console.input.to_ascii_lowercase();
+                let matches: Vec<_> = window_console_help_line()
+                    .split_whitespace()
+                    .filter(|s| s.starts_with(&prefix))
+                    .map(str::to_owned)
+                    .collect();
+                if matches.len() == 1 {
+                    self.console.input = format!("{} ", matches[0]);
+                } else if !matches.is_empty() {
+                    for chunk in matches.chunks(3) {
+                        self.console.runtime.print(chunk.join(" "));
+                    }
+                }
             }
             Some(KeyCode::ArrowUp) => {
                 self.navigate_console_history(-1);
@@ -179,6 +204,7 @@ impl WindowShell {
     }
 
     pub(crate) fn execute_window_console_line(&mut self, line: &str) -> WindowConsoleAction {
+        self.console.scroll = 0;
         let input = line.trim();
         let Some(parsed) = re_game::parse_console_line(input) else {
             return WindowConsoleAction::Continue;
@@ -187,7 +213,20 @@ impl WindowShell {
         let action = match parsed.command.as_str() {
             "commands" | "help" => {
                 self.console.runtime.record_input_line(input);
-                self.console.runtime.print(window_console_help_line());
+                let names = window_console_help_line();
+                let prefix = parsed
+                    .args
+                    .first()
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default();
+                for group in names
+                    .split_whitespace()
+                    .filter(|n| n.starts_with(&prefix))
+                    .collect::<Vec<_>>()
+                    .chunks(3)
+                {
+                    self.console.runtime.print(group.join(" "));
+                }
                 WindowConsoleAction::Continue
             }
             "map" | "changescene" | "loadscene" => {
@@ -216,7 +255,7 @@ impl WindowShell {
                 }
                 WindowConsoleAction::Continue
             }
-            "chronicle" | "loadchronicle" => {
+            "chronicle" | "loadchronicle" | "changechronicle" => {
                 self.console.runtime.record_input_line(input);
                 match parsed.args.first() {
                     Some(chronicle) => self.console_load_request(WindowLoadRequest::Chronicle {
@@ -332,7 +371,7 @@ impl WindowShell {
                 self.console_camera_speed(parsed.args.first().map(String::as_str));
                 WindowConsoleAction::Continue
             }
-            "teleport" | "tp" | "jump" => {
+            "teleport" | "tp" | "jump" if parsed.command != "jump" || parsed.args.len() == 3 => {
                 self.console.runtime.record_input_line(input);
                 self.console_teleport(&parsed.args);
                 WindowConsoleAction::Continue
@@ -347,7 +386,12 @@ impl WindowShell {
                 self.console_gamma(parsed.args.first().map(String::as_str));
                 WindowConsoleAction::Continue
             }
-            "fog" => {
+            "fog"
+                if !parsed
+                    .args
+                    .first()
+                    .is_some_and(|v| v.parse::<u32>().is_ok()) =>
+            {
                 self.console.runtime.record_input_line(input);
                 self.console_fog(parsed.args.first().map(String::as_str));
                 WindowConsoleAction::Continue
@@ -362,7 +406,7 @@ impl WindowShell {
                 self.console_layer(&parsed.args);
                 WindowConsoleAction::Continue
             }
-            "stats" | "framerate" => {
+            "stats" => {
                 self.console.runtime.record_input_line(input);
                 self.console_stats();
                 WindowConsoleAction::Continue
@@ -376,6 +420,13 @@ impl WindowShell {
                 self.console.runtime.record_input_line(input);
                 self.console.runtime.print("quitting");
                 WindowConsoleAction::Exit
+            }
+            cmd if re_game::CONSOLE_COMMANDS.iter().any(|s| s.name == cmd) && cmd != "echo" => {
+                self.console.runtime.record_input_line(input);
+                if let Err(e) = self.run_game_command(cmd, &parsed.args) {
+                    self.console.runtime.print_error(format!("{cmd}: {e}"));
+                }
+                WindowConsoleAction::Continue
             }
             _ => {
                 self.console.runtime.execute_line(input);
@@ -404,17 +455,36 @@ impl WindowShell {
         request: WindowLoadRequest,
         exit_num: Option<i32>,
     ) {
-        if self.renderer.is_none() {
-            self.console
-                .runtime
-                .print_error("renderer is not ready yet");
-            return;
+        if let Err(error) = self.try_scene_request(request, exit_num, None) {
+            self.console.runtime.print_error(format!("{error:#}"));
         }
+    }
+
+    pub(crate) fn try_scene_request(
+        &mut self,
+        request: WindowLoadRequest,
+        exit_num: Option<i32>,
+        save: Option<(
+            &re_game::sim::save::SaveGame,
+            SequenceExitState,
+            PersistentRpgState,
+        )>,
+    ) -> Result<()> {
+        anyhow::ensure!(self.renderer.is_some(), "renderer is not ready yet");
+        let console_switches = self
+            .script_runtime
+            .as_ref()
+            .map(GameRuntime::console_switches)
+            .unwrap_or_default();
         self.collect_static_scene_preload_results();
-        self.run_end_scene_callbacks(exit_num.unwrap_or(-1));
-        if let Some(script_runtime) = &self.script_runtime {
-            self.persistent_rpg_state
-                .capture_from_runtime(script_runtime);
+        if save.is_none() {
+            self.run_end_scene_callbacks(exit_num.unwrap_or(-1));
+            self.remember_departure(&request);
+            if let Some(script_runtime) = &self.script_runtime {
+                self.persistent_rpg_state
+                    .capture_from_runtime(script_runtime);
+            }
+            self.carry_player_inventory();
         }
         let previous_scene_path = self.scene_path.clone();
         let screen_effects = self
@@ -422,7 +492,9 @@ impl WindowShell {
             .as_ref()
             .map(|scene_renderer| scene_renderer.screen_effects().carried_into_next_scene())
             .unwrap_or_default();
-        self.stash_current_static_scene();
+        if save.is_none() {
+            self.stash_current_static_scene();
+        }
         let renderer = self.renderer.as_ref().expect("renderer checked above");
         let request_label = request.label();
         let load_start = Instant::now();
@@ -438,12 +510,56 @@ impl WindowShell {
             &mut self.particle_runtime_config_cache,
             &mut self.codex_runtime_template,
             self.game_fast_random.clone(),
-            &self.sequence_exit_state,
-            &self.persistent_rpg_state,
-            self.pending_teleporter_arrival,
+            save.as_ref().map_or(&self.sequence_exit_state, |s| &s.1),
+            save.as_ref().map_or(&self.persistent_rpg_state, |s| &s.2),
+            if save.is_some() {
+                None
+            } else {
+                self.pending_teleporter_arrival
+            },
         );
         match loaded {
-            Ok(loaded) => {
+            Ok(mut loaded) => {
+                if let Some(runtime) = loaded.script_runtime.as_mut() {
+                    runtime.keep_console_switches(console_switches);
+                }
+                if let Some((snapshot, exits, mut progress)) = save {
+                    let runtime = loaded
+                        .script_runtime
+                        .as_mut()
+                        .context("Missing game runtime")?;
+                    snapshot.restore(runtime)?;
+                    let actor = &snapshot.campaign.party[snapshot.campaign.active];
+                    if let Some(player) = &mut loaded.player {
+                        player.health = actor.health;
+                        player.max_health = actor.max_health;
+                        let [x, y, z] = actor.position;
+                        player.current_sector_index = player
+                            .collision
+                            .floor_at_xy_near(x, y, z, 96., 512.)
+                            .and_then(|hit| hit.sector_index);
+                    }
+                    progress.capture_from_runtime(runtime);
+                    progress.saved_inventory = None;
+                    self.persistent_rpg_state = progress;
+                    self.sequence_exit_state = exits;
+                    self.pending_teleporter_arrival = None;
+                    self.game_control = Default::default();
+                    self.desktop_input.keys.clear();
+                } else if let Some(snapshot) = self.saves.loaded.as_ref()
+                    && let Some(runtime) = loaded.script_runtime.as_mut()
+                    && let WindowLoadRequest::Chronicle {
+                        chronicle,
+                        location: Some(location),
+                        ..
+                    } = &loaded.resolved_request
+                    && asset_stem_key(chronicle) == asset_stem_key(&snapshot.campaign.chronicle)
+                    && let Err(error) = snapshot.restore_location(runtime, location)
+                {
+                    self.console
+                        .runtime
+                        .print_error(format!("Restoring {location} failed: {error:#}"));
+                }
                 let resolved_request = loaded.resolved_request.clone();
                 let teleporter_arrival_target = loaded.teleporter_arrival_target;
                 self.camera = loaded
@@ -581,14 +697,15 @@ impl WindowShell {
                     elapsed_ms(load_start)
                 ));
                 self.update_window_title();
+                Ok(())
             }
             Err(error) => {
-                if let Some(path) = previous_scene_path {
+                if save.is_none()
+                    && let Some(path) = previous_scene_path
+                {
                     self.restore_static_scene_from_cache(&path);
                 }
-                self.console
-                    .runtime
-                    .print_error(format!("failed to load {}: {error:#}", request_label));
+                Err(error).with_context(|| format!("failed to load {request_label}"))
             }
         }
     }
@@ -617,7 +734,12 @@ impl WindowShell {
                     .unwrap_or_default(),
             },
         );
-        while self.static_scene_cache.len() > MAX_WINDOW_STATIC_SCENE_CACHE_ENTRIES {
+        while self.static_scene_cache.len()
+            > self
+                .console
+                .max_scenes
+                .unwrap_or(MAX_WINDOW_STATIC_SCENE_CACHE_ENTRIES)
+        {
             let Some(oldest_key) = self.static_scene_cache.keys().next().cloned() else {
                 break;
             };

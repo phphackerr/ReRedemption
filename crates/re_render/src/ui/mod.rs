@@ -3,6 +3,7 @@ use re_ui::*;
 
 mod advancement;
 mod character;
+mod console;
 mod dialogs;
 mod disciplines;
 mod escape_menu;
@@ -13,6 +14,7 @@ mod map;
 mod pipeline;
 mod primitives;
 mod read_text;
+pub(crate) use console::*;
 mod rollover;
 mod shaders;
 mod skins;

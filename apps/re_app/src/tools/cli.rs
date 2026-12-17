@@ -108,6 +108,8 @@ pub(crate) fn parse_args() -> Result<Args> {
     let mut scene_smoke_limit = None;
     let mut scene_smoke_strict = false;
     let mut console_commands = Vec::new();
+    let mut no_video = false;
+    let mut video_filter = re_render::VideoFilter::default();
     let mut window = false;
     let mut window_request = None;
     let mut window_location = None;
@@ -115,6 +117,17 @@ pub(crate) fn parse_args() -> Result<Args> {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--video-catmull-rom" => video_filter = re_render::VideoFilter::Enhanced,
+            "--video-linear" => video_filter = re_render::VideoFilter::Linear,
+            "--video-fsr-denoise" => video_filter = re_render::VideoFilter::FsrDenoise,
+            "--video-cpu" => video_filter = re_render::VideoFilter::CpuLanczos,
+            "--video-fsr" => video_filter = re_render::VideoFilter::Fsr,
+            flag if ["--no-video", "-novideo", "/novideo"]
+                .iter()
+                .any(|name| flag.eq_ignore_ascii_case(name)) =>
+            {
+                no_video = true
+            }
             "--game-data" => {
                 let value = args.next().context("--game-data needs a path")?;
                 game_data = PathBuf::from(value);
@@ -220,6 +233,7 @@ pub(crate) fn parse_args() -> Result<Args> {
                 );
             }
             "--scene-smoke-strict" => scene_smoke_strict = true,
+            "-console" | "/console" | "-devmode" | "/devmode" => {}
             "--console-command" => {
                 console_commands.push(
                     args.next()
@@ -270,6 +284,8 @@ pub(crate) fn parse_args() -> Result<Args> {
     }
 
     Ok(Args {
+        no_video,
+        video_filter,
         game_data,
         check_assets,
         particle_fx_plan,

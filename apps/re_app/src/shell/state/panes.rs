@@ -18,11 +18,7 @@ pub(crate) fn spawn_stdin_console_thread() -> Receiver<String> {
     rx
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WindowFrontendMenu {
-    Main,
-    SinglePlayer,
-}
+pub(crate) use re_ui::FrontendMenuPage as WindowFrontendMenu;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WindowMapState {
@@ -62,6 +58,20 @@ pub(crate) fn load_window_rollover_large_backgrounds(
 
 #[derive(Default)]
 pub(crate) struct WindowConsoleState {
+    pub(crate) skin: Option<std::sync::Arc<re_ui::ConsoleSkin>>,
+    pub(crate) scroll: usize,
+    pub(crate) max_scenes: Option<usize>,
+    pub(crate) hands: Option<bool>,
+    pub(crate) disable_prelights: bool,
+    pub(crate) camera_side: bool,
+    pub(crate) ai_trace: bool,
+    pub(crate) combat_messages: bool,
+    pub(crate) in_script_command: bool,
+    pub(crate) show_fps: bool,
+    pub(crate) max_fps: f32,
+    pub(crate) hide_heads: bool,
+    pub(crate) hide_particles: bool,
+    pub(crate) last_draw: Option<std::time::Instant>,
     pub(crate) runtime: re_game::ConsoleRuntime,
     pub(crate) active: bool,
     pub(crate) input: String,

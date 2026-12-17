@@ -1,0 +1,467 @@
+use super::*;
+use std::fs;
+#[test]
+fn slot_numbers_and_scroll() {
+    let temp = tempfile::tempdir().unwrap();
+    let campaign =
+        re_save::nsg::NsgFile::create("test.nsc", &[Default::default()], "", "player").unwrap();
+    let header = campaign.main_bytes();
+    for n in [0, 12, 29] {
+        let dir = directory(temp.path(), n);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("!main.nsg"), header).unwrap();
+    }
+    let mut menu = SaveMenu::default();
+    let layout = UiLayout::default();
+    menu.refresh(temp.path(), Page::Load, &layout, &Default::default());
+    assert_eq!(
+        menu.rows.iter().map(|s| s.number).collect::<Vec<_>>(),
+        [0, 12, 29]
+    );
+    menu.step(1);
+    assert_eq!(menu.rows[menu.selected].number, 12);
+    menu.refresh(temp.path(), Page::Save, &layout, &Default::default());
+    assert_eq!(menu.rows.len(), 29);
+    assert_eq!(menu.rows[0].number, 1);
+    for _ in 0..40 {
+        menu.step(1);
+    }
+    assert_eq!(menu.rows[menu.selected].number, 29);
+    assert_eq!(menu.first, menu.limit());
+}
+#[test]
+#[ignore = "GAME_DATA with the game's own SP saves"]
+fn save_slot_roundtrip() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let temp = tempfile::tempdir()?;
+    let mut shell = WindowShell::default();
+    re_assets::mount_default_game_data(&mut shell.provider, &root)?;
+    let mut count = 0;
+    for n in 0..30 {
+        let dir = directory(&root, n);
+        if !dir.join("!main.nsg").exists() {
+            continue;
+        }
+        let mut saved = read_slot(&dir).with_context(|| format!("SP{n}"))?;
+        let loc = &saved.campaign.locations[saved.campaign.current];
+        let name = loc.name.clone();
+        let info = re_scene::load_chronicle(&shell.provider, &saved.campaign.chronicle)?;
+        let location = info
+            .locations
+            .iter()
+            .find(|l| l.name.eq_ignore_ascii_case(&name))
+            .context("Unknown location")?;
+        let scene =
+            scene_path_for_window_chronicle_location(&shell.provider, location, Some(&loc.scene));
+        let request = WindowLoadRequest::Chronicle {
+            chronicle: saved.campaign.chronicle.clone(),
+            location: Some(name.clone()),
+            entrance: None,
+        };
+        let context = build_window_script_sequence_context(&shell.provider, &request)?;
+        let progress = shell.slot_progress(&saved)?;
+        let player = shell
+            .render_build_cache
+            .player_template_runtime_plan(
+                &shell.provider,
+                progress.saved_template.as_deref().unwrap(),
+                PLAYER_VISUAL_THING_GUID,
+            )?
+            .context("Unknown player")?;
+        let items = shell
+            .render_build_cache
+            .thing_template_metadata_catalog(&shell.provider)?;
+        let exits = saved.exits()?;
+        let plan = re_scene::build_render_scene_plan(&shell.provider, &scene)?;
+        let types = plan
+            .instances
+            .iter()
+            .filter_map(|i| Some((i.thing_guid as i32, i.thing_type?)))
+            .collect();
+        let mut game = load_script_runtime(
+            &shell.provider,
+            &plan.instances,
+            &[ScriptSceneLayer {
+                scene_path: scene,
+                thing_index_offset: 0,
+                alternate_starts: vec![],
+            }],
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &types,
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &plan.starting_items,
+            &[],
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            &items,
+            &mut shell.codex_runtime_template,
+            context.as_ref(),
+            Some(&player),
+            Some(([0.; 3], [0.; 3])),
+            &exits,
+            &progress,
+            Default::default(),
+        )?
+        .context("Missing runtime")?;
+        saved.restore(&mut game)?;
+        let matched = saved.matched_objects(&game)?;
+        println!("SP{n}: {matched} matched world objects");
+        assert!(matched > 0);
+        let guid = game.current_player_guid();
+        assert_eq!(
+            game.world_state.party_player_guids.len(),
+            saved.campaign.party.len()
+        );
+        let actor = &saved.campaign.party[saved.campaign.active];
+        assert_eq!(game.thing_position(guid), Some(actor.position));
+        assert_eq!(
+            game.world_state.actors[&guid].inventory.len(),
+            actor.items.len()
+        );
+        let xp = actor.xp;
+        let item_count = actor.items.len();
+        let pos = [15., -37., 200.];
+        let fresh = SaveGame::new_game(&info, &actor.name)?;
+        for snapshot in [&mut saved, &mut { fresh }] {
+            snapshot.update(
+                &game,
+                &name,
+                "test",
+                pos,
+                25.,
+                Some(0),
+                &exits,
+                &shell.provider,
+                &plan,
+            )?;
+            write_slot(temp.path(), 1, snapshot, true)?;
+            assert!(write_slot(temp.path(), 1, snapshot, false).is_err());
+            assert!(write_slot(temp.path(), 0, snapshot, true).is_err());
+            let result = read_slot(&directory(temp.path(), 1))?;
+            assert_eq!(result.campaign.party.len(), snapshot.campaign.party.len());
+            for (other, expected) in result.campaign.party.iter().zip(&snapshot.campaign.party) {
+                assert_eq!(other.position, expected.position);
+                assert_eq!(other.items.len(), expected.items.len());
+            }
+            let hero = &result.campaign.party[result.campaign.active];
+            assert_eq!(hero.position, pos);
+            assert_eq!(hero.xp, xp);
+            assert_eq!(hero.items.len(), item_count);
+        }
+        count += 1;
+    }
+    assert!(count > 0);
+    Ok(())
+}
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+#[ignore = "Requires GAME_DATA with the game's own saves and a Windows GPU"]
+fn save_window_roundtrip() -> Result<()> {
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+    let events = winit::event_loop::EventLoop::builder()
+        .with_any_thread(true)
+        .build()?;
+    #[allow(deprecated)]
+    let window = Arc::new(events.create_window(Window::default_attributes().with_visible(false))?);
+    let config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut shell = WindowShell::default();
+    shell.renderer = Some(pollster::block_on(re_render::SurfaceRenderer::new(
+        window, config,
+    ))?);
+    re_assets::mount_default_game_data(&mut shell.provider, &root)?;
+    let temp = tempfile::tempdir()?;
+    let mut tested = 0;
+    for n in 0..30 {
+        if !directory(&root, n).join("!main.nsg").is_file() {
+            continue;
+        }
+        let mut saved = read_slot(&directory(&root, n))?;
+        use re_save::nsw::{Capture, Timer, WorldWriter, parse_nsw};
+        let current = saved.campaign.current;
+        let bytes = &saved.worlds[&current];
+        let mut world = parse_nsw(bytes, current)?;
+        let mut probe = None;
+        if let Some(obj) = world.objects.iter_mut().find(|o| {
+            o.script
+                .as_ref()
+                .is_some_and(|s| s.class_name == "ClickExit" && !s.data.is_empty())
+        }) {
+            let script = obj.script.as_mut().unwrap();
+            let mut data = 1u32.to_le_bytes().to_vec();
+            for value in ["TEST_EXIT_DESCRIPTION", "TestDestination"] {
+                data.extend((value.len() as u32).to_le_bytes());
+                data.extend(value.as_bytes());
+            }
+            script.data = data.clone();
+            probe = Some(data);
+            world.timers.push(Timer {
+                script: script.guid,
+                id: 721,
+                delay_ms: 12345,
+                params: [4, 3, 2, 1],
+            });
+            world.captures.push(Capture {
+                target: obj.guid,
+                script: script.guid,
+                id: 731,
+            });
+            let writer = WorldWriter::resume(bytes, current, &world, &Default::default())?;
+            saved
+                .worlds
+                .insert(current, writer.finish(&world.timers, &world.captures));
+        }
+        shell.game_data = temp.path().to_owned();
+        write_slot(temp.path(), 29, &saved, true)?;
+        shell.load_slot(29)?;
+        let save = shell.saves.loaded.as_ref().unwrap();
+        let actor = &save.campaign.party[save.campaign.active];
+        let pos = actor.position;
+        let player = shell.player.as_ref().context("Missing controller")?;
+        assert_eq!(player.controller.position, pos);
+        assert_eq!(player.health, actor.health);
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        assert_eq!(
+            runtime.world_state.party_player_guids.len(),
+            save.campaign.party.len()
+        );
+        println!(
+            "SP{n} {} matched objects, {} party members",
+            save.matched_objects(runtime)?,
+            save.campaign.party.len()
+        );
+        let layout = |save: &SaveGame| {
+            save.campaign
+                .party
+                .iter()
+                .map(|actor| {
+                    actor
+                        .items
+                        .iter()
+                        .map(|item| (item.template.clone(), item.slot, item.grid))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        let first_layout = layout(save);
+        shell.game_data = temp.path().to_owned();
+        shell.saves.confirm = true;
+        shell.save_slot((n % 29) + 1)?;
+
+        // Check reconstruction independently of in-place world updates.
+        let loaded = shell.saves.loaded.as_mut().unwrap();
+        let current = loaded.campaign.current;
+        let first = loaded.worlds.remove(&current).unwrap();
+        let rebuilt = shell.snapshot_slot()?;
+        for bytes in [&first, &rebuilt.worlds[&current]] {
+            if let Some(data) = &probe {
+                let world = parse_nsw(bytes, current)?;
+                assert!(
+                    world
+                        .objects
+                        .iter()
+                        .any(|o| o.script.as_ref().is_some_and(|s| &s.data == data)),
+                    "SP{n} script data"
+                );
+                assert!(
+                    world
+                        .timers
+                        .iter()
+                        .any(|t| t.id == 721 && t.delay_ms == 12345 && t.params == [4, 3, 2, 1]),
+                    "SP{n} timer"
+                );
+                assert!(world.captures.iter().any(|c| c.id == 731), "SP{n} capture");
+            }
+        }
+        let templates = |bytes: &[u8]| -> Result<Vec<_>> {
+            let mut names: Vec<_> = re_save::nsw::parse_nsw(bytes, current)?
+                .objects
+                .into_iter()
+                .map(|o| {
+                    (
+                        o.layer == re_save::nsw::SceneLayer::Base,
+                        o.name.to_ascii_lowercase(),
+                    )
+                })
+                .collect();
+            names.sort();
+            Ok(names)
+        };
+        assert_eq!(templates(&first)?, templates(&rebuilt.worlds[&current])?);
+        shell.saves.loaded = None;
+        shell.load_slot((n % 29) + 1)?;
+        assert_eq!(shell.player.as_ref().unwrap().controller.position, pos);
+        let reloaded = shell.saves.loaded.as_ref().unwrap();
+        assert_eq!(layout(reloaded), first_layout, "SP{n} inventory layout");
+        tested += 1;
+    }
+    assert!(tested > 0);
+    // Exercise the writer without a previous NSG as a template.
+    let fresh = tempfile::tempdir()?;
+    shell.game_data = fresh.path().to_owned();
+    shell.saves = Default::default();
+    shell.current_request = None;
+    shell.persistent_rpg_state = Default::default();
+    shell.sequence_exit_state = Default::default();
+    shell.script_runtime = None;
+    shell.try_scene_request(
+        WindowLoadRequest::Chronicle {
+            chronicle: "prague.nsc".into(),
+            location: Some("OldTownDay".into()),
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    shell.check_console_roundtrip()?;
+    // Use a distinct position and health to detect resets to scene defaults.
+    let runtime = shell
+        .script_runtime
+        .as_mut()
+        .context("No OldTown runtime")?;
+    let barrel = runtime
+        .world_state
+        .things
+        .keys()
+        .copied()
+        .find(|&id| {
+            runtime
+                .thing_template_name(id)
+                .is_some_and(|s| s.eq_ignore_ascii_case("container_barrel1"))
+        })
+        .context("No barrel")?;
+    let mut moved = runtime.thing_position(barrel).context("Missing position")?;
+    moved[0] += 1.25;
+    runtime
+        .world_state
+        .seed_container_profile(barrel, 2, 0.625f32.to_bits());
+    runtime.seed_thing_position(barrel, moved);
+    runtime.render_positions.insert((0, barrel as u32), moved);
+    assert_eq!(runtime.thing_position(barrel), Some(moved));
+    let spawned = runtime
+        .spawn_unowned_nex_thing(
+            runtime.current_player_guid(),
+            "rat_small_wander",
+            moved,
+            [0.; 3],
+        )
+        .projectile_guid
+        .context("No dynamic rat")?;
+    runtime
+        .world_state
+        .seed_actor_health_profile_bits(spawned, 7f32.to_bits(), 18f32.to_bits());
+    runtime
+        .world_state
+        .seed_actor_base_stat_bits(spawned, 3, 12.5f32.to_bits());
+    let item = runtime
+        .spawn_unowned_nex_thing(runtime.current_player_guid(), "vitaered", moved, [0.; 3])
+        .projectile_guid
+        .context("No dynamic item")?;
+    runtime
+        .world_state
+        .seed_thing_kind(item, re_game::RuntimeThingKind::Item);
+    runtime
+        .world_state
+        .things
+        .get_mut(&item)
+        .unwrap()
+        .item_charges = 17;
+    shell.save_slot(28)?;
+    let dynamic = |save: &SaveGame| -> Result<Vec<_>> {
+        Ok(re_save::nsw::parse_nsw(&save.worlds[&2], 2)?
+            .objects
+            .into_iter()
+            .filter(|o| o.layer == re_save::nsw::SceneLayer::Dynamic)
+            .map(|o| (o.guid, o.name, o.charges))
+            .collect())
+    };
+    let first = dynamic(shell.saves.loaded.as_ref().unwrap())?;
+    assert!(
+        first
+            .iter()
+            .any(|(_, name, charges)| name == "vitaered" && *charges == Some(17))
+    );
+    assert_eq!(dynamic(&shell.snapshot_slot()?)?, first);
+    assert!(directory(fresh.path(), 28).join("location_2.nsw").is_file());
+    shell.saves = Default::default();
+    shell.load_slot(28)?;
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let rats: Vec<_> = runtime
+        .world_state
+        .things
+        .keys()
+        .copied()
+        .filter(|&id| {
+            runtime
+                .thing_template_name(id)
+                .is_some_and(|s| s.eq_ignore_ascii_case("rat_small_wander"))
+                && runtime.thing_position(id) == Some(moved)
+        })
+        .collect();
+    assert_eq!(rats.len(), 1);
+    assert_eq!(
+        runtime.world_state.actors[&rats[0]].health_bits,
+        7f32.to_bits()
+    );
+    assert_eq!(
+        runtime.world_state.actors[&rats[0]].base_stat_bits[&3],
+        12.5f32.to_bits()
+    );
+    assert!(
+        runtime
+            .world_state
+            .things
+            .iter()
+            .any(|(&id, t)| t.item_charges == 17
+                && runtime.thing_template_name(id).as_deref() == Some("vitaered"))
+    );
+    assert_eq!(dynamic(&shell.snapshot_slot()?)?, first);
+    shell
+        .script_runtime
+        .as_mut()
+        .unwrap()
+        .mark_thing_removed(rats[0]);
+    let removed = shell.snapshot_slot()?;
+    assert!(
+        !re_save::nsw::parse_nsw(&removed.worlds[&2], 2)?
+            .objects
+            .iter()
+            .any(|o| o.position == moved && o.name.eq_ignore_ascii_case("rat_small_wander"))
+    );
+    assert_eq!(
+        shell
+            .script_runtime
+            .as_ref()
+            .unwrap()
+            .thing_position(barrel),
+        Some(moved)
+    );
+    assert_eq!(
+        shell.script_runtime.as_ref().unwrap().world_state.things[&barrel].container_health_bits,
+        0.625f32.to_bits()
+    );
+    assert!(shell.player.is_some());
+    shell.try_scene_request(
+        WindowLoadRequest::Chronicle {
+            chronicle: "prague.nsc".into(),
+            location: Some("ConventDay".into()),
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    shell.save_slot(27)?;
+    assert_eq!(read_slot(&directory(fresh.path(), 27))?.worlds.len(), 2);
+    Ok(())
+}

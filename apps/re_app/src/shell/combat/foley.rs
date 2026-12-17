@@ -616,6 +616,12 @@ impl WindowShell {
             .unwrap_or_default();
         let now = re_core::clock::now();
         for hurt in hurts {
+            if self.console.combat_messages {
+                self.push_status_message(
+                    &format!("{}  -{:.1}", hurt.actor_guid, hurt.damage),
+                    0xffffffff,
+                );
+            }
             if !hurt.killed {
                 let silent = self
                     .combat

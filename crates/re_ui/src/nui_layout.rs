@@ -6,6 +6,7 @@ use crate::*;
 /// A screen laid out by a `.nui` file.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UiLayout {
+    pub music: Option<String>,
     /// Art pieces in drawing order.
     pub quads: Vec<UiLayoutQuad>,
     /// Buttons in the order the file lists them.
@@ -56,6 +57,8 @@ pub struct UiLayoutButton {
     pub name: String,
     /// `[x, y, width, height]` on the canvas.
     pub rect: [f32; 4],
+    pub bitmap: Option<String>,
+    pub greyed: Option<String>,
     pub rollover: Option<String>,
     pub depressed: Option<String>,
 }
@@ -74,6 +77,7 @@ impl UiLayout {
             ]
         };
         Self {
+            music: document.attributes.get("music").cloned(),
             quads: document
                 .quads
                 .iter()
@@ -91,6 +95,8 @@ impl UiLayout {
                 .map(|element| UiLayoutButton {
                     name: element.name.clone().unwrap_or_default(),
                     rect: rect(element.position, element.size),
+                    greyed: element.attributes.get("greyed").cloned(),
+                    bitmap: element.attributes.get("bitmap").cloned(),
                     rollover: element.attributes.get("rollover").cloned(),
                     depressed: element.attributes.get("depressed").cloned(),
                 })
@@ -171,6 +177,8 @@ element textbox name=label pos=0,0 size=50,10
             vec![UiLayoutButton {
                 name: "okButton".to_owned(),
                 rect: [15.0, 26.0, 100.0, 20.0],
+                bitmap: None,
+                greyed: None,
                 rollover: Some("okOver".to_owned()),
                 depressed: Some("okDep".to_owned()),
             }]

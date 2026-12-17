@@ -5,6 +5,8 @@ use crate::*;
 /// Parsed command line. `Default` is "no tool selected, no window".
 #[derive(Debug, Default)]
 pub(crate) struct Args {
+    pub(crate) no_video: bool,
+    pub(crate) video_filter: re_render::VideoFilter,
     pub(crate) game_data: PathBuf,
     pub(crate) check_assets: bool,
     pub(crate) particle_fx_plan: bool,

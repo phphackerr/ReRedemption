@@ -9,7 +9,10 @@ crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 
 [dependencies]
+tempfile = "3"
 anyhow.workspace = true
+re_video = { path = "../../crates/re_video" }
+rodio.workspace = true
 glam.workspace = true
 pollster.workspace = true
 re_assets = { path = "../../crates/re_assets" }
@@ -17,6 +20,7 @@ re_config = { path = "../../crates/re_config" }
 re_core = { path = "../../crates/re_core" }
 re_audio = { path = "../../crates/re_audio" }
 re_formats = { path = "../../crates/re_formats" }
+re_save = { path = "../../crates/re_save" }
 re_input = { path = "../../crates/re_input" }
 re_game = { path = "../../crates/re_game" }
 re_render = { path = "../../crates/re_render" }

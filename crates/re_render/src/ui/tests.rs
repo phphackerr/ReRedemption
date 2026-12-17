@@ -3,6 +3,8 @@ use super::*;
 #[test]
 fn inactive_overlay_builds_no_vertices() {
     let frame = ConsoleOverlayFrame {
+        fps: None,
+        skin: None,
         active: false,
         input: "help".to_owned(),
         output: vec![ConsoleOverlayLine {
@@ -37,6 +39,8 @@ fn inactive_overlay_builds_no_vertices() {
 #[test]
 fn active_overlay_builds_background_and_prompt_vertices() {
     let frame = ConsoleOverlayFrame {
+        fps: None,
+        skin: None,
         active: true,
         input: "map p1_cast".to_owned(),
         output: vec![ConsoleOverlayLine {
@@ -73,26 +77,68 @@ fn active_overlay_builds_background_and_prompt_vertices() {
 
 #[test]
 fn frontend_menu_uses_authored_button_rects_and_states() {
-    assert_eq!(
-        frontend_menu_button_rect(640, 480, FrontendMenuPage::Main, 0),
-        Some([228.0, 119.0, 182.0, 38.0])
-    );
-    assert_eq!(
-        frontend_menu_button_rect(640, 480, FrontendMenuPage::SinglePlayer, 0),
-        Some([228.0, 101.0, 182.0, 38.0])
-    );
-    let (vertices, textures) = build_frontend_menu_vertices(
-        640,
-        480,
-        FrontendMenuOverlayFrame {
-            page: FrontendMenuPage::Main,
-            hovered_button: Some(0),
-            pressed_button: Some(4),
-        },
-    );
-    assert_eq!(vertices.len(), (12 + 5) * 6);
-    assert_eq!(textures[0], (false, 0, 1));
-    assert_eq!(textures[4], (false, 4, 2));
+    let renderer = pollster::block_on(crate::HeadlessRenderer::new(
+        crate::OffscreenRenderConfig::default(),
+    ))
+    .expect("headless renderer");
+    let mut overlay = UiOverlayPipeline::new(renderer.device(), wgpu::TextureFormat::Rgba8Unorm);
+    let layout = |y| UiLayout {
+        buttons: vec![UiLayoutButton {
+            name: "play".into(),
+            rect: [228.0, y, 182.0, 38.0],
+            bitmap: Some("normal".into()),
+            greyed: None,
+            rollover: Some("over".into()),
+            depressed: Some("down".into()),
+        }],
+        ..Default::default()
+    };
+    let assets = FrontendMenuSkinAssets {
+        pages: [
+            (FrontendMenuPage::Main, layout(323.0)),
+            (FrontendMenuPage::SinglePlayer, layout(341.0)),
+        ]
+        .into(),
+        materials: ["normal", "over", "down"]
+            .into_iter()
+            .map(|name| {
+                (
+                    name.into(),
+                    RolloverTextureAsset {
+                        width: 1,
+                        height: 1,
+                        rgba_pixels: vec![255; 4],
+                    },
+                )
+            })
+            .collect(),
+    };
+    overlay.set_frontend_menu_skin(renderer.device(), renderer.queue(), Some(&assets));
+    let skin = overlay.frontend_menu_skin.as_ref().unwrap();
+    for (page, y, pressed_button, material) in [
+        (FrontendMenuPage::Main, 119.0, None, "over"),
+        (FrontendMenuPage::SinglePlayer, 101.0, Some(0), "down"),
+    ] {
+        assert_eq!(
+            skin.layout(page).button_screen_rect(640, 480, 0),
+            Some([228.0, y, 182.0, 38.0])
+        );
+        let mut bindings = Vec::new();
+        let vertices = build_frontend_menu_vertices(
+            640,
+            480,
+            &FrontendMenuOverlayFrame {
+                controls: vec![],
+                page,
+                hovered_button: Some(0),
+                pressed_button,
+            },
+            skin,
+            &mut bindings,
+        );
+        assert_eq!(vertices.len(), 6);
+        assert_eq!(bindings, [skin.materials[material].bind_group.clone()]);
+    }
 }
 
 #[test]
@@ -1739,6 +1785,8 @@ fn overlay_draws_text_from_the_glyph_atlas_on_a_gpu() {
         bitmap: vec![255, 128, 64, 255],
     }));
     let frame = ConsoleOverlayFrame {
+        fps: None,
+        skin: None,
         active: true,
         rollover: Some(RolloverOverlayFrame {
             text: "AA".to_owned(),

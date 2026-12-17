@@ -112,7 +112,15 @@ impl WindowShell {
         let Some(renderer) = self.renderer.as_ref() else {
             return false;
         };
-        let upload = re_scene::build_scene_upload(plan);
+        let mut upload = re_scene::build_scene_upload(plan);
+        if self.console.disable_prelights {
+            for drawable in &mut upload.drawables {
+                drawable.has_prelit_colors = false;
+                for batch in &mut drawable.batches {
+                    batch.has_prelit_colors = false;
+                }
+            }
+        }
         let bounds = re_scene::SceneBounds::from_upload(&upload);
         let bitmap_report =
             load_bitmap_textures_for_upload(&self.provider, &upload, &mut self.bitmap_cache);

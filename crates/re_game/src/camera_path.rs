@@ -79,6 +79,23 @@ pub fn parse_camera_path(bytes: &[u8]) -> Result<CameraPath, CameraPathError> {
 }
 
 impl CameraPath {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut data = (self.keyframes.len() as u32).to_le_bytes().to_vec();
+        data.extend(self.total_distance.to_le_bytes());
+        for key in &self.keyframes {
+            data.extend(key.cumulative_distance.to_le_bytes());
+            data.extend(key.inverse_segment_length.to_le_bytes());
+            for value in key
+                .position_coefficients
+                .iter()
+                .chain(&key.angle_coefficients)
+                .flatten()
+            {
+                data.extend(value.to_le_bytes());
+            }
+        }
+        data
+    }
     pub fn initial_distance(&self) -> f32 {
         self.keyframes
             .first()

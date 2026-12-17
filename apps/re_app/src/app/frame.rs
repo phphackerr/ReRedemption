@@ -147,7 +147,16 @@ impl WindowShell {
     }
 
     pub(crate) fn on_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
+        if self.console.max_fps > 0.
+            && let Some(last) = self.console.last_draw
+        {
+            let budget = std::time::Duration::from_secs_f64(1. / self.console.max_fps as f64);
+            if let Some(rest) = budget.checked_sub(last.elapsed()) {
+                std::thread::sleep(rest);
+            }
+        }
         let frame_start = Instant::now();
+        self.console.last_draw = Some(frame_start);
         self.scene_just_loaded = false;
         self.sync_game_pause();
         self.sync_background_volume();
@@ -498,7 +507,12 @@ impl WindowShell {
                 None => renderer.render_clear_color(wgpu::Color::BLACK),
             },
             (Some(renderer), Some(scene_renderer), Some(camera)) => {
-                match (&mut self.particle_renderer, self.console_overlay.as_ref()) {
+                match (
+                    self.particle_renderer
+                        .as_mut()
+                        .filter(|_| !self.console.hide_particles),
+                    self.console_overlay.as_ref(),
+                ) {
                     (Some(particle_renderer), Some(console_overlay)) => renderer
                         .render_scene_with_particles_and_console_with_camera(
                             scene_renderer,

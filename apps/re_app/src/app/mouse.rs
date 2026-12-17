@@ -215,10 +215,11 @@ impl WindowShell {
             match button {
                 Some(re_ui::EscapeMenuButton::Resume) => self.escape_menu = None,
                 Some(re_ui::EscapeMenuButton::Quit) => event_loop.exit(),
-                Some(button) => self
-                    .console
-                    .runtime
-                    .print(format!("escape_menu button={button:?} not available yet")),
+                Some(re_ui::EscapeMenuButton::Save) => self.open_frontend(WindowFrontendMenu::Save),
+                Some(re_ui::EscapeMenuButton::Load) => self.open_frontend(WindowFrontendMenu::Load),
+                Some(re_ui::EscapeMenuButton::Options) => {
+                    self.open_frontend(WindowFrontendMenu::Options)
+                }
                 None => {}
             }
         }
@@ -253,7 +254,7 @@ impl WindowShell {
         if self.script_camera_holds_input() {
             return;
         }
-        if self.escape_menu.is_some() {
+        if self.escape_menu.is_some() && self.frontend_menu.is_none() {
             self.press_escape_menu_button();
             return;
         }
@@ -315,7 +316,7 @@ impl WindowShell {
         if self.script_camera_holds_input() {
             return;
         }
-        if self.escape_menu.is_some() {
+        if self.escape_menu.is_some() && self.frontend_menu.is_none() {
             self.release_escape_menu_button(event_loop);
             return;
         }
@@ -324,60 +325,28 @@ impl WindowShell {
         }
         if let Some(menu) = self.frontend_menu {
             let pressed = self.frontend_menu_pressed_button.take();
-            let hovered = if let (Some(cursor), Some((width, height))) =
-                (self.desktop_input.pointer.last_cursor, self.surface_size())
+            if pressed.is_some() {
+                self.consume_ui_foley_rng("buttonrelease");
+            }
+            self.release_option(menu);
+            if let Some(index) = pressed
+                && self.frontend_button_at_cursor(menu) == Some(index)
+                && let Some(skin) = &self.frontend_menu_skin
             {
-                let page = match menu {
-                    WindowFrontendMenu::Main => re_ui::FrontendMenuPage::Main,
-                    WindowFrontendMenu::SinglePlayer => re_ui::FrontendMenuPage::SinglePlayer,
-                };
-                let count = match menu {
-                    WindowFrontendMenu::Main => 5,
-                    WindowFrontendMenu::SinglePlayer => 3,
-                };
-                let point = [cursor.x as f32, cursor.y as f32];
-                (0..count).find(|&button| {
-                    re_ui::frontend_menu_button_rect(width, height, page, button)
-                        .is_some_and(|rect| point_in_rect(point, rect))
-                })
-            } else {
-                None
-            };
-            if pressed.is_some() && pressed == hovered {
-                match (menu, pressed.expect("pressed button checked")) {
-                    (WindowFrontendMenu::Main, 0) => {
-                        self.frontend_menu = Some(WindowFrontendMenu::SinglePlayer);
+                let name = skin.layout(menu).buttons[index].name.to_ascii_lowercase();
+                match name.as_str() {
+                    "mmsingleplayerbutton" => {
+                        self.open_frontend(WindowFrontendMenu::SinglePlayer);
                     }
-                    (WindowFrontendMenu::Main, 4) => event_loop.exit(),
-                    (WindowFrontendMenu::SinglePlayer, 0) => {
-                        // The New Game button writes frontend request state 8. That state plays
-                        // intro.bik and then starts the default campaign Chronicle path, prague.nsc.
-                        let intro_available = self
-                            .provider
-                            .open("intro.bik", re_assets::AssetClass::Video)
-                            .is_ok();
+                    "mmquitbutton" => event_loop.exit(),
+                    "spnewbutton" => {
                         if let Some(audio) = &mut self.audio {
                             audio.stop_music();
                         }
-                        self.console.runtime.print(format!(
-                            "frontend_new_game state=8 intro=intro.bik available={} playback=unsupported",
-                            intro_available
-                        ));
-                        self.persistent_rpg_state = PersistentRpgState::default();
-                        self.sequence_exit_state = SequenceExitState::default();
-                        self.console_load_request(WindowLoadRequest::Chronicle {
-                            chronicle: "prague.nsc".to_owned(),
-                            location: None,
-                            entrance: None,
-                        });
-                        if self.current_request.is_some() {
-                            self.frontend_menu = None;
-                        }
+                        self.start_intro();
                     }
-                    (WindowFrontendMenu::SinglePlayer, 2) => {
-                        self.frontend_menu = Some(WindowFrontendMenu::Main);
-                    }
-                    _ => {}
+                    "spmainmenubutton" => self.open_frontend(WindowFrontendMenu::Main),
+                    _ => self.option_button(menu, &name),
                 }
             }
             if let Some(window) = &self.window {

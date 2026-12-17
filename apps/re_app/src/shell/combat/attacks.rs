@@ -159,7 +159,7 @@ impl WindowShell {
         }
         self.apply_window_script_effects("ai_party_self_preserve", party_self_preservation_effects);
         self.apply_window_script_effects("ai_frenzied", frenzied_effects);
-        for report in acquired {
+        for report in acquired.into_iter().filter(|_| self.console.ai_trace) {
             self.console.runtime.print(format!(
                 "combat_target_acquire actor={} target={} distance={:.1} search={:.1} style={}",
                 report.actor_guid,
@@ -175,6 +175,9 @@ impl WindowShell {
         }
         for report in reports {
             self.combat.clear_pending_attack(report.actor_guid);
+            if !self.console.ai_trace {
+                continue;
+            }
             let distance = report
                 .distance
                 .map(|distance| format!("{distance:.1}"))

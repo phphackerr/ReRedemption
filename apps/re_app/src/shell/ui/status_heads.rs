@@ -54,6 +54,9 @@ const HEAD_STATE_MODES: [&str; 3] = [HEAD_TORPOR, HEAD_STAKED, HEAD_FRENZY];
 
 impl WindowShell {
     pub(crate) fn status_bar_heads_visible(&self) -> bool {
+        if self.console.hide_heads {
+            return false;
+        }
         self.status_bar_heads
             .upload
             .as_ref()

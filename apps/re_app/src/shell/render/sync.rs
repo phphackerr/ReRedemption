@@ -521,7 +521,12 @@ impl WindowShell {
             .collect::<BTreeSet<_>>();
         // A belt or inventory item under the pointer is described instead of the world, and
         // nothing in the world lights up under the status bar or an open side pane.
-        let ui_item = self.hovered_ui_item_guid();
+        let menu_open = self.menu_blocks_rollover();
+        let ui_item = if menu_open {
+            None
+        } else {
+            self.hovered_ui_item_guid()
+        };
         let over_status_bar = self
             .desktop_input
             .pointer
@@ -540,7 +545,8 @@ impl WindowShell {
             // Like clicks, hovering only picks world things while the player owns the camera;
             // a script-driven camera (cutscene path or shot) leaves nothing under the cursor.
             (Some(runtime), Some(camera), Some(player), Some(renderer), Some(cursor))
-                if ui_item.is_none()
+                if !menu_open
+                    && ui_item.is_none()
                     && !over_status_bar
                     && !self.script_camera_owned
                     && !self.desktop_input.pointer.looking
@@ -643,6 +649,15 @@ impl WindowShell {
         let visibility = visibility
             .into_iter()
             .filter_map(|(actor_guid, fists_hidden, weapon)| {
+                let fists_hidden = if self
+                    .script_runtime
+                    .as_ref()
+                    .is_some_and(|g| g.current_player_guid() == actor_guid)
+                {
+                    self.console.hands.map_or(fists_hidden, |show| !show)
+                } else {
+                    fists_hidden
+                };
                 self.render_thing_guid_for_actor_guid(actor_guid)
                     .map(|thing_guid| (actor_guid, thing_guid, fists_hidden, weapon))
             })

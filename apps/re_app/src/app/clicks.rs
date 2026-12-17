@@ -3,28 +3,31 @@
 use crate::*;
 
 impl WindowShell {
+    pub(crate) fn frontend_button_at_cursor(&self, page: WindowFrontendMenu) -> Option<usize> {
+        let cursor = self.desktop_input.pointer.last_cursor?;
+        let (width, height) = self.surface_size()?;
+        let layout = self.frontend_menu_skin.as_ref()?.layout(page);
+        layout
+            .button_at(width, height, [cursor.x as f32, cursor.y as f32])
+            .filter(|&index| page.button_enabled(&layout.buttons[index]))
+            .filter(|&index| {
+                page != WindowFrontendMenu::Load
+                    || !self.saves.rows.is_empty()
+                    || !layout.buttons[index]
+                        .name
+                        .eq_ignore_ascii_case("spLoadLoadButton")
+            })
+    }
+
     /// Main menu buttons. Returns `true` when the click was consumed.
     pub(crate) fn click_frontend_menu(&mut self) -> bool {
         if let Some(menu) = self.frontend_menu {
-            self.frontend_menu_pressed_button = if let (Some(cursor), Some((width, height))) =
-                (self.desktop_input.pointer.last_cursor, self.surface_size())
-            {
-                let page = match menu {
-                    WindowFrontendMenu::Main => re_ui::FrontendMenuPage::Main,
-                    WindowFrontendMenu::SinglePlayer => re_ui::FrontendMenuPage::SinglePlayer,
-                };
-                let count = match menu {
-                    WindowFrontendMenu::Main => 5,
-                    WindowFrontendMenu::SinglePlayer => 3,
-                };
-                let point = [cursor.x as f32, cursor.y as f32];
-                (0..count).find(|&button| {
-                    re_ui::frontend_menu_button_rect(width, height, page, button)
-                        .is_some_and(|rect| point_in_rect(point, rect))
-                })
+            self.frontend_menu_pressed_button = self.frontend_button_at_cursor(menu);
+            if self.frontend_menu_pressed_button.is_some() {
+                self.consume_ui_foley_rng("buttondepress");
             } else {
-                None
-            };
+                self.press_option(menu);
+            }
             if let Some(window) = &self.window {
                 window.request_redraw();
             }

@@ -7,6 +7,10 @@ impl RuntimeCodexHost {
         &self.video_events
     }
 
+    pub fn take_video_events(&mut self) -> Vec<RuntimeVideoEvent> {
+        std::mem::take(&mut self.video_events)
+    }
+
     pub(crate) fn play_video(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 4 {
             return CodexNativeOutcome::Fault;

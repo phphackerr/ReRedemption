@@ -12,6 +12,10 @@ pub(crate) fn weapon_rollover_speed(recovery_time_ms: i32) -> i32 {
 }
 
 impl WindowShell {
+    pub(crate) fn menu_blocks_rollover(&self) -> bool {
+        self.escape_menu.is_some() || self.frontend_menu.is_some()
+    }
+
     pub(crate) fn rollover_description(&mut self) -> Option<WindowRolloverDescription> {
         let target_guid = self.rollover_described_guid?;
         let (template_name, game_type) = {

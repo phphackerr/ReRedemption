@@ -54,7 +54,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     let escape_menu_skin = load_window_escape_menu_skin(&provider);
     let conversation_skin = load_window_conversation_skin(&provider);
     let read_text_skin = load_window_read_text_skin(&provider);
-    let audio = match AudioRuntime::open() {
+    let mut audio = match AudioRuntime::open() {
         Ok(audio) => Some(audio),
         Err(error) => {
             eprintln!("audio_output unavailable: {error:#}");
@@ -64,7 +64,12 @@ pub(crate) fn run_window_shell_with_event_loop(
     println!(
         "window_console ready=true stdin=true toggle_key=Backquote interact_key=F commands=\"help map <scene.nsd> level <level.nil> chronicle <chronicle.nsc> [location] reload whereis exits scripts near [radius] interact [radius] inventory wear <item|first|worn> unwear <item|first|worn> useitem <item|first|worn> health player <on|off> noclip <on|off> cam_speed <value> teleport <x> <y> <z> gamma <value> fog <on|off> layer [name] [on|off] stats\""
     );
+    let options = crate::app::options::Options::new(&provider);
+    if let Some(audio) = &mut audio {
+        options.apply_audio(audio);
+    }
     let mut app = WindowShell {
+        options,
         provider,
         audio,
         voice_catalog,
@@ -92,6 +97,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         game_fast_random: re_core::rng::SharedFastRandom::from_seed(fast_random_seed_ms()),
         game_data: args.game_data.clone(),
         current_request: args.window_request.clone(),
+        video: crate::app::video::VideoPlayer::new(args.no_video, args.video_filter),
         frontend_menu: args
             .window_request
             .is_none()
@@ -184,6 +190,10 @@ pub(crate) struct WindowShell {
     pub(crate) quest_state_snapshot: Vec<(String, re_game::RuntimeQuestState)>,
     pub(crate) quest_flash_started_at: Option<Instant>,
     pub(crate) quest_flash_visible: bool,
+    pub(crate) credits: crate::app::credits::CreditsRoll,
+    pub(crate) video: crate::app::video::VideoPlayer,
+    pub(crate) options: crate::app::options::Options,
+    pub(crate) saves: crate::app::saves::SaveMenu,
     pub(crate) frontend_menu: Option<WindowFrontendMenu>,
     pub(crate) frontend_menu_pressed_button: Option<usize>,
     pub(crate) conversation_ui_open: bool,

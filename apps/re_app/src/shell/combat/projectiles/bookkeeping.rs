@@ -167,22 +167,7 @@ impl WindowShell {
         let world_velocity =
             projectile_world_velocity(launch_position, target_position, local_velocity)
                 .unwrap_or(local_velocity);
-        let source = WindowProjectileSource::Script(WindowScriptProjectileSource {
-            owner_guid,
-            damage: stats.damage as f32,
-            damage_type: stats.damage_type,
-            projectile_template_name: Some(template_name),
-            projectile_speed: stats.speed,
-            projectile_velocity: stats.velocity,
-            projectile_flags: stats.flags,
-            projectile_explosion_template: stats.explosion_template,
-            projectile_lifetime_ms: stats.lifetime_ms,
-            projectile_max_distance: stats.max_distance,
-            projectile_physics_flags: stats.physics_flags,
-            projectile_restitution: stats.restitution,
-            projectile_gravity: stats.gravity,
-            projectile_world_effect: stats.world_effect,
-        });
+        let source = WindowProjectileSource::from_script_template(owner_guid, template_name, stats);
         self.launch_active_projectile(
             source,
             projectile_guid,
@@ -217,5 +202,30 @@ impl WindowShell {
             now.duration_since(fired_at).as_millis(),
         ));
         self.emit_pending_console_output();
+    }
+}
+
+impl WindowProjectileSource {
+    pub(crate) fn from_script_template(
+        owner_guid: i32,
+        template_name: String,
+        stats: re_scene::ProjectileTemplateCombatStats,
+    ) -> Self {
+        WindowProjectileSource::Script(WindowScriptProjectileSource {
+            owner_guid,
+            damage: stats.damage as f32,
+            damage_type: stats.damage_type,
+            projectile_template_name: Some(template_name),
+            projectile_speed: stats.speed,
+            projectile_velocity: stats.velocity,
+            projectile_flags: stats.flags,
+            projectile_explosion_template: stats.explosion_template,
+            projectile_lifetime_ms: stats.lifetime_ms,
+            projectile_max_distance: stats.max_distance,
+            projectile_physics_flags: stats.physics_flags,
+            projectile_restitution: stats.restitution,
+            projectile_gravity: stats.gravity,
+            projectile_world_effect: stats.world_effect,
+        })
     }
 }

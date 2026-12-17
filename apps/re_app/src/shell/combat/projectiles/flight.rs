@@ -839,6 +839,33 @@ impl WindowShell {
             projectile_report.render_updates.len(),
             moved_drawables,
         ));
+        self.track_projectile(
+            source,
+            projectile_guid,
+            launch_position,
+            world_velocity,
+            shot_direction,
+            now,
+        );
+        self.emit_pending_console_output();
+    }
+
+    pub(crate) fn track_projectile(
+        &mut self,
+        source: WindowProjectileSource,
+        projectile_guid: i32,
+        launch_position: [f32; 3],
+        world_velocity: [f32; 3],
+        shot_direction: [f32; 3],
+        now: Instant,
+    ) {
+        let projectile_flags = source.projectile_flags();
+        let projectile_lifetime_ms = source.projectile_lifetime_ms();
+        let projectile_max_distance = match &source {
+            WindowProjectileSource::Player(p) => p.projectile_max_distance,
+            WindowProjectileSource::Npc(p) => p.projectile_max_distance,
+            WindowProjectileSource::Script(p) => p.projectile_max_distance,
+        };
         let physics_resting = source.projectile_physics_flags() & 0x08 != 0;
         let projectile = WindowActiveProjectile {
             fired_at: now,
@@ -873,6 +900,5 @@ impl WindowShell {
         } else {
             self.combat.active_projectiles.push(projectile);
         }
-        self.emit_pending_console_output();
     }
 }

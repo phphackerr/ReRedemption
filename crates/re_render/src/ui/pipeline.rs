@@ -27,7 +27,7 @@ pub struct UiOverlayPipeline {
     pub(crate) frontend_menu_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) frontend_menu_vertex_capacity: usize,
     pub(crate) frontend_menu_vertex_count: u32,
-    pub(crate) frontend_menu_texture_indices: Vec<(bool, usize, usize)>,
+    pub(crate) frontend_menu_bindings: Vec<wgpu::BindGroup>,
     pub(crate) quest_skin: Option<QuestGpuSkin>,
     pub(crate) conversation_skin: Option<ConversationGpuSkin>,
     pub(crate) conversation_vertex_buffer: Option<wgpu::Buffer>,
@@ -98,7 +98,7 @@ pub(crate) fn build_console_overlay_vertices(
     height: u32,
     frame: &ConsoleOverlayFrame,
 ) -> Vec<ConsoleOverlayVertex> {
-    build_console_overlay_vertices_with_rollover_font(width, height, frame, None, None, false)
+    build_console_overlay_vertices_with_rollover_font(width, height, frame, None, None, None, false)
 }
 
 impl UiOverlayPipeline {
@@ -299,7 +299,7 @@ impl UiOverlayPipeline {
             frontend_menu_vertex_buffer: None,
             frontend_menu_vertex_capacity: 0,
             frontend_menu_vertex_count: 0,
-            frontend_menu_texture_indices: Vec::new(),
+            frontend_menu_bindings: Vec::new(),
             quest_skin: None,
             conversation_skin: None,
             conversation_vertex_buffer: None,
@@ -369,8 +369,6 @@ impl UiOverlayPipeline {
             || frame.character.is_some()
             || frame.discipline.is_some())
             && self.advancement_skin.is_some();
-        let frontend_menu_skinned =
-            frame.frontend_menu.is_some() && self.frontend_menu_skin.is_some();
         let quest_skinned = frame.quest.is_some() && self.quest_skin.is_some();
         let inventory_skinned = (frame.inventory.is_some() || frame.held_inventory_item.is_some())
             && self.inventory_skin.is_some();
@@ -392,6 +390,7 @@ impl UiOverlayPipeline {
             frame,
             self.rollover_font.as_ref(),
             self.rollover_large_font.as_ref(),
+            self.status_bar_font.as_ref(),
             advancement_skinned,
         );
         let conversation_pane_vertices =
@@ -537,16 +536,67 @@ impl UiOverlayPipeline {
                 queue.write_buffer(buffer, 0, bytemuck::cast_slice(&advancement_skin_vertices));
             }
         }
-        let (frontend_menu_vertices, frontend_menu_texture_indices) = if frontend_menu_skinned {
-            build_frontend_menu_vertices(
+        if let Some(menu) = &frame.frontend_menu {
+            let (w, h) = (width as f32, height as f32);
+            for control in &menu.controls {
+                if let MenuControl::Credit {
+                    y,
+                    text,
+                    title,
+                    opacity,
+                } = control
+                {
+                    let font = if *title {
+                        self.scene_title_font.as_ref()
+                    } else {
+                        self.rollover_font.as_ref()
+                    };
+                    let color = if *title {
+                        [1., 0.82, 0.54, *opacity]
+                    } else {
+                        [1., 0.97, 0.9, *opacity]
+                    };
+                    push_advancement_textbox(
+                        &mut vertices,
+                        w,
+                        h,
+                        [0., *y, 640., 20.],
+                        text,
+                        color,
+                        font,
+                        h / 480.,
+                    );
+                }
+                if let MenuControl::Text(rect, text, selected) = control {
+                    let color = if *selected {
+                        [1., 0.78, 0.36, 1.]
+                    } else {
+                        [0.9, 0.87, 0.8, 1.]
+                    };
+                    push_advancement_textbox(
+                        &mut vertices,
+                        w,
+                        h,
+                        *rect,
+                        text,
+                        color,
+                        self.status_bar_font.as_ref(),
+                        h / 480.,
+                    );
+                }
+            }
+        }
+        self.frontend_menu_bindings.clear();
+        let frontend_menu_vertices = match (&self.frontend_menu_skin, &frame.frontend_menu) {
+            (Some(skin), Some(menu)) => build_frontend_menu_vertices(
                 width.max(1),
                 height.max(1),
-                frame.frontend_menu.expect("frontend menu frame"),
-            )
-        } else {
-            (Vec::new(), Vec::new())
+                menu,
+                skin,
+                &mut self.frontend_menu_bindings,
+            ),
+            _ => Vec::new(),
         };
-        self.frontend_menu_texture_indices = frontend_menu_texture_indices;
         self.frontend_menu_vertex_count = frontend_menu_vertices.len() as u32;
         if !frontend_menu_vertices.is_empty() {
             if frontend_menu_vertices.len() > self.frontend_menu_vertex_capacity {
@@ -901,37 +951,13 @@ impl UiOverlayPipeline {
         });
         if self.frontend_menu_vertex_count != 0
             && let Some(buffer) = self.frontend_menu_vertex_buffer.as_ref()
-            && let Some(skin) = self.frontend_menu_skin.as_ref()
         {
             pass.set_pipeline(&self.rollover_texture_pipeline);
             pass.set_vertex_buffer(0, buffer.slice(..));
-            let mut vertex_offset = 0u32;
-            let page = self
-                .frontend_menu_texture_indices
-                .first()
-                .map(|entry| entry.0)
-                .unwrap_or(false);
-            let background = if page {
-                &skin.single_player_background
-            } else {
-                &skin.main_background
-            };
-            for texture in background {
-                pass.set_bind_group(0, &texture.bind_group, &[]);
-                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-                vertex_offset += 6;
-            }
-            let buttons = if page {
-                &skin.single_player_buttons
-            } else {
-                &skin.main_buttons
-            };
-            for &(_, button, state) in &self.frontend_menu_texture_indices {
-                if let Some(texture) = buttons.get(button).and_then(|family| family.get(state)) {
-                    pass.set_bind_group(0, &texture.bind_group, &[]);
-                    pass.draw(vertex_offset..vertex_offset + 6, 0..1);
-                }
-                vertex_offset += 6;
+            for (index, binding) in self.frontend_menu_bindings.iter().enumerate() {
+                let offset = index as u32 * 6;
+                pass.set_bind_group(0, binding, &[]);
+                pass.draw(offset..offset + 6, 0..1);
             }
         }
         if self.map_vertex_count != 0

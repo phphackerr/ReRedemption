@@ -422,9 +422,12 @@ pub(crate) fn load_window_plan_pipeline(
         .any(|instance| instance.thing_type == Some(7))
     {
         None
-    } else if let Some(player_template) = sequence_context
-        .as_ref()
-        .and_then(|context| context.player_template.as_deref())
+    } else if let Some(player_template) =
+        persistent_rpg_state.saved_template.as_deref().or_else(|| {
+            sequence_context
+                .as_ref()
+                .and_then(|context| context.player_template.as_deref())
+        })
     {
         render_build_cache
             .player_template_runtime_plan(provider, player_template, PLAYER_VISUAL_THING_GUID)
@@ -434,6 +437,19 @@ pub(crate) fn load_window_plan_pipeline(
     } else {
         None
     };
+    for (i, companion) in persistent_rpg_state.saved_companions.iter().enumerate() {
+        let guid = re_game::sim::save::SavedCompanion::guid(i);
+        re_scene::append_template_instance_to_render_scene_plan_with_cache(
+            provider,
+            &mut plan,
+            render_build_cache,
+            guid as usize - 1,
+            guid,
+            &companion.name,
+            companion.position.map(f32::from_bits),
+            [0., 0., f32::from_bits(companion.yaw)],
+        )?;
+    }
     let persistent_teleporter_count = sequence_context
         .as_ref()
         .map(|context| {
@@ -476,7 +492,9 @@ pub(crate) fn load_window_plan_pipeline(
     // Runtime teleporter instances are Chronicle state, not immutable scene content, and so
     // are the players' models. Never reuse a cached upload that predates either.
     let cached_static_scene = static_scene_cache.remove(loaded_path).filter(|cached| {
-        persistent_teleporter_count == 0 && cached.player_models == window_player_models(&plan)
+        persistent_teleporter_count == 0
+            && persistent_rpg_state.saved_companions.is_empty()
+            && cached.player_models == window_player_models(&plan)
     });
     let (
         upload,

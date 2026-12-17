@@ -21,6 +21,51 @@ opening sequence.
   Metal, then OpenGL. Set `WGPU_BACKEND` (`dx12`, `vulkan`, `metal`, `gl`) to force one.
 - For Android: the Android NDK and [`cargo-apk`](https://crates.io/crates/cargo-apk).
 
+Bink movies play inside the game window with audio. Press a key, click or tap to skip.
+The `re_video` crate uses `infinitier_bik_decoder` (GPL-3.0-or-later).
+The main menu starts with `logo.bik` followed by `trailer.bik`. New Game plays
+`intro.bik`. Use `--no-video` to skip Bink videos. In-game cutscenes still play.
+Bink playback uses one scaling method at a time. When several switches are
+specified, the last one wins.
+
+| Switch | Video processing |
+| --- | --- |
+| `--video-catmull-rom` | GPU cleanup, luma sharpening and Catmull-Rom scaling |
+| `--video-fsr` | GPU FSR 1.0 with EASU and RCAS |
+| `--video-fsr-denoise` | Source-resolution denoising and deblocking before EASU and RCAS |
+| Default or `--video-cpu` | Lanczos3 scaling on the decoder thread using `fast_image_resize`. The GPU presents the result. |
+| `--video-linear` | Bilinear scaling for lower GPU load |
+
+The WGSL implementation of FSR 1.0 is based on [AMD's reference](https://github.com/GPUOpen-Effects/FidelityFX-FSR).
+No external player is needed.
+
+Single-player saves are the game's own version 5 files in
+`SaveGames/SP0` through `SaveGames/SP29`, read and written by the `re_save` crate. Load lists
+occupied slots, including the game's autosave in SP0. Manual saves use SP1 through SP29. Select
+a row with the mouse or arrow keys, then use Enter or the dialog button. To replace an existing
+save, confirm by pressing Save again. The save it replaces is kept in `SaveGames/backup-SP<n>`,
+one per slot.
+
+Compatibility is partial. The engine reads party, inventory, quest, chronicle
+and scene object data. Imported slots retain opaque records. Script callbacks,
+running effects, dynamic entities and timers are not fully reconstructed.
+New worlds are written as `location_N.nsw` files. The writer reads
+sector and scene data from the installed NIL and NSD resources. It records
+scene objects, transforms, container state, script arguments, save callbacks,
+timers and captures. When updating an existing world it patches supported
+object fields and preserves the other records. Keep backups when switching between engines.
+
+To test existing saves, set `GAME_DATA` to the game directory and run
+`cargo test -p re_app --lib save_slot_roundtrip -- --ignored`. On Windows,
+`save_window_roundtrip` also checks loading in a hidden game window.
+Both tests write their saves to temporary directories.
+
+The Options screens use the game's NUI layouts. Menu changes are saved in
+`reredemption.ini` in the game folder, with `masquerade.ini` providing defaults.
+Display settings apply to the game window and subsequently loaded scenes. Sound
+uses the system default output. Legacy speaker layouts and colour depths are
+stored as preferences only.
+
 ## Running
 
 ```powershell
@@ -46,8 +91,8 @@ cargo run --release -p re_app -- --game-data <game folder> --window-level P1_CAS
 | `-` `=` (number pad `-` `+`) | Zoom out / in |
 | Hold number pad `5`, `X` or mouse button 5 | Free look with the mouse |
 | `F` | Interact with the nearest thing |
-| `Esc` | Game menu (Resume, Quit) |
-| `` ` `` | Developer console (`help` lists commands) |
+| `Esc` | Game menu (Resume, Save, Load, Options, Quit) |
+| `` ` `` | Game console (`commands` lists commands, Tab completes names, Page Up/Down scrolls history) |
 
 While you control a character the cursor stays inside the window so it can push against the
 edges; switching to another window frees it. Without a character (a level opened on its own) the
@@ -55,6 +100,31 @@ camera flies free: `W` `A` `S` `D` / `Q` `E` move it, `Shift` moves faster, righ
 and the mouse wheel zooms.
 
 On touch screens an on-screen joystick and buttons replace the keyboard.
+
+### Game console
+
+See the [console command reference in Russian](console-commands.md) for syntax, examples and current limitations.
+
+Press the physical backquote key to open or close the console. Use Up and Down to recall
+commands, Tab to complete a name and Page Up or Page Down to scroll. Command names ignore
+case. Quote arguments containing spaces. The launch switches `-console` and `-devmode`
+are accepted for compatibility. The console is also available without them.
+
+| Task | Commands |
+| --- | --- |
+| Look up a command | `commands [prefix]`, `help`, `echo "text"`, `clear` |
+| Explore a chronicle | `getcls`, `scenelist`, `whereis`, `jump #2,1`, `jump location [entrance]`, `changechronicle name [location]`, `changescene scene`, `endgame` |
+| Control time | `pause`, `resume`, `timescale 1`, `speed 1` (party boost, `speed 0` cancels), `maxfps 60` (0 removes the cap), `framerate 1` |
+| Character | `cash 100`, `dropcash 10`, `xp 100`, `humanity 75`, `rename "name"`, `revive`, `god 1`, `advancement`, `vault`, `pack` |
+| Disciplines | `adddiscipline name`, `addalldisciplines 1`, `castdiscipline name [target]`, `freecasting on` |
+| Scene and scripts | `advance 1 2`, `addthing template`, `getchronflag number`, `setchronflag number`, `clearchronflag number`, `stcmd command [integer x y z w]`, `stcmd2 "message"` |
+| Audio | `playmusic name`, `stopmusic`, `musicvolume 50`, `playambient name`, `stopambient`, `ambientvolume 50` |
+
+Gameplay commands require a running game. Changes to character and world state can be saved.
+`savepath name` exports the active camera path to a new file under the game data's
+`paths` directory. The commands `enemycount enemies.txt` and `totals loot.txt` create reports in the game data directory. Scripts cannot write reports or camera paths. Network statistics and ping
+require multiplayer. Room reflections, rendering switches and diagnostic commands use the
+features available in this engine.
 
 ### Android
 

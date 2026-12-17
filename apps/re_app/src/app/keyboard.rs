@@ -4,6 +4,37 @@ use crate::*;
 
 impl WindowShell {
     pub(crate) fn on_keyboard_input(&mut self, event_loop: &ActiveEventLoop, event: KeyEvent) {
+        if self.handle_console_keyboard(event_loop, &event) {
+            return;
+        }
+        if let Some(page) = self.frontend_menu
+            && !self.console.active
+            && event.physical_key == PhysicalKey::Code(KeyCode::Escape)
+        {
+            if event.state.is_pressed() && !event.repeat {
+                self.back_option(page);
+            }
+            return;
+        }
+        if let Some(page @ (WindowFrontendMenu::Save | WindowFrontendMenu::Load)) =
+            self.frontend_menu
+            && !self.console.active
+        {
+            if event.state.is_pressed() {
+                match event.physical_key {
+                    PhysicalKey::Code(KeyCode::ArrowDown) => self.saves.step(1),
+                    PhysicalKey::Code(KeyCode::ArrowUp) => self.saves.step(-1),
+                    PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) if !event.repeat => {
+                        self.activate_slot(page)
+                    }
+                    _ => {}
+                }
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+            return;
+        }
         if self.script_camera_holds_input() {
             return;
         }
@@ -139,9 +170,6 @@ impl WindowShell {
                     window.request_redraw();
                 }
             }
-            return;
-        }
-        if self.handle_console_keyboard(event_loop, &event) {
             return;
         }
         // The vault takes the keyboard: Escape closes it and the game's keys do nothing.

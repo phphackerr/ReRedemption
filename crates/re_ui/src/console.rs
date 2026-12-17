@@ -34,6 +34,8 @@ pub struct ConsoleOverlayLine {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConsoleOverlayFrame {
+    pub fps: Option<f32>,
+    pub skin: Option<std::sync::Arc<ConsoleSkin>>,
     pub active: bool,
     pub input: String,
     pub output: Vec<ConsoleOverlayLine>,
@@ -172,4 +174,10 @@ pub fn truncate_console_line(text: &str, max_chars: usize) -> String {
         .take(max_chars.saturating_sub(3))
         .chain("...".chars())
         .collect()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConsoleSkin {
+    pub edit: [f32; 4],
+    pub background: Vec<([f32; 4], [f32; 4])>,
 }

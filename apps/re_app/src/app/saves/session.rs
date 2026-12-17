@@ -1,0 +1,210 @@
+//! Apply a loaded campaign and capture the current session.
+use super::*;
+impl WindowShell {
+    pub(super) fn load_slot(&mut self, n: u8) -> Result<()> {
+        let save = read_slot(&directory(&self.game_data, n))?;
+        let progress = self.slot_progress(&save)?;
+        let exits = save.exits()?;
+        let request = WindowLoadRequest::Chronicle {
+            chronicle: save.campaign.chronicle.clone(),
+            location: Some(save.campaign.locations[save.campaign.current].name.clone()),
+            entrance: None,
+        };
+        self.try_scene_request(request, None, Some((&save, exits, progress)))?;
+        self.saves.since = Some(re_core::clock::now());
+        self.saves.loaded = Some(save);
+        Ok(())
+    }
+}
+
+impl WindowShell {
+    pub(super) fn snapshot_slot(&self) -> Result<SaveGame> {
+        let (chronicle, location) = match self.current_request.as_ref() {
+            Some(
+                WindowLoadRequest::Chronicle {
+                    chronicle,
+                    location: Some(location),
+                    ..
+                }
+                | WindowLoadRequest::ChronicleScene {
+                    chronicle,
+                    location,
+                    ..
+                },
+            ) => (chronicle, location),
+            _ => bail!("Saving requires a chronicle"),
+        };
+        let runtime = self.script_runtime.as_ref().context("No active game")?;
+        let player = self.player.as_ref().context("No player")?;
+        let mut save = if let Some(previous) = self
+            .saves
+            .loaded
+            .as_ref()
+            .filter(|s| asset_stem_key(&s.campaign.chronicle) == asset_stem_key(chronicle))
+        {
+            previous.clone()
+        } else {
+            let info = re_scene::load_chronicle(&self.provider, chronicle)?;
+            let name = runtime
+                .thing_template_name(runtime.current_player_guid())
+                .or(info.player_template.clone())
+                .context("Missing player template")?;
+            SaveGame::new_game(&info, &name)?
+        };
+        let title = self
+            .scene_path
+            .as_deref()
+            .and_then(scene_title_key)
+            .and_then(|k| self.localized_strings.get(&k.to_ascii_lowercase()))
+            .filter(|t| !t.starts_with("<>"))
+            .unwrap_or(location);
+        let yaw = player.visual.map_or(
+            player.controller.yaw_radians.to_degrees() + PLAYER_VISUAL_YAW_OFFSET_DEGREES,
+            |v| v.yaw_degrees,
+        );
+        let mut exits = self.sequence_exit_state.clone();
+        exits.apply_script_runtime(runtime);
+        let now = re_core::clock::now();
+        let delta =
+            now.saturating_duration_since(self.saves.since.or(self.animation_start).unwrap_or(now));
+        let ms = save
+            .campaign
+            .elapsed_ms()
+            .saturating_add(u32::try_from(delta.as_millis()).unwrap_or(u32::MAX));
+        save.campaign.set_elapsed_ms(ms);
+        let secs = ms / 1000;
+        let title = format!(
+            "{title} ({:02}:{:02}:{:02})",
+            secs / 3600,
+            secs / 60 % 60,
+            secs % 60
+        );
+        save.update(
+            runtime,
+            location,
+            &title,
+            player.controller.position,
+            yaw,
+            player.current_sector_index,
+            &exits,
+            &self.provider,
+            self.scene_plan.as_ref().context("No save scene")?,
+        )?;
+        Ok(save)
+    }
+
+    pub(super) fn save_slot(&mut self, n: u8) -> Result<()> {
+        let save = self.snapshot_slot()?;
+        write_slot(&self.game_data, n, &save, self.saves.confirm)?;
+        self.saves.since = Some(re_core::clock::now());
+        self.saves.loaded = Some(save);
+        Ok(())
+    }
+}
+
+impl WindowShell {
+    // Keep visited locations in memory. Only an explicit save commits a slot.
+    pub(crate) fn remember_departure(&mut self, request: &WindowLoadRequest) {
+        let (WindowLoadRequest::Chronicle { chronicle, .. }
+        | WindowLoadRequest::ChronicleScene { chronicle, .. }) = request
+        else {
+            return;
+        };
+        if self.current_request.is_none() {
+            return;
+        }
+        let save = match self.snapshot_slot() {
+            Ok(save) => save,
+            Err(error) => {
+                tracing::warn!("location state not kept: {error:#}");
+                return;
+            }
+        };
+        if asset_stem_key(chronicle) != asset_stem_key(&save.campaign.chronicle) {
+            return;
+        }
+        if let Ok(progress) = self.slot_progress(&save) {
+            self.persistent_rpg_state.saved_companions = progress.saved_companions;
+        }
+        self.saves.since = Some(re_core::clock::now());
+        self.saves.loaded = Some(save);
+    }
+
+    /// What the player carries goes with them into the next scene, laid out as it was.
+    pub(crate) fn carry_player_inventory(&mut self) {
+        let Some(runtime) = self.script_runtime.as_ref() else {
+            return;
+        };
+        let player_guid = runtime.current_player_guid();
+        if !runtime.world_state.players.contains_key(&player_guid) {
+            return;
+        }
+        let carried = runtime.carried_items(player_guid);
+        let names = carried.iter().map(|item| item.template_name.clone());
+        let plans = match self
+            .render_build_cache
+            .saved_inventory_plan(&self.provider, names)
+        {
+            Ok(plans) if plans.len() == carried.len() => plans,
+            Ok(_) => {
+                tracing::warn!("inventory not carried: an item has no template");
+                return;
+            }
+            Err(error) => {
+                tracing::warn!("inventory not carried: {error:#}");
+                return;
+            }
+        };
+        self.persistent_rpg_state.saved_inventory = Some(
+            plans
+                .into_iter()
+                .zip(carried)
+                .map(|(mut plan, item)| {
+                    plan.slot_code = item.slot_code;
+                    plan.item_flags = item.flags;
+                    plan.charges = item.charges;
+                    plan.grid_cell = item.grid_cell;
+                    plan
+                })
+                .collect(),
+        );
+    }
+
+    pub(super) fn slot_progress(&mut self, save: &SaveGame) -> Result<PersistentRpgState> {
+        let actor = &save.campaign.party[save.campaign.active];
+        let mut progress = save.progress()?;
+        let mut inventory = |actor: &re_game::sim::save::SavedActor| -> Result<Vec<_>> {
+            let names = actor.items.iter().map(|i| i.template.clone());
+            let mut items = self
+                .render_build_cache
+                .saved_inventory_plan(&self.provider, names)?;
+            anyhow::ensure!(
+                items.len() == actor.items.len(),
+                "Missing inventory template"
+            );
+            for (item, record) in items.iter_mut().zip(&actor.items) {
+                item.slot_code = record.slot;
+                item.item_flags = record.flags;
+                item.charges = record.charges;
+                item.grid_cell = Some(record.grid);
+            }
+            Ok(items)
+        };
+        progress.saved_inventory = Some(inventory(actor)?);
+        for (i, other) in save.campaign.party.iter().enumerate() {
+            if i == save.campaign.active {
+                continue;
+            }
+            progress
+                .saved_companions
+                .push(re_game::sim::save::SavedCompanion {
+                    name: other.name.clone(),
+                    position: other.position.map(f32::to_bits),
+                    yaw: other.yaw.to_bits(),
+                    inventory: inventory(other)?,
+                });
+        }
+        progress.saved_template = Some(actor.name.clone());
+        Ok(progress)
+    }
+}

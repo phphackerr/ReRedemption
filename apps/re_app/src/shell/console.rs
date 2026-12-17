@@ -899,3 +899,57 @@ pub(crate) fn console_overlay_line_kind(
         re_game::ConsoleOutputKind::Exception => re_ui::ConsoleOverlayLineKind::Exception,
     }
 }
+
+pub(crate) fn load_console_skin(provider: &re_assets::AssetProvider) -> Option<re_ui::ConsoleSkin> {
+    let open = |path: String| provider.open(path, re_assets::AssetClass::UiLookup).ok();
+    let doc = re_formats::parse_nui(&open(r"ui\console.nui".into())?.bytes);
+    let edit = doc.elements.iter().find(|e| {
+        e.name
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("consoleEdit"))
+    })?;
+    let [x, y] = doc.position.map(|v| v as f32);
+    let mut background = Vec::new();
+    for q in doc.quads {
+        let file = open(format!(r"ui\Materials\{}", q.material?))?;
+        let image = re_formats::decode_tga(&file.bytes).ok()?;
+        let w = image.width as usize;
+        let h = image.height as usize;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let sx = q.size[0] as f32 / w as f32;
+        let sy = q.size[1] as f32 / h as f32;
+        for (row, line) in image.rgba.chunks_exact(w * 4).enumerate() {
+            let mut i = 0;
+            while i < w {
+                let c = &line[i * 4..i * 4 + 4];
+                let mut end = i + 1;
+                while end < w && &line[end * 4..end * 4 + 4] == c {
+                    end += 1;
+                }
+                if c[3] != 0 {
+                    background.push((
+                        [
+                            x + q.position[0] as f32 + i as f32 * sx,
+                            y + q.position[1] as f32 + (h - row - 1) as f32 * sy,
+                            (end - i) as f32 * sx,
+                            sy,
+                        ],
+                        std::array::from_fn(|n| c[n] as f32 / 255.),
+                    ));
+                }
+                i = end;
+            }
+        }
+    }
+    Some(re_ui::ConsoleSkin {
+        edit: [
+            x + edit.position[0] as f32,
+            y + edit.position[1] as f32,
+            edit.size[0] as f32,
+            edit.size[1] as f32,
+        ],
+        background,
+    })
+}

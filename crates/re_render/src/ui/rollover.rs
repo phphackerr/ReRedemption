@@ -167,7 +167,7 @@ fn push_rollover_boxes(
     push_touch_overlay_vertices(vertices, width, height, &frame.touch);
 }
 
-pub(crate) fn build_console_overlay_vertices_with_rollover_font(
+pub(crate) fn build_pane_vertices(
     width: u32,
     height: u32,
     frame: &ConsoleOverlayFrame,
@@ -299,58 +299,6 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
         return vertices;
     }
 
-    let layout = console_overlay_layout(width, height, frame.output.len(), frame.ui_scale);
-    push_rect_px(
-        &mut vertices,
-        width,
-        height,
-        0.0,
-        0.0,
-        width,
-        layout.panel_height,
-        [0.0, 0.0, 0.0, 0.74],
-    );
-    let [input_x, input_y, input_w, input_h] = layout.input_rect;
-    push_rect_px(
-        &mut vertices,
-        width,
-        height,
-        input_x,
-        input_y,
-        input_w,
-        input_h,
-        [0.04, 0.055, 0.06, 0.88],
-    );
-
-    let first_line = frame.output.len().saturating_sub(layout.visible_lines);
-    let mut y = layout.margin;
-    for line in &frame.output[first_line..] {
-        let text = truncate_console_line(&line.text, layout.max_chars);
-        push_text_px(
-            &mut vertices,
-            width,
-            height,
-            layout.margin,
-            y,
-            &text,
-            console_line_color(line.kind),
-            layout.font_scale,
-        );
-        y += layout.line_height;
-    }
-
-    let prompt = truncate_console_line(&format!("> {}", frame.input), layout.max_chars);
-    push_text_px(
-        &mut vertices,
-        width,
-        height,
-        layout.margin,
-        input_y + (input_h - FONT_ROWS as f32 * layout.font_scale) * 0.5,
-        &prompt,
-        [0.72, 1.0, 0.78, 1.0],
-        layout.font_scale,
-    );
-    push_touch_overlay_vertices(&mut vertices, width, height, &frame.touch);
     vertices
 }
 

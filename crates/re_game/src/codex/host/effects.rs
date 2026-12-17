@@ -740,8 +740,14 @@ impl RuntimeCodexHost {
             return CodexNativeOutcome::Fault;
         }
         let thing_guid = receiver_guid(args).unwrap_or(0);
-        let Some(scale_array) = nullable_handle_arg(args, 1) else {
-            return CodexNativeOutcome::Fault;
+        let scale_array = match args[1] {
+            CodexHostValue::FloatArray3(_) => None,
+            _ => {
+                let Some(handle) = nullable_handle_arg(args, 1) else {
+                    return CodexNativeOutcome::Fault;
+                };
+                handle
+            }
         };
         let Some(scale_vector_bits) = float_array3_arg(args, 1) else {
             return CodexNativeOutcome::Fault;

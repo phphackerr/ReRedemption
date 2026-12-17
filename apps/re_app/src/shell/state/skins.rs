@@ -90,49 +90,81 @@ pub(crate) fn load_window_rollover_backgrounds(
 pub(crate) fn load_window_frontend_menu_skin(
     provider: &re_assets::AssetProvider,
 ) -> Option<re_ui::FrontendMenuSkinAssets> {
-    fn load(
-        provider: &re_assets::AssetProvider,
-        path: &str,
-    ) -> Option<re_ui::RolloverTextureAsset> {
-        let blob = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
-        let image = re_formats::decode_tga(&blob.bytes).ok()?;
-        Some(re_ui::RolloverTextureAsset {
-            width: u32::from(image.width),
-            height: u32::from(image.height),
-            rgba_pixels: image.rgba,
-        })
+    let read = |path: &str| {
+        let file = provider.open(path, re_assets::AssetClass::UiLookup).ok()?;
+        Some(re_ui::UiLayout::from_nui(&re_formats::parse_nui(
+            &file.bytes,
+        )))
+    };
+    use re_ui::FrontendMenuPage::*;
+    let mut pages = std::collections::BTreeMap::new();
+    let mut materials = std::collections::BTreeMap::new();
+    for (page, file) in [
+        (Main, "mainMenu"),
+        (SinglePlayer, "sp"),
+        (Load, "spLoad"),
+        (Save, "spSave"),
+        (Credits, "credits"),
+        (Options, "options"),
+        (Gameplay, "optionsGameplay"),
+        (Controls, "optionsControls"),
+        (Display, "optionsDisplay"),
+        (Advanced, "optionsDisplayAdv"),
+        (Sound, "optionsSound"),
+    ] {
+        let Some(mut layout) = read(&format!(r"ui\{file}.nui")) else {
+            eprintln!("Missing menu layout: {file}");
+            continue;
+        };
+        let backgrounds = layout.quads.iter().map(|q| &q.material);
+        let images = layout.elements.iter().flat_map(|e| {
+            ["bitmap", "rollover", "depressed", "checkedbitmap", "greyed"]
+                .into_iter()
+                .filter_map(|k| e.attributes.get(k))
+        });
+        for name in backgrounds.chain(images) {
+            if !materials.contains_key(name) {
+                if let Some(texture) = load_ui_material(provider, name) {
+                    materials.insert(name.clone(), texture);
+                } else {
+                    eprintln!("Missing menu material: {name}");
+                }
+            }
+        }
+        if matches!(page, Main | SinglePlayer | Options) {
+            // Localized buttons include a crop of the menu background. Reuse
+            // the matching row's left edge when available. Wider unique crops
+            // are centered on the SP canvas or on the options row as laid out.
+            let rows: Vec<_> = layout.buttons.iter().map(|b| b.rect).collect();
+            for button in &mut layout.buttons {
+                let Some(image) = button.bitmap.as_ref().and_then(|key| materials.get(key)) else {
+                    continue;
+                };
+                let width = image.width as f32;
+                if width > button.rect[2] && image.height as f32 == button.rect[3] {
+                    let center = if page == SinglePlayer {
+                        320.0
+                    } else {
+                        button.rect[0] + button.rect[2] * 0.5
+                    };
+                    button.rect[0] = rows
+                        .iter()
+                        .find(|row| row[2] == width)
+                        .map_or((center - width * 0.5).round(), |row| row[0]);
+                    button.rect[2] = width;
+                    if let Some(element) =
+                        layout.elements.iter_mut().find(|e| e.name == button.name)
+                    {
+                        element.rect = button.rect;
+                    }
+                }
+            }
+        }
+        pages.insert(page, layout);
     }
-
-    let load_numbered = |prefix: &str| {
-        (1..=12)
-            .map(|index| load(provider, &format!(r"ui\Materials\{prefix}{index:02}.tga")))
-            .collect::<Option<Vec<_>>>()
-    };
-    let load_button = |name: &str| {
-        Some([
-            load(provider, &format!(r"ui\Materials\{name}.tga"))?,
-            load(provider, &format!(r"ui\Materials\{name}Over.tga"))?,
-            load(provider, &format!(r"ui\Materials\{name}Dep.tga"))?,
-        ])
-    };
-    Some(re_ui::FrontendMenuSkinAssets {
-        main_background: load_numbered("MainMenu")?,
-        single_player_background: load_numbered("sp")?,
-        main_buttons: [
-            "mmSinglePlayer",
-            "mmMultiPlayer",
-            "mmOptions",
-            "mmCredits",
-            "mmQuit",
-        ]
-        .into_iter()
-        .map(load_button)
-        .collect::<Option<Vec<_>>>()?,
-        single_player_buttons: ["spNewButton", "spLoadButton", "spMainMenuButton"]
-            .into_iter()
-            .map(load_button)
-            .collect::<Option<Vec<_>>>()?,
-    })
+    pages
+        .contains_key(&Main)
+        .then_some(re_ui::FrontendMenuSkinAssets { pages, materials })
 }
 
 pub(crate) fn load_window_escape_menu_skin(
@@ -746,4 +778,106 @@ pub(crate) fn load_window_advancement_skin(
         discipline_rollover_icons,
         group_icons,
     })
+}
+
+#[test]
+#[ignore = "set GAME_DATA to a local game installation"]
+fn frontend_menu_loads_game_layouts() {
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, std::env::var("GAME_DATA").unwrap()).unwrap();
+    let skin = load_window_frontend_menu_skin(&provider).unwrap();
+    use re_ui::FrontendMenuPage::*;
+    assert_eq!(skin.pages.len(), 11);
+    let save = skin.layout(Save);
+    assert_eq!(save.element("spSaveList").unwrap().kind, "textlistbox");
+    assert!(Save.button_enabled(&save.buttons[save.button_index("spSaveCancelButton").unwrap()]));
+    assert!(Save.button_enabled(&save.buttons[save.button_index("spSaveSaveButton").unwrap()]));
+    assert!(
+        skin.layout(SinglePlayer)
+            .button_index("spLoadButton")
+            .is_some()
+    );
+    let load = skin.layout(Load);
+    assert_eq!(load.element("spLoadList").unwrap().kind, "textlistbox");
+    assert!(load.element("spLoadScrollBar").is_some());
+    assert!(Load.button_enabled(&load.buttons[load.button_index("spLoadCancelButton").unwrap()]));
+    assert!(Load.button_enabled(&load.buttons[load.button_index("spLoadLoadButton").unwrap()]));
+    let main = skin.layout(Main);
+    for (page, name, unlocalized, localized) in [
+        (Main, "mmOptionsButton", [262., 119.], [228., 182.]),
+        (Main, "mmQuitButton", [287., 64.], [262., 119.]),
+        (SinglePlayer, "spLoadButton", [228., 182.], [192., 256.]),
+        (SinglePlayer, "spMainMenuButton", [228., 182.], [192., 256.]),
+        (Options, "opControlsButton", [241., 159.], [224., 194.]),
+        (Options, "opDoneButton", [278., 86.], [262., 119.]),
+    ] {
+        let layout = skin.layout(page);
+        let button = &layout.buttons[layout.button_index(name).unwrap()];
+        let width = skin.materials[button.bitmap.as_ref().unwrap()].width as f32;
+        let expected = if width == localized[1] {
+            localized
+        } else {
+            unlocalized
+        };
+        assert_eq!([button.rect[0], button.rect[2]], expected);
+        assert_eq!(layout.element(name).unwrap().rect, button.rect);
+    }
+    let mp = &main.buttons[main.button_index("mmMultiPlayerButton").unwrap()];
+    assert!(!Main.button_enabled(mp));
+    assert!(skin.materials.contains_key(mp.greyed.as_ref().unwrap()));
+    assert!(skin.layout(Credits).button_index("closeButton").is_some());
+    assert_eq!(skin.layout(Credits).music.as_deref(), Some("DA_Boss_2"));
+    let credits = provider
+        .open("credits.nls", re_assets::AssetClass::StringTable)
+        .unwrap();
+    assert!(
+        !re_formats::parse_nls("credits", &credits.bytes)
+            .entries
+            .is_empty()
+    );
+    let ui = provider
+        .open("ui.nag", re_assets::AssetClass::Sound)
+        .unwrap();
+    for mode in [
+        "buttonrollover",
+        "buttondepress",
+        "buttonrelease",
+        "volumetest",
+    ] {
+        assert!(
+            !loaded_foley_mode_entries(&provider, &String::from_utf8_lossy(&ui.bytes), mode)
+                .is_empty(),
+            "{mode}"
+        );
+    }
+    assert_eq!(skin.layout(Main).music.as_deref(), Some("RedemptionTheme"));
+    for layout in skin.pages.values() {
+        assert!(!layout.quads.is_empty());
+        assert!(!layout.buttons.is_empty());
+        for quad in &layout.quads {
+            assert!(
+                skin.materials.contains_key(&quad.material),
+                "{}",
+                quad.material
+            );
+        }
+        for button in &layout.buttons {
+            for material in [&button.bitmap, &button.rollover, &button.depressed]
+                .into_iter()
+                .flatten()
+            {
+                assert!(skin.materials.contains_key(material), "{material}");
+            }
+        }
+    }
+    assert!(
+        skin.layout(Main)
+            .button_index("mmSinglePlayerButton")
+            .is_some()
+    );
+    assert!(
+        skin.layout(SinglePlayer)
+            .button_index("spNewButton")
+            .is_some()
+    );
 }

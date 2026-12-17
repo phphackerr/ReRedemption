@@ -3,6 +3,7 @@
 
 mod audio;
 mod combat;
+mod commands;
 mod console;
 mod control;
 mod disciplines;
