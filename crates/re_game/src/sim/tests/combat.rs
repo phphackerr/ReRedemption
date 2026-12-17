@@ -356,6 +356,7 @@ pub(crate) fn combat_target_stands_where_the_actor_has_walked() {
 pub(crate) fn actor_health_seeding_includes_actor_instances_without_health_modifiers() {
     let instances = vec![
         re_scene::RenderSceneInstance {
+            template_weapon: false,
             thing_index: 0,
             thing_guid: 13,
             template_name: Some("premyslconvent".to_owned()),
@@ -396,6 +397,7 @@ pub(crate) fn actor_health_seeding_includes_actor_instances_without_health_modif
             surface_values: Vec::new(),
         },
         re_scene::RenderSceneInstance {
+            template_weapon: false,
             thing_index: 1,
             thing_guid: 99,
             template_name: Some("trigger_region".to_owned()),

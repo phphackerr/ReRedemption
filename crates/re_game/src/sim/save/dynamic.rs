@@ -7,7 +7,6 @@ pub(super) fn finish(
     current: usize,
     bytes: &[u8],
     ids: &mut BTreeMap<u32, i32>,
-    next: &mut u32,
 ) -> Result<Vec<u8>> {
     let mut world = nsw::parse_nsw(bytes, current)?;
     let inventory: BTreeSet<_> = runtime
@@ -59,8 +58,7 @@ pub(super) fn finish(
             _ => continue,
         };
         kinds.insert(id, kind);
-        added.insert(*next, id);
-        *next = next.checked_add(1).context("Dynamic ID overflow")?;
+        added.insert(u32::try_from(id).context("Invalid dynamic guid")?, id);
     }
     scripts::refresh(runtime, &mut world, ids, &added, &removed);
     let timers = std::mem::take(&mut world.timers);
@@ -104,7 +102,7 @@ pub(super) fn finish(
                 .iter()
                 .any(|i| i.binding.thing_handle == id as u32)
             {
-                scripts::capture(&mut s.session.clone(), id as u32, 0, None)
+                scripts::capture(&mut s.session.clone(), id as u32, None)
             } else {
                 None
             }

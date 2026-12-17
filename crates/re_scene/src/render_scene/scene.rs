@@ -555,6 +555,13 @@ pub fn build_render_scene_plan_with_cache(
         }
 
         instances.push(RenderSceneInstance {
+            template_weapon: is_actor_render_thing_type(selected_thing_type)
+                && selected_flattened_modifiers
+                    .as_deref()
+                    .and_then(|modifiers| {
+                        modifier_payload_string(modifiers, MOD_ACTOR_DEFAULT_WEAPON)
+                    })
+                    .is_some(),
             thing_index,
             thing_guid,
             template_name: selected_template_name,

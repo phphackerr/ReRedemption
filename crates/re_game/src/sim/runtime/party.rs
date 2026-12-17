@@ -3,6 +3,13 @@
 use super::*;
 
 impl GameRuntime {
+    /// The counter things made in the game take their guids from.
+    pub fn thing_guid_counter(&self) -> Option<&crate::codex::host::ThingGuidCounter> {
+        self.sessions
+            .first()
+            .map(|layer| layer.session.script_runtime.host().thing_guids())
+    }
+
     pub fn current_player_guid(&self) -> i32 {
         self.sessions
             .iter()

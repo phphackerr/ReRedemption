@@ -9,16 +9,14 @@ pub(super) fn save_world(
     previous: Option<&Vec<u8>>,
     provider: &crate::AssetProvider,
     plan: &re_scene::RenderScenePlan,
-    first: u32,
     ids: &mut BTreeMap<u32, i32>,
-    next: &mut u32,
 ) -> Result<Vec<u8>> {
     let bytes = if let Some(old) = previous {
         old.clone()
     } else {
-        build(runtime, provider, plan, current, first)?
+        build(runtime, provider, plan, current)?
     };
-    dynamic::finish(runtime, plan, current, &bytes, ids, next)
+    dynamic::finish(runtime, plan, current, &bytes, ids)
 }
 
 fn build(
@@ -26,7 +24,6 @@ fn build(
     provider: &crate::AssetProvider,
     plan: &re_scene::RenderScenePlan,
     current: usize,
-    first: u32,
 ) -> Result<Vec<u8>> {
     let level = plan.level.as_ref().context("Missing level for NSW")?;
     let blob = provider.open(
@@ -58,7 +55,7 @@ fn build(
         }
         for &sector in &instance.sector_links {
             if let Some(list) = links.get_mut(sector as usize) {
-                list.push(first + instance.thing_guid);
+                list.push(instance.thing_guid);
             }
         }
     }
@@ -138,12 +135,12 @@ fn build(
                 a.base_stat_bits.get(&(n as i32)).copied().unwrap_or(0)
             }),
         });
-        let script = scripts::capture(&mut sessions[layer], id, first, Some(source));
+        let script = scripts::capture(&mut sessions[layer], id, Some(source));
         writer.push(ObjectRecord {
             name: &name,
             description: instance.display_name_key.as_deref(),
             kind,
-            guid: first + id,
+            guid: id,
             layer: if layer == 0 && runtime.sessions.len() > 1 {
                 SceneLayer::Base
             } else {

@@ -704,6 +704,7 @@ fn dynamic_shadow_light_inherits_owner_sector_membership() {
     let plan = crate::RenderScenePlan {
         local_lights: vec![light],
         instances: vec![crate::RenderSceneInstance {
+            template_weapon: false,
             thing_index: 0,
             thing_guid: 17,
             template_name: None,
@@ -1662,6 +1663,7 @@ fn scene_upload_projects_actor_shadowblob_onto_world_floor() {
         level: Some(test_level_floor()),
         drawables: vec![actor],
         instances: vec![crate::RenderSceneInstance {
+            template_weapon: false,
             thing_index: 0,
             thing_guid: 1,
             template_name: Some("npc".to_owned()),
@@ -2027,6 +2029,7 @@ fn shadow_mode_one_uses_vertical_full_alpha_drop_source() {
     plan.visual.shadow_mode = 1;
     plan.drawables.push(drawable);
     plan.instances.push(crate::RenderSceneInstance {
+        template_weapon: false,
         thing_index: 1,
         thing_guid: 2,
         template_name: None,

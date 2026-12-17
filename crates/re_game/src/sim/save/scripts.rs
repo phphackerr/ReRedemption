@@ -5,7 +5,6 @@ use re_save::nsw::{Capture, ScriptArgument, ScriptState, Timer};
 pub(super) fn capture(
     session: &mut crate::CodexSceneSession,
     id: u32,
-    first: u32,
     source: Option<&re_formats::NsdThing>,
 ) -> Option<ScriptState> {
     let (n, inst) = session
@@ -23,7 +22,7 @@ pub(super) fn capture(
             Int(i) => (1, *i as u32),
             Boolean(b) => (1, u32::from(*b)),
             FloatBits(f) => (2, *f),
-            SceneThing { thing_handle, .. } => (8, first.checked_add(*thing_handle)?),
+            SceneThing { thing_handle, .. } => (8, *thing_handle),
             String(s) => {
                 arguments.push(ScriptArgument::Text(s.clone()));
                 continue;

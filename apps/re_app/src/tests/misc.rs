@@ -465,6 +465,7 @@ pub(crate) fn discipline_pointer_routing_prioritizes_area_over_object_targets() 
 #[test]
 pub(crate) fn find_bone_seeding_uses_primary_body_drawable_not_player_head() {
     let instance = re_scene::RenderSceneInstance {
+        template_weapon: false,
         thing_index: 5,
         thing_guid: 22,
         template_name: Some("christof".to_owned()),

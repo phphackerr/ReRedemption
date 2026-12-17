@@ -15,6 +15,61 @@ mod world;
 pub use party::SavedCompanion;
 pub use re_save::nsg::SavedActor;
 
+/// The guids the things of a location's scene went by when the location was saved.
+#[derive(Clone, Debug, Default)]
+pub struct SavedSceneGuids {
+    /// By the index of the thing in the base layer, then in the location's own layer.
+    base: BTreeMap<usize, u32>,
+    location: BTreeMap<usize, u32>,
+    /// The guid the next thing made in the game was to take.
+    next: u32,
+}
+
+impl SavedSceneGuids {
+    /// Gives the things of the scene the guids they were saved with; things the save does not
+    /// list take new ones. `layer_offsets` gives where each scene layer's things begin. When a
+    /// game is `loading`, the counter goes on from where the save left it; otherwise it only
+    /// moves past the saved guids.
+    pub fn number(
+        &self,
+        counter: &crate::codex::host::ThingGuidCounter,
+        instances: &[re_scene::RenderSceneInstance],
+        layer_offsets: &[usize],
+        loading: bool,
+    ) -> re_scene::templates::ThingGuids {
+        let end = self
+            .base
+            .values()
+            .chain(self.location.values())
+            .max()
+            .map_or(1, |guid| guid.saturating_add(1));
+        let next = if loading { self.next } else { counter.next() };
+        counter.set(next.max(end));
+        let mut things: Vec<_> = instances.iter().collect();
+        things.sort_by_key(|instance| instance.thing_index);
+        let mut guids = re_scene::templates::ThingGuids::default();
+        for instance in things {
+            let index = instance.thing_index;
+            let layer = layer_offsets
+                .iter()
+                .rposition(|&offset| offset <= index)
+                .unwrap_or(0);
+            let local = index - layer_offsets.get(layer).copied().unwrap_or(0);
+            let saved = if layer == 0 && layer_offsets.len() > 1 {
+                self.base.get(&local)
+            } else {
+                self.location.get(&local)
+            };
+            let guid = match saved {
+                Some(&guid) => guid,
+                None => counter.take(),
+            };
+            guids.insert(index, guid);
+        }
+        guids
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SaveGame {
     pub campaign: NsgFile,
@@ -45,6 +100,28 @@ impl SaveGame {
             .filter(|o| restore_world::resolve(runtime, o).is_some())
             .count())
     }
+    /// The guids of the things of `location` as it was saved, if it was.
+    pub fn scene_guids(&self, location: &str) -> Option<SavedSceneGuids> {
+        let index = self
+            .campaign
+            .locations
+            .iter()
+            .position(|l| l.name.eq_ignore_ascii_case(location))?;
+        let world = nsw::parse_nsw(self.worlds.get(&index)?, index).ok()?;
+        let mut guids = SavedSceneGuids {
+            next: self.campaign.next_id().ok()?,
+            ..Default::default()
+        };
+        for obj in &world.objects {
+            match obj.layer {
+                nsw::SceneLayer::Base => guids.base.insert(obj.index, obj.guid),
+                nsw::SceneLayer::Location => guids.location.insert(obj.index, obj.guid),
+                nsw::SceneLayer::Dynamic => continue,
+            };
+        }
+        Some(guids)
+    }
+
     pub fn restore_location(&self, runtime: &mut GameRuntime, name: &str) -> Result<()> {
         if let Some(index) = self
             .campaign
@@ -123,7 +200,11 @@ impl SaveGame {
         );
 
         let (active, party) = party::capture(&self.campaign, runtime, pos, yaw, sector)?;
-        let mut campaign = self.campaign.updated(CampaignUpdate {
+        // The save counts guids on from the game, so whatever it numbers is new to the game.
+        let counter = runtime.thing_guid_counter();
+        let mut base = self.campaign.clone();
+        base.reserve_ids(base.next_id()?.max(counter.map_or(0, |c| c.next())));
+        let campaign = base.updated(CampaignUpdate {
             current,
             title: title.into(),
             gold: runtime.actor_gold(selected),
@@ -133,18 +214,6 @@ impl SaveGame {
             quests: self.journal(runtime)?,
         })?;
         let old = self.worlds.get(&current);
-        let first = campaign.next_id()?;
-        let span = plan
-            .instances
-            .iter()
-            .filter(|i| !runtime.dynamic_things.contains(&(i.thing_guid as i32)))
-            .map(|i| i.thing_guid)
-            .max()
-            .unwrap_or(0);
-        let end = first
-            .checked_add(span)
-            .and_then(|v| v.checked_add(1))
-            .context("World ID overflow")?;
         let mut ids = if old.is_some() {
             self.spawns.get(&current).cloned().unwrap_or_default()
         } else {
@@ -153,12 +222,12 @@ impl SaveGame {
         if old.is_some() {
             ids.extend(&runtime.saved_spawns);
         }
-        let mut next = if old.is_none() { end } else { first };
-        let bytes = world::save_world(
-            runtime, current, old, provider, plan, first, &mut ids, &mut next,
-        )?;
+        let bytes = world::save_world(runtime, current, old, provider, plan, &mut ids)?;
         self.spawns.insert(current, ids);
-        campaign.reserve_ids(next);
+        let next = campaign.next_id()?;
+        if let Some(counter) = counter {
+            counter.set(counter.next().max(next));
+        }
         self.campaign = campaign;
         self.worlds.insert(current, bytes);
         Ok(())

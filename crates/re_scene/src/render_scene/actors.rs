@@ -882,6 +882,8 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         .map(|model| model.materials)
         .unwrap_or_default();
     plan.instances.push(RenderSceneInstance {
+        template_weapon: is_actor_render_thing_type(thing_type)
+            && modifier_payload_string(&flattened, MOD_ACTOR_DEFAULT_WEAPON).is_some(),
         thing_index,
         thing_guid,
         template_name: Some(template.name.clone()),

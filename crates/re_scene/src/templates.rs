@@ -277,18 +277,26 @@ pub fn thing_handle_from_index(index: usize) -> u32 {
 /// is given to them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThingGuids {
-    guids: Vec<u32>,
+    guids: std::collections::BTreeMap<usize, u32>,
     indices: std::collections::BTreeMap<u32, usize>,
 }
 
 impl ThingGuids {
+    /// A table giving the `index`-th thing the `index`-th guid.
     pub fn new(guids: Vec<u32>) -> Self {
-        let indices = guids
-            .iter()
-            .enumerate()
-            .map(|(index, &guid)| (guid, index))
-            .collect();
-        Self { guids, indices }
+        let mut table = Self::default();
+        for (index, guid) in guids.into_iter().enumerate() {
+            table.insert(index, guid);
+        }
+        table
+    }
+
+    /// Lists the `index`-th thing as going by `guid`.
+    pub fn insert(&mut self, index: usize, guid: u32) {
+        if let Some(old) = self.guids.insert(index, guid) {
+            self.indices.remove(&old);
+        }
+        self.indices.insert(guid, index);
     }
 
     pub fn len(&self) -> usize {
@@ -302,18 +310,19 @@ impl ThingGuids {
     /// The guid of the `index`-th thing.
     pub fn guid(&self, index: usize) -> u32 {
         self.guids
-            .get(index)
+            .get(&index)
             .copied()
             .unwrap_or_else(|| thing_handle_from_index(index))
     }
 
-    /// The index of the thing that goes by `guid`, if it is one of the scene's.
+    /// The index of the thing that goes by `guid`. A guid the table does not list stands for
+    /// the thing at its index plus one, unless the table gives that thing another guid.
     pub fn index(&self, guid: u32) -> Option<usize> {
         if let Some(&index) = self.indices.get(&guid) {
             return Some(index);
         }
         let index = usize::try_from(guid).ok()?.checked_sub(1)?;
-        (index >= self.guids.len()).then_some(index)
+        (!self.guids.contains_key(&index)).then_some(index)
     }
 
     /// The guid of the thing numbered `handle` before guids were given: its index plus one.

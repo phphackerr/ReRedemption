@@ -84,6 +84,25 @@ impl ThingGuidCounter {
         self.0
             .store(next.max(1), std::sync::atomic::Ordering::Relaxed);
     }
+
+    /// Gives the things of a freshly loaded scene their guids, in the order the scene lists
+    /// them. A weapon an actor's template gives it is made with the actor and takes the guid
+    /// just before the actor's.
+    pub fn number_scene(
+        &self,
+        instances: &[re_scene::RenderSceneInstance],
+    ) -> re_scene::templates::ThingGuids {
+        let mut things: Vec<_> = instances.iter().collect();
+        things.sort_by_key(|instance| instance.thing_index);
+        let mut guids = re_scene::templates::ThingGuids::default();
+        for instance in things {
+            if instance.template_weapon {
+                self.take();
+            }
+            guids.insert(instance.thing_index, self.take());
+        }
+        guids
+    }
 }
 
 #[derive(Debug, Clone, Default)]

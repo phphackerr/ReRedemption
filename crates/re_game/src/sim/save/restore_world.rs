@@ -46,12 +46,22 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             runtime.saved_spawns.insert(obj.guid, id);
             continue;
         }
+        // The thing is made again with the guid it was saved with.
+        let counter = runtime.thing_guid_counter().cloned();
+        let after = counter.as_ref().map(|counter| {
+            let after = counter.next().max(obj.guid.saturating_add(1));
+            counter.set(obj.guid);
+            after
+        });
         let report = runtime.spawn_unowned_nex_thing(
             runtime.current_player_guid(),
             &obj.name,
             obj.position,
             [0.; 3],
         );
+        if let (Some(counter), Some(after)) = (&counter, after) {
+            counter.set(counter.next().max(after));
+        }
         if let Some(id) = report.projectile_guid {
             if let Some(metadata) = runtime.sessions[0]
                 .session

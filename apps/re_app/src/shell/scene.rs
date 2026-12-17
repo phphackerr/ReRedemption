@@ -50,6 +50,7 @@ pub(crate) fn load_window_request_pipeline(
     sequence_exit_state: &SequenceExitState,
     persistent_rpg_state: &PersistentRpgState,
     pending_teleporter_arrival: Option<WindowPendingTeleporterArrival>,
+    saved_world: Option<(&re_game::sim::save::SaveGame, bool)>,
 ) -> Result<WindowSceneLoadResult> {
     match request {
         WindowLoadRequest::Scene(scene_path) => {
@@ -84,6 +85,7 @@ pub(crate) fn load_window_request_pipeline(
                     sequence_exit_state,
                     persistent_rpg_state,
                     pending_teleporter_arrival,
+                    saved_world,
                 );
             }
             let plan = re_scene::build_render_scene_plan_with_cache(
@@ -116,6 +118,7 @@ pub(crate) fn load_window_request_pipeline(
                 sequence_exit_state,
                 persistent_rpg_state,
                 None,
+                None,
             )
         }
         WindowLoadRequest::Level(level_path) => {
@@ -145,6 +148,7 @@ pub(crate) fn load_window_request_pipeline(
                 sequence_exit_state,
                 persistent_rpg_state,
                 None,
+                None,
             )
         }
         WindowLoadRequest::Chronicle {
@@ -169,6 +173,7 @@ pub(crate) fn load_window_request_pipeline(
             sequence_exit_state,
             persistent_rpg_state,
             pending_teleporter_arrival,
+            saved_world,
         ),
         WindowLoadRequest::ChronicleScene {
             chronicle,
@@ -193,6 +198,7 @@ pub(crate) fn load_window_request_pipeline(
             sequence_exit_state,
             persistent_rpg_state,
             pending_teleporter_arrival,
+            saved_world,
         ),
     }
 }
@@ -215,6 +221,7 @@ pub(crate) fn load_window_chronicle_pipeline(
     sequence_exit_state: &SequenceExitState,
     persistent_rpg_state: &PersistentRpgState,
     pending_teleporter_arrival: Option<WindowPendingTeleporterArrival>,
+    saved_world: Option<(&re_game::sim::save::SaveGame, bool)>,
 ) -> Result<WindowSceneLoadResult> {
     let (location, default_scene_path) =
         resolve_window_chronicle_scene(provider, chronicle, location_name)?;
@@ -349,6 +356,11 @@ pub(crate) fn load_window_chronicle_pipeline(
         sequence_exit_state,
         persistent_rpg_state,
         pending_teleporter_arrival,
+        saved_world
+            .filter(|(save, _)| {
+                asset_stem_key(chronicle) == asset_stem_key(&save.campaign.chronicle)
+            })
+            .and_then(|(save, loading)| Some((save.scene_guids(&location.name)?, loading))),
     )
 }
 
@@ -371,10 +383,29 @@ pub(crate) fn load_window_plan_pipeline(
     sequence_exit_state: &SequenceExitState,
     persistent_rpg_state: &PersistentRpgState,
     pending_teleporter_arrival: Option<WindowPendingTeleporterArrival>,
+    saved_scene: Option<(re_game::sim::save::SavedSceneGuids, bool)>,
 ) -> Result<WindowSceneLoadResult> {
     let total_start = Instant::now();
     // The scene's things take their guids before anything is added to the scene.
-    let thing_guids = re_scene::templates::ThingGuids::default();
+    if codex_runtime_template.is_none() {
+        *codex_runtime_template = Some(re_game::load_game_script_runtime(provider)?);
+    }
+    let layer_offsets: Vec<usize> = script_scene_layers
+        .iter()
+        .map(|layer| layer.thing_index_offset)
+        .collect();
+    let mut thing_guids = codex_runtime_template
+        .as_ref()
+        .map(|runtime| {
+            let counter = runtime.host().thing_guids();
+            match &saved_scene {
+                Some((saved, loading)) => {
+                    saved.number(counter, &plan.instances, &layer_offsets, *loading)
+                }
+                None => counter.number_scene(&plan.instances),
+            }
+        })
+        .unwrap_or_default();
     plan.renumber_things(&thing_guids);
     if let Some(WindowEntranceStartSelection {
         entrance,
@@ -466,6 +497,12 @@ pub(crate) fn load_window_plan_pipeline(
         })
         .transpose()?
         .unwrap_or_default();
+    // Things added to the scene keep the guids they came with.
+    for instance in &plan.instances {
+        if thing_guids.index(instance.thing_guid) != Some(instance.thing_index) {
+            thing_guids.insert(instance.thing_index, instance.thing_guid);
+        }
+    }
     let teleporter_arrival_target = pending_teleporter_arrival.and_then(|pending| {
         resolve_window_teleporter_arrival_target(&plan, sequence_exit_state, pending)
     });

@@ -517,6 +517,12 @@ impl WindowShell {
             } else {
                 self.pending_teleporter_arrival
             },
+            // A location the game was saved in, or that was left earlier, keeps the guids of
+            // its things.
+            match save.as_ref() {
+                Some((snapshot, ..)) => Some((*snapshot, true)),
+                None => self.saves.loaded.as_ref().map(|snapshot| (snapshot, false)),
+            },
         );
         match loaded {
             Ok(mut loaded) => {

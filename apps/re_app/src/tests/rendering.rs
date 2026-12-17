@@ -403,6 +403,7 @@ pub(crate) fn thing_collision_bounds_follow_primary_render_model_only() {
         render_plan: re_scene::RenderModelRenderPlan::default(),
     };
     let instance = re_scene::RenderSceneInstance {
+        template_weapon: false,
         thing_index: 0,
         thing_guid: 22,
         template_name: Some("actor".to_owned()),
@@ -476,6 +477,7 @@ pub(crate) fn thing_collision_bounds_follow_primary_render_model_only() {
 #[test]
 pub(crate) fn dropped_item_is_picked_by_its_template_shape() {
     let instance = re_scene::RenderSceneInstance {
+        template_weapon: false,
         thing_index: 0,
         thing_guid: 30,
         template_name: Some("broadsword".to_owned()),
