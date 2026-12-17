@@ -602,6 +602,10 @@ impl SurfaceRenderer {
         LEGACY_SCENE_COLOR_FORMAT
     }
 
+    pub fn adapter_info(&self) -> wgpu::AdapterInfo {
+        self._adapter.get_info()
+    }
+
     pub fn backend_state(&self) -> crate::RenderBackendState {
         crate::RenderBackendState::SurfaceReady
     }
@@ -1510,6 +1514,19 @@ mod tests {
     }
 
     #[test]
+    fn video_pipeline_validates() {
+        let renderer = pollster::block_on(HeadlessRenderer::new(OffscreenRenderConfig::default()))
+            .expect("headless renderer");
+        for format in [
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::TextureFormat::Bgra8Unorm,
+        ] {
+            let video = VideoTexture::new(renderer.device(), format, 4, 2);
+            video.upload(renderer.queue(), &[128; 32]);
+        }
+    }
+
+    #[test]
     fn scene_present_pipeline_validates_for_srgb_and_unorm_targets() {
         let renderer = pollster::block_on(HeadlessRenderer::new(OffscreenRenderConfig::default()))
             .expect("headless renderer");
@@ -1535,3 +1552,6 @@ mod tests {
         assert_ne!(stats.color_hash, 0);
     }
 }
+
+mod video;
+pub use video::{VideoFilter, VideoTexture};

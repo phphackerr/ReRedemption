@@ -40,7 +40,7 @@ pub use scene_pipeline::{
 pub use surface::{
     HeadlessRenderer, LEGACY_SCENE_COLOR_FORMAT, OffscreenFrameStats, OffscreenParticleFrameStats,
     OffscreenRenderConfig, RenderBackendError, SurfaceFrameStatus, SurfaceFrameTiming,
-    SurfaceRenderer,
+    SurfaceRenderer, VideoFilter, VideoTexture,
 };
 pub use ui::UiOverlayPipeline;
 
