@@ -62,6 +62,7 @@ fn scene_that_sets_player_models(persistent: &PersistentRpgState, models: &[&str
         scene_path: String::new(),
         thing_index_offset: 0,
         thing_guids: Default::default(),
+        player_visual_guid: None,
         alternate_starts: Vec::new(),
         session: crate::CodexSceneSession {
             script_runtime,

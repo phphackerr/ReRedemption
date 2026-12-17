@@ -19,6 +19,8 @@ pub struct SequenceExitState {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PersistentRpgState {
+    /// The guid the party's leader goes by, which they keep from scene to scene.
+    pub leader_guid: Option<u32>,
     pub saved_companions: Vec<super::save::SavedCompanion>,
     pub saved_inventory: Option<Vec<re_scene::RenderSceneStartingItemPlan>>,
     pub saved_template: Option<String>,
@@ -89,6 +91,10 @@ impl PersistentRpgState {
         }
         self.quests = quests;
 
+        let leader = runtime.current_player_guid();
+        if runtime.world_state.players.contains_key(&leader) {
+            self.leader_guid = u32::try_from(leader).ok();
+        }
         for (&player_guid, player) in &runtime.world_state.players {
             let Some(actor) = runtime.world_state.actors.get(&player_guid) else {
                 continue;
@@ -684,6 +690,9 @@ pub struct ScriptSession {
     pub thing_index_offset: usize,
     /// The guid of each thing of the scene, by its index over all layers.
     pub thing_guids: re_scene::templates::ThingGuids,
+    /// The player the Chronicle brought into the scene, who is drawn without an instance of
+    /// the scene's own.
+    pub player_visual_guid: Option<u32>,
     pub alternate_starts: Vec<re_scene::RenderSceneCameraStartPlan>,
     pub session: crate::CodexSceneSession,
     pub(crate) frame_positions: BTreeMap<u32, Vec<[f32; 3]>>,

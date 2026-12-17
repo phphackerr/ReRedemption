@@ -1,5 +1,4 @@
 //! The campaign as the game's state needs it: travel, party and journal.
-use std::collections::BTreeMap;
 
 use crate::campaign::{self, Campaign, QUEST_SLOTS, QuestRecord, QuestStep};
 use crate::io::{Result, SaveError, ensure};
@@ -47,22 +46,6 @@ pub struct EffectScript {
     /// The script's guid, used only when the effect was not saved before.
     pub guid: u32,
     pub data: Vec<u8>,
-}
-
-impl EffectScript {
-    /// Puts other guids in place of the ones `names` lists. Effect scripts keep only whole
-    /// numbers and flags, so their data is read as words; data of any other length is left.
-    pub fn rename_guids(&mut self, names: &BTreeMap<u32, u32>) {
-        if self.data.len() % 4 != 0 {
-            return;
-        }
-        for word in self.data.chunks_exact_mut(4) {
-            let value = u32::from_le_bytes(word.try_into().expect("four bytes"));
-            if let Some(name) = names.get(&value) {
-                word.copy_from_slice(&name.to_le_bytes());
-            }
-        }
-    }
 }
 
 /// An effect on a party member, with its time counted from now.
@@ -149,9 +132,9 @@ pub struct ItemUpdate {
 pub struct ActorUpdate {
     /// The template of a member who joined since the campaign was last saved.
     pub template: String,
-    /// The guid the member goes by in the scene. Effect scripts that name it are saved with
-    /// the member's own guid instead.
-    pub known_as: u32,
+    /// The guid the member goes by in the game, which the saved member takes; 0 keeps the
+    /// saved one.
+    pub guid: u32,
     pub position: [f32; 3],
     pub yaw: f32,
     pub sector: Option<u32>,
@@ -284,12 +267,10 @@ impl EffectState {
     }
     /// Puts what the effect's script keeps into the saved effect. A script that could not
     /// say what to keep leaves the saved one as it was.
-    fn write_script(&self, saved: &mut Option<thing::Script>, names: &BTreeMap<u32, u32>) {
+    fn write_script(&self, saved: &mut Option<thing::Script>) {
         let Some(state) = &self.script else {
             return;
         };
-        let mut state = state.clone();
-        state.rename_guids(names);
         match saved {
             Some(saved) => {
                 if !saved
@@ -554,34 +535,29 @@ impl NsgFile {
             saved.exits = new.exits.clone();
         }
         let mut party = std::mem::take(&mut data.party);
-        let mut names = BTreeMap::new();
         for (index, change) in changes.party.iter().enumerate() {
             let MemberChange::Update(change) = change else {
                 ensure!(index < party.len(), "Missing new party member");
                 continue;
             };
             if index == party.len() {
-                let guid = Self::take_guid(&mut data)?;
+                let guid = match change.guid {
+                    0 => Self::take_guid(&mut data)?,
+                    guid => guid,
+                };
                 let punch = Self::take_guid(&mut data)?;
                 let mut member = Thing::new(KIND_PLAYER, guid, &change.template);
                 if let Some(unarmed) = member.actor_mut().and_then(|a| a.unarmed.as_mut()) {
                     unarmed.guid = punch;
                 }
                 party.push(member);
-            }
-            if change.known_as != 0 {
-                names.insert(change.known_as, party[index].guid);
+            } else if change.guid != 0 {
+                party[index].guid = change.guid;
             }
         }
         for (index, change) in changes.party.iter().enumerate() {
             if let MemberChange::Update(change) = change {
-                apply_actor(
-                    &mut data,
-                    &mut party[index],
-                    changes.current,
-                    change,
-                    &names,
-                )?;
+                apply_actor(&mut data, &mut party[index], changes.current, change)?;
             }
         }
         data.selected = party[changes.active].guid;
@@ -601,7 +577,6 @@ fn apply_actor(
     thing: &mut Thing,
     current: usize,
     change: &ActorUpdate,
-    names: &BTreeMap<u32, u32>,
 ) -> Result<()> {
     thing.location = current as i32;
     if let Some(sector) = change.sector {
@@ -674,7 +649,7 @@ fn apply_actor(
             }
         };
         state.write(&mut record.values, owner, now);
-        state.write_script(&mut record.script, names);
+        state.write_script(&mut record.script);
         effects.push(record);
     }
     actor.effects = effects;
@@ -818,7 +793,7 @@ mod tests {
 
     fn member(template: &str, x: f32) -> ActorUpdate {
         ActorUpdate {
-            known_as: 0,
+            guid: 0,
             template: template.into(),
             position: [x, 2., 3.],
             yaw: 90.,
@@ -924,7 +899,7 @@ mod tests {
         let script = moved.effects[0].script.as_mut().unwrap();
         script.guid = 78;
         script.data = [6u32, 4242].iter().flat_map(|w| w.to_le_bytes()).collect();
-        moved.known_as = 4242;
+        moved.guid = 4242;
         let later = parse_nsg(
             &saved
                 .updated(CampaignUpdate {
@@ -946,10 +921,10 @@ mod tests {
             .chunks(4)
             .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
             .collect();
+        assert_eq!(words, [6, 4242], "the script's new data is saved as it is");
         assert_eq!(
-            words,
-            [6, later.party[1].guid],
-            "the script's new data is saved, naming the member by their saved guid"
+            later.party[1].guid, 4242,
+            "the member takes the guid they go by"
         );
         assert_eq!(script.guid, 77, "a saved script keeps its guid");
         let guids: std::collections::BTreeSet<_> = updated

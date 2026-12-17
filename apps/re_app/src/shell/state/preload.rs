@@ -22,6 +22,8 @@ pub(crate) struct WindowStaticScenePreloadTarget {
     /// Where the scene's things take guids if it was not loaded before. Without it they are
     /// left unnumbered, and the scene is built again when it loads.
     pub(crate) guid_counter: Option<re_game::ThingGuidCounter>,
+    /// The guid of the party's leader, who enters a scene without a player of its own.
+    pub(crate) player_guid: Option<u32>,
 }
 
 pub(crate) struct WindowStaticScenePreloadWorker {

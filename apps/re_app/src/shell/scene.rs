@@ -77,6 +77,7 @@ impl<'a> SceneGuidContext<'a> {
         loaded_path: &str,
         instances: &[re_scene::RenderSceneInstance],
         layer_offsets: &[usize],
+        leader: Option<(u32, &str)>,
     ) -> Result<re_scene::templates::ThingGuids> {
         let loading = self
             .save
@@ -95,11 +96,25 @@ impl<'a> SceneGuidContext<'a> {
             .remembered
             .get(loaded_path)
             .filter(|table| instances.iter().all(|i| table.contains(i.thing_index)));
-        let guids = match (saved, remembered) {
+        let mut guids = match (saved, remembered) {
             (_, Some(table)) => table.clone(),
             (Some(saved), None) => saved.number(counter, instances, layer_offsets),
             (None, None) => counter.number_scene(instances),
         };
+        // The party's leader, when the scene has them as a player of its own, goes by the
+        // guid they keep from scene to scene.
+        if let Some((leader_guid, template)) = leader
+            && !guids.entries().any(|(_, guid)| guid == leader_guid)
+            && let Some(player) = instances.iter().find(|instance| {
+                instance.thing_type == Some(7)
+                    && instance
+                        .template_name
+                        .as_deref()
+                        .is_some_and(|name| name.eq_ignore_ascii_case(template))
+            })
+        {
+            guids.insert(player.thing_index, leader_guid);
+        }
         self.remembered
             .insert(loaded_path.to_owned(), guids.clone());
         Ok(guids)
@@ -461,12 +476,19 @@ pub(crate) fn load_window_plan_pipeline(
         .iter()
         .map(|layer| layer.thing_index_offset)
         .collect();
+    let sequence_context = build_window_script_sequence_context(provider, &resolved_request)?;
+    let leader_template = persistent_rpg_state.saved_template.as_deref().or_else(|| {
+        sequence_context
+            .as_ref()
+            .and_then(|context| context.player_template.as_deref())
+    });
     let mut thing_guids = match codex_runtime_template.as_ref() {
         Some(runtime) => scene_guids.number(
             runtime.host().thing_guids(),
             loaded_path,
             &plan.instances,
             &layer_offsets,
+            persistent_rpg_state.leader_guid.zip(leader_template),
         )?,
         None => Default::default(),
     };
@@ -513,22 +535,24 @@ pub(crate) fn load_window_plan_pipeline(
             );
         }
     }
-    let sequence_context = build_window_script_sequence_context(provider, &resolved_request)?;
     let synthetic_player_plan = if plan
         .instances
         .iter()
         .any(|instance| instance.thing_type == Some(7))
     {
         None
-    } else if let Some(player_template) =
-        persistent_rpg_state.saved_template.as_deref().or_else(|| {
-            sequence_context
+    } else if let Some(player_template) = leader_template {
+        // The leader keeps their guid from scene to scene; one entering the first scene takes
+        // a new one.
+        let leader_guid = persistent_rpg_state.leader_guid.unwrap_or_else(|| {
+            codex_runtime_template
                 .as_ref()
-                .and_then(|context| context.player_template.as_deref())
-        })
-    {
+                .map_or(PLAYER_VISUAL_THING_GUID, |runtime| {
+                    runtime.host().thing_guids().take()
+                })
+        });
         render_build_cache
-            .player_template_runtime_plan(provider, player_template, PLAYER_VISUAL_THING_GUID)
+            .player_template_runtime_plan(provider, player_template, leader_guid)
             .with_context(|| {
                 format!("building Chronicle player template {player_template} for {loaded_path}")
             })?
@@ -536,13 +560,12 @@ pub(crate) fn load_window_plan_pipeline(
         None
     };
     for (i, companion) in persistent_rpg_state.saved_companions.iter().enumerate() {
-        let guid = re_game::sim::save::SavedCompanion::guid(i);
         re_scene::append_template_instance_to_render_scene_plan_with_cache(
             provider,
             &mut plan,
             render_build_cache,
-            guid as usize - 1,
-            guid,
+            WINDOW_PLAYER_VISUAL_THING_INDEX + 1 + i,
+            companion.guid,
             &companion.name,
             companion.position.map(f32::from_bits),
             [0., 0., f32::from_bits(companion.yaw)],
@@ -584,6 +607,9 @@ pub(crate) fn load_window_plan_pipeline(
         &mut plan,
         render_build_cache,
         synthetic_player_plan.as_ref(),
+        synthetic_player_plan
+            .as_ref()
+            .map_or(PLAYER_VISUAL_THING_GUID, |player| player.actor_guid),
     );
     apply_carried_player_looks_to_render_plan(
         provider,

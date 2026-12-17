@@ -4,25 +4,15 @@ use re_save::nsg::{ActorUpdate, ItemUpdate, MemberChange, SavedActor};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedCompanion {
+    /// The guid the companion goes by in the game.
+    pub guid: u32,
     pub name: String,
     pub position: [u32; 3],
     pub yaw: u32,
     pub inventory: Vec<re_scene::RenderSceneStartingItemPlan>,
 }
-impl SavedCompanion {
-    pub fn guid(index: usize) -> u32 {
-        PLAYER_VISUAL_THING_GUID + 1 + index as u32
-    }
-}
-/// Restores a party member as `id`. `names` gives the guid each saved member goes by in this
-/// scene, for the effect scripts that name them.
-pub(super) fn restore(
-    member: &SavedActor,
-    runtime: &mut GameRuntime,
-    id: i32,
-    gold: i32,
-    names: &BTreeMap<u32, u32>,
-) {
+/// Restores a party member as `id`.
+pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, gold: i32) {
     let orientation = [0., 0., member.yaw];
     runtime.seed_thing_position(id, member.position);
     runtime.seed_thing_orientation(id, orientation);
@@ -35,11 +25,7 @@ pub(super) fn restore(
             break;
         }
     }
-    let mut effects = member.effects.clone();
-    for script in effects.iter_mut().filter_map(|e| e.script.as_mut()) {
-        script.rename_guids(names);
-    }
-    runtime.restore_carried_effects(id, &effects);
+    runtime.restore_carried_effects(id, &member.effects);
     if let Some(p) = runtime.world_state.players.get_mut(&id) {
         p.unspent_experience = member.xp;
         p.total_experience_awarded = member.total_xp;
@@ -65,14 +51,12 @@ pub(super) fn restore(
     }
 }
 
-/// The player a saved companion is in this scene. Companions brought from the last scene are
-/// numbered in party order; one who joined here keeps the scene's own guid, and the order
-/// shifts when one leaves, so the companion is found by template when the number is wrong.
+/// The player a saved companion is in this scene. A companion goes by their saved guid; one
+/// who joined here goes by the scene's own guid until the campaign is saved, so the companion
+/// is found by template when the guid is not theirs.
 fn companion_id(
     runtime: &GameRuntime,
     record: &SavedActor,
-    index: usize,
-    active: usize,
     taken: &[(Option<&SavedActor>, i32)],
 ) -> i32 {
     let is_them = |id: i32| {
@@ -82,7 +66,7 @@ fn companion_id(
                 .thing_template_name(id)
                 .is_some_and(|name| name.eq_ignore_ascii_case(&record.name))
     };
-    let numbered = SavedCompanion::guid(index - usize::from(index > active)) as i32;
+    let numbered = record.guid as i32;
     if is_them(numbered) {
         return numbered;
     }
@@ -122,17 +106,14 @@ pub(super) fn capture(
     let mut members: Vec<(Option<&SavedActor>, i32)> = Vec::new();
     for (index, record) in campaign.party.iter().enumerate() {
         let id = if index == campaign.active {
-            if runtime
-                .world_state
-                .players
-                .contains_key(&(PLAYER_VISUAL_THING_GUID as i32))
-            {
-                PLAYER_VISUAL_THING_GUID as i32
+            let saved = record.guid as i32;
+            if runtime.world_state.players.contains_key(&saved) {
+                saved
             } else {
                 selected
             }
         } else {
-            companion_id(runtime, record, index, campaign.active, &members)
+            companion_id(runtime, record, &members)
         };
         members.push((Some(record), id));
     }
@@ -236,7 +217,7 @@ pub(super) fn capture(
                 .unwrap_or(0)
         };
         changes.push(MemberChange::Update(ActorUpdate {
-            known_as: id as u32,
+            guid: id as u32,
             template: record.map_or_else(
                 || runtime.thing_template_name(id).unwrap_or_default(),
                 |r| r.name.clone(),

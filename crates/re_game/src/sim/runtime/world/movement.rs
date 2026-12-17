@@ -1496,7 +1496,7 @@ impl GameRuntime {
     ) -> Option<ScriptRenderUpdate> {
         let thing_handle = u32::try_from(thing_guid).ok()?;
         let session = self.sessions.get(session_index)?;
-        let drawn_from_scene = thing_handle != PLAYER_VISUAL_THING_GUID
+        let drawn_from_scene = session.player_visual_guid != Some(thing_handle)
             && render_thing_index_for_session(session, thing_handle).is_some();
         set_position_render_update_for_session(
             session_index,
@@ -1516,7 +1516,7 @@ impl GameRuntime {
     ) -> Option<ScriptRenderUpdate> {
         let thing_handle = u32::try_from(thing_guid).ok()?;
         let session = self.sessions.get(session_index)?;
-        let drawn_from_scene = thing_handle != PLAYER_VISUAL_THING_GUID
+        let drawn_from_scene = session.player_visual_guid != Some(thing_handle)
             && render_thing_index_for_session(session, thing_handle).is_some();
         let update = set_orientation_render_update_for_session(
             session_index,

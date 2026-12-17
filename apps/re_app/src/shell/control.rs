@@ -838,6 +838,7 @@ impl WindowShell {
                 loaded_path,
                 thing_guids,
                 guid_counter,
+                player_guid: self.persistent_rpg_state.leader_guid,
             });
         }
         self.static_scene_preload_keep = keep;

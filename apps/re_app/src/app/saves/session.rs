@@ -213,6 +213,7 @@ impl WindowShell {
             Ok(items)
         };
         progress.saved_inventory = Some(inventory(actor)?);
+        progress.leader_guid = Some(actor.guid);
         for (i, other) in save.campaign.party.iter().enumerate() {
             if i == save.campaign.active {
                 continue;
@@ -220,6 +221,7 @@ impl WindowShell {
             progress
                 .saved_companions
                 .push(re_game::sim::save::SavedCompanion {
+                    guid: other.guid,
                     name: other.name.clone(),
                     position: other.position.map(f32::to_bits),
                     yaw: other.yaw.to_bits(),

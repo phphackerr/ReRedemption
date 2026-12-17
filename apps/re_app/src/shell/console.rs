@@ -276,7 +276,7 @@ pub(crate) fn window_player_models(plan: &re_scene::RenderScenePlan) -> WindowPl
         .collect::<WindowPlayerModels>();
     // A player the Chronicle brings into the scene is drawn without an instance of their own.
     for drawable in &plan.drawables {
-        if drawable.thing_guid == PLAYER_VISUAL_THING_GUID {
+        if drawable.thing_index == WINDOW_PLAYER_VISUAL_THING_INDEX {
             models
                 .entry(drawable.thing_guid)
                 .or_insert_with(|| (Some(drawable.model_name.clone()), None));
@@ -332,6 +332,7 @@ pub(crate) fn append_window_player_visual_to_render_plan(
     plan: &mut re_scene::RenderScenePlan,
     render_build_cache: &mut re_scene::RenderSceneBuildCache,
     player_template: Option<&re_scene::PlayerTemplateRuntimePlan>,
+    thing_guid: u32,
 ) -> Option<WindowPlayerVisualState> {
     let (position, yaw_degrees) = window_player_visual_start_from_render_plan(plan);
     match re_scene::append_model_drawable_to_render_scene_plan_with_cache(
@@ -339,7 +340,7 @@ pub(crate) fn append_window_player_visual_to_render_plan(
         plan,
         render_build_cache,
         WINDOW_PLAYER_VISUAL_THING_INDEX,
-        PLAYER_VISUAL_THING_GUID,
+        thing_guid,
         player_template.map(|player| player.template_name.clone()),
         Some(7),
         WINDOW_PLAYER_VISUAL_MODEL,
@@ -350,7 +351,7 @@ pub(crate) fn append_window_player_visual_to_render_plan(
         Ok(true) => {
             if let Some(player_template) = player_template {
                 plan.appended_thing_collisions.insert(
-                    PLAYER_VISUAL_THING_GUID,
+                    thing_guid,
                     re_scene::ThingCollisionShapePlan {
                         collide_type: player_template.collide_type,
                         collide_radius_bits: player_template.collide_radius_bits,
@@ -363,14 +364,14 @@ pub(crate) fn append_window_player_visual_to_render_plan(
                         provider,
                         plan,
                         render_build_cache,
-                        PLAYER_VISUAL_THING_GUID,
+                        thing_guid,
                         weapon_template,
                     );
                 }
             }
             Some(WindowPlayerVisualState {
                 thing_index: WINDOW_PLAYER_VISUAL_THING_INDEX,
-                thing_guid: PLAYER_VISUAL_THING_GUID,
+                thing_guid,
                 position,
                 yaw_degrees,
                 motion_mode: 0,
@@ -561,8 +562,18 @@ pub(crate) fn preload_window_static_scene(
     if let Some(guids) = &thing_guids {
         plan.renumber_things(guids);
     }
-    let player_visual =
-        append_window_player_visual_to_render_plan(provider, &mut plan, render_build_cache, None);
+    // A scene without a player of its own is entered by the party's leader.
+    let player_visual_guid = target
+        .player_guid
+        .filter(|_| !plan.instances.iter().any(|i| i.thing_type == Some(7)))
+        .unwrap_or(PLAYER_VISUAL_THING_GUID);
+    let player_visual = append_window_player_visual_to_render_plan(
+        provider,
+        &mut plan,
+        render_build_cache,
+        None,
+        player_visual_guid,
+    );
     timings.plan_ms = elapsed_ms(plan_start);
 
     let upload_start = Instant::now();

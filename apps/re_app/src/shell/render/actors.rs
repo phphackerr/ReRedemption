@@ -60,8 +60,8 @@ pub(crate) fn resolve_render_actor_thing_guid(
             plan.and_then(|plan| {
                 plan.drawables
                     .iter()
-                    .any(|drawable| drawable.thing_guid == PLAYER_VISUAL_THING_GUID)
-                    .then_some(PLAYER_VISUAL_THING_GUID)
+                    .find(|drawable| drawable.thing_index == WINDOW_PLAYER_VISUAL_THING_INDEX)
+                    .map(|drawable| drawable.thing_guid)
             })
         });
         if let Some(visual_guid) = visual_guid

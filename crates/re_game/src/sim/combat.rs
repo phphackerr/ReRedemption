@@ -489,8 +489,8 @@ pub fn load_script_runtime(
             i
         }));
     }
-    for (i, companion) in persistent_rpg_state.saved_companions.iter().enumerate() {
-        let guid = super::save::SavedCompanion::guid(i);
+    for companion in &persistent_rpg_state.saved_companions {
+        let guid = companion.guid;
         effective_thing_types.insert(guid as i32, THING_TYPE_PLAYER);
         effective_starting_items.extend(companion.inventory.iter().cloned().map(|mut item| {
             item.actor_guid = guid;
@@ -508,7 +508,6 @@ pub fn load_script_runtime(
     let scene_guid_end = instances
         .iter()
         .map(|instance| instance.thing_guid)
-        .filter(|&guid| guid < PLAYER_VISUAL_THING_GUID)
         .max()
         .unwrap_or(0)
         .saturating_add(1);
@@ -921,8 +920,8 @@ pub fn load_script_runtime(
         if let Some(plan) = synthetic_player_plan {
             seed_created_player_world(&mut world_state, plan);
         }
-        for (i, companion) in persistent_rpg_state.saved_companions.iter().enumerate() {
-            let player_guid = super::save::SavedCompanion::guid(i) as i32;
+        for companion in &persistent_rpg_state.saved_companions {
+            let player_guid = companion.guid as i32;
             let host = script_runtime.host_mut();
             host.seed_party_member(player_guid, &companion.name);
             world_state
@@ -1026,6 +1025,7 @@ pub fn load_script_runtime(
             scene_path: scene_path.clone(),
             thing_index_offset,
             thing_guids: thing_guids.clone(),
+            player_visual_guid: synthetic_player_guid.and_then(|guid| u32::try_from(guid).ok()),
             alternate_starts,
             session: crate::CodexSceneSession {
                 script_runtime,
@@ -1905,7 +1905,7 @@ pub(crate) fn set_position_render_update_for_session(
     if interaction_distance(from, to) <= 0.001 {
         return None;
     }
-    if thing_handle == PLAYER_VISUAL_THING_GUID {
+    if session.player_visual_guid == Some(thing_handle) {
         return Some(ScriptRenderUpdate::DynamicModelSetPosition {
             thing_guid: i32::try_from(thing_handle).ok()?,
             to,
@@ -1947,7 +1947,7 @@ pub(crate) fn set_orientation_render_update_for_session(
     if rotation_degrees.iter().all(|value| value.abs() <= 0.0001) {
         return None;
     }
-    if thing_handle == PLAYER_VISUAL_THING_GUID {
+    if session.player_visual_guid == Some(thing_handle) {
         return Some(ScriptRenderUpdate::DynamicModelSetOrientation {
             thing_guid: i32::try_from(thing_handle).ok()?,
             to,
