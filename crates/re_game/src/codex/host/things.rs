@@ -516,8 +516,7 @@ impl RuntimeCodexHost {
             return None;
         }
         let template_name = Some(self.intern_host_string(template_name));
-        let spawned_guid = self.next_spawned_thing_guid;
-        self.next_spawned_thing_guid = self.next_spawned_thing_guid.saturating_add(1).max(1);
+        let spawned_guid = self.take_thing_guid();
         let template_defaults = self.thing_template_defaults_for_handle(template_name);
         if let Some(metadata) = template_defaults {
             self.seed_spawned_thing_template_metadata(spawned_guid, metadata);
@@ -544,8 +543,7 @@ impl RuntimeCodexHost {
             return None;
         }
         let template_name = Some(self.intern_host_string(template_name));
-        let spawned_guid = self.next_spawned_thing_guid;
-        self.next_spawned_thing_guid = self.next_spawned_thing_guid.saturating_add(1).max(1);
+        let spawned_guid = self.take_thing_guid();
         if let Some(metadata) = self.thing_template_defaults_for_handle(template_name) {
             self.seed_spawned_thing_template_metadata(spawned_guid, metadata);
         }
@@ -1046,8 +1044,7 @@ impl RuntimeCodexHost {
         if owner_guid == 0 || template_name.is_none() {
             return CodexNativeOutcome::Returned(CodexHostValue::Int(0));
         }
-        let spawned_guid = self.next_spawned_thing_guid;
-        self.next_spawned_thing_guid = self.next_spawned_thing_guid.saturating_add(1).max(1);
+        let spawned_guid = self.take_thing_guid();
         if let Some(metadata) = self.thing_template_defaults_for_handle(template_name) {
             self.seed_spawned_thing_template_metadata(spawned_guid, metadata);
         }

@@ -53,6 +53,39 @@ const DEFAULT_ACTOR_MAX_HEALTH: f32 = 100.0;
 const DEFAULT_PLAYER_NAME: &str = "Player";
 const ERROR_PLAYER_NAME: &str = "***ERR:PlayerName***";
 
+/// The guid the next thing made in the game takes. One counter serves every scene layer and
+/// every scene, as one serves the whole game, and a save keeps it.
+#[derive(Debug, Clone)]
+pub struct ThingGuidCounter(std::sync::Arc<std::sync::atomic::AtomicU32>);
+
+impl Default for ThingGuidCounter {
+    fn default() -> Self {
+        Self(std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1)))
+    }
+}
+
+impl ThingGuidCounter {
+    /// Takes the next guid. The counter never gives 0.
+    pub fn take(&self) -> u32 {
+        use std::sync::atomic::Ordering;
+        let mut guid = self.0.fetch_add(1, Ordering::Relaxed);
+        if guid == 0 {
+            guid = self.0.fetch_add(1, Ordering::Relaxed);
+        }
+        guid
+    }
+
+    /// The guid the next thing will take.
+    pub fn next(&self) -> u32 {
+        self.0.load(std::sync::atomic::Ordering::Relaxed).max(1)
+    }
+
+    pub fn set(&self, next: u32) {
+        self.0
+            .store(next.max(1), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeCodexHost {
     stub: StubCodexHost,
@@ -216,7 +249,7 @@ pub struct RuntimeCodexHost {
     ambient_volume: i32,
     voice_duration_seconds_by_id: BTreeMap<String, u32>,
     next_quest_guid: i32,
-    next_spawned_thing_guid: i32,
+    thing_guids: ThingGuidCounter,
     pub(crate) calls: usize,
     pub(crate) real_calls: usize,
     pub(crate) fallback_calls: usize,

@@ -135,13 +135,13 @@ pub(crate) fn spawn_thing_near_forces_move_and_output_flags() {
                 CodexHostValue::Int(8),
             ],
         }),
-        CodexNativeOutcome::Returned(CodexHostValue::Int(1_000_000))
+        CodexNativeOutcome::Returned(CodexHostValue::Int(1))
     );
     assert!(matches!(
         host.world_commands().last(),
         Some(RuntimeWorldCommand::ThingSpawn {
             owner_guid: 22,
-            spawned_guid: 1_000_000,
+            spawned_guid: 1,
             near_distance_bits: Some(bits),
             near_flags: Some(11),
             ..
@@ -173,18 +173,18 @@ pub(crate) fn spawn_thing_inherits_owner_transform_immediately_like_matrix_copy(
             static_method: false,
             args: &[CodexHostValue::Object(22), CodexHostValue::Object(77)],
         }),
-        CodexNativeOutcome::Returned(CodexHostValue::Int(1_000_000))
+        CodexNativeOutcome::Returned(CodexHostValue::Int(1))
     );
     assert_eq!(
         host.thing_frame_positions_by_guid
-            .get(&1_000_000)
+            .get(&1)
             .and_then(|positions| positions.first())
             .copied(),
         Some(owner_position)
     );
     assert_eq!(
         host.thing_frame_aux_vectors_by_guid
-            .get(&1_000_000)
+            .get(&1)
             .and_then(|orientations| orientations.first())
             .copied(),
         Some(owner_orientation)

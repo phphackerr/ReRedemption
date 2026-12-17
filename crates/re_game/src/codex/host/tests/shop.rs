@@ -1059,13 +1059,13 @@ pub(crate) fn purchase_item_from_template_mutates_only_after_real_backpack_place
         Err(RuntimePurchaseFailure::InventoryFull)
     );
     // The detailed call above consumed and destroyed one rejected clone.
-    let next_guid_before = host.next_spawned_thing_guid;
+    let next_guid_before = host.thing_guids().next();
     assert_eq!(
         host.purchase_item_from_template(22, "rejecteditem", 1.0f32.to_bits(), 7),
         None
     );
     assert_eq!(host.actor_gold(22), 500);
-    assert_eq!(host.next_spawned_thing_guid, next_guid_before + 1);
+    assert_eq!(host.thing_guids().next(), next_guid_before + 1);
     assert!(
         host.world_commands[commands_before..]
             .iter()
@@ -1105,7 +1105,7 @@ pub(crate) fn purchase_item_from_template_rejects_full_backpack_before_spawning(
         assert!(host.try_place_inventory_item_in_grid(22, item_guid, 0x400));
     }
 
-    let next_guid_before = host.next_spawned_thing_guid;
+    let next_guid_before = host.thing_guids().next();
     let commands_before = host.world_commands.len();
     assert_eq!(
         host.purchase_item_from_template_detailed(22, "shopitem", 1.0f32.to_bits(), 1,),
@@ -1115,7 +1115,7 @@ pub(crate) fn purchase_item_from_template_rejects_full_backpack_before_spawning(
         host.purchase_item_from_template(22, "shopitem", 1.0f32.to_bits(), 1),
         None
     );
-    assert_eq!(host.next_spawned_thing_guid, next_guid_before);
+    assert_eq!(host.thing_guids().next(), next_guid_before);
     assert_eq!(host.actor_gold(22), 500);
     assert_eq!(host.world_commands.len(), commands_before);
 }

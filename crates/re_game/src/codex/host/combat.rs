@@ -209,8 +209,7 @@ impl RuntimeCodexHost {
         if owner_guid == 0 || target_guid == 0 || template_name.is_none() {
             return None;
         }
-        let projectile_guid = self.next_spawned_thing_guid;
-        self.next_spawned_thing_guid = self.next_spawned_thing_guid.saturating_add(1).max(1);
+        let projectile_guid = self.take_thing_guid();
         self.world_commands
             .push(RuntimeWorldCommand::ThingFireProjectileAtThing {
                 owner_guid,
@@ -240,8 +239,7 @@ impl RuntimeCodexHost {
         {
             return None;
         }
-        let projectile_guid = self.next_spawned_thing_guid;
-        self.next_spawned_thing_guid = self.next_spawned_thing_guid.saturating_add(1).max(1);
+        let projectile_guid = self.take_thing_guid();
         self.world_commands
             .push(RuntimeWorldCommand::ThingFireProjectileAtPos {
                 owner_guid,
@@ -272,8 +270,7 @@ impl RuntimeCodexHost {
             return None;
         }
         let template_name = Some(self.intern_host_string(template_name));
-        let projectile_guid = self.next_spawned_thing_guid;
-        self.next_spawned_thing_guid = self.next_spawned_thing_guid.saturating_add(1).max(1);
+        let projectile_guid = self.take_thing_guid();
         self.world_commands
             .push(RuntimeWorldCommand::ThingFireProjectileAtPos {
                 owner_guid,

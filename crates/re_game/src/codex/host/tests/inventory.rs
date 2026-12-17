@@ -1136,16 +1136,16 @@ pub(crate) fn spawned_item_template_defaults_are_available_before_world_sync() {
                 CodexHostValue::Object(template_handle),
             ],
         }),
-        CodexNativeOutcome::Returned(CodexHostValue::Int(1_000_000))
+        CodexNativeOutcome::Returned(CodexHostValue::Int(1))
     );
     assert_eq!(
-        host.thing_kinds_by_guid.get(&1_000_000),
+        host.thing_kinds_by_guid.get(&1),
         Some(&RuntimeThingKind::Weapon)
     );
-    assert_eq!(host.item_flags_by_guid.get(&1_000_000), Some(&0x40));
-    assert_eq!(host.item_charges_by_guid.get(&1_000_000), Some(&3));
-    assert_eq!(host.item_value(1_000_000), Some(125));
-    assert_eq!(host.item_read_text_name(1_000_000), Some("BookEntry"));
+    assert_eq!(host.item_flags_by_guid.get(&1), Some(&0x40));
+    assert_eq!(host.item_charges_by_guid.get(&1), Some(&3));
+    assert_eq!(host.item_value(1), Some(125));
+    assert_eq!(host.item_read_text_name(1), Some("BookEntry"));
 
     assert_eq!(
         host.call_native(CodexNativeCall {
@@ -1153,15 +1153,12 @@ pub(crate) fn spawned_item_template_defaults_are_available_before_world_sync() {
             method_name: "AddToActorInventory",
             descriptor: "(I)Z",
             static_method: false,
-            args: &[CodexHostValue::Object(22), CodexHostValue::Int(1_000_000),],
+            args: &[CodexHostValue::Object(22), CodexHostValue::Int(1),],
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     );
-    assert_eq!(host.item_inventory_owner_by_guid.get(&1_000_000), Some(&22));
-    assert_eq!(
-        host.item_inventory_slot_by_guid.get(&1_000_000),
-        Some(&0x200)
-    );
+    assert_eq!(host.item_inventory_owner_by_guid.get(&1), Some(&22));
+    assert_eq!(host.item_inventory_slot_by_guid.get(&1), Some(&0x200));
     assert_eq!(host.actor_held_item(22), 0);
 }
 

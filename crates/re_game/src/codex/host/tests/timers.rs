@@ -502,13 +502,13 @@ pub(crate) fn runtime_dispatch_tracks_world_state() {
             static_method: false,
             args: &[CodexHostValue::Object(22), CodexHostValue::Object(77)],
         }),
-        CodexNativeOutcome::Returned(CodexHostValue::Int(1_000_000))
+        CodexNativeOutcome::Returned(CodexHostValue::Int(1))
     );
     assert!(matches!(
         host.world_commands().last(),
         Some(RuntimeWorldCommand::ThingSpawn {
             owner_guid: 22,
-            spawned_guid: 1_000_000,
+            spawned_guid: 1,
             template_name: Some(77),
             ..
         })
@@ -519,14 +519,14 @@ pub(crate) fn runtime_dispatch_tracks_world_state() {
             method_name: "GetTemplateName",
             descriptor: "()Ljava/lang/String;",
             static_method: false,
-            args: &[CodexHostValue::Object(1_000_000)],
+            args: &[CodexHostValue::Object(1)],
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Object(77))
     );
     let projectile_guid = host
         .fire_projectile_at_thing(22, "test_projectile", 31, None)
         .expect("projectile guid");
-    assert_eq!(projectile_guid, 1_000_001);
+    assert_eq!(projectile_guid, 2);
     let projectile_template = match host.world_commands().last() {
         Some(RuntimeWorldCommand::ThingFireProjectileAtThing {
             owner_guid,
@@ -537,7 +537,7 @@ pub(crate) fn runtime_dispatch_tracks_world_state() {
             fire_offset_bits,
         }) => {
             assert_eq!(*owner_guid, 22);
-            assert_eq!(*projectile_guid, 1_000_001);
+            assert_eq!(*projectile_guid, 2);
             assert_eq!(*target_guid, 31);
             assert_eq!(*fire_offset_array, None);
             assert_eq!(*fire_offset_bits, None);

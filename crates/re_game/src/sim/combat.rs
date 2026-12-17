@@ -412,7 +412,6 @@ pub fn load_script_runtime(
     persistent_rpg_state: &PersistentRpgState,
     voice_timing: VoiceTimingCatalog,
 ) -> Result<Option<GameRuntime>> {
-    const STARTING_ITEM_GUID_BASE: i32 = 900_000;
     let mut seen = BTreeSet::new();
     let scene_layers = scene_layers
         .iter()
@@ -498,15 +497,32 @@ pub fn load_script_runtime(
             item
         }));
     }
+    if codex_runtime_template.is_none() {
+        *codex_runtime_template = Some(crate::load_game_script_runtime(provider)?);
+    }
+    let Some(template_runtime) = codex_runtime_template.as_ref() else {
+        return Ok(None);
+    };
+    // Things made from here on take guids past every thing of the scene.
+    let guid_counter = template_runtime.host().thing_guids().clone();
+    let scene_guid_end = instances
+        .iter()
+        .map(|instance| instance.thing_guid)
+        .filter(|&guid| guid < PLAYER_VISUAL_THING_GUID)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1);
+    if guid_counter.next() < scene_guid_end {
+        guid_counter.set(scene_guid_end);
+    }
+    let starting_item_guids: Vec<i32> = effective_starting_items
+        .iter()
+        .map(|_| i32::try_from(guid_counter.take()).unwrap_or(i32::MAX))
+        .collect();
     // Starting items are things of their template's type, like any item made later; the UI
     // describes them by it.
-    for (item_index, item) in effective_starting_items.iter().enumerate() {
-        if let Ok(item_offset) = i32::try_from(item_index) {
-            effective_thing_types.insert(
-                STARTING_ITEM_GUID_BASE.saturating_add(item_offset),
-                item.thing_type.unwrap_or(THING_TYPE_ITEM),
-            );
-        }
+    for (item, &item_guid) in effective_starting_items.iter().zip(&starting_item_guids) {
+        effective_thing_types.insert(item_guid, item.thing_type.unwrap_or(THING_TYPE_ITEM));
     }
     let player_clan_definitions = load_player_clan_definitions(provider, &player_profiles);
     let (discipline_group_order, discipline_group_definitions) =
@@ -539,12 +555,6 @@ pub fn load_script_runtime(
     let mut startup_exit_changes: Vec<(String, i32, bool)> = Vec::new();
     // Kinds scripts give actors while the scene starts, in order: (actor, kind).
     let mut startup_actor_kinds: Vec<(i32, u8)> = Vec::new();
-    if codex_runtime_template.is_none() {
-        *codex_runtime_template = Some(crate::load_game_script_runtime(provider)?);
-    }
-    let Some(template_runtime) = codex_runtime_template.as_ref() else {
-        return Ok(None);
-    };
     for layer in scene_layers {
         let ScriptSceneLayer {
             scene_path,
@@ -697,14 +707,10 @@ pub fn load_script_runtime(
             seed_player_profile_disciplines(script_runtime.host_mut(), player_guid, profile);
         }
         let mut starting_item_seeds = Vec::new();
-        for (item_index, item) in effective_starting_items.iter().enumerate() {
+        for (item, &item_guid) in effective_starting_items.iter().zip(&starting_item_guids) {
             let Ok(actor_guid) = i32::try_from(item.actor_guid) else {
                 continue;
             };
-            let Ok(item_offset) = i32::try_from(item_index) else {
-                continue;
-            };
-            let item_guid = STARTING_ITEM_GUID_BASE.saturating_add(item_offset);
             let kind = match item.thing_type {
                 Some(5) => crate::RuntimeThingKind::Weapon,
                 Some(6) => crate::RuntimeThingKind::Armor,
