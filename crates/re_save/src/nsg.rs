@@ -53,18 +53,14 @@ impl EffectScript {
     /// Puts other guids in place of the ones `names` lists. Effect scripts keep only whole
     /// numbers and flags, so their data is read as words; data of any other length is left.
     pub fn rename_guids(&mut self, names: &BTreeMap<u32, u32>) {
-        rename_guids(&mut self.data, names);
-    }
-}
-
-fn rename_guids(data: &mut [u8], names: &BTreeMap<u32, u32>) {
-    if data.len() % 4 != 0 {
-        return;
-    }
-    for word in data.chunks_exact_mut(4) {
-        let value = u32::from_le_bytes(word.try_into().expect("four bytes"));
-        if let Some(name) = names.get(&value) {
-            word.copy_from_slice(&name.to_le_bytes());
+        if self.data.len() % 4 != 0 {
+            return;
+        }
+        for word in self.data.chunks_exact_mut(4) {
+            let value = u32::from_le_bytes(word.try_into().expect("four bytes"));
+            if let Some(name) = names.get(&value) {
+                word.copy_from_slice(&name.to_le_bytes());
+            }
         }
     }
 }
@@ -525,21 +521,6 @@ impl NsgFile {
         let next = guid.checked_add(1).ok_or(SaveError("Guid overflow"))?;
         data.guid_counters = [next; 2];
         Ok(guid)
-    }
-
-    /// The campaign with the guids `names` lists put in the party's effect scripts in place of
-    /// the ones they had.
-    pub fn with_effect_guids_renamed(self, names: &BTreeMap<u32, u32>) -> Result<Self> {
-        if names.is_empty() {
-            return Ok(self);
-        }
-        let mut data = self.data;
-        for actor in data.party.iter_mut().filter_map(Thing::actor_mut) {
-            for script in actor.effects.iter_mut().filter_map(|e| e.script.as_mut()) {
-                rename_guids(&mut script.data, names);
-            }
-        }
-        Self::from_campaign(data)
     }
 
     pub fn updated(&self, changes: CampaignUpdate) -> Result<Self> {
@@ -1027,36 +1008,6 @@ mod tests {
                 .is_err(),
             "the leader cannot leave"
         );
-    }
-
-    #[test]
-    fn effect_scripts_name_spawned_things_by_their_saved_guids() {
-        let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
-        let mut leader = member("hero", 1.);
-        leader.effects[0].script.as_mut().unwrap().data = [1_000_004u32, 7]
-            .iter()
-            .flat_map(|w| w.to_le_bytes())
-            .collect();
-        let saved = file
-            .updated(CampaignUpdate {
-                title: String::new(),
-                current: 0,
-                gold: 0,
-                active: 0,
-                locations: file.locations.clone(),
-                party: vec![MemberChange::Update(leader)],
-                quests: Vec::new(),
-            })
-            .unwrap()
-            .with_effect_guids_renamed(&BTreeMap::from([(1_000_004, 120)]))
-            .unwrap();
-        let saved = parse_nsg(&saved.main_bytes()).unwrap();
-        let data = &saved.party[0].effects[0].script.as_ref().unwrap().data;
-        let words: Vec<u32> = data
-            .chunks(4)
-            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
-            .collect();
-        assert_eq!(words, [120, 7]);
     }
 
     #[test]

@@ -134,14 +134,7 @@ fn build(
                 a.base_stat_bits.get(&(n as i32)).copied().unwrap_or(0)
             }),
         });
-        // Rewritten with the guids of spawned things once those are known.
-        let script = scripts::capture(
-            &mut sessions[layer],
-            id,
-            first,
-            Some(source),
-            &BTreeMap::new(),
-        );
+        let script = scripts::capture(&mut sessions[layer], id, first, Some(source));
         writer.push(ObjectRecord {
             name: &name,
             description: instance.display_name_key.as_deref(),

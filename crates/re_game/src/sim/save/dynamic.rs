@@ -62,13 +62,7 @@ pub(super) fn finish(
         added.insert(*next, id);
         *next = next.checked_add(1).context("Dynamic ID overflow")?;
     }
-    let saved: BTreeMap<u32, i32> = ids
-        .iter()
-        .filter(|(guid, _)| !removed.contains(guid))
-        .map(|(&guid, &id)| (guid, id))
-        .collect();
-    let guids = scripts::spawned_guids(runtime, &saved, &added);
-    scripts::refresh(runtime, &mut world, ids, &added, &removed, &guids);
+    scripts::refresh(runtime, &mut world, ids, &added, &removed);
     let timers = std::mem::take(&mut world.timers);
     let captures = std::mem::take(&mut world.captures);
     let mut writer = WorldWriter::resume(world, &removed)?;
@@ -110,7 +104,7 @@ pub(super) fn finish(
                 .iter()
                 .any(|i| i.binding.thing_handle == id as u32)
             {
-                scripts::capture(&mut s.session.clone(), id as u32, 0, None, &guids)
+                scripts::capture(&mut s.session.clone(), id as u32, 0, None)
             } else {
                 None
             }

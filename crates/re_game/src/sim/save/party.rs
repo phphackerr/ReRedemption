@@ -14,7 +14,15 @@ impl SavedCompanion {
         PLAYER_VISUAL_THING_GUID + 1 + index as u32
     }
 }
-pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, gold: i32) {
+/// Restores a party member as `id`. `names` gives the guid each saved member goes by in this
+/// scene, for the effect scripts that name them.
+pub(super) fn restore(
+    member: &SavedActor,
+    runtime: &mut GameRuntime,
+    id: i32,
+    gold: i32,
+    names: &BTreeMap<u32, u32>,
+) {
     let orientation = [0., 0., member.yaw];
     runtime.seed_thing_position(id, member.position);
     runtime.seed_thing_orientation(id, orientation);
@@ -27,6 +35,11 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
             break;
         }
     }
+    let mut effects = member.effects.clone();
+    for script in effects.iter_mut().filter_map(|e| e.script.as_mut()) {
+        script.rename_guids(names);
+    }
+    runtime.restore_carried_effects(id, &effects);
     if let Some(p) = runtime.world_state.players.get_mut(&id) {
         p.unspent_experience = member.xp;
         p.total_experience_awarded = member.total_xp;
@@ -96,27 +109,6 @@ fn companion_id(
         .collect();
     found.sort_by_key(|id| !in_party(id));
     found.first().copied().unwrap_or(numbered)
-}
-
-/// Puts a saved member's effects back on them as `id`, once the location's things are in the
-/// scene. `names` gives the guid each saved member goes by in this scene, for the effect
-/// scripts that name them.
-pub(super) fn restore_effects(
-    member: &SavedActor,
-    runtime: &mut GameRuntime,
-    id: i32,
-    names: &BTreeMap<u32, u32>,
-) {
-    let mut effects = member.effects.clone();
-    for script in effects.iter_mut().filter_map(|e| e.script.as_mut()) {
-        script.rename_guids(names);
-    }
-    let spawned: BTreeMap<i32, i32> = runtime
-        .saved_spawns
-        .iter()
-        .filter_map(|(&guid, &id)| Some((i32::try_from(guid).ok()?, id)))
-        .collect();
-    runtime.restore_carried_effects(id, &effects, &spawned);
 }
 
 pub(super) fn capture(

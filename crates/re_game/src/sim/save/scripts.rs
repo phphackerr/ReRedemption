@@ -7,7 +7,6 @@ pub(super) fn capture(
     id: u32,
     first: u32,
     source: Option<&re_formats::NsdThing>,
-    guids: &BTreeMap<i32, i32>,
 ) -> Option<ScriptState> {
     let (n, inst) = session
         .scene_runtime
@@ -39,7 +38,7 @@ pub(super) fn capture(
 
         arguments.push(ScriptArgument::Value { kind, value });
     }
-    let data = save_data(session, n, guids).unwrap_or_default();
+    let data = save_data(session, n).unwrap_or_default();
     Some(ScriptState {
         class_name,
         arguments,
@@ -47,26 +46,8 @@ pub(super) fn capture(
     })
 }
 
-fn save_data(
-    session: &mut crate::CodexSceneSession,
-    n: usize,
-    guids: &BTreeMap<i32, i32>,
-) -> Option<Vec<u8>> {
-    session.save_script_data(n, guids)
-}
-
-/// The saved guid of each thing spawned in play, by the guid it goes by in the scene, for the
-/// guids scripts write. `ids` holds the saved things by their saved guid.
-pub(super) fn spawned_guids(
-    runtime: &GameRuntime,
-    ids: &BTreeMap<u32, i32>,
-    added: &BTreeMap<u32, i32>,
-) -> BTreeMap<i32, i32> {
-    ids.iter()
-        .chain(added)
-        .filter(|(_, id)| runtime.dynamic_things.contains(id))
-        .filter_map(|(&guid, &id)| Some((id, i32::try_from(guid).ok()?)))
-        .collect()
+fn save_data(session: &mut crate::CodexSceneSession, n: usize) -> Option<Vec<u8>> {
+    session.save_script_data(n)
 }
 
 struct Binding {
@@ -120,13 +101,6 @@ fn bindings(
 }
 pub(super) fn restore(runtime: &mut GameRuntime, world: &nsw::NswFile) {
     let (targets, bindings) = bindings(runtime, world, &runtime.saved_spawns);
-    // Things spawned in play have new guids in this scene; scripts that kept the saved ones
-    // read the new ones.
-    let spawned: BTreeMap<i32, i32> = runtime
-        .saved_spawns
-        .iter()
-        .filter_map(|(&guid, &id)| Some((i32::try_from(guid).ok()?, id)))
-        .collect();
     let mut restored = Vec::new();
     for Binding {
         object: i,
@@ -145,7 +119,7 @@ pub(super) fn restore(runtime: &mut GameRuntime, world: &nsw::NswFile) {
                 .iter()
                 .any(|c| c.name == "restore")
         {
-            if !session.restore_script_data(n, data, &spawned) {
+            if !session.restore_script_data(n, data) {
                 runtime.unresolved_scripts.insert(guid);
                 continue;
             }
@@ -187,7 +161,6 @@ pub(super) fn refresh(
     ids: &BTreeMap<u32, i32>,
     added: &BTreeMap<u32, i32>,
     removed: &BTreeSet<u32>,
-    guids: &BTreeMap<i32, i32>,
 ) {
     let (mut targets, bindings) = bindings(runtime, world, ids);
     targets.extend(added);
@@ -211,7 +184,7 @@ pub(super) fn refresh(
             continue;
         }
         let script = obj.script.as_mut().unwrap();
-        if let Some(data) = save_data(&mut sessions[layer], n, guids) {
+        if let Some(data) = save_data(&mut sessions[layer], n) {
             script.data = data;
         } else if !script.data.is_empty() {
             continue;

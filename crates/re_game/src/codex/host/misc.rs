@@ -591,7 +591,6 @@ impl RuntimeCodexHost {
             return CodexNativeOutcome::Fault;
         };
         if let Some(stream) = &mut self.save_stream {
-            let value = self.stream_guids.get(&value).copied().unwrap_or(value);
             stream.extend(value.to_le_bytes());
         } else {
             self.saved_ints.push_back(value);
@@ -607,9 +606,7 @@ impl RuntimeCodexHost {
             let Some(v) = stream.number() else {
                 return CodexNativeOutcome::Fault;
             };
-            let v = v as i32;
-            let v = self.stream_guids.get(&v).copied().unwrap_or(v);
-            return CodexNativeOutcome::Returned(CodexHostValue::Int(v));
+            return CodexNativeOutcome::Returned(CodexHostValue::Int(v as i32));
         }
         CodexNativeOutcome::Returned(CodexHostValue::Int(
             self.saved_ints.pop_front().unwrap_or(0),
