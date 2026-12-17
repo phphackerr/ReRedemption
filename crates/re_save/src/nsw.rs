@@ -60,6 +60,8 @@ pub struct WorldObject {
     pub kind: u32,
     pub charges: Option<i32>,
     pub actor: Option<ActorState>,
+    /// The guid of the weapon an actor fights with when it holds none.
+    pub unarmed: Option<u32>,
     pub guid: u32,
     pub script: Option<SavedScript>,
     pub name: String,
@@ -121,6 +123,10 @@ impl WorldObject {
             kind: thing.kind,
             charges: thing.item().map(|i| i.charges),
             actor,
+            unarmed: thing
+                .actor()
+                .and_then(|actor| actor.unarmed.as_ref())
+                .map(|weapon| weapon.guid),
             guid: thing.guid,
             script: thing.script.as_ref().map(|s| SavedScript {
                 class_name: s.class_name.text(),
@@ -271,6 +277,8 @@ pub struct ObjectRecord<'a> {
     pub render_flags: i32,
     pub script: Option<ScriptState>,
     pub actor: Option<ActorState>,
+    /// The guid and template of the weapon an actor fights with when it holds none.
+    pub unarmed: Option<(u32, &'a str)>,
     pub container_flags: i32,
     pub container_health: u32,
     pub item_category: u32,
@@ -497,6 +505,10 @@ impl WorldWriter {
                     actor.stats = state.stats;
                     actor.base_stats = state.base_stats;
                 }
+                if let Some((guid, template)) = obj.unarmed {
+                    actor.unarmed = Some(Thing::new(KIND_WEAPON, guid, template));
+                    actor.equipped[0] = guid;
+                }
             }
             ThingData::Item(item) => {
                 item.category = obj.item_category;
@@ -589,6 +601,7 @@ mod tests {
             render_flags: 4,
             script,
             actor: None,
+            unarmed: None,
             container_flags: 1,
             container_health: 9,
             item_category: 0,
@@ -638,6 +651,27 @@ mod tests {
     }
 
     #[test]
+    fn an_actor_is_written_with_its_unarmed_weapon() {
+        let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
+        let mut writer =
+            WorldWriter::resume(parse_nsw(&empty, 0).unwrap(), &Default::default()).unwrap();
+        writer
+            .push(ObjectRecord {
+                name: "convknight",
+                unarmed: Some((273, "halberd")),
+                ..record(KIND_ACTOR, 274, None)
+            })
+            .unwrap();
+        let bytes = writer.finish(&[], &[]);
+        let file = parse_nsw(&bytes, 0).unwrap();
+        assert_eq!(file.objects[0].unarmed, Some(273));
+        let world = World::parse(&bytes).unwrap();
+        let actor = world.things[0].actor().unwrap();
+        assert_eq!(actor.unarmed.as_ref().unwrap().template.text(), "halberd");
+        assert_eq!(actor.equipped[0], 273);
+    }
+
+    #[test]
     #[ignore = "needs GAME_DATA with the game's own saves"]
     fn game_worlds_update_without_changes() {
         let root = std::path::PathBuf::from(std::env::var("GAME_DATA").unwrap()).join("SaveGames");
@@ -658,6 +692,13 @@ mod tests {
                 assert!(same == bytes, "{}", file.path().display());
                 let world = parse_nsw(&bytes, index).unwrap();
                 assert!(!world.objects.is_empty());
+                // An actor of the scene keeps the guid of its unarmed weapon, which comes just
+                // before its own.
+                for object in &world.objects {
+                    if let Some(weapon) = object.unarmed {
+                        assert_eq!(weapon + 1, object.guid, "{}", object.name);
+                    }
+                }
                 let (timers, captures) = (world.timers.clone(), world.captures.clone());
                 let resumed = WorldWriter::resume(world, &Default::default())
                     .unwrap()

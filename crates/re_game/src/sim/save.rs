@@ -21,6 +21,9 @@ pub struct SavedSceneGuids {
     /// By the index of the thing in the base layer, then in the location's own layer.
     base: BTreeMap<usize, u32>,
     location: BTreeMap<usize, u32>,
+    /// The guids of the actors' unarmed weapons, by layer and index as above.
+    base_unarmed: BTreeMap<usize, u32>,
+    location_unarmed: BTreeMap<usize, u32>,
 }
 
 impl SavedSceneGuids {
@@ -36,6 +39,8 @@ impl SavedSceneGuids {
             .base
             .values()
             .chain(self.location.values())
+            .chain(self.base_unarmed.values())
+            .chain(self.location_unarmed.values())
             .max()
             .map_or(1, |guid| guid.saturating_add(1));
         counter.set(counter.next().max(end));
@@ -49,14 +54,31 @@ impl SavedSceneGuids {
                 .rposition(|&offset| offset <= index)
                 .unwrap_or(0);
             let local = index - layer_offsets.get(layer).copied().unwrap_or(0);
-            let saved = if layer == 0 && layer_offsets.len() > 1 {
-                self.base.get(&local)
+            let (saved, unarmed) = if layer == 0 && layer_offsets.len() > 1 {
+                (self.base.get(&local), self.base_unarmed.get(&local))
             } else {
-                self.location.get(&local)
+                (self.location.get(&local), self.location_unarmed.get(&local))
             };
+            // An actor's unarmed weapon was saved with it, under its guid.
+            if let Some(&weapon) = unarmed {
+                guids.set_made(
+                    index,
+                    vec![(re_scene::templates::MadeFirst::UnarmedWeapon, weapon)],
+                );
+            }
             let guid = match saved {
                 Some(&guid) => guid,
-                None => counter.take(),
+                None => {
+                    // A thing the save does not list is made afresh, with what its template
+                    // makes first.
+                    let made = instance
+                        .made_first
+                        .iter()
+                        .map(|&made| (made, counter.take()))
+                        .collect();
+                    guids.set_made(index, made);
+                    counter.take()
+                }
             };
             guids.insert(index, guid);
         }
@@ -109,11 +131,15 @@ impl SaveGame {
         let world = nsw::parse_nsw(self.worlds.get(&index)?, index).ok()?;
         let mut guids = SavedSceneGuids::default();
         for obj in &world.objects {
-            match obj.layer {
-                nsw::SceneLayer::Base => guids.base.insert(obj.index, obj.guid),
-                nsw::SceneLayer::Location => guids.location.insert(obj.index, obj.guid),
+            let (things, unarmed) = match obj.layer {
+                nsw::SceneLayer::Base => (&mut guids.base, &mut guids.base_unarmed),
+                nsw::SceneLayer::Location => (&mut guids.location, &mut guids.location_unarmed),
                 nsw::SceneLayer::Dynamic => continue,
             };
+            things.insert(obj.index, obj.guid);
+            if let Some(weapon) = obj.unarmed {
+                unarmed.insert(obj.index, weapon);
+            }
         }
         Some(guids)
     }
@@ -221,5 +247,78 @@ impl SaveGame {
         self.campaign = campaign;
         self.worlds.insert(current, bytes);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use re_scene::templates::MadeFirst;
+
+    #[test]
+    fn a_saved_actor_keeps_its_unarmed_weapon_and_a_new_one_makes_one() {
+        let instance = |thing_index: usize, made_first| re_scene::RenderSceneInstance {
+            made_first,
+            weapon_overlay: false,
+            thing_index,
+            thing_guid: 0,
+            template_name: None,
+            actor_npc_reference: None,
+            display_name_key: None,
+            thing_type: Some(0),
+            thing_flags: None,
+            collide_type: 0,
+            collide_radius_bits: 0,
+            collide_height_bits: 0,
+            proximity_radius_bits: 0,
+            container_flags: 0,
+            container_health_bits: 0,
+            actor_health_bits: None,
+            actor_max_health_bits: None,
+            actor_walk_speed_bits: None,
+            actor_run_speed_bits: None,
+            actor_base_stat_bits: Vec::new(),
+            actor_soak_bits: [0; 10],
+            actor_archetype: None,
+            actor_flags: None,
+            actor_experience: None,
+            model_name: None,
+            model_loaded: false,
+            model_materials: Vec::new(),
+            head_model_name: None,
+            head_motion_set_name: None,
+            head_drawable_index: None,
+            embedded_static_materials: Vec::new(),
+            motion_set_name: None,
+            drawable_index: None,
+            render_flags_defined: false,
+            model_flags_defined: false,
+            frame_count: 1,
+            first_frame_position: None,
+            first_frame_aux_vector: None,
+            sector_links: Vec::new(),
+            surface_values: Vec::new(),
+        };
+
+        let saved = SavedSceneGuids {
+            base: [(0, 272)].into(),
+            location: BTreeMap::new(),
+            base_unarmed: [(0, 271)].into(),
+            location_unarmed: BTreeMap::new(),
+        };
+        let counter = crate::codex::host::ThingGuidCounter::default();
+        let guids = saved.number(
+            &counter,
+            &[
+                instance(0, vec![MadeFirst::UnarmedWeapon]),
+                instance(1, vec![MadeFirst::UnarmedWeapon]),
+                instance(2, Vec::new()),
+            ],
+            &[0, 2],
+        );
+        assert_eq!((guids.unarmed_weapon(0), guids.guid(0)), (Some(271), 272));
+        // A thing the save does not list is made afresh past every saved guid.
+        assert_eq!((guids.unarmed_weapon(1), guids.guid(1)), (Some(273), 274));
+        assert_eq!((guids.unarmed_weapon(2), guids.guid(2)), (None, 275));
     }
 }

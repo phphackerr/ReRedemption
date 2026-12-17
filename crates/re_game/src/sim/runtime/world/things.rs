@@ -421,6 +421,15 @@ impl GameRuntime {
         })
     }
 
+    /// The guid and template of the weapon the actor fights with when it holds none.
+    pub(crate) fn actor_unarmed_weapon_record(&self, actor_guid: i32) -> Option<(u32, String)> {
+        let weapon = self.world_state.actor(actor_guid)?.unarmed_guid?;
+        Some((
+            u32::try_from(weapon).ok()?,
+            self.thing_template_name(weapon)?,
+        ))
+    }
+
     pub fn thing_template_name(&self, thing_guid: i32) -> Option<String> {
         let handle = self.world_state.thing(thing_guid)?.template_name?;
         self.resolve_optional_string_handle(Some(handle))

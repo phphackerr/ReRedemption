@@ -108,6 +108,7 @@ pub(super) fn finish(
             }
         });
         let model = runtime.resolve_optional_string_handle(t.model_name);
+        let unarmed = runtime.actor_unarmed_weapon_record(id);
         writer.push(ObjectRecord {
             name: &name,
             description: instance.and_then(|i| i.display_name_key.as_deref()),
@@ -131,6 +132,7 @@ pub(super) fn finish(
             render_flags: t.render_flags,
             script,
             actor,
+            unarmed: unarmed.as_ref().map(|(guid, name)| (*guid, name.as_str())),
             container_flags: t.container_flags,
             container_health: t.container_health_bits,
             item_category: t.item_category,

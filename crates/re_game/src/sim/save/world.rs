@@ -136,6 +136,7 @@ fn build(
             }),
         });
         let script = scripts::capture(&mut sessions[layer], id, Some(source));
+        let unarmed = runtime.actor_unarmed_weapon_record(guid);
         writer.push(ObjectRecord {
             name: &name,
             description: instance.display_name_key.as_deref(),
@@ -161,6 +162,7 @@ fn build(
             render_flags: thing.render_flags,
             script,
             actor,
+            unarmed: unarmed.as_ref().map(|(guid, name)| (*guid, name.as_str())),
             container_flags: thing.container_flags,
             container_health: thing.container_health_bits,
             item_category: thing.item_category,
