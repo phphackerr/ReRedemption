@@ -44,13 +44,8 @@ pub(super) fn read_slot(dir: &Path) -> Result<SaveGame> {
     Ok(save)
 }
 
-/// The folder the slot's previous save is kept in when a new one replaces it.
-fn backup_directory(root: &Path, number: u8) -> PathBuf {
-    root.join("SaveGames").join(format!("backup-SP{number}"))
-}
-
-/// Writes the save to a staging folder, reads it back, and only then puts it in the slot. A save
-/// it replaces is kept as the slot's one backup.
+/// Writes the save to a staging folder, reads it back, and only then puts it in the slot in
+/// place of the save that was there, as the game replaces a slot's folder whole.
 pub(super) fn write_slot(root: &Path, n: u8, save: &SaveGame, overwrite: bool) -> Result<()> {
     anyhow::ensure!((1..30).contains(&n), "Invalid manual slot");
     let parent = root.join("SaveGames");
@@ -93,13 +88,8 @@ pub(super) fn write_slot(root: &Path, n: u8, save: &SaveGame, overwrite: bool) -
         }
         return Err(error.into());
     }
-    if let Some((moved, old)) = previous {
-        let backup = backup_directory(root, n);
-        if backup.try_exists()? {
-            fs::remove_dir_all(&backup)?;
-        }
-        fs::rename(&old, &backup)?;
-        let _ = fs::remove_dir(moved);
+    if let Some((moved, _)) = previous {
+        fs::remove_dir_all(moved)?;
     }
     Ok(())
 }
