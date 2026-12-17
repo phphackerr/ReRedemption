@@ -90,7 +90,7 @@ impl ApplicationHandler for WindowShell {
                     &self.sequence_exit_state,
                     &self.persistent_rpg_state,
                     None,
-                    None,
+                    &mut SceneGuidContext::new(None, &mut self.thing_guid_tables),
                 ) {
                     Ok(loaded) => {
                         let load_ms = load_started.elapsed().as_secs_f64() * 1000.0;

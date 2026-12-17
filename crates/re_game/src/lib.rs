@@ -25,7 +25,8 @@ pub use codex::host::{
 };
 pub use codex::host::{
     RuntimeBuySellEvent, RuntimeCodexHost, RuntimeConversationEvent, RuntimePurchaseFailure,
-    RuntimeQuestState, RuntimeThingKind, RuntimeWorldCommand, load_game_script_runtime,
+    RuntimeQuestState, RuntimeThingKind, RuntimeWorldCommand, ThingGuidCounter,
+    load_game_script_runtime,
 };
 #[allow(unused_imports)]
 pub(crate) use codex::host::{

@@ -517,12 +517,13 @@ impl WindowShell {
             } else {
                 self.pending_teleporter_arrival
             },
-            // A location the game was saved in, or that was left earlier, keeps the guids of
-            // its things.
-            match save.as_ref() {
-                Some((snapshot, ..)) => Some((*snapshot, true)),
-                None => self.saves.loaded.as_ref().map(|snapshot| (snapshot, false)),
-            },
+            &mut SceneGuidContext::new(
+                match save.as_ref() {
+                    Some((snapshot, ..)) => Some((*snapshot, true)),
+                    None => self.saves.loaded.as_ref().map(|snapshot| (snapshot, false)),
+                },
+                &mut self.thing_guid_tables,
+            ),
         );
         match loaded {
             Ok(mut loaded) => {
@@ -738,6 +739,11 @@ impl WindowShell {
                     .as_ref()
                     .map(window_player_models)
                     .unwrap_or_default(),
+                thing_guids: self
+                    .scene_plan
+                    .as_ref()
+                    .map(scene_thing_guids)
+                    .unwrap_or_default(),
             },
         );
         while self.static_scene_cache.len()
@@ -811,11 +817,27 @@ impl WindowShell {
             if !keep.insert(loaded_path.clone()) {
                 continue;
             }
+            // The scene takes its guids now, as it will when it loads, unless a save gives
+            // them.
+            let thing_guids = self.thing_guid_tables.get(&loaded_path).cloned();
+            let saved = self.saves.loaded.as_ref().is_some_and(|save| {
+                asset_stem_key(&save.campaign.chronicle) == asset_stem_key(&chronicle_name)
+                    && save.scene_guids(&location.name).is_some()
+            });
+            let guid_counter = (thing_guids.is_none() && !saved)
+                .then(|| {
+                    self.codex_runtime_template
+                        .as_ref()
+                        .map(|runtime| runtime.host().thing_guids().clone())
+                })
+                .flatten();
             targets.push(WindowStaticScenePreloadTarget {
                 chronicle: chronicle_name.clone(),
                 location: location.name.clone(),
                 scene_override,
                 loaded_path,
+                thing_guids,
+                guid_counter,
             });
         }
         self.static_scene_preload_keep = keep;
@@ -873,6 +895,15 @@ impl WindowShell {
                 .retain(|queued| queued.loaded_path != target.loaded_path);
             match result.result {
                 Ok((loaded_path, entry, timings)) => {
+                    if target.guid_counter.is_some()
+                        && !self.thing_guid_tables.contains_key(&loaded_path)
+                    {
+                        let mut guids = re_scene::templates::ThingGuids::default();
+                        for &(index, guid) in &entry.thing_guids {
+                            guids.insert(index, guid);
+                        }
+                        self.thing_guid_tables.insert(loaded_path.clone(), guids);
+                    }
                     if self.scene_path.as_deref() != Some(loaded_path.as_str()) {
                         self.static_scene_cache.insert(loaded_path.clone(), entry);
                     }

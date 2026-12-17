@@ -49,6 +49,20 @@ pub(crate) struct WindowStaticSceneCacheEntry {
     pub(crate) scene_renderer: re_render::SceneRenderPipeline,
     pub(crate) player_visual: Option<WindowPlayerVisualState>,
     pub(crate) player_models: WindowPlayerModels,
+    /// The index and guid of each thing of the scene the upload was built for. The renderer
+    /// knows things by guid, so it serves only a scene whose things go by the same ones.
+    pub(crate) thing_guids: Vec<(usize, u32)>,
+}
+
+/// The index and guid of each thing of a scene.
+pub(crate) fn scene_thing_guids(plan: &re_scene::RenderScenePlan) -> Vec<(usize, u32)> {
+    let mut guids: Vec<_> = plan
+        .instances
+        .iter()
+        .map(|instance| (instance.thing_index, instance.thing_guid))
+        .collect();
+    guids.sort_unstable();
+    guids
 }
 
 #[derive(Debug, Clone)]

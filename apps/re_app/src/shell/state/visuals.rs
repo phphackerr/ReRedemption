@@ -283,6 +283,8 @@ pub(crate) struct WindowShell {
     pub(crate) status_bar_heads: StatusBarHeadsState,
     pub(crate) sequence_exit_state: SequenceExitState,
     pub(crate) static_scene_cache: BTreeMap<String, WindowStaticSceneCacheEntry>,
+    /// The guids the things of each scene went by when it was last loaded, by its path.
+    pub(crate) thing_guid_tables: BTreeMap<String, re_scene::templates::ThingGuids>,
     pub(crate) static_scene_preload_queue: VecDeque<WindowStaticScenePreloadTarget>,
     pub(crate) static_scene_preload_keep: BTreeSet<String>,
     pub(crate) static_scene_preload_generation: u64,

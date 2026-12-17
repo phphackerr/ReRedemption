@@ -21,21 +21,16 @@ pub struct SavedSceneGuids {
     /// By the index of the thing in the base layer, then in the location's own layer.
     base: BTreeMap<usize, u32>,
     location: BTreeMap<usize, u32>,
-    /// The guid the next thing made in the game was to take.
-    next: u32,
 }
 
 impl SavedSceneGuids {
     /// Gives the things of the scene the guids they were saved with; things the save does not
-    /// list take new ones. `layer_offsets` gives where each scene layer's things begin. When a
-    /// game is `loading`, the counter goes on from where the save left it; otherwise it only
-    /// moves past the saved guids.
+    /// list take new ones. `layer_offsets` gives where each scene layer's things begin.
     pub fn number(
         &self,
         counter: &crate::codex::host::ThingGuidCounter,
         instances: &[re_scene::RenderSceneInstance],
         layer_offsets: &[usize],
-        loading: bool,
     ) -> re_scene::templates::ThingGuids {
         let end = self
             .base
@@ -43,8 +38,7 @@ impl SavedSceneGuids {
             .chain(self.location.values())
             .max()
             .map_or(1, |guid| guid.saturating_add(1));
-        let next = if loading { self.next } else { counter.next() };
-        counter.set(next.max(end));
+        counter.set(counter.next().max(end));
         let mut things: Vec<_> = instances.iter().collect();
         things.sort_by_key(|instance| instance.thing_index);
         let mut guids = re_scene::templates::ThingGuids::default();
@@ -100,6 +94,11 @@ impl SaveGame {
             .filter(|o| restore_world::resolve(runtime, o).is_some())
             .count())
     }
+    /// The guid the next thing made in the game takes, as the save left it.
+    pub fn next_thing_guid(&self) -> Result<u32> {
+        Ok(self.campaign.next_id()?)
+    }
+
     /// The guids of the things of `location` as it was saved, if it was.
     pub fn scene_guids(&self, location: &str) -> Option<SavedSceneGuids> {
         let index = self
@@ -108,10 +107,7 @@ impl SaveGame {
             .iter()
             .position(|l| l.name.eq_ignore_ascii_case(location))?;
         let world = nsw::parse_nsw(self.worlds.get(&index)?, index).ok()?;
-        let mut guids = SavedSceneGuids {
-            next: self.campaign.next_id().ok()?,
-            ..Default::default()
-        };
+        let mut guids = SavedSceneGuids::default();
         for obj in &world.objects {
             match obj.layer {
                 nsw::SceneLayer::Base => guids.base.insert(obj.index, obj.guid),

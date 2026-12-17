@@ -551,6 +551,16 @@ pub(crate) fn preload_window_static_scene(
         target.scene_override.as_deref(),
         render_build_cache,
     )?;
+    let thing_guids = match (&target.thing_guids, &target.guid_counter) {
+        (Some(guids), _) if plan.instances.iter().all(|i| guids.contains(i.thing_index)) => {
+            Some(guids.clone())
+        }
+        (_, Some(counter)) => Some(counter.number_scene(&plan.instances)),
+        _ => None,
+    };
+    if let Some(guids) = &thing_guids {
+        plan.renumber_things(guids);
+    }
     let player_visual =
         append_window_player_visual_to_render_plan(provider, &mut plan, render_build_cache, None);
     timings.plan_ms = elapsed_ms(plan_start);
@@ -593,6 +603,7 @@ pub(crate) fn preload_window_static_scene(
             scene_renderer,
             player_visual,
             player_models: window_player_models(&plan),
+            thing_guids: scene_thing_guids(&plan),
         },
         timings,
     ))

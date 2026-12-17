@@ -11,12 +11,17 @@ pub(crate) struct WindowStaticScenePreloadTiming {
     pub(crate) scene_renderer_ms: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct WindowStaticScenePreloadTarget {
     pub(crate) chronicle: String,
     pub(crate) location: String,
     pub(crate) scene_override: Option<String>,
     pub(crate) loaded_path: String,
+    /// The guids the scene's things went by when it was last loaded.
+    pub(crate) thing_guids: Option<re_scene::templates::ThingGuids>,
+    /// Where the scene's things take guids if it was not loaded before. Without it they are
+    /// left unnumbered, and the scene is built again when it loads.
+    pub(crate) guid_counter: Option<re_game::ThingGuidCounter>,
 }
 
 pub(crate) struct WindowStaticScenePreloadWorker {

@@ -303,6 +303,16 @@ impl ThingGuids {
         self.guids.len()
     }
 
+    /// Whether the table lists the `index`-th thing.
+    pub fn contains(&self, index: usize) -> bool {
+        self.guids.contains_key(&index)
+    }
+
+    /// Each listed thing's index and guid, by index.
+    pub fn entries(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
+        self.guids.iter().map(|(&index, &guid)| (index, guid))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.guids.is_empty()
     }

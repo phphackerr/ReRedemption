@@ -35,6 +35,77 @@ pub(crate) enum WindowEntranceStartSource {
     MergedPlayer,
 }
 
+/// Where the things of a scene about to load get their guids from.
+pub(crate) struct SceneGuidContext<'a> {
+    /// A save the game is loading (`true`), or the one it was last saved to or loaded from.
+    pub(crate) save: Option<(&'a re_game::sim::save::SaveGame, bool)>,
+    /// The guids the things of each scene went by when it was last loaded, by its path.
+    pub(crate) remembered: &'a mut BTreeMap<String, re_scene::templates::ThingGuids>,
+    /// The location being loaded, when the save is of its chronicle.
+    location: Option<String>,
+}
+
+impl<'a> SceneGuidContext<'a> {
+    pub(crate) fn new(
+        save: Option<(&'a re_game::sim::save::SaveGame, bool)>,
+        remembered: &'a mut BTreeMap<String, re_scene::templates::ThingGuids>,
+    ) -> Self {
+        Self {
+            save,
+            remembered,
+            location: None,
+        }
+    }
+
+    fn at_location(&mut self, chronicle: &str, location: &str) -> &mut Self {
+        self.location = self
+            .save
+            .filter(|(save, _)| {
+                asset_stem_key(chronicle) == asset_stem_key(&save.campaign.chronicle)
+            })
+            .map(|_| location.to_owned());
+        self
+    }
+
+    /// Gives the things of the scene at `loaded_path` their guids. A game being loaded takes
+    /// them from the save; a scene loaded before gets back the guids it had, as a location keeps
+    /// its things when it is left; a location saved earlier takes them from the save; any other
+    /// scene takes new ones.
+    fn number(
+        &mut self,
+        counter: &re_game::ThingGuidCounter,
+        loaded_path: &str,
+        instances: &[re_scene::RenderSceneInstance],
+        layer_offsets: &[usize],
+    ) -> Result<re_scene::templates::ThingGuids> {
+        let loading = self
+            .save
+            .filter(|(_, loading)| *loading)
+            .map(|(save, _)| save);
+        if let Some(save) = loading {
+            // The game goes on from the save: guids given since belong to a game left behind.
+            self.remembered.clear();
+            counter.set(save.next_thing_guid()?);
+        }
+        let saved = self
+            .save
+            .zip(self.location.as_deref())
+            .and_then(|((save, _), location)| save.scene_guids(location));
+        let remembered = self
+            .remembered
+            .get(loaded_path)
+            .filter(|table| instances.iter().all(|i| table.contains(i.thing_index)));
+        let guids = match (saved, remembered) {
+            (_, Some(table)) => table.clone(),
+            (Some(saved), None) => saved.number(counter, instances, layer_offsets),
+            (None, None) => counter.number_scene(instances),
+        };
+        self.remembered
+            .insert(loaded_path.to_owned(), guids.clone());
+        Ok(guids)
+    }
+}
+
 pub(crate) fn load_window_request_pipeline(
     provider: &re_assets::AssetProvider,
     request: &WindowLoadRequest,
@@ -50,7 +121,7 @@ pub(crate) fn load_window_request_pipeline(
     sequence_exit_state: &SequenceExitState,
     persistent_rpg_state: &PersistentRpgState,
     pending_teleporter_arrival: Option<WindowPendingTeleporterArrival>,
-    saved_world: Option<(&re_game::sim::save::SaveGame, bool)>,
+    scene_guids: &mut SceneGuidContext<'_>,
 ) -> Result<WindowSceneLoadResult> {
     match request {
         WindowLoadRequest::Scene(scene_path) => {
@@ -85,7 +156,7 @@ pub(crate) fn load_window_request_pipeline(
                     sequence_exit_state,
                     persistent_rpg_state,
                     pending_teleporter_arrival,
-                    saved_world,
+                    scene_guids,
                 );
             }
             let plan = re_scene::build_render_scene_plan_with_cache(
@@ -118,7 +189,7 @@ pub(crate) fn load_window_request_pipeline(
                 sequence_exit_state,
                 persistent_rpg_state,
                 None,
-                None,
+                scene_guids,
             )
         }
         WindowLoadRequest::Level(level_path) => {
@@ -148,7 +219,7 @@ pub(crate) fn load_window_request_pipeline(
                 sequence_exit_state,
                 persistent_rpg_state,
                 None,
-                None,
+                scene_guids,
             )
         }
         WindowLoadRequest::Chronicle {
@@ -173,7 +244,7 @@ pub(crate) fn load_window_request_pipeline(
             sequence_exit_state,
             persistent_rpg_state,
             pending_teleporter_arrival,
-            saved_world,
+            scene_guids,
         ),
         WindowLoadRequest::ChronicleScene {
             chronicle,
@@ -198,7 +269,7 @@ pub(crate) fn load_window_request_pipeline(
             sequence_exit_state,
             persistent_rpg_state,
             pending_teleporter_arrival,
-            saved_world,
+            scene_guids,
         ),
     }
 }
@@ -221,7 +292,7 @@ pub(crate) fn load_window_chronicle_pipeline(
     sequence_exit_state: &SequenceExitState,
     persistent_rpg_state: &PersistentRpgState,
     pending_teleporter_arrival: Option<WindowPendingTeleporterArrival>,
-    saved_world: Option<(&re_game::sim::save::SaveGame, bool)>,
+    scene_guids: &mut SceneGuidContext<'_>,
 ) -> Result<WindowSceneLoadResult> {
     let (location, default_scene_path) =
         resolve_window_chronicle_scene(provider, chronicle, location_name)?;
@@ -356,11 +427,7 @@ pub(crate) fn load_window_chronicle_pipeline(
         sequence_exit_state,
         persistent_rpg_state,
         pending_teleporter_arrival,
-        saved_world
-            .filter(|(save, _)| {
-                asset_stem_key(chronicle) == asset_stem_key(&save.campaign.chronicle)
-            })
-            .and_then(|(save, loading)| Some((save.scene_guids(&location.name)?, loading))),
+        scene_guids.at_location(chronicle, &location.name),
     )
 }
 
@@ -383,7 +450,7 @@ pub(crate) fn load_window_plan_pipeline(
     sequence_exit_state: &SequenceExitState,
     persistent_rpg_state: &PersistentRpgState,
     pending_teleporter_arrival: Option<WindowPendingTeleporterArrival>,
-    saved_scene: Option<(re_game::sim::save::SavedSceneGuids, bool)>,
+    scene_guids: &mut SceneGuidContext<'_>,
 ) -> Result<WindowSceneLoadResult> {
     let total_start = Instant::now();
     // The scene's things take their guids before anything is added to the scene.
@@ -394,18 +461,15 @@ pub(crate) fn load_window_plan_pipeline(
         .iter()
         .map(|layer| layer.thing_index_offset)
         .collect();
-    let mut thing_guids = codex_runtime_template
-        .as_ref()
-        .map(|runtime| {
-            let counter = runtime.host().thing_guids();
-            match &saved_scene {
-                Some((saved, loading)) => {
-                    saved.number(counter, &plan.instances, &layer_offsets, *loading)
-                }
-                None => counter.number_scene(&plan.instances),
-            }
-        })
-        .unwrap_or_default();
+    let mut thing_guids = match codex_runtime_template.as_ref() {
+        Some(runtime) => scene_guids.number(
+            runtime.host().thing_guids(),
+            loaded_path,
+            &plan.instances,
+            &layer_offsets,
+        )?,
+        None => Default::default(),
+    };
     plan.renumber_things(&thing_guids);
     if let Some(WindowEntranceStartSelection {
         entrance,
@@ -535,6 +599,9 @@ pub(crate) fn load_window_plan_pipeline(
         persistent_teleporter_count == 0
             && persistent_rpg_state.saved_companions.is_empty()
             && cached.player_models == window_player_models(&plan)
+            && cached.thing_guids == scene_thing_guids(&plan)
+            && cached.player_visual.map(|visual| visual.thing_guid)
+                == plan_player_visual.map(|visual| visual.thing_guid)
     });
     let (
         upload,
