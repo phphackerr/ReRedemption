@@ -103,6 +103,7 @@ pub struct SceneRenderPipeline {
     /// A carried light moved since shadows last picked their lights.
     pub(crate) carried_shadow_lights_moved: bool,
     pub(crate) last_animation_update_timing: SceneAnimationUpdateTiming,
+    pub(crate) disable_dynamic_lights: bool,
     pub(crate) light_styles: re_scene::LightStyleRuntime,
     pub(crate) current_frustum: Option<SceneFrustum>,
     pub(crate) current_camera_position: Option<[f32; 3]>,

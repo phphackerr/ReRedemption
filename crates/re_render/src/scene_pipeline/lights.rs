@@ -106,11 +106,21 @@ impl SceneRenderPipeline {
         relit
     }
 
+    pub fn dynamic_lights_enabled(&self) -> bool {
+        !self.disable_dynamic_lights
+    }
+    pub fn set_dynamic_lights_enabled(&mut self, on: bool) {
+        self.disable_dynamic_lights = !on;
+    }
     pub(crate) fn world_dynamic_light_uniforms(
         &self,
     ) -> ([SceneWorldDynamicLightUniform; MAX_WORLD_DYNALIGHTS], usize) {
         world_dynamic_light_uniforms(
-            &self.resources.blueprint.world_dynamic_lights,
+            if self.disable_dynamic_lights {
+                &[]
+            } else {
+                &self.resources.blueprint.world_dynamic_lights
+            },
             &self.light_styles,
         )
     }

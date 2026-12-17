@@ -1036,6 +1036,7 @@ impl SceneRenderPipeline {
             frozen_model_thing_guids: None,
             carried_shadow_lights_moved: false,
             last_animation_update_timing: SceneAnimationUpdateTiming::default(),
+            disable_dynamic_lights: false,
             light_styles,
             current_frustum: None,
             current_camera_position: None,

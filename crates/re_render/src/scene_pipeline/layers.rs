@@ -22,10 +22,11 @@ pub enum SceneLayer {
     SilhouetteShadows,
     /// Light spots cast onto the world by lights.
     LightBlobs,
+    Sky,
 }
 
 impl SceneLayer {
-    pub const ALL: [SceneLayer; 8] = [
+    pub const ALL: [SceneLayer; 9] = [
         SceneLayer::World,
         SceneLayer::Lightmaps,
         SceneLayer::WorldOverlays,
@@ -34,10 +35,12 @@ impl SceneLayer {
         SceneLayer::BlobShadows,
         SceneLayer::SilhouetteShadows,
         SceneLayer::LightBlobs,
+        SceneLayer::Sky,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
+            SceneLayer::Sky => "sky",
             SceneLayer::World => "world",
             SceneLayer::Lightmaps => "lightmaps",
             SceneLayer::WorldOverlays => "overlays",
@@ -62,7 +65,7 @@ impl SceneLayer {
     /// The layer a draw item of `pipeline` belongs to.
     pub(crate) fn of_pipeline(pipeline: RenderPipelineKind) -> Option<Self> {
         match pipeline {
-            RenderPipelineKind::Sky => None,
+            RenderPipelineKind::Sky => Some(SceneLayer::Sky),
             RenderPipelineKind::World
             | RenderPipelineKind::WorldFullyLit
             | RenderPipelineKind::WorldAdditive
