@@ -1,0 +1,10 @@
+[package]
+name = "re_save"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+re_core = { path = "../re_core" }
+re_formats = { path = "../re_formats" }
+thiserror.workspace = true

@@ -1012,6 +1012,7 @@ fn thing_position_falls_back_to_template_record_payload() {
 #[test]
 fn embedded_static_geometry_uses_local_vertices_and_materials() {
     let model = re_formats::NsdStaticModel {
+        source_offset: 0,
         marker: 1,
         materials: vec!["door".to_owned()],
         vertices: (0..3)

@@ -41,6 +41,9 @@ pub struct NsdCodexParam {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NsdStaticModel {
+    /// Where the model's marker sits in its scene file. Saved worlds name a scene's own models
+    /// by it.
+    pub source_offset: usize,
     pub marker: u32,
     pub materials: Vec<String>,
     pub vertices: Vec<NsdStaticVertex>,
@@ -279,9 +282,14 @@ fn read_thing(cursor: &mut Reader<'_>) -> Result<NsdThing, NsdError> {
         codex_params.push(read_codex_param(cursor)?);
     }
 
+    let static_model_offset = cursor.offset;
     let static_model_marker = cursor.u32()?;
     let static_model = if static_model_marker != 0 {
-        Some(read_static_model(cursor, static_model_marker)?)
+        Some(read_static_model(
+            cursor,
+            static_model_offset,
+            static_model_marker,
+        )?)
     } else {
         None
     };
@@ -349,7 +357,11 @@ fn read_codex_param(cursor: &mut Reader<'_>) -> Result<NsdCodexParam, NsdError> 
     Ok(param)
 }
 
-fn read_static_model(cursor: &mut Reader<'_>, marker: u32) -> Result<NsdStaticModel, NsdError> {
+fn read_static_model(
+    cursor: &mut Reader<'_>,
+    source_offset: usize,
+    marker: u32,
+) -> Result<NsdStaticModel, NsdError> {
     let material_count = checked_count(cursor.u32()?)?;
     let mut materials = Vec::with_capacity(material_count as usize);
     for _ in 0..material_count {
@@ -394,6 +406,7 @@ fn read_static_model(cursor: &mut Reader<'_>, marker: u32) -> Result<NsdStaticMo
     }
 
     Ok(NsdStaticModel {
+        source_offset,
         marker,
         materials,
         vertices,
@@ -768,7 +781,7 @@ mod tests {
         }
 
         let mut reader = Reader::new(&bytes);
-        let model = read_static_model(&mut reader, 1).expect("embedded model");
+        let model = read_static_model(&mut reader, 0, 1).expect("embedded model");
         assert_eq!(
             model.collision_planes,
             vec![[1.25, -2.5, 3.75, 4.125], [-5.5, 6.25, -7.0, 8.875]]

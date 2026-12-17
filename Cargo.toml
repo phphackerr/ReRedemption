@@ -10,6 +10,7 @@ members = [
     "crates/re_input",
     "crates/re_game",
     "crates/re_render",
+    "crates/re_save",
     "crates/re_scene",
     "crates/re_ui",
     "apps/re_app",
