@@ -47,7 +47,7 @@ save, confirm by pressing Save again; the new save replaces the slot's folder wh
 does.
 
 Saves are read record by record in the order the game writes them, and an unchanged save is
-written back byte for byte. The engine restores the party, including companions who joined in
+written back byte for byte. The engine restores the party, including companions who joined or left in
 play, their inventories, experience and lasting effects, the journal, the travel graph, and the
 things of each visited location. Effect scripts, and the scripts of things whose save callbacks
 the engine cannot run, keep the data they were saved with. New worlds are written as

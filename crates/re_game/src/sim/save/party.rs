@@ -1,6 +1,6 @@
 //! Transfer party and inventory state between the simulation and campaign.
 use super::*;
-use re_save::nsg::{ActorUpdate, ItemUpdate, SavedActor};
+use re_save::nsg::{ActorUpdate, ItemUpdate, MemberChange, SavedActor};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedCompanion {
@@ -53,13 +53,59 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
     }
 }
 
+/// The player a saved companion is in this scene. Companions brought from the last scene are
+/// numbered in party order; one who joined here keeps the scene's own guid, and the order
+/// shifts when one leaves, so the companion is found by template when the number is wrong.
+fn companion_id(
+    runtime: &GameRuntime,
+    record: &SavedActor,
+    index: usize,
+    active: usize,
+    taken: &[(Option<&SavedActor>, i32)],
+) -> i32 {
+    let is_them = |id: i32| {
+        runtime.world_state.players.contains_key(&id)
+            && !taken.iter().any(|&(_, known)| known == id)
+            && runtime
+                .thing_template_name(id)
+                .is_some_and(|name| name.eq_ignore_ascii_case(&record.name))
+    };
+    let numbered = SavedCompanion::guid(index - usize::from(index > active)) as i32;
+    if is_them(numbered) {
+        return numbered;
+    }
+    let present = |id: &i32| {
+        runtime
+            .world_state
+            .things
+            .get(id)
+            .is_some_and(|t| t.in_world)
+    };
+    let in_party = |id: &i32| {
+        runtime
+            .world_state
+            .players
+            .get(id)
+            .is_some_and(|p| p.in_party)
+    };
+    let mut found: Vec<i32> = runtime
+        .world_state
+        .players
+        .keys()
+        .copied()
+        .filter(|&id| is_them(id) && present(&id))
+        .collect();
+    found.sort_by_key(|id| !in_party(id));
+    found.first().copied().unwrap_or(numbered)
+}
+
 pub(super) fn capture(
     campaign: &NsgFile,
     runtime: &GameRuntime,
     pos: [f32; 3],
     yaw: f32,
     sector: Option<u32>,
-) -> Result<(usize, Vec<Option<ActorUpdate>>)> {
+) -> Result<(usize, Vec<MemberChange>)> {
     let selected = runtime.current_player_guid();
     let mut members: Vec<(Option<&SavedActor>, i32)> = Vec::new();
     for (index, record) in campaign.party.iter().enumerate() {
@@ -74,7 +120,7 @@ pub(super) fn capture(
                 selected
             }
         } else {
-            SavedCompanion::guid(index - usize::from(index > campaign.active)) as i32
+            companion_id(runtime, record, index, campaign.active, &members)
         };
         members.push((Some(record), id));
     }
@@ -94,13 +140,18 @@ pub(super) fn capture(
     let mut changes = Vec::new();
     for (index, (record, id)) in members.into_iter().enumerate() {
         let Some(a) = runtime.world_state.actors.get(&id) else {
-            changes.push(None);
+            changes.push(MemberChange::Keep);
             continue;
         };
         let Some(p) = runtime.world_state.players.get(&id) else {
-            changes.push(None);
+            changes.push(MemberChange::Keep);
             continue;
         };
+        // Only companions leave: whoever led when the campaign was saved stays.
+        if index != campaign.active && id != selected && !p.in_party {
+            changes.push(MemberChange::Left);
+            continue;
+        }
         ensure!(
             a.held_item_guid.is_none(),
             "Place the held item before saving"
@@ -172,7 +223,7 @@ pub(super) fn capture(
                 .or(saved.map(|s| s[i]))
                 .unwrap_or(0)
         };
-        changes.push(Some(ActorUpdate {
+        changes.push(MemberChange::Update(ActorUpdate {
             template: record.map_or_else(
                 || runtime.thing_template_name(id).unwrap_or_default(),
                 |r| r.name.clone(),

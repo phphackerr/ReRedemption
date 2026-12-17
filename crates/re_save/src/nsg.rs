@@ -133,14 +133,25 @@ pub struct ActorUpdate {
     pub effects: Vec<EffectState>,
 }
 
+/// What became of a party member since the campaign was last saved.
+pub enum MemberChange {
+    /// Kept as saved.
+    Keep,
+    /// Still in the party, as it is now.
+    Update(ActorUpdate),
+    /// Gone from the party.
+    Left,
+}
+
 pub struct CampaignUpdate {
     pub title: String,
     pub current: usize,
     pub gold: i32,
     pub active: usize,
     pub locations: Vec<SavedLocation>,
-    /// One entry per member: those past the saved party joined in play.
-    pub party: Vec<Option<ActorUpdate>>,
+    /// One entry per member: those past the saved party joined in play. `active` counts
+    /// the members who left too.
+    pub party: Vec<MemberChange>,
     pub quests: Vec<Quest>,
 }
 
@@ -451,10 +462,18 @@ impl NsgFile {
                 && changes.locations.len() == self.locations.len(),
             "Invalid campaign layout"
         );
+        let staying = changes
+            .party
+            .iter()
+            .filter(|c| !matches!(c, MemberChange::Left))
+            .count();
         ensure!(
             changes.party.len() >= self.party.len()
-                && changes.party.len() <= 4
-                && changes.active < changes.party.len(),
+                && (1..=4).contains(&staying)
+                && changes
+                    .party
+                    .get(changes.active)
+                    .is_some_and(|c| !matches!(c, MemberChange::Left)),
             "Invalid party layout"
         );
         let mut data = self.data.clone();
@@ -469,7 +488,7 @@ impl NsgFile {
         }
         let mut party = std::mem::take(&mut data.party);
         for (index, change) in changes.party.iter().enumerate() {
-            let Some(change) = change else {
+            let MemberChange::Update(change) = change else {
                 ensure!(index < party.len(), "Missing new party member");
                 continue;
             };
@@ -485,7 +504,12 @@ impl NsgFile {
             apply_actor(&mut data, &mut party[index], changes.current, change)?;
         }
         data.selected = party[changes.active].guid;
-        data.party = party;
+        data.party = party
+            .into_iter()
+            .zip(&changes.party)
+            .filter(|(_, change)| !matches!(change, MemberChange::Left))
+            .map(|(member, _)| member)
+            .collect();
         write_quests(&mut data, &changes.quests)?;
         Self::from_campaign(data)
     }
@@ -693,7 +717,7 @@ mod tests {
             gold: 15,
             active: 0,
             locations,
-            party: vec![None],
+            party: vec![MemberChange::Keep],
             quests: vec![quest],
         };
         let updated = file.updated(changes).unwrap();
@@ -755,7 +779,10 @@ mod tests {
                 gold: 0,
                 active: 1,
                 locations: file.locations.clone(),
-                party: vec![Some(member("hero", 1.)), Some(member("wilhelm", 5.))],
+                party: vec![
+                    MemberChange::Update(member("hero", 1.)),
+                    MemberChange::Update(member("wilhelm", 5.)),
+                ],
                 quests: Vec::new(),
             })
             .unwrap();
@@ -782,7 +809,10 @@ mod tests {
                 gold: 0,
                 active: 1,
                 locations: saved.locations.clone(),
-                party: vec![Some(member("hero", 1.)), Some(member("wilhelm", 5.))],
+                party: vec![
+                    MemberChange::Update(member("hero", 1.)),
+                    MemberChange::Update(member("wilhelm", 5.)),
+                ],
                 quests: Vec::new(),
             })
             .unwrap();
@@ -811,6 +841,52 @@ mod tests {
             .collect();
         assert_eq!(guids.len(), 4, "every thing has its own guid");
         assert!(updated.next_id().unwrap() > *guids.iter().max().unwrap());
+    }
+
+    #[test]
+    fn a_companion_who_left_is_dropped_from_the_party() {
+        let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
+        let update = |file: &NsgFile, party, active| CampaignUpdate {
+            title: String::new(),
+            current: 0,
+            gold: 0,
+            active,
+            locations: file.locations.clone(),
+            party,
+            quests: Vec::new(),
+        };
+        let three = file
+            .updated(update(
+                &file,
+                vec![
+                    MemberChange::Keep,
+                    MemberChange::Update(member("wilhelm", 5.)),
+                    MemberChange::Update(member("serena", 6.)),
+                ],
+                2,
+            ))
+            .unwrap();
+        let two = three
+            .updated(update(
+                &three,
+                vec![MemberChange::Keep, MemberChange::Left, MemberChange::Keep],
+                2,
+            ))
+            .unwrap();
+        let saved = parse_nsg(&two.main_bytes()).unwrap();
+        let names: Vec<_> = saved.party.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["hero", "serena"]);
+        assert_eq!(saved.active, 1, "the leader is still the one who led");
+        assert!(
+            three
+                .updated(update(
+                    &three,
+                    vec![MemberChange::Keep, MemberChange::Keep, MemberChange::Left],
+                    2,
+                ))
+                .is_err(),
+            "the leader cannot leave"
+        );
     }
 
     #[test]
@@ -848,7 +924,7 @@ mod tests {
                     gold: save.gold,
                     active: save.active,
                     locations: save.locations.clone(),
-                    party: save.party.iter().map(|_| None).collect(),
+                    party: save.party.iter().map(|_| MemberChange::Keep).collect(),
                     quests: save.quests.clone(),
                 })
                 .unwrap();
