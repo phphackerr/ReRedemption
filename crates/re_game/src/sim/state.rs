@@ -44,6 +44,8 @@ pub struct PersistentPlayerRpgState {
     pub look: PersistentPlayerLook,
     /// The player's money. It goes with them, instead of the cash their profile starts them with.
     pub gold: i32,
+    /// Lasting effects, such as a discipline still running.
+    pub effects: Vec<re_save::nsg::EffectState>,
 }
 
 /// What scripts have made of a player's appearance. The player goes from scene to scene as
@@ -121,6 +123,7 @@ impl PersistentRpgState {
                     }),
                     look: runtime.player_look(player_guid),
                     gold: runtime.actor_gold(player_guid),
+                    effects: runtime.carried_effects(player_guid),
                 },
             );
         }

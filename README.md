@@ -43,17 +43,16 @@ Single-player saves are the game's own version 5 files in
 `SaveGames/SP0` through `SaveGames/SP29`, read and written by the `re_save` crate. Load lists
 occupied slots, including the game's autosave in SP0. Manual saves use SP1 through SP29. Select
 a row with the mouse or arrow keys, then use Enter or the dialog button. To replace an existing
-save, confirm by pressing Save again. The save it replaces is kept in `SaveGames/backup-SP<n>`,
-one per slot.
+save, confirm by pressing Save again; the new save replaces the slot's folder whole, as the game
+does.
 
-Compatibility is partial. The engine reads party, inventory, quest, chronicle
-and scene object data. Imported slots retain opaque records. Script callbacks,
-running effects, dynamic entities and timers are not fully reconstructed.
-New worlds are written as `location_N.nsw` files. The writer reads
-sector and scene data from the installed NIL and NSD resources. It records
-scene objects, transforms, container state, script arguments, save callbacks,
-timers and captures. When updating an existing world it patches supported
-object fields and preserves the other records. Keep backups when switching between engines.
+Saves are read record by record in the order the game writes them, and an unchanged save is
+written back byte for byte. The engine restores the party, including companions who joined in
+play, their inventories, experience and lasting effects, the journal, the travel graph, and the
+things of each visited location. Effect scripts, and the scripts of things whose save callbacks
+the engine cannot run, keep the data they were saved with. New worlds are written as
+`location_N.nsw` files from the installed NIL and NSD resources, with scene objects, transforms,
+container state, script arguments, save callbacks, timers and captures.
 
 To test existing saves, set `GAME_DATA` to the game directory and run
 `cargo test -p re_app --lib save_slot_roundtrip -- --ignored`. On Windows,

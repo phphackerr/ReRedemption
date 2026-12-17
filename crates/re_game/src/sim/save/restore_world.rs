@@ -83,9 +83,34 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
         .filter_map(|obj| resolve(runtime, obj).map(|(layer, id)| (layer, id, obj)))
         .collect();
     let present: BTreeSet<_> = objects.iter().map(|(_, id, _)| *id).collect();
+    // A player of the scene who joined the party travels with it, not with the location.
+    let party: Vec<String> = runtime
+        .world_state
+        .party_player_guids
+        .iter()
+        .filter_map(|&id| runtime.thing_template_name(id))
+        .collect();
+    let mut missing = Vec::new();
+    for (layer, session) in runtime.sessions.iter().enumerate() {
+        for &handle in session.frame_positions.keys() {
+            let id = handle as i32;
+            if runtime.thing_game_types.get(&id) == Some(&7)
+                && !runtime.world_state.party_player_guids.contains(&id)
+                && runtime
+                    .world_state
+                    .things
+                    .get(&id)
+                    .is_some_and(|t| t.in_world)
+                && runtime
+                    .thing_template_name(id)
+                    .is_some_and(|name| party.iter().any(|p| p.eq_ignore_ascii_case(&name)))
+            {
+                missing.push((layer, id));
+            }
+        }
+    }
     // Missing scene items may have been collected or destroyed.
     if world.has_complete_scene(present.len()) {
-        let mut missing = Vec::new();
         for (layer, session) in runtime.sessions.iter().enumerate() {
             for &handle in session.frame_positions.keys() {
                 let id = handle as i32;
@@ -102,13 +127,13 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
                 }
             }
         }
-        for (layer, id) in missing {
-            runtime.mark_thing_removed(id);
-            if let Some(update) =
-                thing_hidden_render_update_for_session(&runtime.sessions[layer], id, true)
-            {
-                runtime.initial_render_updates.push(update);
-            }
+    }
+    for (layer, id) in missing {
+        runtime.mark_thing_removed(id);
+        if let Some(update) =
+            thing_hidden_render_update_for_session(&runtime.sessions[layer], id, true)
+        {
+            runtime.initial_render_updates.push(update);
         }
     }
 
@@ -220,11 +245,10 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
 pub(super) fn update(
     runtime: &GameRuntime,
     plan: &re_scene::RenderScenePlan,
-    current: usize,
-    b: &mut [u8],
+    writer: &mut nsw::WorldWriter,
     ids: &BTreeMap<u32, i32>,
-) -> Result<()> {
-    nsw::update_nsw(b, current, |obj| {
+) {
+    writer.update(|obj| {
         let Some((layer, id)) =
             resolve(runtime, obj).or_else(|| ids.get(&obj.guid).map(|&id| (0, id)))
         else {
@@ -279,6 +303,5 @@ pub(super) fn update(
                 }
             }
         }
-    })?;
-    Ok(())
+    });
 }

@@ -1,24 +1,149 @@
-//! NSG campaign, party and quest data.
-use crate::io::*;
-mod party;
-mod quests;
-use crate::io::records::actor_record;
-pub use party::{ActorUpdate, ItemUpdate, SavedActor, SavedItem};
-pub use quests::{Quest, QuestItem};
-use quests::{read_quests, write_quests};
+//! The campaign as the game's state needs it: travel, party and journal.
+use crate::campaign::{self, Campaign, QUEST_SLOTS, QuestRecord, QuestStep};
+use crate::io::{Result, SaveError, ensure};
+use crate::stream::Name;
+use crate::thing::{
+    self, KIND_AMMO, KIND_ITEM, KIND_PLAYER, KIND_WEAPON, Thing, ThingData, transform_yaw,
+    yaw_transform,
+};
 
-mod travel;
-pub use travel::{Exit, Location, SavedLocation};
-use travel::{TITLE_WIDTH, Travel, read_header};
+pub use campaign::Exit;
+
+/// A location of a chronicle, as a new game starts it.
+#[derive(Default)]
+pub struct Location {
+    pub name: String,
+    pub flags: u32,
+    pub level_name: String,
+    pub initial_scene_name: String,
+    pub map_nui_name: String,
+    pub map_location_name: String,
+    pub exits: Vec<Exit>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SavedLocation {
+    pub name: String,
+    pub scene: String,
+    pub exits: Vec<Exit>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SavedItem {
+    pub template: String,
+    pub kind: u32,
+    pub flags: u32,
+    pub charges: i32,
+    pub slot: u32,
+    pub grid: [u32; 2],
+}
+
+/// An effect on a party member, with its time counted from now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectState {
+    pub name: String,
+    /// Milliseconds of game time left, or 0 for an effect that lasts until it is removed.
+    pub remaining_ms: u32,
+    /// Whether the effect acts again and again while it lasts.
+    pub ticks: bool,
+    /// Whether the member gave it to themselves.
+    pub self_created: bool,
+    pub flags: u32,
+    /// The level of the effect, or -1 for one given by value.
+    pub level: i32,
+    pub value: u32,
+    pub int_param: i32,
+    pub float_param: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct SavedActor {
+    pub name: String,
+    pub guid: u32,
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub health: f32,
+    pub max_health: f32,
+    pub archetype: u8,
+    pub stats: [u32; 19],
+    pub base_stats: [u32; 19],
+    pub xp: i32,
+    pub total_xp: i32,
+    pub items: Vec<SavedItem>,
+    pub unarmed: Option<SavedItem>,
+    pub effects: Vec<EffectState>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Quest {
+    pub name: String,
+    pub flags: i32,
+    pub text_key: String,
+    pub detail_key: String,
+    pub value: u32,
+    pub icon_template: String,
+    pub items: Vec<QuestItem>,
+    slot: Option<u32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct QuestItem {
+    pub flags: i32,
+    pub num_steps: i32,
+    pub cur_step: i32,
+    pub text_key: String,
+    pub detail_key: String,
+    pub value: u32,
+    pub icon_template: String,
+}
+
+impl Quest {
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            ..Self::default()
+        }
+    }
+}
+
+pub struct ItemUpdate {
+    pub guid: u32,
+    pub template: String,
+    pub kind: u32,
+    pub category: u32,
+    pub subtype: u32,
+    pub charges: i32,
+    pub flags: Option<u32>,
+    pub placement: Option<[u32; 3]>,
+}
+
+pub struct ActorUpdate {
+    /// The template of a member who joined since the campaign was last saved.
+    pub template: String,
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub sector: Option<u32>,
+    pub health: u32,
+    pub max_health: u32,
+    pub stats: [u32; 19],
+    pub base_stats: [u32; 19],
+    pub xp: i32,
+    pub total_xp: i32,
+    pub inventory: Vec<ItemUpdate>,
+    pub effects: Vec<EffectState>,
+}
+
 pub struct CampaignUpdate {
     pub title: String,
     pub current: usize,
     pub gold: i32,
     pub active: usize,
     pub locations: Vec<SavedLocation>,
+    /// One entry per member: those past the saved party joined in play.
     pub party: Vec<Option<ActorUpdate>>,
     pub quests: Vec<Quest>,
 }
+
 #[derive(Clone, Debug)]
 pub struct NsgFile {
     pub title: String,
@@ -28,123 +153,296 @@ pub struct NsgFile {
     pub party: Vec<SavedActor>,
     pub active: usize,
     pub gold: i32,
-    travel: Travel,
-    clock: usize,
     pub quests: Vec<Quest>,
-    main: Vec<u8>,
-    quest_block: std::ops::Range<usize>,
+    data: Campaign,
+}
+
+/// Where the clock keeps the elapsed milliseconds, and the same time in seconds.
+const ELAPSED_MS: usize = 11;
+const ELAPSED_SECONDS: usize = 12;
+/// Effect fields: when it ends and next acts, in game time, a constant, its guid, who gave it,
+/// its flags, level, value and two parameters.
+const EFFECT_EXPIRY: usize = 0;
+const EFFECT_NEXT_TICK: usize = 1;
+const EFFECT_GUID: usize = 3;
+const EFFECT_CREATOR: usize = 4;
+const EFFECT_FLAGS: usize = 5;
+/// Set on effects that act once when given.
+const EFFECT_INSTANT: u32 = 0x80_0000;
+/// Set on effects to be dropped without ending.
+const EFFECT_DISCARDED: u32 = 0x200_0000;
+/// Guids below this belong to the first player and the things made with them.
+const FIRST_FREE_GUID: u32 = 6;
+
+fn set_name(name: &mut Name, text: &str) {
+    if name.text() != text {
+        name.set(text);
+    }
+}
+
+impl SavedItem {
+    fn from_thing(thing: &Thing) -> Option<Self> {
+        let item = thing.item()?;
+        Some(Self {
+            template: thing.template.text(),
+            kind: thing.kind,
+            flags: item.flags,
+            charges: item.charges,
+            slot: item.slot,
+            grid: item.grid,
+        })
+    }
+}
+
+impl EffectState {
+    fn from_record(effect: &thing::Effect, owner: u32, now: u32) -> Option<Self> {
+        let v = &effect.values;
+        if v[EFFECT_FLAGS] & (EFFECT_INSTANT | EFFECT_DISCARDED) != 0 {
+            return None;
+        }
+        let remaining_ms = match v[EFFECT_EXPIRY] {
+            0 => 0,
+            end => end.checked_sub(now).filter(|&left| left > 0)?,
+        };
+        Some(Self {
+            name: effect.name.text(),
+            remaining_ms,
+            ticks: v[EFFECT_NEXT_TICK] != 0,
+            self_created: v[EFFECT_CREATOR] == owner && owner != 0,
+            flags: v[EFFECT_FLAGS],
+            level: v[6] as i32,
+            value: v[7],
+            int_param: v[8] as i32,
+            float_param: v[9],
+        })
+    }
+    fn write(&self, values: &mut [u32; 10], owner: u32, now: u32) {
+        values[EFFECT_EXPIRY] = if self.remaining_ms == 0 {
+            0
+        } else {
+            now.wrapping_add(self.remaining_ms)
+        };
+        if !self.ticks {
+            values[EFFECT_NEXT_TICK] = 0;
+        } else if values[EFFECT_NEXT_TICK] == 0 {
+            values[EFFECT_NEXT_TICK] = now.wrapping_add(1);
+        }
+        values[EFFECT_CREATOR] = if self.self_created { owner } else { 0 };
+        values[EFFECT_FLAGS] = self.flags;
+        values[6] = self.level as u32;
+        values[7] = self.value;
+        values[8] = self.int_param as u32;
+        values[9] = self.float_param;
+    }
+}
+
+impl SavedActor {
+    fn from_thing(thing: &Thing, now: u32) -> Result<Self> {
+        let ThingData::Player(actor, player) = &thing.data else {
+            return Err(SaveError("Party member is not a player"));
+        };
+        let health = f32::from_bits(actor.vitals[0]);
+        let max_health = f32::from_bits(actor.vitals[1]);
+        ensure!(
+            health.is_finite() && max_health.is_finite() && max_health > 0.,
+            "Invalid health"
+        );
+        let position = thing.position();
+        ensure!(
+            position.iter().all(|v| v.is_finite()),
+            "Invalid coordinates"
+        );
+        Ok(Self {
+            name: thing.template.text(),
+            guid: thing.guid,
+            position,
+            yaw: transform_yaw(&thing.transform),
+            health,
+            max_health,
+            archetype: actor.archetype,
+            stats: actor.stats,
+            base_stats: actor.base_stats,
+            xp: player.xp,
+            total_xp: player.total_xp,
+            items: actor
+                .inventory
+                .iter()
+                .filter_map(SavedItem::from_thing)
+                .collect(),
+            unarmed: actor.unarmed.as_ref().and_then(SavedItem::from_thing),
+            effects: actor
+                .effects
+                .iter()
+                .filter_map(|e| EffectState::from_record(e, thing.guid, now))
+                .collect(),
+        })
+    }
+}
+
+impl Quest {
+    fn from_record(q: &QuestRecord) -> Self {
+        Self {
+            name: q.name.text(),
+            flags: q.flags,
+            text_key: q.text_key.text(),
+            detail_key: q.detail_key.text(),
+            value: q.value,
+            icon_template: q.icon_template.text(),
+            items: q
+                .steps
+                .iter()
+                .map(|s| QuestItem {
+                    flags: s.flags,
+                    num_steps: s.num_steps,
+                    cur_step: s.cur_step,
+                    text_key: s.text_key.text(),
+                    detail_key: s.detail_key.text(),
+                    value: s.value,
+                    icon_template: s.icon_template.text(),
+                })
+                .collect(),
+            slot: Some(q.slot),
+        }
+    }
 }
 
 impl NsgFile {
-    pub const HEADER_SIZE: usize = TITLE_WIDTH + 8;
-    pub fn header(b: &[u8]) -> Result<String> {
-        read_header(&mut Reader::new(b))
+    pub const HEADER_SIZE: usize = campaign::TITLE_WIDTH + 8;
+
+    pub fn header(bytes: &[u8]) -> Result<String> {
+        Campaign::read_title(bytes)
     }
-    pub fn parse(main: Vec<u8>) -> Result<Self> {
-        let b = &main;
-        let mut reader = Reader::new(b);
-        let title = read_header(&mut reader)?;
-        let (travel, chronicle, current, locations) = Travel::read(&mut reader)?;
-        let (end, entries) = read_quests(b, reader.position)?;
-        let quests = reader.position..end;
-        tag(b, quests.end, 7)?;
-        // Variable quest, script, timer and vault blocks. Locate the party
-        // by its 0x0c header, count, selected GUID and first player tag.
-        let first = b[quests.end..]
-            .windows(8)
-            .enumerate()
-            .find_map(|(at, bytes)| {
-                let start = quests.end + at;
-                (bytes == [7, 0, 0, 0, 30, 0, 0, 0]
-                    && word(b, start - 48).ok() == Some(12)
-                    && matches!(word(b, start - 8), Ok(1..=4)))
-                .then_some(start)
-            })
-            .ok_or(SaveError("Missing party chunk"))?;
-        tag(b, first - 48, 12)?;
-        let clock = b[quests.end..first]
-            .windows(88)
-            .position(|bytes| {
-                bytes[..4] == 9u32.to_le_bytes()
-                    && bytes[76..80] == 10u32.to_le_bytes()
-                    && bytes[84..88] == 11u32.to_le_bytes()
-            })
-            .ok_or(SaveError("Missing game clock"))?
-            + quests.end
-            + 48;
-        let gold = word(b, first - 44)? as i32;
-        let size = word(b, first - 8)?;
-        ensure!((1..=4).contains(&size), "Invalid party size");
-        let selected = word(b, first - 4)?;
-        let mut party = vec![];
-        let mut cursor = first;
-        for _ in 0..size {
-            let (actor, end) = SavedActor::parse(b, cursor)?;
-            party.push(actor);
-            cursor = end;
-        }
+
+    pub fn parse(bytes: Vec<u8>) -> Result<Self> {
+        Self::from_campaign(Campaign::parse(&bytes)?)
+    }
+
+    fn from_campaign(data: Campaign) -> Result<Self> {
+        let current = data.current as usize;
+        ensure!(current < data.locations.len(), "Invalid location index");
+        ensure!(!data.party.is_empty(), "Empty party");
+        let party = data
+            .party
+            .iter()
+            .map(|t| SavedActor::from_thing(t, data.clock[ELAPSED_MS]))
+            .collect::<Result<Vec<_>>>()?;
         let active = party
             .iter()
-            .position(|p| p.guid == selected)
+            .position(|p| p.guid == data.selected)
             .ok_or(SaveError("Unknown party leader"))?;
         Ok(Self {
-            title,
-            chronicle,
-            locations,
+            title: data.title_text(),
+            chronicle: data.chronicle.text(),
+            locations: data
+                .locations
+                .iter()
+                .map(|l| SavedLocation {
+                    name: re_core::decode_game_text(
+                        l.name.split(|&b| b == 0).next().unwrap_or_default(),
+                    ),
+                    scene: l.scene.text(),
+                    exits: l.exits.clone(),
+                })
+                .collect(),
             current,
             party,
             active,
-            gold,
-            travel,
-            clock,
-            quests: entries,
-            main,
-            quest_block: quests,
+            gold: data.gold,
+            quests: data.quests.iter().map(Quest::from_record).collect(),
+            data,
         })
     }
+
+    pub fn campaign(&self) -> &Campaign {
+        &self.data
+    }
+
     pub fn elapsed_ms(&self) -> u32 {
-        word(&self.main, self.clock).expect("validated NSG clock")
+        self.data.clock[ELAPSED_MS]
     }
     pub fn set_elapsed_ms(&mut self, ms: u32) {
-        put(&mut self.main, self.clock, ms);
-        put(
-            &mut self.main,
-            self.clock + 4,
-            (ms as f32 / 1000.).to_bits(),
-        );
+        self.data.clock[ELAPSED_MS] = ms;
+        self.data.clock[ELAPSED_SECONDS] = (ms as f32 / 1000.).to_bits();
     }
-    pub fn main_bytes(&self) -> &[u8] {
-        &self.main
+    pub fn main_bytes(&self) -> Vec<u8> {
+        self.data.to_bytes()
     }
-}
-impl NsgFile {
+
+    /// A campaign at its start: every location unvisited, the player alone in the party.
     pub fn create(
         chronicle: &str,
         locations: &[Location],
         metafile: &str,
         player: &str,
     ) -> Result<Self> {
-        let mut b = Travel::create(chronicle, locations, metafile)?;
-        append(&mut b, &[4, 0, 7, 0, 8, 16]);
-        append(&mut b, &[0; 112]);
-        append(&mut b, &[9, 1]);
-        append(&mut b, &[0; 17]);
-        append(&mut b, &[10, 6, 11, 1, 14, 1, 15, 0, 17, 1, 12, 0]);
-        append(&mut b, &[1; 9]);
-        append(&mut b, &[5]);
-        b.extend(actor_record(player, true));
-        Self::parse(b)
+        ensure!((1..=128).contains(&locations.len()), "Invalid chronicle");
+        let mut locs = Vec::new();
+        for l in locations {
+            ensure!(l.exits.len() <= 64, "Too many exits");
+            let mut name = Box::new([0; 128]);
+            for (dst, ch) in name.iter_mut().take(127).zip(l.name.chars()) {
+                *dst = u8::try_from(ch).unwrap_or(b'?');
+            }
+            locs.push(campaign::Location {
+                flags: l.flags,
+                name,
+                level: Name::new(&l.level_name),
+                scene: Name::new(&l.initial_scene_name),
+                map_nui: Name::new(&l.map_nui_name),
+                map_location: Name::new(&l.map_location_name),
+                field_74: 0,
+                exits: l.exits.clone(),
+            });
+        }
+        let leader = FIRST_FREE_GUID - 1;
+        let data = Campaign {
+            title: Box::new([0; campaign::TITLE_WIDTH]),
+            field_e4: u32::MAX,
+            field_108: u32::MAX,
+            field_e8: Name::default(),
+            chronicle: Name::new(chronicle),
+            field_0: 1,
+            field_4: 0x10000,
+            current: 0,
+            travel_fields: [0; 4],
+            travel_name: Name::default(),
+            locations: locs,
+            metafile: Name::new(metafile),
+            location_flags: [0; 32],
+            quests: Vec::new(),
+            scripts: Vec::new(),
+            globals: vec![[0; 7]; 16],
+            clock: std::array::from_fn(|i| u32::from(i == 0)),
+            guid_counters: [FIRST_FREE_GUID, 1],
+            field_14: 1,
+            speakers: Vec::new(),
+            next_effect_id: 1,
+            gold: 0,
+            scratch: [1, 0, 0, 0].repeat(4).try_into().expect("16 bytes"),
+            party_fields: [1; 4],
+            selected: leader,
+            party: vec![Thing::new(KIND_PLAYER, leader, player)],
+        };
+        Self::from_campaign(data)
     }
 
     pub fn next_id(&self) -> Result<u32> {
-        Ok(word(&self.main, self.clock + 32)?
-            .max(word(&self.main, self.clock + 40)?)
-            .max(6))
+        Ok(self.data.guid_counters[0]
+            .max(self.data.guid_counters[1])
+            .max(FIRST_FREE_GUID))
     }
 
     pub fn reserve_ids(&mut self, next: u32) {
-        put(&mut self.main, self.clock + 32, next);
-        put(&mut self.main, self.clock + 40, next);
+        self.data.guid_counters = [next; 2];
+    }
+
+    fn take_guid(data: &mut Campaign) -> Result<u32> {
+        let guid = data.guid_counters[0]
+            .max(data.guid_counters[1])
+            .max(FIRST_FREE_GUID);
+        let next = guid.checked_add(1).ok_or(SaveError("Guid overflow"))?;
+        data.guid_counters = [next; 2];
+        Ok(guid)
     }
 
     pub fn updated(&self, changes: CampaignUpdate) -> Result<Self> {
@@ -154,43 +452,208 @@ impl NsgFile {
             "Invalid campaign layout"
         );
         ensure!(
-            changes.party.len() == self.party.len() && changes.active < self.party.len(),
+            changes.party.len() >= self.party.len()
+                && changes.party.len() <= 4
+                && changes.active < changes.party.len(),
             "Invalid party layout"
         );
-        let mut b = self.main.clone();
-        self.travel.update(&mut b, &changes)?;
-        let first = self.party[0].start;
-        put(&mut b, first - 44, changes.gold as u32);
-        put(&mut b, first - 4, self.party[changes.active].guid);
-        // Write variable length inventories back to front.
-        for (record, change) in self.party.iter().zip(&changes.party).rev() {
-            if let Some(actor) = change {
-                record.write(&mut b, changes.current, actor)?;
-            }
+        let mut data = self.data.clone();
+        if data.title_text() != changes.title {
+            data.set_title(&changes.title);
         }
-        let quests = write_quests(
-            self.main[self.quest_block.clone()].to_vec(),
-            &changes.quests,
-        )?;
-        b.splice(self.quest_block.clone(), quests);
-        Self::parse(b)
+        data.current = changes.current as u32;
+        data.gold = changes.gold;
+        for (saved, new) in data.locations.iter_mut().zip(&changes.locations) {
+            set_name(&mut saved.scene, &new.scene);
+            saved.exits = new.exits.clone();
+        }
+        let mut party = std::mem::take(&mut data.party);
+        for (index, change) in changes.party.iter().enumerate() {
+            let Some(change) = change else {
+                ensure!(index < party.len(), "Missing new party member");
+                continue;
+            };
+            if index == party.len() {
+                let guid = Self::take_guid(&mut data)?;
+                let punch = Self::take_guid(&mut data)?;
+                let mut member = Thing::new(KIND_PLAYER, guid, &change.template);
+                if let Some(unarmed) = member.actor_mut().and_then(|a| a.unarmed.as_mut()) {
+                    unarmed.guid = punch;
+                }
+                party.push(member);
+            }
+            apply_actor(&mut data, &mut party[index], changes.current, change)?;
+        }
+        data.selected = party[changes.active].guid;
+        data.party = party;
+        write_quests(&mut data, &changes.quests)?;
+        Self::from_campaign(data)
     }
+}
+
+fn apply_actor(
+    data: &mut Campaign,
+    thing: &mut Thing,
+    current: usize,
+    change: &ActorUpdate,
+) -> Result<()> {
+    thing.location = current as i32;
+    if let Some(sector) = change.sector {
+        thing.sector = sector as i32;
+    }
+    if thing.position() != change.position
+        || (transform_yaw(&thing.transform) - change.yaw).abs() > 1e-3
+    {
+        thing.transform = yaw_transform(change.position, change.yaw);
+    }
+    let mut unused = std::mem::take(
+        &mut thing
+            .actor_mut()
+            .ok_or(SaveError("Party member is not an actor"))?
+            .inventory,
+    );
+    let mut inventory = Vec::new();
+    for item in &change.inventory {
+        let mut record = if let Some(i) = unused
+            .iter()
+            .position(|t| t.template.text().eq_ignore_ascii_case(&item.template))
+        {
+            unused.remove(i)
+        } else {
+            ensure!(
+                matches!(item.kind, KIND_ITEM | KIND_WEAPON | KIND_AMMO),
+                "Invalid inventory item"
+            );
+            let mut record = Thing::new(item.kind, NsgFile::take_guid(data)?, &item.template);
+            if let Some(fields) = record.item_mut() {
+                fields.category = item.category;
+                fields.subtype = item.subtype;
+            }
+            record
+        };
+        let fields = record
+            .item_mut()
+            .ok_or(SaveError("Inventory record is not an item"))?;
+        if let Some(flags) = item.flags {
+            fields.flags = flags;
+        }
+        fields.charges = item.charges;
+        if let Some([slot, x, y]) = item.placement {
+            fields.slot = slot;
+            fields.grid = [x, y];
+        }
+        inventory.push(record);
+    }
+    let now = data.clock[ELAPSED_MS];
+    let owner = thing.guid;
+    let actor = thing.actor_mut().expect("checked above");
+    actor.inventory = inventory;
+    // Effects already saved keep their guid and script; the ones that ended are dropped.
+    let mut saved = std::mem::take(&mut actor.effects);
+    let mut effects = Vec::new();
+    for state in &change.effects {
+        let mut record = match saved.iter().position(|e| e.name.text() == state.name) {
+            Some(i) => saved.remove(i),
+            None => {
+                let guid = data.next_effect_id;
+                data.next_effect_id = guid.checked_add(1).ok_or(SaveError("Guid overflow"))?;
+                let mut values = [0; 10];
+                values[2] = 200f32.to_bits();
+                values[EFFECT_GUID] = guid;
+                thing::Effect {
+                    name: Name::new(&state.name),
+                    values,
+                    script: None,
+                }
+            }
+        };
+        state.write(&mut record.values, owner, now);
+        effects.push(record);
+    }
+    actor.effects = effects;
+    actor.vitals[0] = change.health;
+    actor.vitals[1] = change.max_health;
+    actor.stats = change.stats;
+    actor.base_stats = change.base_stats;
+    if let ThingData::Player(_, player) = &mut thing.data {
+        player.xp = change.xp;
+        player.total_xp = change.total_xp;
+    }
+    Ok(())
+}
+
+/// Quests already in the journal keep their slot and the fields the game state does not
+/// track; new ones take the first free slot.
+fn write_quests(data: &mut Campaign, quests: &[Quest]) -> Result<()> {
+    let mut records = Vec::new();
+    for quest in quests {
+        let Some(slot) = quest.slot else { continue };
+        let mut record = data
+            .quests
+            .iter()
+            .find(|q| q.slot == slot)
+            .cloned()
+            .ok_or(SaveError("Missing quest record"))?;
+        ensure!(
+            record.steps.len() == quest.items.len(),
+            "Changed quest layout"
+        );
+        record.flags = quest.flags;
+        for (step, item) in record.steps.iter_mut().zip(&quest.items) {
+            step.flags = item.flags;
+            step.num_steps = item.num_steps;
+            step.cur_step = item.cur_step;
+        }
+        records.push(record);
+    }
+    for quest in quests.iter().filter(|q| q.slot.is_none()) {
+        let slot = (0..QUEST_SLOTS)
+            .find(|i| records.iter().all(|r| r.slot != *i))
+            .ok_or(SaveError("Quest slots full"))?;
+        records.push(QuestRecord {
+            slot,
+            name: Name::new(&quest.name),
+            text_key: Name::new(&quest.text_key),
+            detail_key: Name::new(&quest.detail_key),
+            index: slot,
+            flags: quest.flags,
+            value: quest.value,
+            icon_template: Name::new(&quest.icon_template),
+            field_30: 0,
+            steps: quest
+                .items
+                .iter()
+                .map(|item| QuestStep {
+                    text_key: Name::new(&item.text_key),
+                    detail_key: Name::new(&item.detail_key),
+                    flags: item.flags,
+                    value: item.value,
+                    icon_template: Name::new(&item.icon_template),
+                    num_steps: item.num_steps,
+                    cur_step: item.cur_step,
+                })
+                .collect(),
+        });
+    }
+    data.quests = records;
+    Ok(())
 }
 
 pub fn parse_nsg(bytes: &[u8]) -> Result<NsgFile> {
     NsgFile::parse(bytes.to_vec())
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
     #[test]
     fn fresh_player_has_unarmed_equipment() {
-        let bytes = actor_record("Christof", true);
-        let (actor, end) = SavedActor::parse(&bytes, 0).unwrap();
-        assert_eq!(end, bytes.len());
-        assert_eq!(actor.unarmed.unwrap().template, "punch");
-        assert!(SavedActor::parse(&bytes[..bytes.len() / 2], 0).is_err());
+        let file = NsgFile::create("test.nsc", &[Location::default()], "", "Christof").unwrap();
+        assert_eq!(file.party[0].unarmed.as_ref().unwrap().template, "punch");
+        let bytes = file.main_bytes();
+        assert_eq!(parse_nsg(&bytes).unwrap().main_bytes(), bytes);
     }
 
     #[test]
@@ -234,7 +697,7 @@ mod tests {
             quests: vec![quest],
         };
         let updated = file.updated(changes).unwrap();
-        let saved = parse_nsg(updated.main_bytes()).unwrap();
+        let saved = parse_nsg(&updated.main_bytes()).unwrap();
         assert_eq!(saved.elapsed_ms(), 2200);
         assert_eq!(saved.current, 1);
         assert_eq!(saved.locations[0].scene, "Night");
@@ -244,6 +707,110 @@ mod tests {
         assert_eq!(saved.gold, 15);
         assert_eq!(saved.title, "Camp");
         assert_eq!(file.locations[0].scene, "Day");
+    }
+
+    fn member(template: &str, x: f32) -> ActorUpdate {
+        ActorUpdate {
+            template: template.into(),
+            position: [x, 2., 3.],
+            yaw: 90.,
+            sector: Some(4),
+            health: 50f32.to_bits(),
+            max_health: 100f32.to_bits(),
+            stats: [7; 19],
+            base_stats: [8; 19],
+            xp: 11,
+            total_xp: 12,
+            inventory: vec![ItemUpdate {
+                guid: 900,
+                template: "sword".into(),
+                kind: KIND_WEAPON,
+                category: 1,
+                subtype: 2,
+                charges: 3,
+                flags: Some(0x200),
+                placement: Some([1, 2, 3]),
+            }],
+            effects: vec![EffectState {
+                name: "ef_haste".into(),
+                remaining_ms: 5000,
+                ticks: false,
+                self_created: true,
+                flags: 0,
+                level: 2,
+                value: 1f32.to_bits(),
+                int_param: 0,
+                float_param: 0,
+            }],
+        }
+    }
+
+    #[test]
+    fn companions_who_joined_are_saved_with_their_things() {
+        let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
+        let updated = file
+            .updated(CampaignUpdate {
+                title: String::new(),
+                current: 0,
+                gold: 0,
+                active: 1,
+                locations: file.locations.clone(),
+                party: vec![Some(member("hero", 1.)), Some(member("wilhelm", 5.))],
+                quests: Vec::new(),
+            })
+            .unwrap();
+        let saved = parse_nsg(&updated.main_bytes()).unwrap();
+        assert_eq!(saved.party.len(), 2);
+        assert_eq!(saved.active, 1);
+        let joined = &saved.party[1];
+        assert_eq!(joined.name, "wilhelm");
+        assert_eq!(joined.position, [5., 2., 3.]);
+        assert!((joined.yaw - 90.).abs() < 1e-3);
+        assert_eq!(joined.xp, 11);
+        assert_eq!(joined.items[0].template, "sword");
+        assert_eq!(joined.items[0].slot, 1);
+        assert_eq!(joined.items[0].grid, [2, 3]);
+        assert_eq!(
+            joined.effects,
+            member("", 0.).effects,
+            "effects keep their time left"
+        );
+        let again = saved
+            .updated(CampaignUpdate {
+                title: String::new(),
+                current: 0,
+                gold: 0,
+                active: 1,
+                locations: saved.locations.clone(),
+                party: vec![Some(member("hero", 1.)), Some(member("wilhelm", 5.))],
+                quests: Vec::new(),
+            })
+            .unwrap();
+        let effect_guids: Vec<_> = again.campaign().party[1]
+            .actor()
+            .unwrap()
+            .effects
+            .iter()
+            .map(|e| e.values[EFFECT_GUID])
+            .collect();
+        let before: Vec<_> = updated.campaign().party[1]
+            .actor()
+            .unwrap()
+            .effects
+            .iter()
+            .map(|e| e.values[EFFECT_GUID])
+            .collect();
+        assert_eq!(effect_guids, before, "a saved effect keeps its guid");
+        let guids: std::collections::BTreeSet<_> = updated
+            .campaign()
+            .party
+            .iter()
+            .flat_map(|t| {
+                std::iter::once(t.guid).chain(t.actor().unwrap().inventory.iter().map(|i| i.guid))
+            })
+            .collect();
+        assert_eq!(guids.len(), 4, "every thing has its own guid");
+        assert!(updated.next_id().unwrap() > *guids.iter().max().unwrap());
     }
 
     #[test]
@@ -273,13 +840,26 @@ mod tests {
             }
             let b = std::fs::read(p).unwrap();
             let save = NsgFile::parse(b.clone()).unwrap_or_else(|e| panic!("SP{i} {e:#}"));
-            println!(
-                "SP{i} {} {:?} {} items",
-                save.locations[save.current].name,
-                save.party[save.active].position,
-                save.party[0].items.len()
-            );
             assert_eq!(save.main_bytes(), b);
+            let same = save
+                .updated(CampaignUpdate {
+                    title: save.title.clone(),
+                    current: save.current,
+                    gold: save.gold,
+                    active: save.active,
+                    locations: save.locations.clone(),
+                    party: save.party.iter().map(|_| None).collect(),
+                    quests: save.quests.clone(),
+                })
+                .unwrap();
+            let written = same.main_bytes();
+            let differs = written.iter().zip(&b).position(|(x, y)| x != y);
+            assert!(
+                written == b,
+                "SP{i}: an unchanged update differs at {differs:?} ({} / {} bytes)",
+                written.len(),
+                b.len()
+            );
             assert!(NsgFile::parse(b[..b.len() - 1].to_vec()).is_err());
             count += 1;
         }

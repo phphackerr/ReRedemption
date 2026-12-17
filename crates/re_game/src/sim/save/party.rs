@@ -27,6 +27,7 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
             break;
         }
     }
+    runtime.restore_carried_effects(id, &member.effects);
     if let Some(p) = runtime.world_state.players.get_mut(&id) {
         p.unspent_experience = member.xp;
         p.total_experience_awarded = member.total_xp;
@@ -60,8 +61,7 @@ pub(super) fn capture(
     sector: Option<u32>,
 ) -> Result<(usize, Vec<Option<ActorUpdate>>)> {
     let selected = runtime.current_player_guid();
-    let mut active = campaign.active;
-    let mut changes = Vec::new();
+    let mut members: Vec<(Option<&SavedActor>, i32)> = Vec::new();
     for (index, record) in campaign.party.iter().enumerate() {
         let id = if index == campaign.active {
             if runtime
@@ -76,6 +76,23 @@ pub(super) fn capture(
         } else {
             SavedCompanion::guid(index - usize::from(index > campaign.active)) as i32
         };
+        members.push((Some(record), id));
+    }
+    // Players who joined since the campaign was last saved.
+    for &id in &runtime.world_state.party_player_guids {
+        if members.len() < 4
+            && id != selected
+            && !members.iter().any(|&(_, known)| known == id)
+            && runtime.world_state.players.contains_key(&id)
+            && runtime.world_state.actors.contains_key(&id)
+            && runtime.thing_template_name(id).is_some()
+        {
+            members.push((None, id));
+        }
+    }
+    let mut active = campaign.active;
+    let mut changes = Vec::new();
+    for (index, (record, id)) in members.into_iter().enumerate() {
         let Some(a) = runtime.world_state.actors.get(&id) else {
             changes.push(None);
             continue;
@@ -93,8 +110,15 @@ pub(super) fn capture(
             (pos, yaw, sector)
         } else {
             (
-                runtime.thing_position(id).unwrap_or(record.position),
-                runtime.thing_orientation(id).map_or(record.yaw, |o| o[2]),
+                runtime
+                    .thing_position(id)
+                    .or(record.map(|r| r.position))
+                    .unwrap_or_default(),
+                runtime
+                    .thing_orientation(id)
+                    .map(|o| o[2])
+                    .or(record.map(|r| r.yaw))
+                    .unwrap_or_default(),
                 None,
             )
         };
@@ -142,27 +166,30 @@ pub(super) fn capture(
                 placement,
             });
         }
+        let stat = |bits: &BTreeMap<i32, u32>, saved: Option<&[u32; 19]>, i: usize| {
+            bits.get(&(i as i32))
+                .copied()
+                .or(saved.map(|s| s[i]))
+                .unwrap_or(0)
+        };
         changes.push(Some(ActorUpdate {
+            template: record.map_or_else(
+                || runtime.thing_template_name(id).unwrap_or_default(),
+                |r| r.name.clone(),
+            ),
             position: pos,
             yaw,
             sector,
             health: a.health_bits,
             max_health: a.max_health_bits,
-            stats: std::array::from_fn(|i| {
-                a.stat_bits
-                    .get(&(i as i32))
-                    .copied()
-                    .unwrap_or(record.stats[i])
-            }),
+            stats: std::array::from_fn(|i| stat(&a.stat_bits, record.map(|r| &r.stats), i)),
             base_stats: std::array::from_fn(|i| {
-                a.base_stat_bits
-                    .get(&(i as i32))
-                    .copied()
-                    .unwrap_or(record.base_stats[i])
+                stat(&a.base_stat_bits, record.map(|r| &r.base_stats), i)
             }),
             xp: p.unspent_experience,
             total_xp: p.total_experience_awarded,
             inventory,
+            effects: runtime.carried_effects(id),
         }));
     }
     Ok((active, changes))

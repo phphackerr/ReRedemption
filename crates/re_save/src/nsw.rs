@@ -1,9 +1,16 @@
-//! NSW world snapshots.
-use crate::io::*;
+//! A location's world as the game's state needs it: its things, and the timers and
+//! captures of their scripts.
+use crate::io::{Result, SaveError, ensure};
+use crate::stream::Name;
+use crate::thing::{
+    KIND_ACTOR, KIND_AMMO, KIND_CONTAINER, KIND_DOOR, KIND_ITEM, KIND_TRIGGER, KIND_WEAPON,
+    LAYER_BASE, LAYER_DYNAMIC, Render, Script, ScriptVariable, Thing, ThingData,
+};
+use crate::world::{SceneHeader, Sector, World};
+use re_formats::{NilWorld, NsdScene, NsdThing};
 mod scripts;
+pub use crate::world::{Capture, Timer};
 pub use scripts::*;
-mod writer;
-pub use writer::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneLayer {
@@ -12,15 +19,44 @@ pub enum SceneLayer {
     Location,
 }
 
-struct Fields {
-    at: usize,
-    render: usize,
-    subtype: Option<usize>,
-    vitals: Option<usize>,
+impl SceneLayer {
+    fn from_value(layer: i32) -> Option<Self> {
+        match layer {
+            LAYER_DYNAMIC => Some(Self::Dynamic),
+            LAYER_BASE => Some(Self::Base),
+            0 => Some(Self::Location),
+            _ => None,
+        }
+    }
+    fn value(self) -> i32 {
+        match self {
+            Self::Dynamic => LAYER_DYNAMIC,
+            Self::Base => LAYER_BASE,
+            Self::Location => 0,
+        }
+    }
 }
 
+#[derive(Clone, Debug)]
+pub struct SavedScript {
+    pub class_name: String,
+    pub guid: u32,
+    pub data: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ActorState {
+    pub flags: i32,
+    pub flags2: i32,
+    pub archetype: Option<u8>,
+    pub stats: [u32; 19],
+    pub base_stats: [u32; 19],
+}
+
+/// A thing of the world, with the fields the game's state reads and changes.
 pub struct WorldObject {
-    fields: Fields,
+    /// Where the thing is among the world's things.
+    slot: usize,
     pub kind: u32,
     pub charges: Option<i32>,
     pub actor: Option<ActorState>,
@@ -40,297 +76,468 @@ pub struct WorldObject {
 
 pub struct NswFile {
     pub objects: Vec<WorldObject>,
-    total: usize,
     pub timers: Vec<Timer>,
     pub captures: Vec<Capture>,
-    footer: usize,
+    world: World,
+    current: usize,
 }
+
 impl NswFile {
     /// Whether every object of the world matched one in the running scene, so that a scene
     /// object the world lacks was taken or destroyed.
     pub fn has_complete_scene(&self, matched: usize) -> bool {
-        matched > 0 && matched == self.total
+        matched > 0 && matched == self.world.things.len()
+    }
+    pub fn world(&self) -> &World {
+        &self.world
     }
 }
-pub fn validate_nsw(bytes: &[u8]) -> Result<()> {
-    world_start(bytes).map(|_| ())
-}
-fn world_start(b: &[u8]) -> Result<usize> {
-    let mut reader = Reader::new(b);
-    reader.expect(18)?;
-    reader.expect(21)?;
-    loop {
-        match reader.number()? {
-            22 => {
-                reader.number()?; // sector flags
-                reader.number()?; // sector and location
-                let links = reader.number()? & 0xffff;
-                reader.records(links, 4)?;
-            }
-            20 => break,
-            _ => return Err(SaveError("Invalid sector table")),
-        }
+
+fn render_flags(render: &Render) -> Option<i32> {
+    match render {
+        Render::None => None,
+        Render::Scene { flags, .. } | Render::Model { flags, .. } => Some(*flags as i32),
     }
-    for _ in 0..2 {
-        let starts = reader.number()?;
-        reader.records(starts, 60)?;
-    }
-    reader.expect(19)?;
-    let conversations = reader.number()?;
-    reader.records(conversations, 68)?;
-    for _ in 0..2 {
-        reader.expect(23)?;
-        if reader.number()? != 0 {
-            reader.expect(27)?;
-            reader.records(3, 4)?; // thing count and scene flags
-            reader.records(3, 32)?; // scene and lighting resources
-            reader.records(9, 4)?; // environment
-            reader.records(2, 32)?; // sky and animation
-            let dependencies = reader.number()?;
-            reader.records(dependencies, 32)?;
-            reader.number()?;
-            reader.records(2, 36)?; // music and ambient sound
-        }
-    }
-    reader.expect(24)?;
-    let count = reader.number()? as usize;
-    let start = reader.position;
-    ensure!(
-        count <= b.len().saturating_sub(start) / 244,
-        "Invalid world object count"
-    );
-    let tail = b
-        .len()
-        .checked_sub(8)
-        .ok_or(SaveError("Missing world footer"))?;
-    ensure!(
-        (start..=tail)
-            .rev()
-            .step_by(12)
-            .any(|i| word(b, i).ok() == Some(26)
-                && word(b, i + 4).ok() == Some(((tail - i) / 12) as u32)),
-        "Invalid capture table"
-    );
-    Ok(start)
-}
-pub fn parse_nsw(b: &[u8], current: usize) -> Result<NswFile> {
-    let start = world_start(b)?;
-    let (footer, timers, captures) = scripts::events(b, start)?;
-    let b = &b[..footer];
-    let mut out = vec![];
-    // NSG GUIDs are allocated dynamically. The scene-local index before
-    // chunk 31 and the template identify the corresponding authored instance.
-    for (rel, w) in b[start..].windows(8).enumerate() {
-        if w[4..] != [30, 0, 0, 0] || !matches!(w[0],0..=3|5|6|8..=10) || w[1..4] != [0, 0, 0] {
-            continue;
-        }
-        let at = start + rel;
-        if at + 264 > b.len() || word(b, at + 76)? != current as u32 {
-            continue;
-        }
-        let layer = match word(b, at + 80)? as i32 {
-            -1 => SceneLayer::Dynamic,
-            -2 => SceneLayer::Base,
-            0 => SceneLayer::Location,
-            _ => continue,
-        };
-        let name = string(b, at + 12, 32)?;
-        // Movement data is followed by a frame count, then an array of
-        // 24-byte frames and an optional motion name before the scene index.
-        let movement = match word(b, at + 236)? {
-            0 | 1 => 0,
-            2 => 144,
-            3 => 72,
-            _ => continue,
-        };
-        let Some(frames) = word(b, at + 240 + movement).ok() else {
-            continue;
-        };
-        let Some(frame_bytes) = (frames as usize).checked_mul(24) else {
-            continue;
-        };
-        let Some(motion) = (at + 244 + movement)
-            .checked_add(frame_bytes)
-            .filter(|m| *m <= b.len().saturating_sub(16))
-        else {
-            continue;
-        };
-        let render = motion + 8 + if word(b, motion)? != 0 { 32 } else { 0 };
-        if word(b, render).ok() != Some(31) || !matches!(word(b, render + 4), Ok(0..=2)) {
-            continue;
-        }
-        let index = word(b, render - 4)? as usize;
-        let fields = Fields {
-            at,
-            render,
-            subtype: None,
-            vitals: None,
-        };
-        out.push(WorldObject {
-            name,
-            index,
-            layer,
-            fields,
-            guid: word(b, at + 8)?,
-            script: None,
-            position: vector(b, at + 124)?,
-            sector: word(b, at + 84)?,
-            basis: [
-                vector(b, at + 88)?,
-                vector(b, at + 100)?,
-                vector(b, at + 112)?,
-            ],
-            flags: word(b, at + 188)? as i32,
-            render_flags: if word(b, render + 4)? == 0 {
-                None
-            } else {
-                Some(word(b, render + 8)? as i32)
-            },
-            container: None,
-            health: None,
-            kind: w[0] as u32,
-            actor: None,
-            charges: None,
-        });
-    }
-    let mut limit = footer;
-    for obj in out.iter_mut().rev() {
-        if obj.fields.render < limit {
-            obj.decode_tail(&b[..limit])?;
-        }
-        limit = obj.fields.at;
-    }
-    Ok(NswFile {
-        objects: out,
-        footer,
-        timers,
-        captures,
-        total: word(b, start - 4)? as usize,
-    })
 }
 
 impl WorldObject {
-    fn decode_tail(&mut self, b: &[u8]) -> Result<()> {
-        let tag = match self.kind {
-            0 => 36,
-            1 | 5 | 6 => 44,
-            2 => 47,
-            3 => 48,
-            8 => 49,
-            _ => return Ok(()),
+    fn new(slot: usize, thing: &Thing, layer: SceneLayer) -> Self {
+        let t = &thing.transform;
+        let (actor, health) = match (&thing.data, thing.kind) {
+            (ThingData::Actor(a), KIND_ACTOR) => (
+                Some(ActorState {
+                    flags: a.flags as i32,
+                    flags2: a.flags2 as i32,
+                    archetype: Some(a.archetype),
+                    stats: a.stats,
+                    base_stats: a.base_stats,
+                }),
+                Some((a.vitals[0], a.vitals[1])),
+            ),
+            _ => (None, None),
         };
-        let mut marker = Vec::new();
-        append(&mut marker, &[32, 0, tag]);
-        let plain = find(b, self.fields.render, &marker).ok();
-        let script = scripts::parse(b, self.fields.render, tag).ok();
-        let at = match (plain, script) {
-            (Some(p), s) if s.as_ref().is_none_or(|script| p < script.range.start) => p + 8,
-            (_, Some(script)) => {
-                let at = script.range.end + 4;
-                self.script = Some(script);
-                at
+        Self {
+            slot,
+            kind: thing.kind,
+            charges: thing.item().map(|i| i.charges),
+            actor,
+            guid: thing.guid,
+            script: thing.script.as_ref().map(|s| SavedScript {
+                class_name: s.class_name.text(),
+                guid: s.guid,
+                data: s.data.clone(),
+            }),
+            name: thing.template.text(),
+            index: thing.scene_index as usize,
+            layer,
+            position: thing.position(),
+            sector: thing.sector as u32,
+            basis: [[t[0], t[1], t[2]], [t[3], t[4], t[5]], [t[6], t[7], t[8]]],
+            flags: thing.flags as i32,
+            render_flags: render_flags(&thing.render),
+            container: match thing.data {
+                ThingData::Container { flags, health }
+                | ThingData::Trigger { flags, health, .. } => Some((flags as i32, health)),
+                _ => None,
+            },
+            health,
+        }
+    }
+
+    /// Writes the fields back, leaving the stored bits of a value that did not change.
+    fn apply(&self, thing: &mut Thing) {
+        thing.sector = self.sector as i32;
+        for (i, &v) in self.basis.iter().flatten().enumerate() {
+            if (thing.transform[i] - v).abs() > 1e-5 {
+                thing.transform[i] = v;
             }
-            _ => return Ok(()),
-        };
-        match tag {
-            36 => {
-                let hp = at + 32 + if word(b, at + 26)? != 0 { 32 } else { 0 };
-                if word(b, hp + 264).ok() != Some(38) || word(b, hp + 268).ok() != Some(39) {
-                    return Ok(());
+        }
+        for (i, &v) in self.position.iter().enumerate() {
+            if thing.transform[9 + i] != v {
+                thing.transform[9 + i] = v;
+            }
+        }
+        thing.flags = self.flags as u32;
+        if let (Some(value), Render::Scene { flags, .. } | Render::Model { flags, .. }) =
+            (self.render_flags, &mut thing.render)
+        {
+            *flags = value as u32;
+        }
+        if let Some(script) = &self.script
+            && let Some(saved) = &mut thing.script
+        {
+            saved.data.clone_from(&script.data);
+        }
+        match &mut thing.data {
+            ThingData::Item(item) => {
+                if let Some(charges) = self.charges {
+                    item.charges = charges;
                 }
-                self.fields.vitals = Some(hp);
-                self.health = Some((word(b, hp)?, word(b, hp + 4)?));
-                let stats = |base| -> Result<[u32; 19]> {
-                    let mut values = [0; 19];
-                    for (i, v) in values.iter_mut().enumerate() {
-                        *v = word(b, base + 4 * i)?;
-                    }
-                    Ok(values)
-                };
-                self.actor = Some(ActorState {
-                    flags: word(b, at + 4)? as i32,
-                    flags2: word(b, at + 8)? as i32,
-                    archetype: Some(b[at + 12]),
-                    stats: stats(hp + 28)?,
-                    base_stats: stats(hp + 144)?,
-                });
             }
-            44 => self.charges = Some(word(b, at + 8)? as i32),
-            47 | 49 => self.container = Some((word(b, at + 4)? as i32, word(b, at + 8)?)),
+            ThingData::Container { flags, health } | ThingData::Trigger { flags, health, .. } => {
+                if let Some((f, h)) = self.container {
+                    *flags = f as u32;
+                    *health = h;
+                }
+            }
+            ThingData::Actor(actor) => {
+                if let Some(state) = &self.actor {
+                    actor.flags = state.flags as u32;
+                    actor.flags2 = state.flags2 as u32;
+                    actor.stats = state.stats;
+                    actor.base_stats = state.base_stats;
+                }
+                if let Some((hp, max)) = self.health {
+                    actor.vitals[0] = hp;
+                    actor.vitals[1] = max;
+                }
+            }
             _ => {}
         }
-        self.fields.subtype = Some(at);
-        Ok(())
     }
 }
 
-/// Update supported fields without re-encoding unrelated records.
+pub fn validate_nsw(bytes: &[u8]) -> Result<()> {
+    World::parse(bytes).map(|_| ())
+}
+
+/// The things of the world that are in the location `current`.
+pub fn parse_nsw(bytes: &[u8], current: usize) -> Result<NswFile> {
+    let world = World::parse(bytes)?;
+    Ok(NswFile {
+        objects: objects(&world.things, current).collect(),
+        timers: world.timers.clone(),
+        captures: world.captures.clone(),
+        world,
+        current,
+    })
+}
+
+fn objects(things: &[Thing], current: usize) -> impl Iterator<Item = WorldObject> + '_ {
+    things
+        .iter()
+        .enumerate()
+        .filter(move |(_, t)| t.location == current as i32)
+        .filter_map(|(i, t)| Some(WorldObject::new(i, t, SceneLayer::from_value(t.layer)?)))
+}
+
+fn edit_things(things: &mut [Thing], current: usize, mut edit: impl FnMut(&mut WorldObject)) {
+    for mut object in objects(things, current).collect::<Vec<_>>() {
+        edit(&mut object);
+        object.apply(&mut things[object.slot]);
+    }
+}
+
+/// Changes the things of a world through their fields, keeping the rest as it was.
 pub fn update_nsw(
-    b: &mut [u8],
+    bytes: &mut Vec<u8>,
     current: usize,
     mut edit: impl FnMut(&mut WorldObject),
 ) -> Result<()> {
-    for mut object in parse_nsw(b, current)?.objects {
-        edit(&mut object);
-        let Fields {
-            at,
-            render,
-            subtype,
-            vitals,
-        } = object.fields;
-        put(b, at + 84, object.sector);
-        for (i, &v) in object.basis.iter().flatten().enumerate() {
-            let field = at + 88 + i * 4;
-            if (f32::from_bits(word(b, field)?) - v).abs() > 1e-5 {
-                put(b, field, v.to_bits());
+    let mut world = World::parse(bytes)?;
+    edit_things(&mut world.things, current, &mut edit);
+    *bytes = world.to_bytes();
+    Ok(())
+}
+
+pub enum ScriptArgument {
+    Text(String),
+    Value { kind: u32, value: u32 },
+}
+pub struct ScriptState {
+    pub class_name: String,
+    pub arguments: Vec<ScriptArgument>,
+    pub data: Vec<u8>,
+}
+
+pub struct ObjectRecord<'a> {
+    pub name: &'a str,
+    pub description: Option<&'a str>,
+    pub kind: u32,
+    pub guid: u32,
+    pub layer: SceneLayer,
+    pub scene_path: &'a str,
+    pub source: Option<&'a NsdThing>,
+    pub index: usize,
+    pub sector: Option<u32>,
+    pub matrix: [f32; 12],
+    pub flags: i32,
+    pub physics_flags: i32,
+    pub collision: i32,
+    pub radius: u32,
+    pub height: u32,
+    pub model: Option<&'a str>,
+    pub motion: Option<&'a str>,
+    pub render_flags: i32,
+    pub script: Option<ScriptState>,
+    pub actor: Option<ActorState>,
+    pub container_flags: i32,
+    pub container_health: u32,
+    pub item_category: u32,
+    pub item_subtype: u32,
+    pub charges: i32,
+}
+
+pub struct WorldWriter {
+    world: World,
+    current: usize,
+}
+
+fn scene_header(scene: &NsdScene, path: &str) -> SceneHeader {
+    let env = &scene.environment;
+    SceneHeader {
+        thing_count: scene.things.len() as u32,
+        flags: [0; 2],
+        file_name: Name::new(path.rsplit(['/', '\\']).next().unwrap_or(path)),
+        primary_scene: Name::new(&scene.primary_scene_name),
+        lighting_scene: Name::new(&scene.lighting_scene_name),
+        environment: [
+            env.field_70,
+            env.vector_74.x.to_bits(),
+            env.vector_74.y.to_bits(),
+            env.vector_74.z.to_bits(),
+            env.field_80,
+            env.field_84,
+            env.field_88,
+            env.field_8c,
+            env.field_90,
+        ],
+        material: Name::new(&env.material_name),
+        material_animation: Name::new(&env.material_animation_name),
+        dependencies: scene.dependencies.iter().map(|d| Name::new(d)).collect(),
+        music_flags: env.field_9c,
+        music: Name::new(&env.music_name),
+        ambient_flags: env.field_c0,
+        ambient: Name::new(&env.ambient_sound_name),
+        field_e4: env.field_e4,
+    }
+}
+
+impl WorldWriter {
+    /// Continues a saved world: things keep their records, scripts take the data `world`
+    /// holds for them now, and the dynamic things in `removed` are dropped.
+    pub fn resume(world: NswFile, removed: &std::collections::BTreeSet<u32>) -> Result<Self> {
+        let NswFile {
+            objects,
+            world: mut saved,
+            current,
+            ..
+        } = world;
+        for object in &objects {
+            if let Some(script) = &object.script
+                && let Some(thing_script) = &mut saved.things[object.slot].script
+            {
+                thing_script.data.clone_from(&script.data);
             }
         }
-        for (i, v) in object.position.into_iter().enumerate() {
-            put(b, at + 124 + i * 4, v.to_bits());
+        for thing in &saved.things {
+            ensure!(
+                !removed.contains(&thing.guid) || thing.layer == LAYER_DYNAMIC,
+                "Only things made in play can be removed"
+            );
         }
-        put(b, at + 188, object.flags as u32);
-        if let Some(flags) = object.render_flags
-            && word(b, render + 4)? != 0
-        {
-            put(b, render + 8, flags as u32);
+        saved.things.retain(|t| !removed.contains(&t.guid));
+        Ok(Self {
+            world: saved,
+            current,
+        })
+    }
+
+    pub fn new(
+        nil: &NilWorld,
+        scenes: &[NsdScene],
+        paths: &[&str],
+        current: usize,
+        links: &[Vec<u32>],
+    ) -> Result<Self> {
+        ensure!(
+            links.len() == nil.sectors.len() && paths.len() == scenes.len(),
+            "Invalid scene layout"
+        );
+        ensure!((1..=2).contains(&scenes.len()), "Invalid NSW scene count");
+        let mut sectors = Vec::new();
+        for (i, sector) in nil.sectors.iter().enumerate() {
+            let links = &links[i];
+            ensure!(links.len() <= 64 && i <= 65535, "Invalid sector");
+            sectors.push(Sector {
+                flags: sector.flags,
+                id: i as u32 | ((current as u32) << 16),
+                link_word: links.len() as u32 | (u32::from(sector.num_surface_planes) << 16),
+                links: links.clone(),
+            });
         }
-        if let (Some(at), Some(charges)) = (subtype, object.charges) {
-            put(b, at + 8, charges as u32);
+        let starts = scenes
+            .iter()
+            .flat_map(|s| &s.player_starts)
+            .map(|s| s.raw_record)
+            .collect();
+        let alternate_starts = scenes
+            .iter()
+            .flat_map(|s| &s.alternate_starts)
+            .map(|s| s.raw_record)
+            .collect();
+        let conversations = scenes
+            .iter()
+            .flat_map(|s| &s.conversation_starts)
+            .map(|c| {
+                let mut record = [0; 68];
+                record[..4].copy_from_slice(&c.raw_record[..4]);
+                record[4..].copy_from_slice(&c.raw_record[8..]);
+                record
+            })
+            .collect();
+        let mut headers = scenes
+            .iter()
+            .zip(paths)
+            .map(|(scene, path)| Some(scene_header(scene, path)));
+        let first = headers.next().flatten();
+        let scenes = match headers.next() {
+            Some(second) => [first, second],
+            None => [None, first],
+        };
+        Ok(Self {
+            world: World {
+                sectors,
+                starts,
+                alternate_starts,
+                conversations,
+                scenes,
+                things: Vec::new(),
+                timers: Vec::new(),
+                captures: Vec::new(),
+            },
+            current,
+        })
+    }
+
+    pub fn push(&mut self, obj: ObjectRecord<'_>) -> Result<()> {
+        ensure!(
+            matches!(
+                obj.kind,
+                KIND_ACTOR
+                    | KIND_ITEM
+                    | KIND_CONTAINER
+                    | KIND_DOOR
+                    | KIND_WEAPON
+                    | KIND_AMMO
+                    | KIND_TRIGGER
+            ),
+            "Unsupported world object"
+        );
+        let mut thing = Thing::new(obj.kind, obj.guid, obj.name);
+        if let Some(key) = obj.description {
+            thing.description = Name::new(key);
         }
-        if let (Some(at), Some(hp), Some(actor)) = (subtype, vitals, object.actor) {
-            put(b, at + 4, actor.flags as u32);
-            put(b, at + 8, actor.flags2 as u32);
-            for (base, stats) in [(hp + 28, actor.stats), (hp + 144, actor.base_stats)] {
-                for (i, v) in stats.into_iter().enumerate() {
-                    put(b, base + i * 4, v);
+        thing.location = self.current as i32;
+        thing.layer = obj.layer.value();
+        thing.sector = obj.sector.map_or(-1, |s| s as i32);
+        thing.transform = obj.matrix;
+        thing.previous_transform = obj.matrix;
+        thing.flags = obj.flags as u32;
+        thing.physics_flags = obj.physics_flags as u32;
+        thing.shape[..4].copy_from_slice(&obj.collision.to_le_bytes());
+        thing.shape[4..8].copy_from_slice(&obj.radius.to_le_bytes());
+        thing.shape[12..16].copy_from_slice(&obj.height.to_le_bytes());
+        thing.frames = obj
+            .source
+            .map(|s| s.frames.iter().map(|f| f.raw_record).collect())
+            .unwrap_or_default();
+        thing.motion = obj.motion.map(Name::new);
+        thing.scene_index = obj.index as i32;
+        thing.render = if let Some(model) = obj.source.and_then(|s| s.static_model.as_ref()) {
+            Render::Scene {
+                flags: obj.render_flags as u32,
+                scene: Name::new(obj.scene_path),
+                skin: 0,
+                skin_offset: 0,
+                model_offset: u32::try_from(model.source_offset)
+                    .map_err(|_| SaveError("Model reference too large"))?,
+            }
+        } else if let Some(model) = obj.model {
+            Render::Model {
+                flags: obj.render_flags as u32,
+                skin: None,
+                model: Name::new(model),
+                animation: None,
+            }
+        } else {
+            Render::None
+        };
+        thing.script = obj.script.map(|script| Script {
+            class_name: Name::new(&script.class_name),
+            guid: obj.guid,
+            flags: 0,
+            variables: script
+                .arguments
+                .into_iter()
+                .map(|arg| match arg {
+                    ScriptArgument::Text(text) => {
+                        let mut bytes = text.into_bytes();
+                        bytes.push(0);
+                        ScriptVariable::Text(bytes)
+                    }
+                    ScriptArgument::Value { kind: 7, .. } => ScriptVariable::Text(Vec::new()),
+                    ScriptArgument::Value { kind, value } => {
+                        let mut bytes = [0; 12];
+                        bytes[..4].copy_from_slice(&value.to_le_bytes());
+                        ScriptVariable::Value { kind, value: bytes }
+                    }
+                })
+                .collect(),
+            data: script.data,
+        });
+        match &mut thing.data {
+            ThingData::Actor(actor) => {
+                if let Some(state) = obj.actor {
+                    actor.flags = state.flags as u32;
+                    actor.flags2 = state.flags2 as u32;
+                    if let Some(kind) = state.archetype {
+                        actor.archetype = kind;
+                    }
+                    actor.stats = state.stats;
+                    actor.base_stats = state.base_stats;
                 }
             }
+            ThingData::Item(item) => {
+                item.category = obj.item_category;
+                item.subtype = obj.item_subtype;
+                item.charges = obj.charges;
+            }
+            ThingData::Container { flags, health } | ThingData::Trigger { flags, health, .. } => {
+                *flags = obj.container_flags as u32;
+                *health = obj.container_health;
+            }
+            _ => {}
         }
-        if let (Some(at), Some((flags, hp))) = (subtype, object.container) {
-            let field = at + 4;
-            put(b, field, flags as u32);
-            put(b, field + 4, hp);
-        }
-        if let (Some(field), Some((hp, max))) = (vitals, object.health) {
-            put(b, field, hp);
-            put(b, field + 4, max);
-        }
+        self.world.things.push(thing);
+        Ok(())
     }
-    Ok(())
+
+    /// Changes the things written so far through their fields.
+    pub fn update(&mut self, edit: impl FnMut(&mut WorldObject)) {
+        edit_things(&mut self.world.things, self.current, edit);
+    }
+
+    pub fn finish(mut self, timers: &[Timer], captures: &[Capture]) -> Vec<u8> {
+        self.world.timers = timers.to_vec();
+        self.world.captures = captures.to_vec();
+        self.world.to_bytes()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn words(values: &[u32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
     #[test]
     fn empty_world_roundtrips_and_rejects_truncation() {
-        let mut bytes = Vec::new();
-        append(
-            &mut bytes,
-            &[
-                18, 21, 22, 0, 0, 0, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0,
-            ],
-        );
+        let bytes = words(&[
+            18, 21, 22, 0, 0, 0, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0,
+        ]);
         let file = parse_nsw(&bytes, 0).unwrap();
         assert!(file.objects.is_empty());
         let mut result = bytes.clone();
@@ -340,10 +547,125 @@ mod tests {
             assert!(validate_nsw(&bytes[..end]).is_err());
         }
     }
+
     #[test]
     fn rejects_impossible_start_count() {
-        let mut bytes = Vec::new();
-        append(&mut bytes, &[18, 21, 20, u32::MAX]);
-        assert!(validate_nsw(&bytes).is_err());
+        assert!(validate_nsw(&words(&[18, 21, 20, u32::MAX])).is_err());
+    }
+
+    #[test]
+    fn event_records_roundtrip() {
+        let bytes = words(&[
+            18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 1, 42, 3, 800, 1, 2, 3, 4, 26, 1, 7,
+            42, 5,
+        ]);
+        let world = parse_nsw(&bytes, 0).unwrap();
+        assert_eq!(world.timers[0].params, [1, 2, 3, 4]);
+        assert_eq!(world.captures[0].target, 7);
+        let (timers, captures) = (world.timers.clone(), world.captures.clone());
+        let writer = WorldWriter::resume(world, &Default::default()).unwrap();
+        assert_eq!(writer.finish(&timers, &captures), bytes);
+    }
+
+    fn record(kind: u32, guid: u32, script: Option<ScriptState>) -> ObjectRecord<'static> {
+        ObjectRecord {
+            name: "chest",
+            description: None,
+            kind,
+            guid,
+            layer: SceneLayer::Dynamic,
+            scene_path: "",
+            source: None,
+            index: 0,
+            sector: Some(3),
+            matrix: crate::thing::yaw_transform([1., 2., 3.], 0.),
+            flags: 0x1000_0000,
+            physics_flags: 0,
+            collision: 2,
+            radius: 14f32.to_bits(),
+            height: 6f32.to_bits(),
+            model: Some("chest_model"),
+            motion: None,
+            render_flags: 4,
+            script,
+            actor: None,
+            container_flags: 1,
+            container_health: 9,
+            item_category: 0,
+            item_subtype: 0,
+            charges: 0,
+        }
+    }
+
+    #[test]
+    fn written_things_read_back_and_update_in_place() {
+        let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
+        let file = parse_nsw(&empty, 2).unwrap();
+        let mut writer = WorldWriter::resume(file, &Default::default()).unwrap();
+        let script = ScriptState {
+            class_name: "Chest".into(),
+            arguments: vec![
+                ScriptArgument::Text("key".into()),
+                ScriptArgument::Value { kind: 1, value: 5 },
+            ],
+            // The stream holds the marker that closes it.
+            data: words(&[29, 1]),
+        };
+        writer
+            .push(record(KIND_CONTAINER, 40, Some(script)))
+            .unwrap();
+        writer.push(record(KIND_ITEM, 41, None)).unwrap();
+        let mut bytes = writer.finish(&[], &[]);
+        let file = parse_nsw(&bytes, 2).unwrap();
+        assert_eq!(file.objects.len(), 2);
+        let chest = &file.objects[0];
+        assert_eq!(chest.container, Some((1, 9)));
+        assert_eq!(chest.position, [1., 2., 3.]);
+        assert_eq!(chest.script.as_ref().unwrap().data, words(&[29, 1]));
+        update_nsw(&mut bytes, 2, |o| {
+            o.position[0] = 7.;
+            o.charges = o.charges.map(|_| 3);
+        })
+        .unwrap();
+        let file = parse_nsw(&bytes, 2).unwrap();
+        assert_eq!(file.objects[0].position[0], 7.);
+        assert_eq!(file.objects[1].charges, Some(3));
+        let removed = [41].into();
+        let bytes = WorldWriter::resume(file, &removed)
+            .unwrap()
+            .finish(&[], &[]);
+        assert_eq!(parse_nsw(&bytes, 2).unwrap().objects.len(), 1);
+    }
+
+    #[test]
+    #[ignore = "needs GAME_DATA with the game's own saves"]
+    fn game_worlds_update_without_changes() {
+        let root = std::path::PathBuf::from(std::env::var("GAME_DATA").unwrap()).join("SaveGames");
+        let mut count = 0;
+        for slot in std::fs::read_dir(root).unwrap().flatten() {
+            for file in std::fs::read_dir(slot.path()).unwrap().flatten() {
+                let name = file.file_name().to_string_lossy().to_ascii_lowercase();
+                let Some(index) = name
+                    .strip_prefix("location_")
+                    .and_then(|n| n.strip_suffix(".nsw"))
+                    .and_then(|n| n.parse().ok())
+                else {
+                    continue;
+                };
+                let bytes = std::fs::read(file.path()).unwrap();
+                let mut same = bytes.clone();
+                update_nsw(&mut same, index, |_| {}).unwrap();
+                assert!(same == bytes, "{}", file.path().display());
+                let world = parse_nsw(&bytes, index).unwrap();
+                assert!(!world.objects.is_empty());
+                let (timers, captures) = (world.timers.clone(), world.captures.clone());
+                let resumed = WorldWriter::resume(world, &Default::default())
+                    .unwrap()
+                    .finish(&timers, &captures);
+                assert!(resumed == bytes, "{}", file.path().display());
+                count += 1;
+            }
+        }
+        assert!(count > 0);
     }
 }

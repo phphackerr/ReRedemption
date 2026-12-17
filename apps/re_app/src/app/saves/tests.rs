@@ -9,7 +9,7 @@ fn slot_numbers_and_scroll() {
     for n in [0, 12, 29] {
         let dir = directory(temp.path(), n);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("!main.nsg"), header).unwrap();
+        fs::write(dir.join("!main.nsg"), &header).unwrap();
     }
     let mut menu = SaveMenu::default();
     let layout = UiLayout::default();
@@ -217,10 +217,11 @@ fn save_window_roundtrip() -> Result<()> {
                 script: script.guid,
                 id: 731,
             });
-            let writer = WorldWriter::resume(bytes, current, &world, &Default::default())?;
+            let (timers, captures) = (world.timers.clone(), world.captures.clone());
+            let writer = WorldWriter::resume(world, &Default::default())?;
             saved
                 .worlds
-                .insert(current, writer.finish(&world.timers, &world.captures));
+                .insert(current, writer.finish(&timers, &captures));
         }
         shell.game_data = temp.path().to_owned();
         write_slot(temp.path(), 29, &saved, true)?;

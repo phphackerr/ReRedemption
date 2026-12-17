@@ -63,7 +63,9 @@ pub(super) fn finish(
         *next = next.checked_add(1).context("Dynamic ID overflow")?;
     }
     scripts::refresh(runtime, &mut world, ids, &added, &removed);
-    let mut writer = WorldWriter::resume(bytes, current, &world, &removed)?;
+    let timers = std::mem::take(&mut world.timers);
+    let captures = std::mem::take(&mut world.captures);
+    let mut writer = WorldWriter::resume(world, &removed)?;
     for (&guid, &id) in &added {
         let t = &runtime.world_state.things[&id];
         let name = runtime
@@ -140,7 +142,6 @@ pub(super) fn finish(
     }
     ids.retain(|guid, _| !removed.contains(guid));
     ids.extend(added);
-    let mut out = writer.finish(&world.timers, &world.captures);
-    restore_world::update(runtime, plan, current, &mut out, ids)?;
-    Ok(out)
+    restore_world::update(runtime, plan, &mut writer, ids);
+    Ok(writer.finish(&timers, &captures))
 }

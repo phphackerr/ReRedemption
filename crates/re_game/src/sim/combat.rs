@@ -1344,6 +1344,11 @@ pub fn load_script_runtime(
                 .instantiate_template_thing_script(class_name, thing_handle);
         }
     }
+    for (&player_guid, progress) in &persistent_rpg_state.players {
+        if runtime.world_state.players.contains_key(&player_guid) {
+            runtime.restore_carried_effects(player_guid, &progress.effects);
+        }
+    }
     tracing::info!(
         "scene_scripts sessions={} interactables={} created_invocations={} begin_invocations={} path_end_invocations={} applied_commands={}",
         runtime.sessions.len(),
