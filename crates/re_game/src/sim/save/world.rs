@@ -88,7 +88,11 @@ fn build(
         else {
             continue;
         };
-        let Some(index) = (guid as usize - 1).checked_sub(session.thing_index_offset) else {
+        let Some(index) = session
+            .thing_guids
+            .index(guid as u32)
+            .and_then(|index| index.checked_sub(session.thing_index_offset))
+        else {
             continue;
         };
 

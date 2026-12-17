@@ -384,6 +384,7 @@ pub fn load_script_runtime(
     provider: &re_assets::AssetProvider,
     instances: &[re_scene::RenderSceneInstance],
     scene_layers: &[ScriptSceneLayer],
+    thing_guids: &re_scene::templates::ThingGuids,
     render_interaction_positions: &BTreeMap<usize, [f32; 3]>,
     render_interaction_bounds: &BTreeMap<usize, TriggerBounds>,
     render_region_volumes: &BTreeMap<usize, RegionVolume>,
@@ -823,7 +824,11 @@ pub fn load_script_runtime(
             &template_script_classes,
         )
         .with_context(|| format!("building Codex scene script plan for {scene_path}"))?;
-        plan.rebase_thing_handles(u32::try_from(thing_index_offset).unwrap_or(u32::MAX));
+        plan.assign_thing_handles(
+            (0..plan.thing_count)
+                .map(|index| thing_guids.guid(thing_index_offset.saturating_add(index)))
+                .collect(),
+        );
         // Every thing starts with its description key: the scene's own key for that thing, or
         // the one in its template.
         for thing_index in 0..plan.thing_count {
@@ -872,6 +877,7 @@ pub fn load_script_runtime(
             session_index,
             thing_index_offset,
             plan.thing_count,
+            thing_guids,
             render_interaction_positions,
             &mut render_positions,
         );
@@ -884,6 +890,7 @@ pub fn load_script_runtime(
             session_index,
             thing_index_offset,
             plan.thing_count,
+            thing_guids,
             &render_orientations_by_thing_index,
             &mut render_orientations,
         );
@@ -1012,6 +1019,7 @@ pub fn load_script_runtime(
         let mut session = ScriptSession {
             scene_path: scene_path.clone(),
             thing_index_offset,
+            thing_guids: thing_guids.clone(),
             alternate_starts,
             session: crate::CodexSceneSession {
                 script_runtime,
@@ -1024,6 +1032,7 @@ pub fn load_script_runtime(
                 &scene_path,
                 &interactables,
                 render_region_volumes,
+                thing_guids,
             ),
             interactables,
             applied_world_command_count: 0,
@@ -1458,6 +1467,7 @@ pub(crate) fn capturable_regions_for_session(
     scene_path: &str,
     interactables: &[Interactable],
     render_region_volumes: &BTreeMap<usize, RegionVolume>,
+    thing_guids: &re_scene::templates::ThingGuids,
 ) -> Vec<Interactable> {
     render_region_volumes
         .iter()
@@ -1467,8 +1477,7 @@ pub(crate) fn capturable_regions_for_session(
                 .any(|interactable| interactable.thing_index == **thing_index)
         })
         .filter_map(|(&thing_index, volume)| {
-            // Handles are global across scene layers: handle - 1 is the render thing index.
-            let thing_handle = u32::try_from(thing_index.checked_add(1)?).ok()?;
+            let thing_handle = thing_guids.guid(thing_index);
             Some(Interactable {
                 session_index,
                 scene_path: scene_path.to_owned(),
@@ -1491,10 +1500,7 @@ pub(crate) fn render_thing_index_for_session(
     if !session.frame_positions.contains_key(&thing_handle) {
         return None;
     }
-    // Handles are global across scene layers: handle - 1 is the render thing index.
-    usize::try_from(thing_handle)
-        .ok()
-        .map(|handle| handle.saturating_sub(1))
+    session.thing_guids.index(thing_handle)
 }
 
 pub(crate) fn hidden_render_update_for_world_command(

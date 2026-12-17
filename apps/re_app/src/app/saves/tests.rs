@@ -91,6 +91,7 @@ fn save_slot_roundtrip() -> Result<()> {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
             &types,
             &Default::default(),
             &Default::default(),

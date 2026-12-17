@@ -373,6 +373,9 @@ pub(crate) fn load_window_plan_pipeline(
     pending_teleporter_arrival: Option<WindowPendingTeleporterArrival>,
 ) -> Result<WindowSceneLoadResult> {
     let total_start = Instant::now();
+    // The scene's things take their guids before anything is added to the scene.
+    let thing_guids = re_scene::templates::ThingGuids::default();
+    plan.renumber_things(&thing_guids);
     if let Some(WindowEntranceStartSelection {
         entrance,
         mut start,
@@ -626,6 +629,7 @@ pub(crate) fn load_window_plan_pipeline(
         provider,
         &plan.instances,
         &script_scene_layers,
+        &thing_guids,
         &render_interaction_positions,
         &render_interaction_bounds,
         &render_region_volumes,
@@ -707,6 +711,7 @@ pub(crate) fn load_window_plan_pipeline(
         load_window_scene_particle_pipeline(
             provider,
             &script_scene_layers,
+            &thing_guids,
             &plan,
             renderer,
             particle_texture_cache,
@@ -903,6 +908,7 @@ pub(crate) fn resolve_window_teleporter_arrival_target(
 pub(crate) fn load_window_scene_particle_pipeline(
     provider: &re_assets::AssetProvider,
     scene_layers: &[ScriptSceneLayer],
+    thing_guids: &re_scene::templates::ThingGuids,
     render_plan: &re_scene::RenderScenePlan,
     renderer: &re_render::SurfaceRenderer,
     particle_texture_cache: &mut ParticleTextureLoadCache,
@@ -971,8 +977,7 @@ pub(crate) fn load_window_scene_particle_pipeline(
         // Same index/handle shift as the merged render plan for this layer.
         for instance in &mut scene_particle_plan.instances {
             instance.thing_index += layer.thing_index_offset;
-            instance.thing_guid =
-                re_scene::templates::thing_handle_from_index(instance.thing_index);
+            instance.thing_guid = thing_guids.guid(instance.thing_index);
         }
         source_summaries.push(format!(
             "{}:{}",

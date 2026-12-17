@@ -50,9 +50,9 @@ pub struct CodexSceneCastIdBinding {
 pub struct CodexSceneScriptPlan {
     pub scene_name: String,
     pub thing_count: usize,
-    /// Added to every thing handle of this scene. Non-zero when the scene is
-    /// loaded on top of another one, so both scenes' things stay distinct.
-    pub thing_handle_base: u32,
+    /// The guid of each thing of this scene, by index. Empty until the scene's things are
+    /// given guids; till then each goes by its index plus one.
+    pub thing_handles: Vec<u32>,
     pub cast_id_bindings: Vec<CodexSceneCastIdBinding>,
     /// Per thing: the template name and the description key the scene gives that one thing,
     /// if any.
@@ -197,7 +197,7 @@ pub(crate) fn build_codex_scene_script_plan_from_scene(
     let mut plan = CodexSceneScriptPlan {
         scene_name: scene.name.clone(),
         thing_count: scene.things.len(),
-        thing_handle_base: 0,
+        thing_handles: Vec::new(),
         thing_template_names: scene
             .things
             .iter()

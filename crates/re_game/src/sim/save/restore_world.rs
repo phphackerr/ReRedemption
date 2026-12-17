@@ -11,9 +11,8 @@ pub(super) fn resolve(runtime: &GameRuntime, obj: &WorldObject) -> Option<(usize
     let session = runtime.sessions.get(layer)?;
     let id = i32::try_from(
         session
-            .thing_index_offset
-            .checked_add(obj.index)?
-            .checked_add(1)?,
+            .thing_guids
+            .guid(session.thing_index_offset.checked_add(obj.index)?),
     )
     .ok()?;
     runtime

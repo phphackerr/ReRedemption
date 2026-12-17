@@ -89,6 +89,44 @@ pub struct RenderScenePlan {
     pub surface_value_instances: usize,
 }
 
+impl RenderScenePlan {
+    /// Gives the scene's things the guids `guids` lists in place of the numbers they were
+    /// built with (their index plus one).
+    pub fn renumber_things(&mut self, guids: &crate::templates::ThingGuids) {
+        let renumber = |guid: &mut u32| {
+            if *guid != 0 {
+                *guid = guids.renumber(*guid);
+            }
+        };
+        for instance in &mut self.instances {
+            renumber(&mut instance.thing_guid);
+        }
+        for drawable in &mut self.drawables {
+            renumber(&mut drawable.thing_guid);
+        }
+        for fx in &mut self.weapon_fx {
+            renumber(&mut fx.thing_guid);
+        }
+        for weapon in &mut self.actor_weapons {
+            renumber(&mut weapon.thing_guid);
+        }
+        for light in &mut self.local_lights {
+            if light.thing_index != usize::MAX {
+                renumber(&mut light.thing_guid);
+            }
+        }
+        for ai in &mut self.actor_ai {
+            renumber(&mut ai.thing_guid);
+        }
+        for twinkle in &mut self.twinkles {
+            renumber(&mut twinkle.thing_guid);
+        }
+        for item in &mut self.starting_items {
+            renumber(&mut item.actor_guid);
+        }
+    }
+}
+
 /// A thing's collision shape: type (0 none, 1 sphere, 2 cylinder, 3 box) plus raw radius and
 /// height bits as stored in templates.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

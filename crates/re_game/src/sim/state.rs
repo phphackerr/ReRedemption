@@ -682,6 +682,8 @@ pub(crate) struct LiveConversation {
 pub struct ScriptSession {
     pub scene_path: String,
     pub thing_index_offset: usize,
+    /// The guid of each thing of the scene, by its index over all layers.
+    pub thing_guids: re_scene::templates::ThingGuids,
     pub alternate_starts: Vec<re_scene::RenderSceneCameraStartPlan>,
     pub session: crate::CodexSceneSession,
     pub(crate) frame_positions: BTreeMap<u32, Vec<[f32; 3]>>,

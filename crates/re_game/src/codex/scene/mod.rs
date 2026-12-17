@@ -23,22 +23,46 @@ pub use timers::*;
 impl CodexSceneScriptPlan {
     /// Handle of the scene's `thing_index`-th thing.
     pub fn thing_handle(&self, thing_index: usize) -> u32 {
-        thing_handle_from_index(thing_index).saturating_add(self.thing_handle_base)
+        self.thing_handles
+            .get(thing_index)
+            .copied()
+            .unwrap_or_else(|| thing_handle_from_index(thing_index))
     }
 
-    /// Moves every thing handle of the plan onto `base`, so the scene's things
-    /// do not collide with those of scenes loaded before it.
+    /// Numbers the scene's things on from `base`, so they do not collide with those of scenes
+    /// loaded before it.
     pub fn rebase_thing_handles(&mut self, base: u32) {
-        let delta = base.wrapping_sub(self.thing_handle_base);
-        self.thing_handle_base = base;
+        self.assign_thing_handles(
+            (0..self.thing_count)
+                .map(|index| thing_handle_from_index(index).saturating_add(base))
+                .collect(),
+        );
+    }
+
+    /// Gives the scene's things the guids `handles` lists, by index.
+    pub fn assign_thing_handles(&mut self, handles: Vec<u32>) {
+        self.thing_handles = handles;
+        let handle = |plan: &Self, index| plan.thing_handle(index);
+        let handles: Vec<u32> = (0..self.thing_count).map(|i| handle(self, i)).collect();
+        let of = |index: usize| {
+            handles
+                .get(index)
+                .copied()
+                .unwrap_or_else(|| thing_handle_from_index(index))
+        };
         for binding in &mut self.cast_id_bindings {
-            binding.thing_handle = binding.thing_handle.wrapping_add(delta);
+            binding.thing_handle = of(binding.thing_index);
         }
         for binding in &mut self.script_bindings {
-            binding.thing_handle = binding.thing_handle.wrapping_add(delta);
+            binding.thing_handle = of(binding.thing_index);
             for arg in &mut binding.constructor_args {
-                if let CodexSceneConstructorArg::SceneThing { thing_handle, .. } = arg {
-                    *thing_handle = thing_handle.wrapping_add(delta);
+                if let CodexSceneConstructorArg::SceneThing {
+                    thing_index,
+                    thing_handle,
+                    ..
+                } = arg
+                {
+                    *thing_handle = of(*thing_index);
                 }
             }
         }

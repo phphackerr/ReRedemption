@@ -244,6 +244,7 @@ pub(crate) fn render_position_seeding_uses_script_layer_offset() {
         2,
         100,
         8,
+        &Default::default(),
         &render_positions_by_index,
         &mut render_positions,
     );
@@ -260,7 +261,7 @@ fn rebased_scene_plan_handles_follow_the_layer_offset() {
     let mut plan = CodexSceneScriptPlan {
         scene_name: "overlay".to_owned(),
         thing_count: 3,
-        thing_handle_base: 0,
+        thing_handles: Vec::new(),
         cast_id_bindings: vec![crate::CodexSceneCastIdBinding {
             cast_id: "guard".to_owned(),
             thing_index: 1,
@@ -549,8 +550,13 @@ pub(crate) fn regions_without_a_script_of_their_own_can_still_be_captured() {
         region_volume: Some(volume(5)),
     };
 
-    let regions =
-        crate::sim::combat::capturable_regions_for_session(1, "test.nsd", &[scripted], &volumes);
+    let regions = crate::sim::combat::capturable_regions_for_session(
+        1,
+        "test.nsd",
+        &[scripted],
+        &volumes,
+        &Default::default(),
+    );
 
     // The region a script of this layer owns is left to it; the other one is kept, with no
     // callbacks of its own until some script captures it.

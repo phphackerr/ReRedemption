@@ -271,3 +271,56 @@ pub fn thing_handle_from_index(index: usize) -> u32 {
         .and_then(|value| value.checked_add(1))
         .unwrap_or(u32::MAX)
 }
+
+/// The guid each thing of a scene goes by, by its index in the scene's things. A thing the table
+/// does not list goes by its index plus one, as things of a scene are numbered before any guid
+/// is given to them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThingGuids {
+    guids: Vec<u32>,
+    indices: std::collections::BTreeMap<u32, usize>,
+}
+
+impl ThingGuids {
+    pub fn new(guids: Vec<u32>) -> Self {
+        let indices = guids
+            .iter()
+            .enumerate()
+            .map(|(index, &guid)| (guid, index))
+            .collect();
+        Self { guids, indices }
+    }
+
+    pub fn len(&self) -> usize {
+        self.guids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.guids.is_empty()
+    }
+
+    /// The guid of the `index`-th thing.
+    pub fn guid(&self, index: usize) -> u32 {
+        self.guids
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| thing_handle_from_index(index))
+    }
+
+    /// The index of the thing that goes by `guid`, if it is one of the scene's.
+    pub fn index(&self, guid: u32) -> Option<usize> {
+        if let Some(&index) = self.indices.get(&guid) {
+            return Some(index);
+        }
+        let index = usize::try_from(guid).ok()?.checked_sub(1)?;
+        (index >= self.guids.len()).then_some(index)
+    }
+
+    /// The guid of the thing numbered `handle` before guids were given: its index plus one.
+    pub fn renumber(&self, handle: u32) -> u32 {
+        match usize::try_from(handle).ok().and_then(|h| h.checked_sub(1)) {
+            Some(index) => self.guid(index),
+            None => handle,
+        }
+    }
+}

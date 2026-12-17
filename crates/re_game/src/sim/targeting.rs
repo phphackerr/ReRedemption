@@ -1075,6 +1075,7 @@ pub(crate) fn seed_render_vectors_for_script_layer(
     session_index: usize,
     thing_index_offset: usize,
     thing_count: usize,
+    thing_guids: &re_scene::templates::ThingGuids,
     render_vectors_by_thing_index: &BTreeMap<usize, [f32; 3]>,
     render_vectors: &mut BTreeMap<(usize, u32), [f32; 3]>,
 ) {
@@ -1086,9 +1087,7 @@ pub(crate) fn seed_render_vectors_for_script_layer(
         else {
             continue;
         };
-        let Ok(thing_handle) = u32::try_from(global_thing_index.saturating_add(1)) else {
-            continue;
-        };
+        let thing_handle = thing_guids.guid(global_thing_index);
         render_vectors
             .entry((session_index, thing_handle))
             .or_insert(value);
