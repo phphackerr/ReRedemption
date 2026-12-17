@@ -324,9 +324,15 @@ pub fn build_render_scene_plan_with_cache(
             &actor_starting_items,
         )?;
         // A player's profile items are made, and take guids, before the player.
+        let weapon_tag = is_actor_render_thing_type(selected_thing_type)
+            && selected_flattened_modifiers
+                .as_deref()
+                .is_some_and(|modifiers| actor_has_weapon_tag(provider, cache, modifiers));
+        let profile_items_from = starting_items.len();
         let mut made_first = append_profile_starting_items(
             &template_files,
             thing_guid,
+            weapon_tag,
             &actor_starting_items,
             &mut starting_items,
         )?;
@@ -572,11 +578,18 @@ pub fn build_render_scene_plan_with_cache(
 
         instances.push(RenderSceneInstance {
             made_first,
-            weapon_overlay: actor_weapon_makes_overlay(
-                &template_files,
-                selected_thing_type,
-                selected_flattened_modifiers.as_deref(),
-            ),
+            // An actor that put on a weapon of its profile does not take up its template's.
+            weapon_overlay: weapon_tag
+                && !starting_items[profile_items_from..].iter().any(|item| {
+                    item.thing_type == Some(5) && item.slot_name.eq_ignore_ascii_case("equip")
+                })
+                && actor_weapon_makes_overlay(
+                    provider,
+                    cache,
+                    &template_files,
+                    selected_thing_type,
+                    selected_flattened_modifiers.as_deref(),
+                ),
             thing_index,
             thing_guid,
             template_name: selected_template_name,

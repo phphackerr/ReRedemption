@@ -574,10 +574,23 @@ impl RuntimeCodexHost {
             .insert(actor_guid, overlay_guid);
     }
 
+    /// Whether the actor moves with a weapon tag, where an overlay of its weapon is made.
+    fn actor_has_weapon_tag(&self, actor_guid: i32) -> bool {
+        self.thing_template_name_string(actor_guid)
+            .and_then(|name| {
+                self.thing_template_defaults
+                    .get(&name.trim().to_ascii_lowercase())
+            })
+            .is_some_and(|metadata| metadata.actor_weapon_tag)
+    }
+
     /// A weapon of `weapon_template` became the actor's weapon. One with an overlay, such as a
-    /// trail, makes it, and the overlay takes a guid.
+    /// trail, makes it where the actor moves with a weapon tag, and the overlay takes a guid.
     pub(crate) fn weapon_became_current(&mut self, actor_guid: i32, weapon_template: &str) {
-        if actor_guid == 0 || !self.weapon_template_makes_overlay(weapon_template) {
+        if actor_guid == 0
+            || !self.weapon_template_makes_overlay(weapon_template)
+            || !self.actor_has_weapon_tag(actor_guid)
+        {
             self.actor_weapon_overlay_by_guid.remove(&actor_guid);
             return;
         }

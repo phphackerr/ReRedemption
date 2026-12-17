@@ -819,10 +819,16 @@ pub fn load_script_runtime(
         let overlays = instances
             .iter()
             .filter_map(|instance| {
-                Some((
-                    instance.thing_guid,
-                    thing_guids.overlay(instance.thing_index)?,
-                ))
+                // A player's trail made with the weapon its profile put on, else the trail of
+                // the weapon its template gave it.
+                let overlay = thing_guids
+                    .made(instance.thing_index)
+                    .iter()
+                    .filter(|(made, _)| *made == re_scene::templates::MadeFirst::Overlay)
+                    .map(|&(_, guid)| guid)
+                    .next_back()
+                    .or_else(|| thing_guids.overlay(instance.thing_index))?;
+                Some((instance.thing_guid, overlay))
             })
             .chain(
                 synthetic_player_plan

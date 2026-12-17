@@ -459,8 +459,30 @@ pub(crate) fn a_weapon_with_a_trail_takes_a_guid_for_it_as_it_becomes_the_weapon
             ..Default::default()
         },
     );
+    host.seed_thing_template_defaults(
+        "christof",
+        re_scene::ThingTemplateMetadata {
+            thing_type: Some(7),
+            actor_weapon_tag: true,
+            ..Default::default()
+        },
+    );
+    host.seed_thing_template_defaults(
+        "rat",
+        re_scene::ThingTemplateMetadata {
+            thing_type: Some(0),
+            ..Default::default()
+        },
+    );
+    let christof = host.intern_host_string("christof");
+    host.seed_thing_template_name(7, Some(christof));
+    let rat = host.intern_host_string("rat");
+    host.seed_thing_template_name(8, Some(rat));
     host.thing_guids().set(40);
     host.make_unarmed_weapon(7, 6, "punch");
+    // An actor that moves with no weapon tag makes no trail.
+    host.weapon_became_current(8, "claymore");
+    assert_eq!(host.thing_guids().next(), 40);
 
     host.weapon_became_current(7, "claymore");
     assert_eq!(host.thing_guids().next(), 41);

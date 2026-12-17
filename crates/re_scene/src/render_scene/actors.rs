@@ -389,6 +389,9 @@ pub struct ThingTemplateMetadata {
     /// Whether the weapon makes a thing of its overlay template, such as a trail, when it
     /// becomes its wearer's weapon.
     pub weapon_makes_overlay: bool,
+    /// Whether an actor of the template moves with a weapon tag, where an overlay of its weapon,
+    /// such as a trail, is made.
+    pub actor_weapon_tag: bool,
     pub move_type: i32,
     pub collide_type: i32,
     pub collide_radius_bits: u32,
@@ -600,6 +603,7 @@ pub(crate) fn thing_template_metadata_from_templates(
             [0; 32]
         },
         weapon_makes_overlay: weapon_makes_overlay(&flattened),
+        actor_weapon_tag: false,
         move_type: modifier_payload_u32_value(&flattened, MOD_THING_MOVE_TYPE)
             .and_then(|value| i32::try_from(value).ok())
             .filter(|value| (0..=3).contains(value))
@@ -908,7 +912,13 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         .unwrap_or_default();
     plan.instances.push(RenderSceneInstance {
         made_first: actor_made_first(&template_files, thing_type, Some(&flattened)),
-        weapon_overlay: actor_weapon_makes_overlay(&template_files, thing_type, Some(&flattened)),
+        weapon_overlay: actor_weapon_makes_overlay(
+            provider,
+            cache,
+            &template_files,
+            thing_type,
+            Some(&flattened),
+        ),
         thing_index,
         thing_guid,
         template_name: Some(template.name.clone()),
@@ -1020,14 +1030,36 @@ pub(crate) fn actor_made_first(
     }
 }
 
+/// Whether an actor of the template moves with a weapon tag: an overlay of its weapon, such as
+/// a trail, is made only there.
+pub(crate) fn actor_has_weapon_tag(
+    provider: &AssetProvider,
+    cache: &mut RenderSceneBuildCache,
+    actor_modifiers: &[NotModifier],
+) -> bool {
+    let refs = crate::templates::render_refs_from_modifiers(actor_modifiers);
+    refs.has_motion_set_ref
+        && crate::render_scene::animation::load_motion_set(provider, &refs.motion_set_name, cache)
+            .is_some_and(|motion_set| {
+                motion_set.tags.iter().any(|tag| {
+                    crate::render_scene::animation::motion_tag_id(&tag.name)
+                        == Some(crate::render_scene::animation::WEAPON_OVERLAY_MOTION_TAG)
+                })
+            })
+}
+
 /// Whether the weapon an actor's template gives it to fight with when it holds none makes an
-/// overlay thing, such as a trail, when the actor takes it up.
+/// overlay thing, such as a trail, when the actor takes it up: the weapon names one and the
+/// actor moves with a weapon tag.
 pub(crate) fn actor_weapon_makes_overlay(
+    provider: &AssetProvider,
+    cache: &mut RenderSceneBuildCache,
     template_files: &[NotTemplateFile],
     thing_type: Option<u32>,
     actor_modifiers: Option<&[NotModifier]>,
 ) -> bool {
     is_actor_render_thing_type(thing_type)
+        && actor_modifiers.is_some_and(|modifiers| actor_has_weapon_tag(provider, cache, modifiers))
         && actor_modifiers
             .and_then(|modifiers| modifier_payload_string(modifiers, MOD_ACTOR_DEFAULT_WEAPON))
             .and_then(|name| find_not_template(template_files, &name))
@@ -1068,10 +1100,12 @@ pub(crate) fn load_actor_starting_items(
 
 /// Makes the plans of the items an actor's profile lists, in order, and says what each line
 /// made: every line makes its item at once, and a weapon put on with an overlay, such as a
-/// trail, makes it as it is put on. An item's index is where its plan went in `out`.
+/// trail, makes it as it is put on, when the actor moves with a weapon tag. An item's index is
+/// where its plan went in `out`.
 pub(crate) fn append_profile_starting_items(
     template_files: &[NotTemplateFile],
     actor_guid: u32,
+    actor_weapon_tag: bool,
     npc_items: &[NpcStartingItem],
     out: &mut Vec<RenderSceneStartingItemPlan>,
 ) -> Result<Vec<crate::templates::MadeFirst>, DataError> {
@@ -1089,7 +1123,7 @@ pub(crate) fn append_profile_starting_items(
         )?;
         let made = out.len() > kept;
         made_first.push(crate::templates::MadeFirst::Item(made.then_some(kept)));
-        if made && npc_item.slot_name.eq_ignore_ascii_case("equip") {
+        if made && actor_weapon_tag && npc_item.slot_name.eq_ignore_ascii_case("equip") {
             let modifiers = flatten_not_template_modifiers(template_files, item_template)?;
             if weapon_makes_overlay(&modifiers) {
                 made_first.push(crate::templates::MadeFirst::Overlay);
@@ -2554,9 +2588,11 @@ impl RenderSceneBuildCache {
             })
             .collect::<Vec<_>>();
         let mut starting_items = Vec::new();
+        let weapon_tag = actor_has_weapon_tag(provider, self, &flattened);
         let mut made_first = append_profile_starting_items(
             &template_files,
             actor_guid,
+            weapon_tag,
             &npc_items,
             &mut starting_items,
         )?;
@@ -2650,11 +2686,15 @@ impl RenderSceneBuildCache {
             if !seen.insert(key) {
                 continue;
             }
-            let Some(metadata) =
+            let Some(mut metadata) =
                 thing_template_metadata_from_templates(&template_files, &template.name)?
             else {
                 continue;
             };
+            if is_actor_render_thing_type(metadata.thing_type) {
+                let flattened = flatten_not_template_modifiers(&template_files, template)?;
+                metadata.actor_weapon_tag = actor_has_weapon_tag(provider, self, &flattened);
+            }
             catalog.push((template.name.clone(), metadata));
         }
         self.thing_template_metadata_catalog = Some(catalog.clone());
