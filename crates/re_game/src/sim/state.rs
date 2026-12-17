@@ -21,6 +21,8 @@ pub struct SequenceExitState {
 pub struct PersistentRpgState {
     /// The guid the party's leader goes by, which they keep from scene to scene.
     pub leader_guid: Option<u32>,
+    /// The guid of the leader's unarmed weapon.
+    pub leader_unarmed_guid: Option<u32>,
     pub saved_companions: Vec<super::save::SavedCompanion>,
     pub saved_inventory: Option<Vec<re_scene::RenderSceneStartingItemPlan>>,
     pub saved_template: Option<String>,
@@ -94,6 +96,11 @@ impl PersistentRpgState {
         let leader = runtime.current_player_guid();
         if runtime.world_state.players.contains_key(&leader) {
             self.leader_guid = u32::try_from(leader).ok();
+            self.leader_unarmed_guid = runtime
+                .world_state
+                .actor(leader)
+                .and_then(|actor| actor.unarmed_guid)
+                .and_then(|guid| u32::try_from(guid).ok());
         }
         for (&player_guid, player) in &runtime.world_state.players {
             let Some(actor) = runtime.world_state.actors.get(&player_guid) else {

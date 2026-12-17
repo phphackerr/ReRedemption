@@ -125,6 +125,7 @@ impl RuntimeActorState {
             armor_enabled: None,
             no_item_armor: None,
             current_weapon_guid: None,
+            unarmed_guid: None,
             visible_armor_guid: None,
             secondary_armor_guid: None,
             utility_item_guid: None,

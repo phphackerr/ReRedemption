@@ -506,6 +506,51 @@ impl RuntimeCodexHost {
         }
     }
 
+    /// The weapon an actor of the template fights with when it holds none, if the template
+    /// names one that exists.
+    pub(crate) fn template_unarmed_weapon(&self, template_name: &str) -> Option<String> {
+        let metadata = self
+            .thing_template_defaults
+            .get(&template_name.to_ascii_lowercase())?;
+        let end = metadata
+            .actor_unarmed_weapon
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(metadata.actor_unarmed_weapon.len());
+        let weapon = std::str::from_utf8(&metadata.actor_unarmed_weapon[..end])
+            .ok()?
+            .trim();
+        (!weapon.is_empty()
+            && self
+                .thing_template_defaults
+                .contains_key(&weapon.to_ascii_lowercase()))
+        .then(|| weapon.to_owned())
+    }
+
+    /// Makes the weapon the actor's template gives it to fight with when it holds none, under
+    /// `weapon_guid`. Returns the weapon template's handle.
+    pub fn make_unarmed_weapon(
+        &mut self,
+        actor_guid: i32,
+        weapon_guid: i32,
+        weapon_template: &str,
+    ) -> Option<u32> {
+        if actor_guid == 0 || weapon_guid == 0 {
+            return None;
+        }
+        let handle = self.intern_host_string(weapon_template.trim());
+        self.register_thing_kind(weapon_guid, RuntimeThingKind::Weapon);
+        self.thing_template_names_by_guid
+            .insert(weapon_guid, Some(handle));
+        if let Some(metadata) = self.thing_template_defaults_for_handle(Some(handle)) {
+            self.seed_spawned_thing_template_metadata(weapon_guid, metadata);
+        }
+        self.thing_owner_by_guid.insert(weapon_guid, actor_guid);
+        self.actor_unarmed_weapon_by_guid
+            .insert(actor_guid, weapon_guid);
+        Some(handle)
+    }
+
     pub(crate) fn spawn_thing_from_template(
         &mut self,
         owner_guid: i32,

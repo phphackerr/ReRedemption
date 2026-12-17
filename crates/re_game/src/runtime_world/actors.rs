@@ -207,6 +207,8 @@ pub struct RuntimeActorState {
     pub(crate) armor_enabled: Option<bool>,
     pub(crate) no_item_armor: Option<u32>,
     pub(crate) current_weapon_guid: Option<i32>,
+    /// The weapon the actor's template made for it to fight with when it holds none.
+    pub(crate) unarmed_guid: Option<i32>,
     pub(crate) visible_armor_guid: Option<i32>,
     pub(crate) secondary_armor_guid: Option<i32>,
     pub(crate) utility_item_guid: Option<i32>,

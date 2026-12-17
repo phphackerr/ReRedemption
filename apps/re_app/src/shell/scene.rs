@@ -511,14 +511,26 @@ pub(crate) fn load_window_plan_pipeline(
                 let counter = runtime.host().thing_guids();
                 for made in player.made_first.clone() {
                     let guid = counter.take();
-                    if let Some(item) = made.and_then(|i| player.starting_items.get_mut(i)) {
-                        item.guid = Some(guid);
+                    match made {
+                        re_scene::templates::MadeFirst::Item(Some(i)) => {
+                            if let Some(item) = player.starting_items.get_mut(i) {
+                                item.guid = Some(guid);
+                            }
+                        }
+                        re_scene::templates::MadeFirst::UnarmedWeapon => {
+                            player.unarmed_guid = Some(guid);
+                        }
+                        _ => {}
                     }
                 }
                 player.actor_guid = counter.take();
                 for item in &mut player.starting_items {
                     item.actor_guid = player.actor_guid;
                 }
+                Some(player)
+            }
+            (Some(mut player), Some(_), _) => {
+                player.unarmed_guid = persistent_rpg_state.leader_unarmed_guid;
                 Some(player)
             }
             (plan, _, _) => plan,
@@ -590,6 +602,13 @@ pub(crate) fn load_window_plan_pipeline(
             companion.position.map(f32::from_bits),
             [0., 0., f32::from_bits(companion.yaw)],
         )?;
+        // A companion keeps the unarmed weapon they came with.
+        if let Some(weapon) = companion.unarmed_guid {
+            thing_guids.set_made(
+                WINDOW_PLAYER_VISUAL_THING_INDEX + 1 + i,
+                vec![(re_scene::templates::MadeFirst::UnarmedWeapon, weapon)],
+            );
+        }
     }
     let persistent_teleporter_count = sequence_context
         .as_ref()

@@ -96,9 +96,13 @@ impl ThingGuidCounter {
         things.sort_by_key(|instance| instance.thing_index);
         let mut guids = re_scene::templates::ThingGuids::default();
         for instance in things {
-            if instance.template_weapon {
-                self.take();
-            }
+            // What the thing's template makes takes guids while the thing is being made.
+            let made = instance
+                .made_first
+                .iter()
+                .map(|&made| (made, self.take()))
+                .collect();
+            guids.set_made(instance.thing_index, made);
             guids.insert(instance.thing_index, self.take());
         }
         guids
@@ -122,6 +126,8 @@ pub struct RuntimeCodexHost {
     thing_kinds_by_guid: BTreeMap<i32, RuntimeThingKind>,
     thing_template_names_by_guid: BTreeMap<i32, Option<u32>>,
     thing_owner_by_guid: BTreeMap<i32, i32>,
+    /// The weapon each actor's template made for it to fight with when it holds none.
+    actor_unarmed_weapon_by_guid: BTreeMap<i32, i32>,
     thing_flags_by_guid: BTreeMap<i32, i32>,
     thing_render_flags_by_guid: BTreeMap<i32, i32>,
     thing_attachment_by_child: BTreeMap<i32, (i32, i32)>,

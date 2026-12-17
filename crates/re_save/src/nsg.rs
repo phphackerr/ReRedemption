@@ -136,6 +136,8 @@ pub struct ActorUpdate {
     /// The guid the member goes by in the game, which the saved member takes; 0 keeps the
     /// saved one.
     pub guid: u32,
+    /// The guid of the member's unarmed weapon in the game; 0 keeps the saved one.
+    pub unarmed_guid: u32,
     pub position: [f32; 3],
     pub yaw: f32,
     pub sector: Option<u32>,
@@ -547,7 +549,10 @@ impl NsgFile {
                     0 => Self::take_guid(&mut data)?,
                     guid => guid,
                 };
-                let punch = Self::take_guid(&mut data)?;
+                let punch = match change.unarmed_guid {
+                    0 => Self::take_guid(&mut data)?,
+                    guid => guid,
+                };
                 let mut member = Thing::new(KIND_PLAYER, guid, &change.template);
                 if let Some(unarmed) = member.actor_mut().and_then(|a| a.unarmed.as_mut()) {
                     unarmed.guid = punch;
@@ -605,6 +610,11 @@ fn apply_actor(
     change: &ActorUpdate,
 ) -> Result<()> {
     thing.location = current as i32;
+    if change.unarmed_guid != 0
+        && let Some(unarmed) = thing.actor_mut().and_then(|a| a.unarmed.as_mut())
+    {
+        unarmed.guid = change.unarmed_guid;
+    }
     if let Some(sector) = change.sector {
         thing.sector = sector as i32;
     }
@@ -834,6 +844,7 @@ mod tests {
     fn member(template: &str, x: f32) -> ActorUpdate {
         ActorUpdate {
             guid: 0,
+            unarmed_guid: 0,
             template: template.into(),
             position: [x, 2., 3.],
             yaw: 90.,

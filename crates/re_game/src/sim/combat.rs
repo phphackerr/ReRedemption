@@ -797,6 +797,38 @@ pub fn load_script_runtime(
                 effects,
             ));
         }
+        // Each actor's unarmed weapon, which its template made before it.
+        let mut unarmed_weapons = Vec::new();
+        let unarmed = instances
+            .iter()
+            .filter_map(|instance| {
+                Some((
+                    instance.thing_guid,
+                    instance.template_name.clone()?,
+                    thing_guids.unarmed_weapon(instance.thing_index)?,
+                ))
+            })
+            .chain(synthetic_player_plan.and_then(|player| {
+                Some((
+                    player.actor_guid,
+                    player.template_name.clone(),
+                    player.unarmed_guid?,
+                ))
+            }));
+        for (actor_guid, template_name, weapon_guid) in unarmed {
+            let (Ok(actor_guid), Ok(weapon_guid)) =
+                (i32::try_from(actor_guid), i32::try_from(weapon_guid))
+            else {
+                continue;
+            };
+            let host = script_runtime.host_mut();
+            let Some(weapon) = host.template_unarmed_weapon(&template_name) else {
+                continue;
+            };
+            if let Some(handle) = host.make_unarmed_weapon(actor_guid, weapon_guid, &weapon) {
+                unarmed_weapons.push((actor_guid, weapon_guid, handle));
+            }
+        }
         for (&actor_guid, &mind_flags) in actor_mind_flags {
             script_runtime
                 .host_mut()
@@ -989,6 +1021,9 @@ pub fn load_script_runtime(
                 *charges,
                 effects,
             );
+        }
+        for &(actor_guid, weapon_guid, handle) in &unarmed_weapons {
+            world_state.seed_unarmed_weapon(actor_guid, weapon_guid, Some(handle));
         }
         for (&actor_guid, &mind_flags) in actor_mind_flags {
             world_state.seed_actor_mind_flags(actor_guid, mind_flags);

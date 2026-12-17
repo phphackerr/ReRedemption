@@ -216,6 +216,7 @@ impl WindowShell {
         };
         progress.saved_inventory = Some(inventory(actor)?);
         progress.leader_guid = Some(actor.guid);
+        progress.leader_unarmed_guid = actor.unarmed.as_ref().map(|weapon| weapon.guid);
         for (i, other) in save.campaign.party.iter().enumerate() {
             if i == save.campaign.active {
                 continue;
@@ -224,6 +225,7 @@ impl WindowShell {
                 .saved_companions
                 .push(re_game::sim::save::SavedCompanion {
                     guid: other.guid,
+                    unarmed_guid: other.unarmed.as_ref().map(|weapon| weapon.guid),
                     name: other.name.clone(),
                     position: other.position.map(f32::to_bits),
                     yaw: other.yaw.to_bits(),

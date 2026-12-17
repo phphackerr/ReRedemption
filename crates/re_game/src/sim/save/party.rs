@@ -6,6 +6,8 @@ use re_save::nsg::{ActorUpdate, ItemUpdate, MemberChange, SavedActor};
 pub struct SavedCompanion {
     /// The guid the companion goes by in the game.
     pub guid: u32,
+    /// The guid of the companion's unarmed weapon.
+    pub unarmed_guid: Option<u32>,
     pub name: String,
     pub position: [u32; 3],
     pub yaw: u32,
@@ -218,6 +220,10 @@ pub(super) fn capture(
         };
         changes.push(MemberChange::Update(ActorUpdate {
             guid: id as u32,
+            unarmed_guid: a
+                .unarmed_guid
+                .and_then(|guid| u32::try_from(guid).ok())
+                .unwrap_or(0),
             template: record.map_or_else(
                 || runtime.thing_template_name(id).unwrap_or_default(),
                 |r| r.name.clone(),

@@ -279,6 +279,21 @@ pub fn thing_handle_from_index(index: usize) -> u32 {
 pub struct ThingGuids {
     guids: std::collections::BTreeMap<usize, u32>,
     indices: std::collections::BTreeMap<u32, usize>,
+    made: std::collections::BTreeMap<usize, Vec<(MadeFirst, u32)>>,
+    overlays: std::collections::BTreeMap<usize, u32>,
+}
+
+/// A thing a template makes while its thing is being made, so before the thing takes its own
+/// guid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MadeFirst {
+    /// An item of a player's profile: its place among the player's starting items, or none
+    /// when it found no slot and was dropped.
+    Item(Option<usize>),
+    /// The overlay, such as a trail, of a weapon put on that has one.
+    Overlay,
+    /// The weapon the actor fights with when it holds none.
+    UnarmedWeapon,
 }
 
 impl ThingGuids {
@@ -333,6 +348,37 @@ impl ThingGuids {
         }
         let index = usize::try_from(guid).ok()?.checked_sub(1)?;
         (!self.guids.contains_key(&index)).then_some(index)
+    }
+
+    /// Records the guids the things made before the `index`-th thing took.
+    pub fn set_made(&mut self, index: usize, made: Vec<(MadeFirst, u32)>) {
+        if made.is_empty() {
+            self.made.remove(&index);
+        } else {
+            self.made.insert(index, made);
+        }
+    }
+
+    /// What was made before the `index`-th thing, with the guids it took.
+    pub fn made(&self, index: usize) -> &[(MadeFirst, u32)] {
+        self.made.get(&index).map_or(&[], Vec::as_slice)
+    }
+
+    /// The guid of the unarmed weapon of the `index`-th thing.
+    pub fn unarmed_weapon(&self, index: usize) -> Option<u32> {
+        self.made(index)
+            .iter()
+            .find(|(made, _)| *made == MadeFirst::UnarmedWeapon)
+            .map(|&(_, guid)| guid)
+    }
+
+    /// Records the guid of the overlay the `index`-th thing's weapon made as it entered.
+    pub fn set_overlay(&mut self, index: usize, guid: u32) {
+        self.overlays.insert(index, guid);
+    }
+
+    pub fn overlay(&self, index: usize) -> Option<u32> {
+        self.overlays.get(&index).copied()
     }
 
     /// The guid of the thing numbered `handle` before guids were given: its index plus one.

@@ -44,7 +44,12 @@ fn a_new_leader_takes_guids_as_the_game_gave_them() -> Result<()> {
     let names: Vec<_> = player
         .made_first
         .iter()
-        .map(|made| made.map(|i| player.starting_items[i].template_name.to_ascii_lowercase()))
+        .map(|made| match made {
+            re_scene::templates::MadeFirst::Item(Some(i)) => {
+                Some(player.starting_items[*i].template_name.to_ascii_lowercase())
+            }
+            _ => None,
+        })
         .collect();
     assert_eq!(
         names,

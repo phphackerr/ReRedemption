@@ -356,7 +356,7 @@ pub(crate) fn combat_target_stands_where_the_actor_has_walked() {
 pub(crate) fn actor_health_seeding_includes_actor_instances_without_health_modifiers() {
     let instances = vec![
         re_scene::RenderSceneInstance {
-            template_weapon: false,
+            made_first: Vec::new(),
             thing_index: 0,
             thing_guid: 13,
             template_name: Some("premyslconvent".to_owned()),
@@ -397,7 +397,7 @@ pub(crate) fn actor_health_seeding_includes_actor_instances_without_health_modif
             surface_values: Vec::new(),
         },
         re_scene::RenderSceneInstance {
-            template_weapon: false,
+            made_first: Vec::new(),
             thing_index: 1,
             thing_guid: 99,
             template_name: Some("trigger_region".to_owned()),
@@ -2708,4 +2708,74 @@ pub(crate) fn only_a_human_that_bleeds_dies_of_having_no_blood_left() {
     ));
     // The dead do not die again.
     assert!(!blood_loss_kills(ACTOR_KIND_HUMAN, 0, 0.0, 0.0));
+}
+
+#[test]
+pub(crate) fn an_actor_takes_the_guid_after_its_unarmed_weapon() {
+    let instance = |thing_index: usize, made_first| re_scene::RenderSceneInstance {
+        made_first,
+        thing_index,
+        thing_guid: thing_index as u32 + 1,
+        template_name: None,
+        actor_npc_reference: None,
+        display_name_key: None,
+        thing_type: Some(0),
+        thing_flags: None,
+        collide_type: 0,
+        collide_radius_bits: 0,
+        collide_height_bits: 0,
+        proximity_radius_bits: 0,
+        container_flags: 0,
+        container_health_bits: 0,
+        actor_health_bits: None,
+        actor_max_health_bits: None,
+        actor_walk_speed_bits: None,
+        actor_run_speed_bits: None,
+        actor_base_stat_bits: Vec::new(),
+        actor_soak_bits: [0; 10],
+        actor_archetype: None,
+        actor_flags: None,
+        actor_experience: None,
+        model_name: None,
+        model_loaded: false,
+        model_materials: Vec::new(),
+        head_model_name: None,
+        head_motion_set_name: None,
+        head_drawable_index: None,
+        embedded_static_materials: Vec::new(),
+        motion_set_name: None,
+        drawable_index: None,
+        render_flags_defined: false,
+        model_flags_defined: false,
+        frame_count: 1,
+        first_frame_position: None,
+        first_frame_aux_vector: None,
+        sector_links: Vec::new(),
+        surface_values: Vec::new(),
+    };
+    let unarmed = vec![re_scene::templates::MadeFirst::UnarmedWeapon];
+    let counter = crate::ThingGuidCounter::default();
+    let guids = counter.number_scene(&[
+        instance(0, Vec::new()),
+        instance(1, unarmed.clone()),
+        instance(2, unarmed),
+    ]);
+    assert_eq!(guids.guid(0), 1);
+    assert_eq!((guids.unarmed_weapon(1), guids.guid(1)), (Some(2), 3));
+    assert_eq!((guids.unarmed_weapon(2), guids.guid(2)), (Some(4), 5));
+    assert_eq!(guids.unarmed_weapon(0), None);
+    assert_eq!(counter.next(), 6);
+}
+
+#[test]
+pub(crate) fn an_unarmed_weapon_is_a_weapon_its_actor_owns() {
+    let mut world = crate::RuntimeWorldState::default();
+    world.actor_mut(7);
+    world.seed_unarmed_weapon(7, 6, Some(3));
+    let weapon = world.thing(6).expect("weapon thing");
+    assert_eq!(weapon.owner_guid, Some(7));
+    assert!(!weapon.in_world);
+    assert_eq!(weapon.template_name, Some(3));
+    assert_eq!(world.actor(7).and_then(|a| a.unarmed_guid), Some(6));
+    assert!(world.actor(7).is_some_and(|a| a.inventory.is_empty()));
 }

@@ -48,6 +48,27 @@ impl RuntimeWorldState {
         }
     }
 
+    /// Gives the actor the weapon its template made for it to fight with when it holds none.
+    pub fn seed_unarmed_weapon(
+        &mut self,
+        actor_guid: i32,
+        weapon_guid: i32,
+        template_name: Option<u32>,
+    ) {
+        if actor_guid == 0 || weapon_guid == 0 || self.actor(actor_guid).is_none() {
+            return;
+        }
+        if let Some(thing) = self.thing_mut(weapon_guid) {
+            thing.kind = merge_runtime_thing_kind(thing.kind, RuntimeThingKind::Weapon);
+            thing.in_world = false;
+            thing.owner_guid = Some(actor_guid);
+            thing.template_name = template_name;
+        }
+        if let Some(actor) = self.actor_mut(actor_guid) {
+            actor.unarmed_guid = Some(weapon_guid);
+        }
+    }
+
     pub fn from_scene_plan(plan: &CodexSceneScriptPlan) -> Self {
         let mut state = Self::default();
         state.seed_scene_plan(plan);

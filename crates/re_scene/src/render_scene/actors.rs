@@ -384,6 +384,11 @@ pub struct ThingTemplateMetadata {
     pub item_requirements: [Option<ThingItemRequirementMetadata>; ITEM_REQUIREMENT_SLOT_COUNT],
     pub item_requirement_count: u8,
     pub weapon_attack_flags: [u32; 2],
+    /// The weapon an actor of the template fights with when it holds none.
+    pub actor_unarmed_weapon: [u8; 32],
+    /// Whether the weapon makes a thing of its overlay template, such as a trail, when it
+    /// becomes its wearer's weapon.
+    pub weapon_makes_overlay: bool,
     pub move_type: i32,
     pub collide_type: i32,
     pub collide_radius_bits: u32,
@@ -429,9 +434,11 @@ pub struct PlayerTemplateRuntimePlan {
     pub default_weapon_template: Option<String>,
     pub starting_items: Vec<RenderSceneStartingItemPlan>,
     /// The things the template makes before the player, in the order they take guids: each
-    /// item of the profile, the trail of a worn weapon that leaves one, then the unarmed
-    /// weapon. An item kept names its place among the starting items.
-    pub made_first: Vec<Option<usize>>,
+    /// item of the profile, the overlay of a worn weapon that has one, then the unarmed
+    /// weapon.
+    pub made_first: Vec<crate::templates::MadeFirst>,
+    /// The guid of the player's unarmed weapon, once it has one.
+    pub unarmed_guid: Option<u32>,
     pub head_model_name: Option<String>,
 }
 
@@ -585,6 +592,12 @@ pub(crate) fn thing_template_metadata_from_templates(
             modifier_payload_u32_value(&flattened, MOD_WEAPON_ATTACK0_FLAGS).unwrap_or(0),
             modifier_payload_u32_value(&flattened, MOD_WEAPON_ATTACK1_FLAGS).unwrap_or(0),
         ],
+        actor_unarmed_weapon: if is_actor_render_thing_type(thing_type) {
+            item_modifier_name(&flattened, MOD_ACTOR_DEFAULT_WEAPON)
+        } else {
+            [0; 32]
+        },
+        weapon_makes_overlay: weapon_makes_overlay(&flattened),
         move_type: modifier_payload_u32_value(&flattened, MOD_THING_MOVE_TYPE)
             .and_then(|value| i32::try_from(value).ok())
             .filter(|value| (0..=3).contains(value))
@@ -892,8 +905,7 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         .map(|model| model.materials)
         .unwrap_or_default();
     plan.instances.push(RenderSceneInstance {
-        template_weapon: is_actor_render_thing_type(thing_type)
-            && modifier_payload_string(&flattened, MOD_ACTOR_DEFAULT_WEAPON).is_some(),
+        made_first: actor_made_first(&template_files, thing_type, Some(&flattened)),
         thing_index,
         thing_guid,
         template_name: Some(template.name.clone()),
@@ -978,6 +990,31 @@ pub(crate) fn build_actor_equipment_selection(
         )?;
     }
     Ok(selection)
+}
+
+/// Whether a weapon makes a thing of its overlay template, such as a trail, when it becomes its
+/// wearer's weapon: its first attack mode says so and it names the template.
+pub(crate) fn weapon_makes_overlay(modifiers: &[NotModifier]) -> bool {
+    crate::templates::find_template_thing_type(modifiers) == Some(THING_TYPE_WEAPON)
+        && weapon_attack_flags_for_mode(modifiers, 0) & WEAPON_FLAG_MAKES_OVERLAY != 0
+        && modifier_payload_string(modifiers, MOD_WEAPON_OVERLAY_TEMPLATE).is_some()
+}
+
+/// What an actor's template makes before the actor: the weapon it fights with unarmed.
+pub(crate) fn actor_made_first(
+    template_files: &[NotTemplateFile],
+    thing_type: Option<u32>,
+    actor_modifiers: Option<&[NotModifier]>,
+) -> Vec<crate::templates::MadeFirst> {
+    let unarmed = is_actor_render_thing_type(thing_type)
+        && actor_modifiers
+            .and_then(|modifiers| modifier_payload_string(modifiers, MOD_ACTOR_DEFAULT_WEAPON))
+            .is_some_and(|name| find_not_template(template_files, &name).is_some());
+    if unarmed {
+        vec![crate::templates::MadeFirst::UnarmedWeapon]
+    } else {
+        Vec::new()
+    }
 }
 
 pub(crate) fn load_actor_starting_items(
@@ -2507,25 +2544,12 @@ impl RenderSceneBuildCache {
                 &mut starting_items,
             )?;
             let worn = starting_items.len() > kept;
-            made_first.push(worn.then_some(kept));
-            // A weapon put on that leaves a trail makes the trail as it is put on.
+            made_first.push(crate::templates::MadeFirst::Item(worn.then_some(kept)));
+            // A weapon put on with an overlay, such as a trail, makes it as it is put on.
             if worn && npc_item.slot_name.eq_ignore_ascii_case("equip") {
                 let modifiers = flatten_not_template_modifiers(&template_files, item_template)?;
-                let flags = modifiers
-                    .iter()
-                    .rev()
-                    .find(|m| {
-                        matches!(
-                            m.modifier_type as u32,
-                            MOD_WEAPON_FLAGS | MOD_WEAPON_ATTACK0_FLAGS
-                        )
-                    })
-                    .map_or(0, re_formats::not_modifier_payload_u32);
-                if crate::templates::find_template_thing_type(&modifiers) == Some(THING_TYPE_WEAPON)
-                    && flags & WEAPON_FLAG_MAKES_OVERLAY != 0
-                    && modifier_payload_string(&modifiers, MOD_WEAPON_OVERLAY_TEMPLATE).is_some()
-                {
-                    made_first.push(None);
+                if weapon_makes_overlay(&modifiers) {
+                    made_first.push(crate::templates::MadeFirst::Overlay);
                 }
             }
         }
@@ -2534,7 +2558,7 @@ impl RenderSceneBuildCache {
             .as_deref()
             .is_some_and(|name| find_not_template(&template_files, name).is_some())
         {
-            made_first.push(None);
+            made_first.push(crate::templates::MadeFirst::UnarmedWeapon);
         }
         let mut health_bits = actor_stat_bits(thing_type, Some(&flattened), MOD_ACTOR_HEALTH)
             .unwrap_or_else(|| 100.0f32.to_bits());
@@ -2568,6 +2592,7 @@ impl RenderSceneBuildCache {
             default_weapon_template,
             starting_items,
             made_first,
+            unarmed_guid: None,
             head_model_name: render_refs
                 .has_head_model_ref
                 .then_some(render_refs.head_model_name),

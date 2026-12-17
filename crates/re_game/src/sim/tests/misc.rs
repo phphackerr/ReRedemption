@@ -46,6 +46,8 @@ pub(crate) fn spawned_template_metadata_seeds_kind_and_flags() {
             item_requirements: [None; 10],
             item_requirement_count: 0,
             weapon_attack_flags: [0, 0],
+            actor_unarmed_weapon: [0; 32],
+            weapon_makes_overlay: false,
             move_type: 3,
             collide_type: THING_COLLIDE_CYL,
             collide_radius_bits: 14.0f32.to_bits(),

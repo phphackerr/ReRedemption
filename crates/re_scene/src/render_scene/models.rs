@@ -88,7 +88,8 @@ pub struct RenderSceneInstance {
     pub thing_guid: u32,
     /// The actor's template gives it a weapon of its own, which is made, and takes its guid,
     /// just before the actor.
-    pub template_weapon: bool,
+    /// What the thing's template makes before it, in the order the things take guids.
+    pub made_first: Vec<crate::templates::MadeFirst>,
     pub template_name: Option<String>,
     pub actor_npc_reference: Option<String>,
     /// String-table key for the thing's name. A scene may give one thing its own key (a
