@@ -476,6 +476,27 @@ pub fn load_script_runtime(
         effective_starting_items.extend(plan.starting_items.iter().cloned());
         player_profiles.insert(player_guid, plan.profile.clone());
     }
+    if let Some(items) = &persistent_rpg_state.saved_inventory
+        && let Some(guid) = synthetic_player_guid.or_else(|| {
+            effective_thing_types
+                .iter()
+                .find_map(|(&id, &kind)| (kind == THING_TYPE_PLAYER).then_some(id))
+        })
+    {
+        effective_starting_items.retain(|i| i.actor_guid != guid as u32);
+        effective_starting_items.extend(items.iter().cloned().map(|mut i| {
+            i.actor_guid = guid as u32;
+            i
+        }));
+    }
+    for (i, companion) in persistent_rpg_state.saved_companions.iter().enumerate() {
+        let guid = super::save::SavedCompanion::guid(i);
+        effective_thing_types.insert(guid as i32, THING_TYPE_PLAYER);
+        effective_starting_items.extend(companion.inventory.iter().cloned().map(|mut item| {
+            item.actor_guid = guid;
+            item
+        }));
+    }
     // Starting items are things of their template's type, like any item made later; the UI
     // describes them by it.
     for (item_index, item) in effective_starting_items.iter().enumerate() {
@@ -741,6 +762,14 @@ pub fn load_script_runtime(
             script_runtime
                 .host_mut()
                 .seed_item_template_effects(item_guid, &effects);
+            if let Some(cell) = item.grid_cell {
+                script_runtime.host_mut().seed_starting_inventory_cell(
+                    actor_guid,
+                    item_guid,
+                    item.slot_code,
+                    cell,
+                );
+            }
             starting_item_seeds.push((
                 actor_guid,
                 item_guid,
@@ -878,6 +907,20 @@ pub fn load_script_runtime(
         }
         if let Some(plan) = synthetic_player_plan {
             seed_created_player_world(&mut world_state, plan);
+        }
+        for (i, companion) in persistent_rpg_state.saved_companions.iter().enumerate() {
+            let player_guid = super::save::SavedCompanion::guid(i) as i32;
+            let host = script_runtime.host_mut();
+            host.seed_party_member(player_guid, &companion.name);
+            world_state
+                .apply_command(&crate::RuntimeWorldCommand::PlayerAddToParty { player_guid });
+            world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetFlags {
+                actor_guid: player_guid,
+                old_flags: 0,
+                new_flags: THING_AF2_PARTY_ACTIVE,
+                changed_flags: THING_AF2_PARTY_ACTIVE,
+                flags2: true,
+            });
         }
         for (&thing_guid, &flags) in &effective_thing_flags {
             world_state.seed_thing_flags(thing_guid, flags);
@@ -1180,6 +1223,9 @@ pub fn load_script_runtime(
         world_move_stop_pending: false,
         started_at: re_core::clock::now(),
         console_switches: Default::default(),
+        dynamic_things: Default::default(),
+        unresolved_scripts: Default::default(),
+        saved_spawns: Default::default(),
         initial_render_updates,
         carried_player_looks: persistent_rpg_state.carried_player_looks(),
         initial_camera_events,

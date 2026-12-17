@@ -853,7 +853,19 @@ impl RuntimeCodexHost {
         let byte_len = value
             .and_then(|handle| self.string_value(handle))
             .map_or(0, str::len);
-        self.saved_strings.push_back(value);
+        if self.save_stream.is_some() {
+            let text = value
+                .and_then(|h| self.string_value(h))
+                .unwrap_or_default()
+                .as_bytes()
+                .to_vec();
+            if let Some(stream) = &mut self.save_stream {
+                stream.extend((text.len() as u32).to_le_bytes());
+                stream.extend(text);
+            }
+        } else {
+            self.saved_strings.push_back(value);
+        }
         CodexNativeOutcome::Returned(CodexHostValue::Int(
             i32::try_from(byte_len).unwrap_or(i32::MAX),
         ))
@@ -862,6 +874,14 @@ impl RuntimeCodexHost {
     pub(crate) fn restore_string(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if !args.is_empty() {
             return CodexNativeOutcome::Fault;
+        }
+        if let Some(stream) = &mut self.restore_stream {
+            let Some(v) = stream.text() else {
+                return CodexNativeOutcome::Fault;
+            };
+            return CodexNativeOutcome::Returned(CodexHostValue::Object(
+                self.intern_host_string(v),
+            ));
         }
         CodexNativeOutcome::Returned(optional_object_value(
             self.saved_strings.pop_front().unwrap_or(None),

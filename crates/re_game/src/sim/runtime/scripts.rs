@@ -1589,6 +1589,7 @@ impl GameRuntime {
                     near_distance_bits,
                     near_flags,
                 } => {
+                    self.dynamic_things.insert(spawned_guid);
                     self.seed_thing_template_name(spawned_guid, template_name);
                     if let (Some(distance_bits), Some(flags)) = (near_distance_bits, near_flags) {
                         self.pending_move_near.insert(

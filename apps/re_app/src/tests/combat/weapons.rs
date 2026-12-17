@@ -92,6 +92,7 @@ pub(crate) fn synthetic_player_initial_weapon_prefers_worn_starting_item_over_de
         requirements: [None; 10],
         requirement_count: 0,
         effects: Vec::new(),
+        grid_cell: None,
     };
     let mut player = re_scene::PlayerTemplateRuntimePlan {
         actor_guid: PLAYER_VISUAL_THING_GUID,

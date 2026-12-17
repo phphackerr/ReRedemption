@@ -7,6 +7,18 @@ impl RuntimeCodexHost {
         self.current_player_guid
     }
 
+    pub(crate) fn seed_party_member(&mut self, id: i32, name: &str) {
+        self.register_thing_kind(id, RuntimeThingKind::Player);
+        self.set_cast_id(name, id);
+        if !self.party_roster_explicit {
+            self.party_player_guids = vec![self.current_player_guid];
+            self.party_roster_explicit = true;
+        }
+        if !self.party_player_guids.contains(&id) {
+            self.party_player_guids.push(id);
+        }
+    }
+
     pub(crate) fn seed_current_player_guid(&mut self, player_guid: i32) {
         if player_guid == 0 {
             return;

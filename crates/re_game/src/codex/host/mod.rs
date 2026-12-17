@@ -157,6 +157,8 @@ pub struct RuntimeCodexHost {
     location_flags_by_handle: BTreeMap<Option<u32>, i32>,
     saved_booleans: VecDeque<bool>,
     pub(crate) free_casting: bool,
+    pub(crate) restore_stream: Option<re_save::nsw::ScriptInput>,
+    pub(crate) save_stream: Option<Vec<u8>>,
     saved_ints: VecDeque<i32>,
     saved_floats: VecDeque<u32>,
     saved_strings: VecDeque<Option<u32>>,
@@ -517,4 +519,34 @@ pub(crate) fn test_script_runtime(
     classes: Vec<re_formats::JavaClassFile>,
 ) -> crate::CodexScriptRuntime {
     crate::CodexScriptRuntime::from_classes(classes, RuntimeCodexHost::new(Default::default()))
+}
+
+impl RuntimeCodexHost {
+    pub(crate) fn replace_script_events(
+        &mut self,
+        script: i32,
+        timers: impl Iterator<Item = (i32, u32, [u32; 4])>,
+        captures: impl Iterator<Item = (i32, i32)>,
+    ) {
+        self.timers.retain(|(owner, _), _| *owner != script);
+        self.captures_by_thing.retain(|_, map| {
+            map.remove(&script);
+            !map.is_empty()
+        });
+        for (id, delay, params) in timers {
+            self.timers.insert(
+                (script, id),
+                RuntimeTimerState {
+                    delay_ms: delay.min(i32::MAX as u32) as i32,
+                    params,
+                },
+            );
+        }
+        for (target, id) in captures {
+            self.captures_by_thing
+                .entry(target)
+                .or_default()
+                .insert(script, id);
+        }
+    }
 }

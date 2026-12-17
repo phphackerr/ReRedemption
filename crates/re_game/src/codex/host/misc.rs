@@ -560,13 +560,23 @@ impl RuntimeCodexHost {
         let Some(value) = bool_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        self.saved_booleans.push_back(value);
+        if let Some(stream) = &mut self.save_stream {
+            stream.extend(i32::from(value).to_le_bytes());
+        } else {
+            self.saved_booleans.push_back(value);
+        }
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     }
 
     pub(crate) fn restore_boolean(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if !args.is_empty() {
             return CodexNativeOutcome::Fault;
+        }
+        if let Some(stream) = &mut self.restore_stream {
+            let Some(v) = stream.number() else {
+                return CodexNativeOutcome::Fault;
+            };
+            return CodexNativeOutcome::Returned(CodexHostValue::Boolean(v != 0));
         }
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(
             self.saved_booleans.pop_front().unwrap_or(false),
@@ -580,13 +590,23 @@ impl RuntimeCodexHost {
         let Some(value) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        self.saved_ints.push_back(value);
+        if let Some(stream) = &mut self.save_stream {
+            stream.extend(value.to_le_bytes());
+        } else {
+            self.saved_ints.push_back(value);
+        }
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     }
 
     pub(crate) fn restore_int(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if !args.is_empty() {
             return CodexNativeOutcome::Fault;
+        }
+        if let Some(stream) = &mut self.restore_stream {
+            let Some(v) = stream.number() else {
+                return CodexNativeOutcome::Fault;
+            };
+            return CodexNativeOutcome::Returned(CodexHostValue::Int(v as i32));
         }
         CodexNativeOutcome::Returned(CodexHostValue::Int(
             self.saved_ints.pop_front().unwrap_or(0),
@@ -600,13 +620,23 @@ impl RuntimeCodexHost {
         let Some(value) = float_bits_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        self.saved_floats.push_back(value);
+        if let Some(stream) = &mut self.save_stream {
+            stream.extend(value.to_le_bytes());
+        } else {
+            self.saved_floats.push_back(value);
+        }
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     }
 
     pub(crate) fn restore_float(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if !args.is_empty() {
             return CodexNativeOutcome::Fault;
+        }
+        if let Some(stream) = &mut self.restore_stream {
+            let Some(v) = stream.number() else {
+                return CodexNativeOutcome::Fault;
+            };
+            return CodexNativeOutcome::Returned(CodexHostValue::FloatBits(v));
         }
         CodexNativeOutcome::Returned(CodexHostValue::FloatBits(
             self.saved_floats.pop_front().unwrap_or(0.0f32.to_bits()),

@@ -1,0 +1,284 @@
+//! Relate scene instances to world records using the layer, local index and template.
+use super::*;
+use re_save::nsw::{self, SceneLayer, WorldObject};
+
+pub(super) fn resolve(runtime: &GameRuntime, obj: &WorldObject) -> Option<(usize, i32)> {
+    let layer = match obj.layer {
+        SceneLayer::Dynamic => return runtime.saved_spawns.get(&obj.guid).map(|&id| (0, id)),
+        SceneLayer::Base => 0,
+        SceneLayer::Location => runtime.sessions.len().checked_sub(1)?,
+    };
+    let session = runtime.sessions.get(layer)?;
+    let id = i32::try_from(
+        session
+            .thing_index_offset
+            .checked_add(obj.index)?
+            .checked_add(1)?,
+    )
+    .ok()?;
+    runtime
+        .thing_template_name(id)?
+        .eq_ignore_ascii_case(&obj.name)
+        .then_some((layer, id))
+}
+
+pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Result<()> {
+    let world = nsw::parse_nsw(b, current)?;
+    for obj in world
+        .objects
+        .iter()
+        .filter(|o| o.layer == SceneLayer::Dynamic)
+    {
+        if runtime.saved_spawns.contains_key(&obj.guid) {
+            continue;
+        }
+        if let Some(id) = runtime.dynamic_things.iter().copied().find(|id| {
+            !runtime.saved_spawns.values().any(|v| v == id)
+                && runtime
+                    .world_state
+                    .things
+                    .get(id)
+                    .is_some_and(|t| t.in_world)
+                && runtime
+                    .thing_template_name(*id)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&obj.name))
+                && runtime.thing_position(*id) == Some(obj.position)
+        }) {
+            runtime.saved_spawns.insert(obj.guid, id);
+            continue;
+        }
+        let report = runtime.spawn_unowned_nex_thing(
+            runtime.current_player_guid(),
+            &obj.name,
+            obj.position,
+            [0.; 3],
+        );
+        if let Some(id) = report.projectile_guid {
+            if let Some(metadata) = runtime.sessions[0]
+                .session
+                .script_runtime
+                .host()
+                .thing_template_metadata(id)
+            {
+                runtime.seed_thing_template_metadata(id, metadata);
+            }
+            runtime
+                .world_state
+                .seed_thing_kind(id, runtime_kind_for_thing_type(obj.kind));
+            runtime.thing_game_types.insert(id, obj.kind);
+            runtime.saved_spawns.insert(obj.guid, id);
+            runtime.initial_render_updates.extend(report.render_updates);
+            if let Some(script) = &obj.script {
+                runtime.sessions[0]
+                    .session
+                    .instantiate_template_thing_script(&script.class_name, id as u32);
+            } else {
+                runtime.instantiate_spawned_template_script(0, id);
+            }
+        }
+    }
+    let objects: Vec<_> = world
+        .objects
+        .iter()
+        .filter_map(|obj| resolve(runtime, obj).map(|(layer, id)| (layer, id, obj)))
+        .collect();
+    let present: BTreeSet<_> = objects.iter().map(|(_, id, _)| *id).collect();
+    // Missing scene items may have been collected or destroyed.
+    if world.has_complete_scene(present.len()) {
+        let mut missing = Vec::new();
+        for (layer, session) in runtime.sessions.iter().enumerate() {
+            for &handle in session.frame_positions.keys() {
+                let id = handle as i32;
+                if !present.contains(&id)
+                    && !runtime.world_state.players.contains_key(&id)
+                    && matches!(runtime.thing_game_types.get(&id), Some(0..=3 | 5 | 6 | 8))
+                    && runtime
+                        .world_state
+                        .things
+                        .get(&id)
+                        .is_some_and(|t| t.in_world)
+                {
+                    missing.push((layer, id));
+                }
+            }
+        }
+        for (layer, id) in missing {
+            runtime.mark_thing_removed(id);
+            if let Some(update) =
+                thing_hidden_render_update_for_session(&runtime.sessions[layer], id, true)
+            {
+                runtime.initial_render_updates.push(update);
+            }
+        }
+    }
+
+    for (layer, id, obj) in objects {
+        let pos = obj.position;
+        let flags = obj.flags;
+        let render = obj.render_flags.unwrap_or_else(|| {
+            runtime
+                .world_state
+                .things
+                .get(&id)
+                .map_or(0, |t| t.render_flags)
+        });
+        if let Some(thing) = runtime.world_state.things.get_mut(&id) {
+            thing.flags = flags;
+            thing.render_flags = render;
+        }
+        if let Some((flags, health)) = obj.container {
+            runtime
+                .world_state
+                .seed_container_profile(id, flags, health);
+        }
+        runtime.seed_thing_flags(id, flags);
+        runtime.seed_thing_render_flags(id, render);
+        if let Some(update) = thing_hidden_render_update_for_session(
+            &runtime.sessions[layer],
+            id,
+            render & THING_RENDERFLAG_DONTRENDER != 0,
+        ) {
+            runtime.initial_render_updates.push(update);
+        }
+
+        if let Some(charges) = obj.charges {
+            if let Some(t) = runtime.world_state.things.get_mut(&id) {
+                t.item_charges = charges;
+            }
+            for layer in &mut runtime.sessions {
+                layer
+                    .session
+                    .script_runtime
+                    .host_mut()
+                    .seed_item_charges(id, charges);
+            }
+        }
+        if let Some(state) = &obj.actor {
+            if let Some(actor) = runtime.world_state.actor_mut(id) {
+                actor.flags = state.flags;
+                actor.flags2 = state.flags2;
+            }
+            runtime.seed_actor_flags(id, state.flags, false);
+            runtime.seed_actor_flags(id, state.flags2, true);
+            for n in 0..19 {
+                let (stat, base) = (state.stats[n], state.base_stats[n]);
+                runtime.world_state.seed_actor_stat_bits(id, n as i32, stat);
+                runtime
+                    .world_state
+                    .seed_actor_base_stat_bits(id, n as i32, base);
+                for layer in &mut runtime.sessions {
+                    let host = layer.session.script_runtime.host_mut();
+                    host.seed_actor_stat_bits(id, n as i32, stat);
+                    host.seed_actor_base_stat_bits(id, n as i32, base);
+                }
+            }
+        }
+        if let Some((health, max)) = obj.health {
+            if f32::from_bits(health).is_finite() && f32::from_bits(max) > 0. {
+                runtime
+                    .world_state
+                    .seed_actor_health_profile_bits(id, health, max);
+                for layer in &mut runtime.sessions {
+                    layer
+                        .session
+                        .script_runtime
+                        .host_mut()
+                        .seed_actor_health_profile_bits(id, health, max);
+                }
+            }
+        }
+
+        let [x, y, z] = obj.basis;
+        if x.iter()
+            .chain(y.iter())
+            .chain(z.iter())
+            .all(|v| v.is_finite())
+            && x.iter().map(|v| v * v).sum::<f32>() > 0.5
+        {
+            let angles = [
+                y[2].atan2(z[2]),
+                (-x[2]).clamp(-1., 1.).asin(),
+                x[1].atan2(x[0]),
+            ]
+            .map(f32::to_degrees);
+            runtime.seed_thing_orientation(id, angles);
+            if let Some(update) = runtime.set_orientation_render_update(layer, id, angles) {
+                runtime.initial_render_updates.push(update);
+            }
+        }
+        if runtime.thing_position(id) != Some(pos) {
+            runtime.seed_thing_position(id, pos);
+            if let Some(update) = runtime.set_position_render_update(layer, id, pos) {
+                runtime.initial_render_updates.push(update);
+            }
+        }
+    }
+    scripts::restore(runtime, &world);
+    Ok(())
+}
+
+pub(super) fn update(
+    runtime: &GameRuntime,
+    plan: &re_scene::RenderScenePlan,
+    current: usize,
+    b: &mut [u8],
+    ids: &BTreeMap<u32, i32>,
+) -> Result<()> {
+    nsw::update_nsw(b, current, |obj| {
+        let Some((layer, id)) =
+            resolve(runtime, obj).or_else(|| ids.get(&obj.guid).map(|&id| (0, id)))
+        else {
+            return;
+        };
+        if let Some(pos) = runtime.thing_position(id)
+            && pos != obj.position
+        {
+            if let Some(level) = &plan.level {
+                obj.sector = re_scene::containing_sector_index(
+                    &level.sector_topology,
+                    pos,
+                    Some(obj.sector),
+                )
+                .unwrap_or(u32::MAX);
+            }
+            obj.position = pos;
+        }
+        if let Some(&angles) = runtime.render_orientations.get(&(layer, id as u32)) {
+            let matrix = re_scene::animation::mat34_from_euler_degrees(angles);
+            for (row, src) in obj.basis.iter_mut().zip(matrix.chunks_exact(3)) {
+                row.copy_from_slice(src);
+            }
+        }
+        if let Some(thing) = runtime.world_state.things.get(&id) {
+            if obj.container.is_some() {
+                obj.container = Some((thing.container_flags, thing.container_health_bits));
+            }
+            if obj.charges.is_some() {
+                obj.charges = Some(thing.item_charges);
+            }
+            obj.flags = thing.flags;
+            let hidden = if thing.in_world {
+                0
+            } else {
+                THING_RENDERFLAG_DONTRENDER
+            };
+            obj.render_flags = Some(thing.render_flags | hidden);
+        }
+        if let Some(actor) = runtime.world_state.actors.get(&id) {
+            obj.health = Some((actor.health_bits, actor.max_health_bits));
+            if let Some(state) = &mut obj.actor {
+                state.flags = actor.flags;
+                state.flags2 = actor.flags2;
+                for n in 0..19 {
+                    if let Some(&v) = actor.stat_bits.get(&(n as i32)) {
+                        state.stats[n] = v;
+                    }
+                    if let Some(&v) = actor.base_stat_bits.get(&(n as i32)) {
+                        state.base_stats[n] = v;
+                    }
+                }
+            }
+        }
+    })?;
+    Ok(())
+}

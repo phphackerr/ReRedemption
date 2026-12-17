@@ -193,6 +193,8 @@ pub struct RenderSceneStartingItemPlan {
     pub requirements: [Option<ThingItemRequirementMetadata>; ITEM_REQUIREMENT_SLOT_COUNT],
     pub requirement_count: u8,
     pub effects: Vec<RenderSceneStartingItemEffectPlan>,
+    /// The cell of the slot's grid the item lies in; `None` puts it in the first free one.
+    pub grid_cell: Option<[u32; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1031,6 +1033,7 @@ pub(crate) fn append_actor_starting_item_plans(
             requirements,
             requirement_count,
             effects: item_effects_from_modifiers(&modifiers),
+            grid_cell: None,
         });
     }
     Ok(())
@@ -2418,6 +2421,24 @@ impl RenderSceneBuildCache {
                 .then_some(render_refs.head_motion_set_name),
             default_weapon_template: modifier_payload_string(&flattened, MOD_ACTOR_DEFAULT_WEAPON),
         }))
+    }
+
+    pub fn saved_inventory_plan(
+        &mut self,
+        provider: &AssetProvider,
+        names: impl IntoIterator<Item = String>,
+    ) -> Result<Vec<RenderSceneStartingItemPlan>, DataError> {
+        let files = self.template_files(provider)?;
+        let items = names
+            .into_iter()
+            .map(|template_name| NpcStartingItem {
+                template_name,
+                slot_name: "main".to_owned(),
+            })
+            .collect::<Vec<_>>();
+        let mut out = Vec::new();
+        append_actor_starting_item_plans(&files, 0, &items, &mut out)?;
+        Ok(out)
     }
 
     pub fn player_template_runtime_plan(

@@ -11,6 +11,7 @@ glam.workspace = true
 re_assets = { path = "../re_assets" }
 re_codex = { path = "../re_codex" }
 re_formats = { path = "../re_formats" }
+re_save = { path = "../re_save" }
 re_core = { path = "../re_core" }
 re_scene = { path = "../re_scene" }
 thiserror.workspace = true

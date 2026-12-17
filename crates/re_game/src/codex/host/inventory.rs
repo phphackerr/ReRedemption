@@ -291,6 +291,10 @@ impl RuntimeCodexHost {
         }
     }
 
+    pub(crate) fn item_charges(&self, item_guid: i32) -> Option<i32> {
+        self.item_charges_by_guid.get(&item_guid).copied()
+    }
+
     pub(crate) fn seed_item_charges(&mut self, item_guid: i32, charges: i32) {
         if item_guid == 0 {
             return;
@@ -1080,6 +1084,31 @@ impl RuntimeCodexHost {
         self.item_inventory_slot_by_guid
             .insert(item_guid, slot_code);
         Some(template_handle)
+    }
+
+    /// Moves a starting item to the cell of its slot's grid it was carried in, when the cell is
+    /// on the grid.
+    pub(crate) fn seed_starting_inventory_cell(
+        &mut self,
+        actor_guid: i32,
+        item_guid: i32,
+        slot_code: u32,
+        [grid_x, grid_y]: [u32; 2],
+    ) {
+        let Some((columns, rows)) = inventory_grid_dimensions(slot_code) else {
+            return;
+        };
+        if grid_x < columns && grid_y < rows {
+            self.seed_actor_inventory_item_placement(
+                actor_guid,
+                item_guid,
+                RuntimeInventoryPlacement {
+                    slot_code,
+                    grid_x: Some(grid_x),
+                    grid_y: Some(grid_y),
+                },
+            );
+        }
     }
 
     pub(crate) fn seed_actor_held_item(&mut self, actor_guid: i32, item_guid: i32) {

@@ -103,6 +103,100 @@ pub(crate) fn a_look_scripts_gave_a_player_holds_until_they_change_it() {
 }
 
 #[test]
+pub(crate) fn a_players_money_goes_with_them_instead_of_their_starting_cash() {
+    let mut old_runtime = scene_that_sets_player_models(&PersistentRpgState::default(), &[]);
+    old_runtime.sessions[0]
+        .session
+        .script_runtime
+        .host_mut()
+        .seed_actor_gold(7, 120);
+    let mut persistent = PersistentRpgState::default();
+    persistent.capture_from_runtime(&old_runtime);
+    assert_eq!(persistent.players[&7].gold, 120);
+
+    let types = BTreeMap::from([(7, THING_TYPE_PLAYER)]);
+    let mut host = crate::RuntimeCodexHost::default();
+    // The cash the player's profile starts them with, given again as the scene makes them.
+    host.seed_actor_gold(7, 50);
+    persistent.seed_host_for_present_players(&mut host, &types);
+    assert_eq!(host.actor_gold(7), 120);
+    let mut world = crate::RuntimeWorldState::default();
+    world.seed_thing_kind(7, crate::RuntimeThingKind::Player);
+    persistent.seed_world_for_present_players(&mut world, &types);
+    assert_eq!(world.actor(7).map(|actor| actor.gold), Some(120));
+}
+
+#[test]
+pub(crate) fn a_carried_item_keeps_its_cell_and_a_held_one_goes_to_the_backpack() {
+    let mut runtime = scene_that_sets_player_models(&PersistentRpgState::default(), &[]);
+    for item_guid in [30, 31] {
+        runtime
+            .world_state
+            .seed_thing_kind(item_guid, crate::RuntimeThingKind::Item);
+    }
+    let host = runtime.sessions[0].session.script_runtime.host_mut();
+    for (item_guid, template) in [(30, "bloodvial"), (31, "torch")] {
+        let handle = host.intern_host_string(template);
+        host.seed_thing_template_name(item_guid, Some(handle));
+        runtime
+            .world_state
+            .seed_thing_template_name(item_guid, Some(handle));
+    }
+    host.seed_actor_inventory_item_placement(
+        7,
+        30,
+        crate::RuntimeInventoryPlacement {
+            slot_code: 0x400,
+            grid_x: Some(3),
+            grid_y: Some(2),
+        },
+    );
+    let actor = runtime.world_state.actor_mut(7).expect("player");
+    actor.inventory = vec![30];
+    actor.held_item_guid = Some(31);
+    runtime.world_state.item_flags.insert(30, 0x80);
+
+    let carried = runtime.carried_items(7);
+    assert_eq!(
+        carried,
+        vec![
+            CarriedItem {
+                template_name: "bloodvial".to_owned(),
+                flags: 0x80,
+                charges: 0,
+                slot_code: 0x400,
+                grid_cell: Some([3, 2]),
+            },
+            CarriedItem {
+                template_name: "torch".to_owned(),
+                flags: 0,
+                charges: 0,
+                slot_code: 0x400,
+                grid_cell: None,
+            },
+        ]
+    );
+}
+
+#[test]
+pub(crate) fn console_switches_turned_on_before_a_scene_hold_in_it() {
+    let mut old_runtime = scene_that_sets_player_models(&PersistentRpgState::default(), &[]);
+    old_runtime
+        .console_gameplay("freecasting", &[])
+        .expect("freecasting");
+    let mut runtime = scene_that_sets_player_models(&PersistentRpgState::default(), &[]);
+    runtime.keep_console_switches(old_runtime.console_switches());
+    assert!(runtime.console_switches.contains("freecasting"));
+    assert!(
+        runtime.sessions[0]
+            .session
+            .script_runtime
+            .host()
+            .free_casting
+    );
+}
+
+#[test]
 pub(crate) fn created_chronicle_player_is_current_before_scene_callbacks() {
     let plan = re_scene::PlayerTemplateRuntimePlan {
         actor_guid: PLAYER_VISUAL_THING_GUID,

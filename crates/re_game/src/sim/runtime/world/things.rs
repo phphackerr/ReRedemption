@@ -550,6 +550,13 @@ impl GameRuntime {
         thing_guid: i32,
         metadata: re_scene::ThingTemplateMetadata,
     ) {
+        // The renderer replays spawn events after loading. Applying template defaults
+        // twice would reset the flags, charges and container state just restored.
+        if self.saved_spawns.values().any(|&id| id == thing_guid)
+            && self.thing_game_types.contains_key(&thing_guid)
+        {
+            return;
+        }
         if let Some(game_type) = metadata.thing_type {
             self.thing_game_types.insert(thing_guid, game_type);
             let kind = runtime_kind_for_thing_type(game_type);
@@ -563,6 +570,13 @@ impl GameRuntime {
             }
         }
         if matches!(metadata.thing_type, Some(1 | 5 | 6)) {
+            // The spawn may already have assigned an amount before the renderer
+            // resolves the template. Use it in every session that can pick up the item.
+            let charges = self
+                .sessions
+                .iter()
+                .find_map(|s| s.session.script_runtime.host().item_charges(thing_guid))
+                .unwrap_or(metadata.item_charges);
             for session in &mut self.sessions {
                 let host = session.session.script_runtime.host_mut();
                 host.seed_item_template_profile(
@@ -572,7 +586,7 @@ impl GameRuntime {
                     metadata.item_category,
                     metadata.item_subtype,
                     metadata.item_flags,
-                    metadata.item_charges,
+                    charges,
                     metadata.weapon_attack_flags,
                 );
                 host.seed_item_value(thing_guid, metadata.item_value);

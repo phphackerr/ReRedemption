@@ -11,18 +11,60 @@ pub(crate) fn inventory_icon_grid_size(code: Option<u32>) -> (u32, u32) {
 
 impl GameRuntime {
     pub fn current_player_gold(&self) -> i32 {
-        let player_guid = self.current_player_guid();
+        self.actor_gold(self.current_player_guid())
+    }
+
+    /// The money an actor has. Its scripts' hosts hold it.
+    pub fn actor_gold(&self, actor_guid: i32) -> i32 {
         self.sessions
             .iter()
-            .map(|session| {
+            .map(|session| session.session.script_runtime.host().actor_gold(actor_guid))
+            .find(|gold| *gold != 0)
+            .unwrap_or(0)
+    }
+
+    /// The items an actor carries, in the order they were put in, each where it lies. An item
+    /// held on the cursor goes back in the backpack.
+    pub fn carried_items(&self, actor_guid: i32) -> Vec<CarriedItem> {
+        let Some(actor) = self.world_state.actor(actor_guid) else {
+            return Vec::new();
+        };
+        let placement = |item_guid: i32| {
+            self.sessions.iter().find_map(|session| {
                 session
                     .session
                     .script_runtime
                     .host()
-                    .actor_gold(player_guid)
+                    .item_inventory_placement(item_guid)
             })
-            .find(|gold| *gold != 0)
-            .unwrap_or(0)
+        };
+        let carried = |item_guid: i32, held: bool| {
+            let thing = self.world_state.thing(item_guid)?;
+            let placement = (!held).then(|| placement(item_guid)).flatten();
+            Some(CarriedItem {
+                template_name: self.thing_template_name(item_guid)?,
+                flags: self
+                    .world_state
+                    .item_flags
+                    .get(&item_guid)
+                    .map_or(0, |&flags| flags as u32),
+                charges: thing.item_charges,
+                slot_code: placement.map_or(0x400, |placement| placement.slot_code),
+                grid_cell: placement
+                    .and_then(|placement| Some([placement.grid_x?, placement.grid_y?])),
+            })
+        };
+        actor
+            .inventory
+            .iter()
+            .rev()
+            .filter_map(|&item_guid| carried(item_guid, false))
+            .chain(
+                actor
+                    .held_item_guid
+                    .and_then(|item_guid| carried(item_guid, true)),
+            )
+            .collect()
     }
 
     pub fn current_player_inventory_items(&self) -> Vec<InventoryItemView> {

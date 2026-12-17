@@ -19,6 +19,9 @@ pub struct SequenceExitState {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PersistentRpgState {
+    pub saved_companions: Vec<super::save::SavedCompanion>,
+    pub saved_inventory: Option<Vec<re_scene::RenderSceneStartingItemPlan>>,
+    pub saved_template: Option<String>,
     pub players: BTreeMap<i32, PersistentPlayerRpgState>,
     pub(crate) quests: Vec<PersistentQuestRpgState>,
 }
@@ -39,6 +42,8 @@ pub struct PersistentPlayerRpgState {
     /// The player's kind (vampire, ghoul, human), which scripts may change mid-chronicle.
     pub archetype: Option<u8>,
     pub look: PersistentPlayerLook,
+    /// The player's money. It goes with them, instead of the cash their profile starts them with.
+    pub gold: i32,
 }
 
 /// What scripts have made of a player's appearance. The player goes from scene to scene as
@@ -115,6 +120,7 @@ impl PersistentRpgState {
                             .actor_archetype(player_guid)
                     }),
                     look: runtime.player_look(player_guid),
+                    gold: runtime.actor_gold(player_guid),
                 },
             );
         }
@@ -154,6 +160,7 @@ impl PersistentRpgState {
             if let Some(archetype) = progress.archetype {
                 host.seed_actor_archetype(player_guid, archetype);
             }
+            host.seed_actor_gold(player_guid, progress.gold);
         }
     }
 
@@ -171,6 +178,7 @@ impl PersistentRpgState {
             };
             actor.stat_bits = progress.stat_bits.clone();
             actor.base_stat_bits = progress.base_stat_bits.clone();
+            actor.gold = progress.gold;
             // Discipline handles are session-local and are seeded below from the
             // matching Codex host after its named state has been restored.
             actor.discipline_levels.clear();
@@ -509,6 +517,9 @@ pub struct GameRuntime {
     pub(crate) world_move_stop_pending: bool,
     pub started_at: Instant,
     pub(crate) console_switches: BTreeSet<String>,
+    pub(crate) dynamic_things: BTreeSet<i32>,
+    pub(crate) unresolved_scripts: BTreeSet<u32>,
+    pub(crate) saved_spawns: BTreeMap<u32, i32>,
     pub initial_render_updates: Vec<ScriptRenderUpdate>,
     /// How each player looked when they came into the scene.
     pub(crate) carried_player_looks: BTreeMap<i32, PersistentPlayerLook>,
@@ -1872,6 +1883,16 @@ impl PendingInteract {
     }
 }
 
+/// An item a player carries, as it goes with them to the next scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarriedItem {
+    pub template_name: String,
+    pub flags: u32,
+    pub charges: i32,
+    pub slot_code: u32,
+    pub grid_cell: Option<[u32; 2]>,
+}
+
 /// An item in the current player's inventory, as the UI needs to place it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InventoryItemView {
@@ -1930,6 +1951,9 @@ impl GameRuntime {
             world_move_stop_pending: false,
             started_at: re_core::clock::now(),
             console_switches: Default::default(),
+            dynamic_things: Default::default(),
+            unresolved_scripts: Default::default(),
+            saved_spawns: Default::default(),
             initial_render_updates: Vec::new(),
             carried_player_looks: BTreeMap::new(),
             initial_camera_events: Vec::new(),
