@@ -64,11 +64,12 @@ impl GameRuntime {
                     .get_mut(&bag)
                     .context("Missing GoldBag")?
                     .item_charges = amount;
-                self.sessions[0]
-                    .session
-                    .script_runtime
-                    .host_mut()
-                    .seed_item_charges(bag, amount);
+                for s in &mut self.sessions {
+                    s.session
+                        .script_runtime
+                        .host_mut()
+                        .seed_item_charges(bag, amount);
+                }
                 effects.render_updates = report.render_updates;
                 effects.new_world_commands = report.new_world_commands;
                 format!("dropcash {amount} {bag}")
