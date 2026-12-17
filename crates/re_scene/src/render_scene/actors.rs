@@ -1040,16 +1040,63 @@ pub(crate) fn load_actor_starting_items(
     thing_type: Option<u32>,
     actor_modifiers: Option<&[NotModifier]>,
 ) -> Vec<NpcStartingItem> {
-    if !is_actor_render_thing_type(thing_type) {
+    // Only a player reads the items it starts with, from its profile.
+    if thing_type != Some(THING_TYPE_PLAYER) {
         return Vec::new();
     }
-    let Some(actor_modifiers) = actor_modifiers else {
+    let Some(profile_name) = actor_modifiers
+        .and_then(|modifiers| modifier_payload_string(modifiers, MOD_PLAYER_PROFILE))
+    else {
         return Vec::new();
     };
-    let Some(npc_name) = modifier_payload_string(actor_modifiers, MOD_ACTOR_NPC_REFERENCE) else {
-        return Vec::new();
-    };
-    load_npc_starting_items(provider, &npc_name)
+    provider
+        .open(
+            re_core::path::with_extension(&profile_name, ".npc"),
+            AssetClass::Misc,
+        )
+        .ok()
+        .map(|blob| re_formats::parse_npc(&blob.bytes))
+        .unwrap_or_default()
+        .items
+        .iter()
+        .map(|item| NpcStartingItem {
+            template_name: item.template_name.clone(),
+            slot_name: item.slot_name.clone(),
+        })
+        .collect()
+}
+
+/// Makes the plans of the items an actor's profile lists, in order, and says what each line
+/// made: every line makes its item at once, and a weapon put on with an overlay, such as a
+/// trail, makes it as it is put on. An item's index is where its plan went in `out`.
+pub(crate) fn append_profile_starting_items(
+    template_files: &[NotTemplateFile],
+    actor_guid: u32,
+    npc_items: &[NpcStartingItem],
+    out: &mut Vec<RenderSceneStartingItemPlan>,
+) -> Result<Vec<crate::templates::MadeFirst>, DataError> {
+    let mut made_first = Vec::new();
+    for npc_item in npc_items {
+        let Some(item_template) = find_not_template(template_files, &npc_item.template_name) else {
+            continue;
+        };
+        let kept = out.len();
+        append_actor_starting_item_plans(
+            template_files,
+            actor_guid,
+            std::slice::from_ref(npc_item),
+            out,
+        )?;
+        let made = out.len() > kept;
+        made_first.push(crate::templates::MadeFirst::Item(made.then_some(kept)));
+        if made && npc_item.slot_name.eq_ignore_ascii_case("equip") {
+            let modifiers = flatten_not_template_modifiers(template_files, item_template)?;
+            if weapon_makes_overlay(&modifiers) {
+                made_first.push(crate::templates::MadeFirst::Overlay);
+            }
+        }
+    }
+    Ok(made_first)
 }
 
 pub(crate) fn append_actor_starting_item_plans(
@@ -1526,47 +1573,6 @@ pub(crate) fn weapon_fx_overlay_template_info(
         modifier_payload_u32_value(&modifiers, MOD_THING_TYPE),
         modifier_payload_string(&modifiers, MOD_PARTICLE_EMITTER_NAME),
     ))
-}
-
-pub(crate) fn load_npc_starting_items(
-    provider: &AssetProvider,
-    npc_name: &str,
-) -> Vec<NpcStartingItem> {
-    let Ok(blob) = provider.open(
-        re_core::path::with_extension(npc_name, ".npc"),
-        AssetClass::Misc,
-    ) else {
-        return Vec::new();
-    };
-    parse_npc_starting_items(&String::from_utf8_lossy(&blob.bytes))
-}
-
-pub(crate) fn parse_npc_starting_items(text: &str) -> Vec<NpcStartingItem> {
-    let mut items = Vec::new();
-    for raw_line in text.lines() {
-        let line = strip_npc_comment(raw_line).trim();
-        if line.is_empty() {
-            continue;
-        }
-        let tokens: Vec<&str> = line.split_whitespace().collect();
-        if tokens.len() == 3 && tokens[0].eq_ignore_ascii_case("item") {
-            items.push(NpcStartingItem {
-                template_name: tokens[1].to_owned(),
-                slot_name: tokens[2].to_owned(),
-            });
-        }
-    }
-    items
-}
-
-pub(crate) fn strip_npc_comment(line: &str) -> &str {
-    let mut end = line.len();
-    for marker in [";", "#", "//"] {
-        if let Some(index) = line.find(marker) {
-            end = end.min(index);
-        }
-    }
-    &line[..end]
 }
 
 pub(crate) fn append_actor_equipment_drawables(
@@ -2548,29 +2554,12 @@ impl RenderSceneBuildCache {
             })
             .collect::<Vec<_>>();
         let mut starting_items = Vec::new();
-        let mut made_first = Vec::new();
-        for npc_item in &npc_items {
-            let Some(item_template) = find_not_template(&template_files, &npc_item.template_name)
-            else {
-                continue;
-            };
-            let kept = starting_items.len();
-            append_actor_starting_item_plans(
-                &template_files,
-                actor_guid,
-                std::slice::from_ref(npc_item),
-                &mut starting_items,
-            )?;
-            let worn = starting_items.len() > kept;
-            made_first.push(crate::templates::MadeFirst::Item(worn.then_some(kept)));
-            // A weapon put on with an overlay, such as a trail, makes it as it is put on.
-            if worn && npc_item.slot_name.eq_ignore_ascii_case("equip") {
-                let modifiers = flatten_not_template_modifiers(&template_files, item_template)?;
-                if weapon_makes_overlay(&modifiers) {
-                    made_first.push(crate::templates::MadeFirst::Overlay);
-                }
-            }
-        }
+        let mut made_first = append_profile_starting_items(
+            &template_files,
+            actor_guid,
+            &npc_items,
+            &mut starting_items,
+        )?;
         let default_weapon_template = modifier_payload_string(&flattened, MOD_ACTOR_DEFAULT_WEAPON);
         if default_weapon_template
             .as_deref()

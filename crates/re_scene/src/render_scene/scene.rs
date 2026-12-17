@@ -124,6 +124,16 @@ impl RenderScenePlan {
         for item in &mut self.starting_items {
             renumber(&mut item.actor_guid);
         }
+        // An item a thing's template made with it keeps the guid it took then.
+        for instance in &self.instances {
+            for &(made, guid) in guids.made(instance.thing_index) {
+                if let crate::templates::MadeFirst::Item(Some(item)) = made
+                    && let Some(item) = self.starting_items.get_mut(item)
+                {
+                    item.guid = Some(guid);
+                }
+            }
+        }
     }
 }
 
@@ -313,12 +323,18 @@ pub fn build_render_scene_plan_with_cache(
             selected_flattened_modifiers.as_deref(),
             &actor_starting_items,
         )?;
-        append_actor_starting_item_plans(
+        // A player's profile items are made, and take guids, before the player.
+        let mut made_first = append_profile_starting_items(
             &template_files,
             thing_guid,
             &actor_starting_items,
             &mut starting_items,
         )?;
+        made_first.extend(actor_made_first(
+            &template_files,
+            selected_thing_type,
+            selected_flattened_modifiers.as_deref(),
+        ));
         append_actor_ai_plan(
             provider,
             cache,
@@ -555,11 +571,7 @@ pub fn build_render_scene_plan_with_cache(
         }
 
         instances.push(RenderSceneInstance {
-            made_first: actor_made_first(
-                &template_files,
-                selected_thing_type,
-                selected_flattened_modifiers.as_deref(),
-            ),
+            made_first,
             weapon_overlay: actor_weapon_makes_overlay(
                 &template_files,
                 selected_thing_type,

@@ -56,31 +56,6 @@ fn material_binding_merges_sources() {
 }
 
 #[test]
-fn npc_starting_item_parser_keeps_item_rows_only() {
-    let items = parse_npc_starting_items(
-        "Strength 1 2 1\n\
-         item Broadsword belt0 ; comment\n\
-         item ChainMail backpack\n\
-         item incomplete\n\
-         # item Hidden belt\n",
-    );
-
-    assert_eq!(
-        items,
-        vec![
-            NpcStartingItem {
-                template_name: "Broadsword".to_owned(),
-                slot_name: "belt0".to_owned(),
-            },
-            NpcStartingItem {
-                template_name: "ChainMail".to_owned(),
-                slot_name: "backpack".to_owned(),
-            },
-        ]
-    );
-}
-
-#[test]
 fn starting_item_effect_records_follow_modifier_sequence() {
     let modifiers = vec![
         not_modifier_string(0xa6, "healBlood"),
@@ -1858,4 +1833,93 @@ fn a_weapon_without_a_set_reach_strikes_from_its_default_reach() {
     assert_eq!(stats.attack_modes[0].range_far, Some(50.0));
     assert_eq!(stats.attack_modes[1].range_far, Some(70.0));
     assert_eq!(stats.attack_modes[1].range_near, Some(20.0));
+}
+
+#[test]
+fn an_item_a_player_was_made_with_keeps_the_guid_it_took() {
+    use crate::templates::{MadeFirst, ThingGuids};
+    let instance = crate::RenderSceneInstance {
+        made_first: vec![MadeFirst::Item(Some(0)), MadeFirst::UnarmedWeapon],
+        weapon_overlay: false,
+        thing_index: 4,
+        thing_guid: 5,
+        template_name: None,
+        actor_npc_reference: None,
+        display_name_key: None,
+        thing_type: None,
+        thing_flags: None,
+        collide_type: 0,
+        collide_radius_bits: 0,
+        collide_height_bits: 0,
+        proximity_radius_bits: 0,
+        container_flags: 0,
+        container_health_bits: 0,
+        actor_health_bits: None,
+        actor_max_health_bits: None,
+        actor_walk_speed_bits: None,
+        actor_run_speed_bits: None,
+        actor_base_stat_bits: Vec::new(),
+        actor_soak_bits: [0; 10],
+        actor_archetype: None,
+        actor_flags: None,
+        actor_experience: None,
+        model_name: None,
+        model_loaded: false,
+        model_materials: Vec::new(),
+        head_model_name: None,
+        head_motion_set_name: None,
+        head_drawable_index: None,
+        embedded_static_materials: Vec::new(),
+        motion_set_name: None,
+        drawable_index: None,
+        render_flags_defined: false,
+        model_flags_defined: false,
+        frame_count: 0,
+        first_frame_position: None,
+        first_frame_aux_vector: None,
+        sector_links: vec![9],
+        surface_values: Vec::new(),
+    };
+    let item = RenderSceneStartingItemPlan {
+        actor_guid: 5,
+        guid: None,
+        template_name: "broadsword".to_owned(),
+        slot_name: "equip".to_owned(),
+        slot_code: 0,
+        equip_slot_mask: 0,
+        icon_size_code: None,
+        weapon_attack_flags: [0; 2],
+        thing_type: Some(5),
+        item_category: 0,
+        item_subtype: 0,
+        item_flags: 0,
+        charges: 0,
+        item_value: 0,
+        item_sell_mask: 0,
+        use_effect_name: None,
+        use_effect_level: 0,
+        read_text_name: None,
+        requirements: Default::default(),
+        requirement_count: 0,
+        effects: Vec::new(),
+        grid_cell: None,
+    };
+    let mut plan = RenderScenePlan {
+        instances: vec![instance],
+        starting_items: vec![item],
+        ..Default::default()
+    };
+    let mut guids = ThingGuids::default();
+    guids.set_made(
+        4,
+        vec![
+            (MadeFirst::Item(Some(0)), 36),
+            (MadeFirst::UnarmedWeapon, 37),
+        ],
+    );
+    guids.insert(4, 38);
+    plan.renumber_things(&guids);
+    assert_eq!(plan.instances[0].thing_guid, 38);
+    assert_eq!(plan.starting_items[0].actor_guid, 38);
+    assert_eq!(plan.starting_items[0].guid, Some(36));
 }
