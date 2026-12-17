@@ -13,13 +13,14 @@ members = [
     "crates/re_save",
     "crates/re_scene",
     "crates/re_ui",
+    "crates/re_video",
     "apps/re_app",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 anyhow = "1.0.105"
