@@ -227,6 +227,18 @@ impl GameRuntime {
                 });
             }
             self.seed_actor_effect(actor_guid, effect_guid, Some(handle));
+            // The effect's script starts again in this scene, putting back what it shows.
+            let mut started = ScriptEffects::default();
+            self.start_actor_effect_script(
+                actor_guid,
+                effect_guid,
+                &effect.name,
+                if effect.self_created { actor_guid } else { 0 },
+                i32::try_from(effect.remaining_ms).unwrap_or(i32::MAX),
+                &mut started,
+                0,
+            );
+            self.initial_render_updates.extend(started.render_updates);
         }
     }
 
@@ -1002,8 +1014,30 @@ impl GameRuntime {
                 self.apply_actor_health_increase(actor_guid, value);
             }
         }
+        self.start_actor_effect_script(
+            actor_guid,
+            effect_guid,
+            &effect_name_string,
+            creator_guid,
+            duration,
+            effects,
+            depth,
+        );
+    }
+
+    /// Runs the script of an effect that has started on an actor, if its kind has one.
+    pub(crate) fn start_actor_effect_script(
+        &mut self,
+        actor_guid: i32,
+        effect_guid: i32,
+        effect_name_string: &str,
+        creator_guid: i32,
+        duration: i32,
+        effects: &mut ScriptEffects,
+        depth: usize,
+    ) {
         let Some((session_index, class_name)) =
-            self.effect_script_class_for_name(&effect_name_string)
+            self.effect_script_class_for_name(effect_name_string)
         else {
             return;
         };
@@ -1028,7 +1062,7 @@ impl GameRuntime {
                 session_index,
                 instance_index,
                 class_name: class_name.clone(),
-                effect_name: Some(effect_name_string),
+                effect_name: Some(effect_name_string.to_owned()),
                 actor_guid,
                 creator_guid,
             },
