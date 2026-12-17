@@ -685,6 +685,10 @@ impl RuntimeCodexHost {
     }
 
     pub(crate) fn actor_shape_shift(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
+        /// The shape keeps the actor's weapon.
+        const SHAPE_SHIFT_KEEP_WEAPON: i32 = 0x1;
+        /// The shape changes nothing about the actor's weapons.
+        const SHAPE_SHIFT_NO_WEAPON: i32 = 0x8;
         if args.len() != 3 {
             return CodexNativeOutcome::Fault;
         }
@@ -717,6 +721,19 @@ impl RuntimeCodexHost {
             });
         self.actor_shape_shift_original_templates_by_guid
             .insert(actor_guid, original_template_name);
+        // A shape that fights with a weapon of its own makes it, unless the flags keep the
+        // actor's weapon, and the weapon becomes the actor's.
+        if flags & (SHAPE_SHIFT_KEEP_WEAPON | SHAPE_SHIFT_NO_WEAPON) == 0
+            && let Some(weapon) = template_name
+                .and_then(|handle| self.string_value(handle))
+                .map(|name| name.to_string())
+                .and_then(|name| self.template_unarmed_weapon(&name))
+        {
+            let weapon_guid = self.take_thing_guid();
+            self.actor_shape_weapon_by_guid
+                .insert(actor_guid, weapon_guid);
+            self.weapon_became_current(actor_guid, &weapon);
+        }
         self.actor_shape_shift_templates_by_guid
             .insert(actor_guid, template_name);
         self.thing_template_names_by_guid
@@ -744,6 +761,15 @@ impl RuntimeCodexHost {
             return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         }
         let old_template_name = self.actor_shape_shift_templates_by_guid.remove(&actor_guid);
+        // The weapon the shape put aside becomes the actor's weapon again.
+        if self
+            .actor_shape_weapon_by_guid
+            .remove(&actor_guid)
+            .is_some()
+            && let Some(weapon) = self.actor_current_weapon_template(actor_guid)
+        {
+            self.weapon_became_current(actor_guid, &weapon);
+        }
         let restored_template_name = self
             .actor_shape_shift_original_templates_by_guid
             .remove(&actor_guid)

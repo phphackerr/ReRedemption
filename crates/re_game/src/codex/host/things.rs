@@ -527,6 +527,65 @@ impl RuntimeCodexHost {
         .then(|| weapon.to_owned())
     }
 
+    /// Whether a weapon of the template makes a thing of its overlay template, such as a trail,
+    /// when it becomes its wearer's weapon.
+    pub(crate) fn weapon_template_makes_overlay(&self, template_name: &str) -> bool {
+        self.thing_template_defaults
+            .get(&template_name.trim().to_ascii_lowercase())
+            .is_some_and(|metadata| metadata.weapon_makes_overlay)
+    }
+
+    /// The template of the weapon the actor fights with: the weapon it wears, else the one its
+    /// template gave it to fight with unarmed.
+    pub(crate) fn actor_current_weapon_template(&self, actor_guid: i32) -> Option<String> {
+        let mut cursor = self
+            .actor_first_inventory_item_by_guid
+            .get(&actor_guid)
+            .copied()
+            .unwrap_or(0);
+        while cursor != 0 {
+            if self.item_flags_by_guid.get(&cursor).copied().unwrap_or(0) & 0x0020_0000 != 0
+                && self.thing_kinds_by_guid.get(&cursor) == Some(&RuntimeThingKind::Weapon)
+            {
+                return self.thing_template_name_string(cursor);
+            }
+            cursor = self
+                .item_next_inventory_item_by_guid
+                .get(&cursor)
+                .copied()
+                .unwrap_or(0);
+        }
+        let unarmed = *self.actor_unarmed_weapon_by_guid.get(&actor_guid)?;
+        self.thing_template_name_string(unarmed)
+    }
+
+    fn thing_template_name_string(&self, thing_guid: i32) -> Option<String> {
+        let handle = self
+            .thing_template_names_by_guid
+            .get(&thing_guid)
+            .copied()
+            .flatten()?;
+        self.string_value(handle).map(|name| name.to_string())
+    }
+
+    /// The overlay, such as a trail, the actor's weapon made as the scene began.
+    pub fn seed_weapon_overlay(&mut self, actor_guid: i32, overlay_guid: i32) {
+        self.actor_weapon_overlay_by_guid
+            .insert(actor_guid, overlay_guid);
+    }
+
+    /// A weapon of `weapon_template` became the actor's weapon. One with an overlay, such as a
+    /// trail, makes it, and the overlay takes a guid.
+    pub(crate) fn weapon_became_current(&mut self, actor_guid: i32, weapon_template: &str) {
+        if actor_guid == 0 || !self.weapon_template_makes_overlay(weapon_template) {
+            self.actor_weapon_overlay_by_guid.remove(&actor_guid);
+            return;
+        }
+        let overlay = self.take_thing_guid();
+        self.actor_weapon_overlay_by_guid
+            .insert(actor_guid, overlay);
+    }
+
     /// Makes the weapon the actor's template gives it to fight with when it holds none, under
     /// `weapon_guid`. Returns the weapon template's handle.
     pub fn make_unarmed_weapon(
@@ -551,6 +610,35 @@ impl RuntimeCodexHost {
         Some(handle)
     }
 
+    /// Takes the guid of a thing a script makes from a template. An actor's template makes the
+    /// weapon it fights with unarmed while the actor is being made, so the weapon takes the guid
+    /// just before the actor's; the actor takes it up as it starts.
+    fn take_spawned_thing_guid(&mut self, template_name: Option<u32>) -> i32 {
+        let weapon = template_name
+            .and_then(|handle| self.string_value(handle))
+            .map(|name| name.to_string())
+            .and_then(|name| self.template_unarmed_weapon(&name));
+        let weapon_guid = weapon.as_ref().map(|_| self.take_thing_guid());
+        let spawned_guid = self.take_thing_guid();
+        if let (Some(weapon), Some(weapon_guid)) = (weapon, weapon_guid) {
+            self.make_unarmed_weapon(spawned_guid, weapon_guid, &weapon);
+            self.weapon_became_current(spawned_guid, &weapon);
+        }
+        spawned_guid
+    }
+
+    /// The weapon the actor's template made for it to fight with unarmed, and its template.
+    pub(crate) fn actor_unarmed_weapon(&self, actor_guid: i32) -> Option<(i32, Option<u32>)> {
+        let weapon = *self.actor_unarmed_weapon_by_guid.get(&actor_guid)?;
+        Some((
+            weapon,
+            self.thing_template_names_by_guid
+                .get(&weapon)
+                .copied()
+                .flatten(),
+        ))
+    }
+
     pub(crate) fn spawn_thing_from_template(
         &mut self,
         owner_guid: i32,
@@ -561,7 +649,7 @@ impl RuntimeCodexHost {
             return None;
         }
         let template_name = Some(self.intern_host_string(template_name));
-        let spawned_guid = self.take_thing_guid();
+        let spawned_guid = self.take_spawned_thing_guid(template_name);
         let template_defaults = self.thing_template_defaults_for_handle(template_name);
         if let Some(metadata) = template_defaults {
             self.seed_spawned_thing_template_metadata(spawned_guid, metadata);
@@ -588,7 +676,7 @@ impl RuntimeCodexHost {
             return None;
         }
         let template_name = Some(self.intern_host_string(template_name));
-        let spawned_guid = self.take_thing_guid();
+        let spawned_guid = self.take_spawned_thing_guid(template_name);
         if let Some(metadata) = self.thing_template_defaults_for_handle(template_name) {
             self.seed_spawned_thing_template_metadata(spawned_guid, metadata);
         }
@@ -1089,7 +1177,7 @@ impl RuntimeCodexHost {
         if owner_guid == 0 || template_name.is_none() {
             return CodexNativeOutcome::Returned(CodexHostValue::Int(0));
         }
-        let spawned_guid = self.take_thing_guid();
+        let spawned_guid = self.take_spawned_thing_guid(template_name);
         if let Some(metadata) = self.thing_template_defaults_for_handle(template_name) {
             self.seed_spawned_thing_template_metadata(spawned_guid, metadata);
         }

@@ -1591,6 +1591,24 @@ impl GameRuntime {
                 } => {
                     self.dynamic_things.insert(spawned_guid);
                     self.seed_thing_template_name(spawned_guid, template_name);
+                    // An actor comes with the weapon its template made for it.
+                    if let Some((weapon_guid, weapon_template)) = self
+                        .sessions
+                        .get(source_session_index.unwrap_or(0))
+                        .and_then(|layer| {
+                            layer
+                                .session
+                                .script_runtime
+                                .host()
+                                .actor_unarmed_weapon(spawned_guid)
+                        })
+                    {
+                        self.world_state.seed_unarmed_weapon(
+                            spawned_guid,
+                            weapon_guid,
+                            weapon_template,
+                        );
+                    }
                     if let (Some(distance_bits), Some(flags)) = (near_distance_bits, near_flags) {
                         self.pending_move_near.insert(
                             spawned_guid,

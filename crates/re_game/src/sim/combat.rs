@@ -815,6 +815,28 @@ pub fn load_script_runtime(
                     player.unarmed_guid?,
                 ))
             }));
+        // The overlays, such as trails, the actors' weapons made as the scene began.
+        let overlays = instances
+            .iter()
+            .filter_map(|instance| {
+                Some((
+                    instance.thing_guid,
+                    thing_guids.overlay(instance.thing_index)?,
+                ))
+            })
+            .chain(
+                synthetic_player_plan
+                    .and_then(|player| Some((player.actor_guid, player.overlay_guid?))),
+            );
+        for (actor_guid, overlay_guid) in overlays {
+            if let (Ok(actor_guid), Ok(overlay_guid)) =
+                (i32::try_from(actor_guid), i32::try_from(overlay_guid))
+            {
+                script_runtime
+                    .host_mut()
+                    .seed_weapon_overlay(actor_guid, overlay_guid);
+            }
+        }
         for (actor_guid, template_name, weapon_guid) in unarmed {
             let (Ok(actor_guid), Ok(weapon_guid)) =
                 (i32::try_from(actor_guid), i32::try_from(weapon_guid))

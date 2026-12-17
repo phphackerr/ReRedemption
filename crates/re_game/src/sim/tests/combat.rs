@@ -357,6 +357,7 @@ pub(crate) fn actor_health_seeding_includes_actor_instances_without_health_modif
     let instances = vec![
         re_scene::RenderSceneInstance {
             made_first: Vec::new(),
+            weapon_overlay: false,
             thing_index: 0,
             thing_guid: 13,
             template_name: Some("premyslconvent".to_owned()),
@@ -398,6 +399,7 @@ pub(crate) fn actor_health_seeding_includes_actor_instances_without_health_modif
         },
         re_scene::RenderSceneInstance {
             made_first: Vec::new(),
+            weapon_overlay: false,
             thing_index: 1,
             thing_guid: 99,
             template_name: Some("trigger_region".to_owned()),
@@ -2712,8 +2714,10 @@ pub(crate) fn only_a_human_that_bleeds_dies_of_having_no_blood_left() {
 
 #[test]
 pub(crate) fn an_actor_takes_the_guid_after_its_unarmed_weapon() {
+    // The last actor's weapon leaves a trail.
     let instance = |thing_index: usize, made_first| re_scene::RenderSceneInstance {
         made_first,
+        weapon_overlay: thing_index == 2,
         thing_index,
         thing_guid: thing_index as u32 + 1,
         template_name: None,
@@ -2755,16 +2759,29 @@ pub(crate) fn an_actor_takes_the_guid_after_its_unarmed_weapon() {
     };
     let unarmed = vec![re_scene::templates::MadeFirst::UnarmedWeapon];
     let counter = crate::ThingGuidCounter::default();
-    let guids = counter.number_scene(&[
-        instance(0, Vec::new()),
-        instance(1, unarmed.clone()),
-        instance(2, unarmed),
-    ]);
+    let guids = counter.number_scene(
+        &[
+            instance(0, Vec::new()),
+            instance(1, unarmed.clone()),
+            instance(2, unarmed),
+        ],
+        &[],
+    );
     assert_eq!(guids.guid(0), 1);
     assert_eq!((guids.unarmed_weapon(1), guids.guid(1)), (Some(2), 3));
     assert_eq!((guids.unarmed_weapon(2), guids.guid(2)), (Some(4), 5));
     assert_eq!(guids.unarmed_weapon(0), None);
-    assert_eq!(counter.next(), 6);
+    // The trail is made once every thing of the layer is.
+    assert_eq!(guids.overlay(2), Some(6));
+    assert_eq!(guids.overlay(1), None);
+    assert_eq!(counter.next(), 7);
+    // A second layer's things come after the first layer's trails.
+    let counter = crate::ThingGuidCounter::default();
+    let guids = counter.number_scene(&[instance(2, Vec::new()), instance(3, Vec::new())], &[0, 3]);
+    assert_eq!(
+        (guids.guid(2), guids.overlay(2), guids.guid(3)),
+        (1, Some(2), 3)
+    );
 }
 
 #[test]

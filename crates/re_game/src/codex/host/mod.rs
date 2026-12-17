@@ -87,23 +87,43 @@ impl ThingGuidCounter {
 
     /// Gives the things of a freshly loaded scene their guids, in the order the scene lists
     /// them. A weapon an actor's template gives it is made with the actor and takes the guid
-    /// just before the actor's.
+    /// just before the actor's. Once all the things of a scene layer are made, its actors take
+    /// up their weapons in turn, and a weapon with an overlay, such as a trail, makes it then.
+    /// `layer_offsets` gives where each scene layer's things begin.
     pub fn number_scene(
         &self,
         instances: &[re_scene::RenderSceneInstance],
+        layer_offsets: &[usize],
     ) -> re_scene::templates::ThingGuids {
         let mut things: Vec<_> = instances.iter().collect();
         things.sort_by_key(|instance| instance.thing_index);
         let mut guids = re_scene::templates::ThingGuids::default();
-        for instance in things {
-            // What the thing's template makes takes guids while the thing is being made.
-            let made = instance
-                .made_first
+        let mut start = 0;
+        while start < things.len() {
+            let layer = layer_offsets
                 .iter()
-                .map(|&made| (made, self.take()))
-                .collect();
-            guids.set_made(instance.thing_index, made);
-            guids.insert(instance.thing_index, self.take());
+                .rposition(|&offset| offset <= things[start].thing_index);
+            let end = layer_offsets
+                .get(layer.map_or(0, |layer| layer + 1))
+                .map_or(things.len(), |&next| {
+                    things.partition_point(|instance| instance.thing_index < next)
+                })
+                .max(start + 1);
+            let layer = &things[start..end];
+            for instance in layer {
+                // What the thing's template makes takes guids while the thing is being made.
+                let made = instance
+                    .made_first
+                    .iter()
+                    .map(|&made| (made, self.take()))
+                    .collect();
+                guids.set_made(instance.thing_index, made);
+                guids.insert(instance.thing_index, self.take());
+            }
+            for instance in layer.iter().filter(|instance| instance.weapon_overlay) {
+                guids.set_overlay(instance.thing_index, self.take());
+            }
+            start = end;
         }
         guids
     }
@@ -128,6 +148,10 @@ pub struct RuntimeCodexHost {
     thing_owner_by_guid: BTreeMap<i32, i32>,
     /// The weapon each actor's template made for it to fight with when it holds none.
     actor_unarmed_weapon_by_guid: BTreeMap<i32, i32>,
+    /// The overlay, such as a trail, each actor's weapon made when it became its weapon.
+    actor_weapon_overlay_by_guid: BTreeMap<i32, i32>,
+    /// The weapon a shape made for each actor that took it.
+    actor_shape_weapon_by_guid: BTreeMap<i32, i32>,
     thing_flags_by_guid: BTreeMap<i32, i32>,
     thing_render_flags_by_guid: BTreeMap<i32, i32>,
     thing_attachment_by_child: BTreeMap<i32, (i32, i32)>,

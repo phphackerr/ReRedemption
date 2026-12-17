@@ -4,17 +4,29 @@ use super::*;
 
 impl GameRuntime {
     pub(crate) fn push_actor_weapon_variant_update_if_changed(
-        &self,
+        &mut self,
         actor_guid: i32,
         previous_weapon_guid: Option<i32>,
         effects: &mut ScriptEffects,
     ) {
-        let current_weapon_guid = self
-            .world_state
-            .actor(actor_guid)
-            .and_then(|actor| actor.current_weapon_guid);
+        let Some(actor) = self.world_state.actor(actor_guid) else {
+            return;
+        };
+        let current_weapon_guid = actor.current_weapon_guid;
         if current_weapon_guid == previous_weapon_guid {
             return;
+        }
+        // The weapon the actor fights with now: the one it wears, else its unarmed one. One
+        // with an overlay, such as a trail, makes it as it becomes the actor's weapon.
+        let weapon = current_weapon_guid
+            .or(actor.unarmed_guid)
+            .and_then(|guid| self.thing_template_name(guid));
+        if let (Some(weapon), Some(layer)) = (weapon, self.sessions.first_mut()) {
+            layer
+                .session
+                .script_runtime
+                .host_mut()
+                .weapon_became_current(actor_guid, &weapon);
         }
         effects
             .render_updates

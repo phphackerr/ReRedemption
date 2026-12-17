@@ -440,3 +440,37 @@ pub(crate) fn things_start_with_their_seeded_description_key() {
     assert_eq!(host.thing_description_key(0), None);
     assert_eq!(host.thing_description_key(9), None);
 }
+
+#[test]
+pub(crate) fn a_weapon_with_a_trail_takes_a_guid_for_it_as_it_becomes_the_weapon() {
+    let mut host = RuntimeCodexHost::new(test_catalog(Vec::new()));
+    host.seed_thing_template_defaults(
+        "Claymore",
+        re_scene::ThingTemplateMetadata {
+            thing_type: Some(5),
+            weapon_makes_overlay: true,
+            ..Default::default()
+        },
+    );
+    host.seed_thing_template_defaults(
+        "punch",
+        re_scene::ThingTemplateMetadata {
+            thing_type: Some(5),
+            ..Default::default()
+        },
+    );
+    host.thing_guids().set(40);
+    host.make_unarmed_weapon(7, 6, "punch");
+
+    host.weapon_became_current(7, "claymore");
+    assert_eq!(host.thing_guids().next(), 41);
+    assert_eq!(host.actor_weapon_overlay_by_guid.get(&7), Some(&40));
+    // Back to the fists, which leave no trail: the trail goes and nothing takes a guid.
+    assert_eq!(
+        host.actor_current_weapon_template(7).as_deref(),
+        Some("punch")
+    );
+    host.weapon_became_current(7, "punch");
+    assert_eq!(host.thing_guids().next(), 41);
+    assert_eq!(host.actor_weapon_overlay_by_guid.get(&7), None);
+}

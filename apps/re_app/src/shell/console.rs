@@ -230,7 +230,7 @@ pub(crate) fn build_window_static_chronicle_plan(
     location: &str,
     scene_override: Option<&str>,
     render_build_cache: &mut re_scene::RenderSceneBuildCache,
-) -> Result<(re_scene::RenderScenePlan, String)> {
+) -> Result<(re_scene::RenderScenePlan, String, Vec<usize>)> {
     let (location, default_scene_path) =
         resolve_window_chronicle_scene(provider, chronicle, Some(location))?;
     let scene_path = scene_override
@@ -241,18 +241,22 @@ pub(crate) fn build_window_static_chronicle_plan(
         re_scene::build_render_scene_plan_with_cache(provider, &scene_path, render_build_cache)
             .with_context(|| format!("building preload scene plan for {chronicle}:{scene_path}"))?;
     if asset_stem_key(&base_scene_path) == asset_stem_key(&scene_path) {
-        return Ok((initial_plan, scene_path));
+        return Ok((initial_plan, scene_path, vec![0]));
     }
     match re_scene::build_render_scene_plan_with_cache(
         provider,
         &base_scene_path,
         render_build_cache,
     ) {
-        Ok(base_plan) => Ok((
-            merge_render_scene_layers(base_plan, initial_plan),
-            format!("{}+{}", base_scene_path, scene_path),
-        )),
-        Err(_) => Ok((initial_plan, scene_path)),
+        Ok(base_plan) => {
+            let layer_offsets = vec![0, base_plan.instances.len()];
+            Ok((
+                merge_render_scene_layers(base_plan, initial_plan),
+                format!("{}+{}", base_scene_path, scene_path),
+                layer_offsets,
+            ))
+        }
+        Err(_) => Ok((initial_plan, scene_path, vec![0])),
     }
 }
 
@@ -545,7 +549,7 @@ pub(crate) fn preload_window_static_scene(
 )> {
     let mut timings = WindowStaticScenePreloadTiming::default();
     let plan_start = Instant::now();
-    let (mut plan, loaded_path) = build_window_static_chronicle_plan(
+    let (mut plan, loaded_path, layer_offsets) = build_window_static_chronicle_plan(
         provider,
         &target.chronicle,
         &target.location,
@@ -556,7 +560,7 @@ pub(crate) fn preload_window_static_scene(
         (Some(guids), _) if plan.instances.iter().all(|i| guids.contains(i.thing_index)) => {
             Some(guids.clone())
         }
-        (_, Some(counter)) => Some(counter.number_scene(&plan.instances)),
+        (_, Some(counter)) => Some(counter.number_scene(&plan.instances, &layer_offsets)),
         _ => None,
     };
     if let Some(guids) = &thing_guids {

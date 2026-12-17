@@ -439,6 +439,8 @@ pub struct PlayerTemplateRuntimePlan {
     pub made_first: Vec<crate::templates::MadeFirst>,
     /// The guid of the player's unarmed weapon, once it has one.
     pub unarmed_guid: Option<u32>,
+    /// The guid of the overlay, such as a trail, the weapon a new leader put on made.
+    pub overlay_guid: Option<u32>,
     pub head_model_name: Option<String>,
 }
 
@@ -906,6 +908,7 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         .unwrap_or_default();
     plan.instances.push(RenderSceneInstance {
         made_first: actor_made_first(&template_files, thing_type, Some(&flattened)),
+        weapon_overlay: actor_weapon_makes_overlay(&template_files, thing_type, Some(&flattened)),
         thing_index,
         thing_guid,
         template_name: Some(template.name.clone()),
@@ -1015,6 +1018,21 @@ pub(crate) fn actor_made_first(
     } else {
         Vec::new()
     }
+}
+
+/// Whether the weapon an actor's template gives it to fight with when it holds none makes an
+/// overlay thing, such as a trail, when the actor takes it up.
+pub(crate) fn actor_weapon_makes_overlay(
+    template_files: &[NotTemplateFile],
+    thing_type: Option<u32>,
+    actor_modifiers: Option<&[NotModifier]>,
+) -> bool {
+    is_actor_render_thing_type(thing_type)
+        && actor_modifiers
+            .and_then(|modifiers| modifier_payload_string(modifiers, MOD_ACTOR_DEFAULT_WEAPON))
+            .and_then(|name| find_not_template(template_files, &name))
+            .and_then(|template| flatten_not_template_modifiers(template_files, template).ok())
+            .is_some_and(|modifiers| weapon_makes_overlay(&modifiers))
 }
 
 pub(crate) fn load_actor_starting_items(
@@ -2593,6 +2611,7 @@ impl RenderSceneBuildCache {
             starting_items,
             made_first,
             unarmed_guid: None,
+            overlay_guid: None,
             head_model_name: render_refs
                 .has_head_model_ref
                 .then_some(render_refs.head_model_name),

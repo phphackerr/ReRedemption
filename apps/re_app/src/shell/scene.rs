@@ -99,7 +99,7 @@ impl<'a> SceneGuidContext<'a> {
         let mut guids = match (saved, remembered) {
             (_, Some(table)) => table.clone(),
             (Some(saved), None) => saved.number(counter, instances, layer_offsets),
-            (None, None) => counter.number_scene(instances),
+            (None, None) => counter.number_scene(instances, layer_offsets),
         };
         // The party's leader, when the scene has them as a player of its own, goes by the
         // guid they keep from scene to scene.
@@ -520,7 +520,10 @@ pub(crate) fn load_window_plan_pipeline(
                         re_scene::templates::MadeFirst::UnarmedWeapon => {
                             player.unarmed_guid = Some(guid);
                         }
-                        _ => {}
+                        re_scene::templates::MadeFirst::Overlay => {
+                            player.overlay_guid = Some(guid);
+                        }
+                        re_scene::templates::MadeFirst::Item(None) => {}
                     }
                 }
                 player.actor_guid = counter.take();

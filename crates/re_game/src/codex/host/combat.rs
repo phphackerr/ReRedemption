@@ -618,6 +618,18 @@ impl RuntimeCodexHost {
         let override_already_active = self
             .actor_override_saved_inventory_by_guid
             .contains_key(&actor_guid);
+        // The override weapon is made as a thing, which takes a guid, and becomes the actor's
+        // weapon unless one already overrides it.
+        if let Some(name) = weapon_template
+            .and_then(|handle| self.string_value(handle))
+            .map(|name| name.trim().to_ascii_lowercase())
+            && let Some(metadata) = self.thing_template_defaults.get(&name).copied()
+        {
+            self.take_thing_guid();
+            if metadata.thing_type == Some(5) && !override_already_active {
+                self.weapon_became_current(actor_guid, &name);
+            }
+        }
         self.seed_actor_override_weapon_started(actor_guid);
         if !override_already_active {
             self.world_commands
@@ -897,6 +909,14 @@ impl RuntimeCodexHost {
             return CodexNativeOutcome::Fault;
         }
         let actor_guid = receiver_guid(args).unwrap_or(0);
+        // The weapon the override put aside becomes the actor's weapon again.
+        if self
+            .actor_override_saved_inventory_by_guid
+            .contains_key(&actor_guid)
+            && let Some(weapon) = self.actor_current_weapon_template(actor_guid)
+        {
+            self.weapon_became_current(actor_guid, &weapon);
+        }
         self.seed_actor_override_weapon_ended(actor_guid);
         self.world_commands
             .push(RuntimeWorldCommand::ActorCancelOverrideWeapon { actor_guid });

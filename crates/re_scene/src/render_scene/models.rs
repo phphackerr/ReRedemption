@@ -90,6 +90,9 @@ pub struct RenderSceneInstance {
     /// just before the actor.
     /// What the thing's template makes before it, in the order the things take guids.
     pub made_first: Vec<crate::templates::MadeFirst>,
+    /// Whether the weapon the actor's template gives it makes an overlay thing, such as a
+    /// trail, when the actor takes it up as the scene starts.
+    pub weapon_overlay: bool,
     pub template_name: Option<String>,
     pub actor_npc_reference: Option<String>,
     /// String-table key for the thing's name. A scene may give one thing its own key (a

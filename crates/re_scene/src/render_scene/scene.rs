@@ -560,6 +560,11 @@ pub fn build_render_scene_plan_with_cache(
                 selected_thing_type,
                 selected_flattened_modifiers.as_deref(),
             ),
+            weapon_overlay: actor_weapon_makes_overlay(
+                &template_files,
+                selected_thing_type,
+                selected_flattened_modifiers.as_deref(),
+            ),
             thing_index,
             thing_guid,
             template_name: selected_template_name,
