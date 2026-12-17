@@ -138,6 +138,74 @@ fn companion_id(
     found.first().copied().unwrap_or(numbered)
 }
 
+/// Whether the player is the one played or goes with them, and so is saved with the party
+/// rather than with the location.
+pub(super) fn travels_with_party(runtime: &GameRuntime, guid: i32) -> bool {
+    guid == runtime.current_player_guid()
+        || runtime
+            .world_state
+            .players
+            .get(&guid)
+            .is_some_and(|player| player.in_party)
+}
+
+/// The experience a player has to spend and has been given in all.
+pub(super) fn experience(runtime: &GameRuntime, guid: i32) -> Option<(i32, i32)> {
+    let player = runtime.world_state.players.get(&guid)?;
+    Some((player.unspent_experience, player.total_experience_awarded))
+}
+
+/// What the actor carries, as the campaign and world files keep it.
+pub(super) fn inventory_updates(runtime: &GameRuntime, actor_guid: i32) -> Result<Vec<ItemUpdate>> {
+    let mut inventory = vec![];
+    let Some(a) = runtime.world_state.actors.get(&actor_guid) else {
+        return Ok(inventory);
+    };
+    for &guid in a.inventory.iter().rev() {
+        let thing = runtime
+            .world_state
+            .things
+            .get(&guid)
+            .context("Missing item")?;
+        let name = runtime
+            .thing_template_name(guid)
+            .context("Missing template")?;
+
+        let kind = match thing.kind {
+            RuntimeThingKind::Weapon => 5,
+            RuntimeThingKind::Armor => 6,
+            _ => 1,
+        };
+        let placement = runtime
+            .sessions
+            .iter()
+            .find_map(|s| {
+                s.session
+                    .script_runtime
+                    .host()
+                    .item_inventory_placement(guid)
+            })
+            .map(|cell| {
+                [
+                    cell.slot_code,
+                    cell.grid_x.unwrap_or(0),
+                    cell.grid_y.unwrap_or(0),
+                ]
+            });
+        inventory.push(ItemUpdate {
+            guid: guid as u32,
+            template: name,
+            kind,
+            category: thing.item_category,
+            subtype: thing.item_subtype,
+            charges: thing.item_charges,
+            flags: runtime.world_state.item_flags.get(&guid).map(|v| *v as u32),
+            placement,
+        });
+    }
+    Ok(inventory)
+}
+
 pub(super) fn capture(
     campaign: &NsgFile,
     runtime: &GameRuntime,
@@ -210,49 +278,7 @@ pub(super) fn capture(
             )
         };
 
-        let mut inventory = vec![];
-        for &guid in a.inventory.iter().rev() {
-            let thing = runtime
-                .world_state
-                .things
-                .get(&guid)
-                .context("Missing item")?;
-            let name = runtime
-                .thing_template_name(guid)
-                .context("Missing template")?;
-
-            let kind = match thing.kind {
-                RuntimeThingKind::Weapon => 5,
-                RuntimeThingKind::Armor => 6,
-                _ => 1,
-            };
-            let placement = runtime
-                .sessions
-                .iter()
-                .find_map(|s| {
-                    s.session
-                        .script_runtime
-                        .host()
-                        .item_inventory_placement(guid)
-                })
-                .map(|cell| {
-                    [
-                        cell.slot_code,
-                        cell.grid_x.unwrap_or(0),
-                        cell.grid_y.unwrap_or(0),
-                    ]
-                });
-            inventory.push(ItemUpdate {
-                guid: guid as u32,
-                template: name,
-                kind,
-                category: thing.item_category,
-                subtype: thing.item_subtype,
-                charges: thing.item_charges,
-                flags: runtime.world_state.item_flags.get(&guid).map(|v| *v as u32),
-                placement,
-            });
-        }
+        let inventory = inventory_updates(runtime, id)?;
         let stat = |bits: &BTreeMap<i32, u32>, saved: Option<&[u32; 19]>, i: usize| {
             bits.get(&(i as i32))
                 .copied()

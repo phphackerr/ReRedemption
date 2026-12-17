@@ -24,6 +24,9 @@ pub struct SavedSceneGuids {
     /// The guids of the actors' unarmed weapons, by layer and index as above.
     base_unarmed: BTreeMap<usize, u32>,
     location_unarmed: BTreeMap<usize, u32>,
+    /// What the actors carried, by layer and index as above.
+    base_items: BTreeMap<usize, Vec<re_save::nsg::ItemUpdate>>,
+    location_items: BTreeMap<usize, Vec<re_save::nsg::ItemUpdate>>,
 }
 
 impl SavedSceneGuids {
@@ -41,6 +44,13 @@ impl SavedSceneGuids {
             .chain(self.location.values())
             .chain(self.base_unarmed.values())
             .chain(self.location_unarmed.values())
+            .chain(
+                self.base_items
+                    .values()
+                    .chain(self.location_items.values())
+                    .flatten()
+                    .map(|item| &item.guid),
+            )
             .max()
             .map_or(1, |guid| guid.saturating_add(1));
         counter.set(counter.next().max(end));
@@ -83,6 +93,26 @@ impl SavedSceneGuids {
             guids.insert(index, guid);
         }
         guids
+    }
+
+    /// What each saved actor of the scene carried, by the index of the actor in the scene.
+    /// `layer_offsets` gives where each scene layer's things begin.
+    pub fn items(
+        &self,
+        layer_offsets: &[usize],
+    ) -> impl Iterator<Item = (usize, &[re_save::nsg::ItemUpdate])> {
+        let base = layer_offsets.first().copied().unwrap_or(0);
+        let location = layer_offsets.last().copied().unwrap_or(0);
+        let layered = layer_offsets.len() > 1;
+        self.base_items
+            .iter()
+            .filter(move |_| layered)
+            .map(move |(&index, items)| (base + index, items.as_slice()))
+            .chain(
+                self.location_items
+                    .iter()
+                    .map(move |(&index, items)| (location + index, items.as_slice())),
+            )
     }
 }
 
@@ -131,12 +161,23 @@ impl SaveGame {
         let world = nsw::parse_nsw(self.worlds.get(&index)?, index).ok()?;
         let mut guids = SavedSceneGuids::default();
         for obj in &world.objects {
-            let (things, unarmed) = match obj.layer {
-                nsw::SceneLayer::Base => (&mut guids.base, &mut guids.base_unarmed),
-                nsw::SceneLayer::Location => (&mut guids.location, &mut guids.location_unarmed),
+            let (things, unarmed, items) = match obj.layer {
+                nsw::SceneLayer::Base => (
+                    &mut guids.base,
+                    &mut guids.base_unarmed,
+                    &mut guids.base_items,
+                ),
+                nsw::SceneLayer::Location => (
+                    &mut guids.location,
+                    &mut guids.location_unarmed,
+                    &mut guids.location_items,
+                ),
                 nsw::SceneLayer::Dynamic => continue,
             };
             things.insert(obj.index, obj.guid);
+            if let Some(carried) = &obj.inventory {
+                items.insert(obj.index, carried.clone());
+            }
             if let Some(weapon) = obj.unarmed {
                 unarmed.insert(obj.index, weapon);
             }
@@ -300,11 +341,23 @@ mod tests {
             surface_values: Vec::new(),
         };
 
+        let item = |guid| re_save::nsg::ItemUpdate {
+            guid,
+            template: "sword".into(),
+            kind: re_save::thing::KIND_WEAPON,
+            category: 1,
+            subtype: 0,
+            charges: 0,
+            flags: None,
+            placement: None,
+        };
         let saved = SavedSceneGuids {
             base: [(0, 272)].into(),
-            location: BTreeMap::new(),
+            location: [(0, 276)].into(),
             base_unarmed: [(0, 271)].into(),
-            location_unarmed: BTreeMap::new(),
+            location_unarmed: [(0, 275)].into(),
+            base_items: BTreeMap::new(),
+            location_items: [(0, vec![item(280)])].into(),
         };
         let counter = crate::codex::host::ThingGuidCounter::default();
         let guids = saved.number(
@@ -312,13 +365,18 @@ mod tests {
             &[
                 instance(0, vec![MadeFirst::UnarmedWeapon]),
                 instance(1, vec![MadeFirst::UnarmedWeapon]),
-                instance(2, Vec::new()),
+                instance(2, vec![MadeFirst::UnarmedWeapon]),
             ],
             &[0, 2],
         );
         assert_eq!((guids.unarmed_weapon(0), guids.guid(0)), (Some(271), 272));
-        // A thing the save does not list is made afresh past every saved guid.
-        assert_eq!((guids.unarmed_weapon(1), guids.guid(1)), (Some(273), 274));
-        assert_eq!((guids.unarmed_weapon(2), guids.guid(2)), (None, 275));
+        // A thing the save does not list is made afresh past every saved guid, those of
+        // what the actors carried among them.
+        assert_eq!((guids.unarmed_weapon(1), guids.guid(1)), (Some(281), 282));
+        assert_eq!((guids.unarmed_weapon(2), guids.guid(2)), (Some(275), 276));
+        // The things carried are those of the actor at that index of its layer.
+        let items: Vec<_> = saved.items(&[0, 2]).collect();
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].0, items[0].1[0].guid), (2, 280));
     }
 }

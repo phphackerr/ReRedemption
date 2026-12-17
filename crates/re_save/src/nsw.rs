@@ -3,8 +3,8 @@
 use crate::io::{Result, SaveError, ensure};
 use crate::stream::Name;
 use crate::thing::{
-    KIND_ACTOR, KIND_AMMO, KIND_CONTAINER, KIND_DOOR, KIND_ITEM, KIND_TRIGGER, KIND_WEAPON,
-    LAYER_BASE, LAYER_DYNAMIC, Render, Script, ScriptVariable, Thing, ThingData,
+    KIND_ACTOR, KIND_AMMO, KIND_CONTAINER, KIND_DOOR, KIND_ITEM, KIND_PLAYER, KIND_TRIGGER,
+    KIND_WEAPON, LAYER_BASE, LAYER_DYNAMIC, Render, Script, ScriptVariable, Thing, ThingData,
 };
 use crate::world::{SceneHeader, Sector, World};
 use re_formats::{NilWorld, NsdScene, NsdThing};
@@ -69,6 +69,10 @@ pub struct WorldObject {
     pub override_weapon: Option<(u32, String)>,
     /// The template of the shape an actor took, and the flags it took it with.
     pub shape: Option<(String, u32)>,
+    /// What an actor carries; editing it changes what the actor is saved with.
+    pub inventory: Option<Vec<crate::nsg::ItemUpdate>>,
+    /// The experience a player has to spend and has been given in all.
+    pub experience: Option<(i32, i32)>,
     pub guid: u32,
     pub script: Option<SavedScript>,
     pub name: String,
@@ -113,7 +117,7 @@ impl WorldObject {
     fn new(slot: usize, thing: &Thing, layer: SceneLayer) -> Self {
         let t = &thing.transform;
         let (actor, health) = match (&thing.data, thing.kind) {
-            (ThingData::Actor(a), KIND_ACTOR) => (
+            (ThingData::Actor(a), KIND_ACTOR) | (ThingData::Player(a, _), KIND_PLAYER) => (
                 Some(ActorState {
                     flags: a.flags as i32,
                     flags2: a.flags2 as i32,
@@ -135,6 +139,17 @@ impl WorldObject {
                 .and_then(|actor| actor.unarmed.as_ref())
                 .map(|weapon| weapon.guid),
             equipped: thing.actor().map_or([0; 6], |actor| actor.equipped),
+            inventory: thing.actor().map(|actor| {
+                actor
+                    .inventory
+                    .iter()
+                    .filter_map(crate::nsg::ItemUpdate::from_thing)
+                    .collect()
+            }),
+            experience: match &thing.data {
+                ThingData::Player(_, player) => Some((player.xp, player.total_xp)),
+                _ => None,
+            },
             override_weapon: thing.actor().and_then(|actor| {
                 actor
                     .worn
@@ -195,6 +210,12 @@ impl WorldObject {
         {
             saved.data.clone_from(&script.data);
         }
+        if let (ThingData::Player(_, player), Some((xp, total_xp))) =
+            (&mut thing.data, self.experience)
+        {
+            player.xp = xp;
+            player.total_xp = total_xp;
+        }
         match &mut thing.data {
             ThingData::Item(item) => {
                 if let Some(charges) = self.charges {
@@ -207,7 +228,7 @@ impl WorldObject {
                     *health = h;
                 }
             }
-            ThingData::Actor(actor) => {
+            ThingData::Actor(actor) | ThingData::Player(actor, _) => {
                 if let Some(state) = &self.actor {
                     actor.flags = state.flags as u32;
                     actor.flags2 = state.flags2 as u32;
@@ -217,6 +238,18 @@ impl WorldObject {
                 if let Some((hp, max)) = self.health {
                     actor.vitals[0] = hp;
                     actor.vitals[1] = max;
+                }
+                crate::nsg::set_override_and_shape(
+                    actor,
+                    self.override_weapon.as_ref(),
+                    self.shape.as_ref(),
+                );
+                actor.equipped = self.equipped;
+                if let Some(items) = &self.inventory
+                    && let Ok(inventory) =
+                        crate::nsg::merge_inventory(actor.inventory.clone(), items)
+                {
+                    actor.inventory = inventory;
                 }
             }
             _ => {}
@@ -308,6 +341,10 @@ pub struct ObjectRecord<'a> {
     pub override_weapon: Option<(u32, String)>,
     /// The template of the shape an actor took, and the flags it took it with.
     pub shape: Option<(String, u32)>,
+    /// What an actor carries.
+    pub inventory: Vec<crate::nsg::ItemUpdate>,
+    /// The experience a player has to spend and has been given in all.
+    pub experience: Option<(i32, i32)>,
     pub container_flags: i32,
     pub container_health: u32,
     pub item_category: u32,
@@ -452,6 +489,7 @@ impl WorldWriter {
             matches!(
                 obj.kind,
                 KIND_ACTOR
+                    | KIND_PLAYER
                     | KIND_ITEM
                     | KIND_CONTAINER
                     | KIND_DOOR
@@ -523,8 +561,15 @@ impl WorldWriter {
                 .collect(),
             data: script.data,
         });
+        if let (ThingData::Player(_, player), Some((xp, total_xp))) =
+            (&mut thing.data, obj.experience)
+        {
+            player.xp = xp;
+            player.total_xp = total_xp;
+        }
         match &mut thing.data {
-            ThingData::Actor(actor) => {
+            ThingData::Actor(actor) | ThingData::Player(actor, _) => {
+                actor.inventory = crate::nsg::merge_inventory(Vec::new(), &obj.inventory)?;
                 if let Some(state) = obj.actor {
                     actor.flags = state.flags as u32;
                     actor.flags2 = state.flags2 as u32;
@@ -642,6 +687,8 @@ mod tests {
             equipped: [0; 6],
             override_weapon: None,
             shape: None,
+            inventory: Vec::new(),
+            experience: None,
             container_flags: 1,
             container_health: 9,
             item_category: 0,
@@ -711,6 +758,69 @@ mod tests {
         assert_eq!(actor.unarmed.as_ref().unwrap().template.text(), "halberd");
         // With no weapon of its own on, the actor fights with its unarmed one.
         assert_eq!(actor.equipped, [273, 0, 300, 0, 0, 0]);
+    }
+
+    fn carried(guid: u32, template: &str, slot: u32) -> crate::nsg::ItemUpdate {
+        crate::nsg::ItemUpdate {
+            guid,
+            template: template.into(),
+            kind: crate::thing::KIND_ITEM,
+            category: 4,
+            subtype: 1,
+            charges: 2,
+            flags: Some(0x10),
+            placement: Some([slot, 1, 0]),
+        }
+    }
+
+    #[test]
+    fn what_actors_carry_is_kept_and_follows_them() {
+        let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
+        let mut writer =
+            WorldWriter::resume(parse_nsw(&empty, 0).unwrap(), &Default::default()).unwrap();
+        writer
+            .push(ObjectRecord {
+                name: "ghoul",
+                inventory: vec![carried(300, "potion", 3), carried(301, "key", 3)],
+                ..record(KIND_ACTOR, 274, None)
+            })
+            .unwrap();
+        writer
+            .push(ObjectRecord {
+                name: "wilhem",
+                inventory: vec![carried(310, "sword", 1)],
+                experience: Some((40, 900)),
+                ..record(KIND_PLAYER, 276, None)
+            })
+            .unwrap();
+        let mut bytes = writer.finish(&[], &[]);
+        let world = parse_nsw(&bytes, 0).unwrap();
+        let ghoul = world.objects.iter().find(|o| o.guid == 274).unwrap();
+        assert_eq!(
+            ghoul.inventory,
+            Some(vec![carried(300, "potion", 3), carried(301, "key", 3)])
+        );
+        assert_eq!(ghoul.experience, None);
+        let wilhem = world.objects.iter().find(|o| o.guid == 276).unwrap();
+        assert_eq!(wilhem.kind, KIND_PLAYER);
+        assert_eq!(wilhem.experience, Some((40, 900)));
+        assert_eq!(wilhem.inventory, Some(vec![carried(310, "sword", 1)]));
+
+        // The key was taken and a coin given; the potion keeps its record.
+        update_nsw(&mut bytes, 0, |obj| match obj.guid {
+            274 => obj.inventory = Some(vec![carried(320, "coin", 3), carried(300, "potion", 3)]),
+            276 => obj.experience = Some((0, 1000)),
+            _ => {}
+        })
+        .unwrap();
+        let world = parse_nsw(&bytes, 0).unwrap();
+        let ghoul = world.objects.iter().find(|o| o.guid == 274).unwrap();
+        assert_eq!(
+            ghoul.inventory,
+            Some(vec![carried(320, "coin", 3), carried(300, "potion", 3)])
+        );
+        let wilhem = world.objects.iter().find(|o| o.guid == 276).unwrap();
+        assert_eq!(wilhem.experience, Some((0, 1000)));
     }
 
     #[test]

@@ -43,6 +43,8 @@ pub(crate) struct SceneGuidContext<'a> {
     pub(crate) remembered: &'a mut BTreeMap<String, re_scene::templates::ThingGuids>,
     /// The location being loaded, when the save is of its chronicle.
     location: Option<String>,
+    /// What the actors of the scene carried when the save was made, by their index in it.
+    saved_items: Vec<(usize, Vec<re_save::nsg::ItemUpdate>)>,
 }
 
 impl<'a> SceneGuidContext<'a> {
@@ -54,6 +56,7 @@ impl<'a> SceneGuidContext<'a> {
             save,
             remembered,
             location: None,
+            saved_items: Vec::new(),
         }
     }
 
@@ -92,6 +95,12 @@ impl<'a> SceneGuidContext<'a> {
             .save
             .zip(self.location.as_deref())
             .and_then(|((save, _), location)| save.scene_guids(location));
+        self.saved_items = saved.as_ref().map_or_else(Vec::new, |saved| {
+            saved
+                .items(layer_offsets)
+                .map(|(index, items)| (index, items.to_vec()))
+                .collect()
+        });
         let remembered = self
             .remembered
             .get(loaded_path)
@@ -552,6 +561,29 @@ pub(crate) fn load_window_plan_pipeline(
         None => Default::default(),
     };
     plan.renumber_things(&thing_guids);
+    // A saved actor carries what it carried when the save was made, not what its template
+    // gives it.
+    for (index, items) in std::mem::take(&mut scene_guids.saved_items) {
+        let actor_guid = thing_guids.guid(index);
+        let mut carried = render_build_cache
+            .saved_inventory_plan(provider, items.iter().map(|item| item.template.clone()))?;
+        anyhow::ensure!(carried.len() == items.len(), "Missing inventory template");
+        for (item, record) in carried.iter_mut().zip(&items) {
+            item.actor_guid = actor_guid;
+            item.guid = Some(record.guid);
+            if let Some([slot, x, y]) = record.placement {
+                item.slot_code = slot;
+                item.grid_cell = Some([x, y]);
+            }
+            if let Some(flags) = record.flags {
+                item.item_flags = flags;
+            }
+            item.charges = record.charges;
+        }
+        plan.starting_items
+            .retain(|item| item.actor_guid != actor_guid);
+        plan.starting_items.extend(carried);
+    }
     if let Some(WindowEntranceStartSelection {
         entrance,
         mut start,

@@ -66,14 +66,15 @@ fn build(
         if runtime.dynamic_things.contains(&guid)
             || !thing.in_world
             || guid <= 0
-            || runtime.world_state.players.contains_key(&guid)
+            || party::travels_with_party(runtime, guid)
         {
             continue;
         }
         let Some(name) = runtime.thing_template_name(guid) else {
             continue;
         };
-        let Some(kind @ (0 | 1 | 2 | 3 | 5 | 6 | 8)) = runtime.thing_game_types.get(&guid).copied()
+        let Some(kind @ (0 | 1 | 2 | 3 | 5 | 6 | 7 | 8)) =
+            runtime.thing_game_types.get(&guid).copied()
         else {
             continue;
         };
@@ -166,6 +167,8 @@ fn build(
             equipped: runtime.actor_equipped_guids(guid),
             override_weapon: runtime.actor_override_weapon_record(guid),
             shape: runtime.actor_shape_record(guid),
+            inventory: party::inventory_updates(runtime, guid)?,
+            experience: party::experience(runtime, guid),
             container_flags: thing.container_flags,
             container_health: thing.container_health_bits,
             item_category: thing.item_category,

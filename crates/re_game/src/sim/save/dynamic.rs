@@ -136,6 +136,8 @@ pub(super) fn finish(
             equipped: runtime.actor_equipped_guids(id),
             override_weapon: runtime.actor_override_weapon_record(id),
             shape: runtime.actor_shape_record(id),
+            inventory: party::inventory_updates(runtime, id)?,
+            experience: None,
             container_flags: t.container_flags,
             container_health: t.container_health_bits,
             item_category: t.item_category,

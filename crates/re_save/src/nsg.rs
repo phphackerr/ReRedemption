@@ -125,6 +125,7 @@ impl Quest {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ItemUpdate {
     pub guid: u32,
     pub template: String,
@@ -223,7 +224,7 @@ fn set_name(name: &mut Name, text: &str) {
 }
 
 impl SavedItem {
-    fn from_thing(thing: &Thing) -> Option<Self> {
+    pub(crate) fn from_thing(thing: &Thing) -> Option<Self> {
         let item = thing.item()?;
         Some(Self {
             guid: thing.guid,
@@ -626,6 +627,72 @@ impl NsgFile {
     }
 }
 
+impl ItemUpdate {
+    /// What the record of a carried item keeps.
+    pub(crate) fn from_thing(thing: &Thing) -> Option<Self> {
+        let item = thing.item()?;
+        Some(Self {
+            guid: thing.guid,
+            template: thing.template.text(),
+            kind: thing.kind,
+            category: item.category,
+            subtype: item.subtype,
+            charges: item.charges,
+            flags: Some(item.flags),
+            placement: Some([item.slot, item.grid[0], item.grid[1]]),
+        })
+    }
+}
+
+/// The records of a carried inventory as `items` lists it. A record saved before is kept by
+/// its guid, with what the game keeps of it that `items` does not say.
+pub(crate) fn merge_inventory(saved: Vec<Thing>, items: &[ItemUpdate]) -> Result<Vec<Thing>> {
+    let mut unused = saved;
+    let mut inventory = Vec::new();
+    for item in items {
+        let mut record = match unused.iter().position(|t| t.guid == item.guid) {
+            Some(i) => unused.remove(i),
+            None => new_item_record(item, item.guid)?,
+        };
+        update_item_record(&mut record, item)?;
+        inventory.push(record);
+    }
+    Ok(inventory)
+}
+
+/// The record of an item carried in an inventory, made afresh.
+pub(crate) fn new_item_record(item: &ItemUpdate, guid: u32) -> Result<Thing> {
+    ensure!(
+        matches!(item.kind, KIND_ITEM | KIND_WEAPON | KIND_AMMO),
+        "Invalid inventory item"
+    );
+    let mut record = Thing::new(item.kind, guid, &item.template);
+    if let Some(fields) = record.item_mut() {
+        fields.category = item.category;
+        fields.subtype = item.subtype;
+    }
+    Ok(record)
+}
+
+/// Writes what changed of a carried item into its record.
+pub(crate) fn update_item_record(record: &mut Thing, item: &ItemUpdate) -> Result<()> {
+    if item.guid != 0 {
+        record.guid = item.guid;
+    }
+    let fields = record
+        .item_mut()
+        .ok_or(SaveError("Inventory record is not an item"))?;
+    if let Some(flags) = item.flags {
+        fields.flags = flags;
+    }
+    fields.charges = item.charges;
+    if let Some([slot, x, y]) = item.placement {
+        fields.slot = slot;
+        fields.grid = [x, y];
+    }
+    Ok(())
+}
+
 /// Keeps the weapon a script made an actor fight with in place of its own, and the shape it
 /// took, as the game keeps them.
 pub(crate) fn set_override_and_shape(
@@ -695,35 +762,13 @@ fn apply_actor(
         let mut record = if let Some(i) = saved {
             unused.remove(i)
         } else {
-            ensure!(
-                matches!(item.kind, KIND_ITEM | KIND_WEAPON | KIND_AMMO),
-                "Invalid inventory item"
-            );
             let guid = match item.guid {
                 0 => NsgFile::take_guid(data)?,
                 guid => guid,
             };
-            let mut record = Thing::new(item.kind, guid, &item.template);
-            if let Some(fields) = record.item_mut() {
-                fields.category = item.category;
-                fields.subtype = item.subtype;
-            }
-            record
+            new_item_record(item, guid)?
         };
-        if item.guid != 0 {
-            record.guid = item.guid;
-        }
-        let fields = record
-            .item_mut()
-            .ok_or(SaveError("Inventory record is not an item"))?;
-        if let Some(flags) = item.flags {
-            fields.flags = flags;
-        }
-        fields.charges = item.charges;
-        if let Some([slot, x, y]) = item.placement {
-            fields.slot = slot;
-            fields.grid = [x, y];
-        }
+        update_item_record(&mut record, item)?;
         inventory.push(record);
     }
     let now = data.clock[ELAPSED_MS];

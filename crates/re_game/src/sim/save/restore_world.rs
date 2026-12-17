@@ -207,6 +207,12 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
                 }
             }
         }
+        if let Some((xp, total_xp)) = obj.experience
+            && let Some(player) = runtime.world_state.players.get_mut(&id)
+        {
+            player.unspent_experience = xp;
+            player.total_experience_awarded = total_xp;
+        }
         party::restore_weapon_and_shape(
             runtime,
             layer,
@@ -304,6 +310,18 @@ pub(super) fn update(
                 THING_RENDERFLAG_DONTRENDER
             };
             obj.render_flags = Some(thing.render_flags | hidden);
+        }
+        if obj.inventory.is_some()
+            && runtime.world_state.actors.contains_key(&id)
+            && let Ok(items) = party::inventory_updates(runtime, id)
+        {
+            obj.inventory = Some(items);
+            obj.equipped = runtime.actor_equipped_guids(id);
+            obj.override_weapon = runtime.actor_override_weapon_record(id);
+            obj.shape = runtime.actor_shape_record(id);
+        }
+        if obj.experience.is_some() {
+            obj.experience = party::experience(runtime, id);
         }
         if let Some(actor) = runtime.world_state.actors.get(&id) {
             obj.health = Some((actor.health_bits, actor.max_health_bits));
