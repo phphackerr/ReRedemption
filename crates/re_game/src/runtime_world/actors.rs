@@ -254,6 +254,8 @@ pub(crate) struct RuntimeActorMoveState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RuntimeActorOverrideWeaponState {
+    /// The guid the override weapon took when it was made.
+    pub weapon_guid: i32,
     pub weapon_template: Option<u32>,
     pub remove_shield: bool,
     pub remove_hands: bool,

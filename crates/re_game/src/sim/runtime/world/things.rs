@@ -438,14 +438,56 @@ impl GameRuntime {
             return [0; 6];
         };
         let guid = |guid: Option<i32>| guid.and_then(|g| u32::try_from(g).ok()).unwrap_or(0);
-        [
-            guid(actor.current_weapon_guid.or(actor.unarmed_guid)),
-            0,
-            guid(actor.visible_armor_guid),
-            guid(actor.secondary_armor_guid),
-            0,
-            guid(actor.utility_item_guid),
-        ]
+        let own_weapon = guid(actor.current_weapon_guid.or(actor.unarmed_guid));
+        let secondary_armor = guid(actor.secondary_armor_guid);
+        match actor.override_weapon {
+            // An override puts the actor's own weapon aside, and its shield when it says so.
+            Some(state) => [
+                guid(Some(state.weapon_guid)),
+                own_weapon,
+                guid(actor.visible_armor_guid),
+                if state.remove_shield {
+                    0
+                } else {
+                    secondary_armor
+                },
+                if state.remove_shield {
+                    secondary_armor
+                } else {
+                    0
+                },
+                guid(actor.utility_item_guid),
+            ],
+            None => [
+                own_weapon,
+                0,
+                guid(actor.visible_armor_guid),
+                secondary_armor,
+                0,
+                guid(actor.utility_item_guid),
+            ],
+        }
+    }
+
+    /// The guid and template of the weapon a script made the actor fight with in place of its
+    /// own.
+    pub(crate) fn actor_override_weapon_record(&self, actor_guid: i32) -> Option<(u32, String)> {
+        let state = self.world_state.actor(actor_guid)?.override_weapon?;
+        Some((
+            u32::try_from(state.weapon_guid)
+                .ok()
+                .filter(|&guid| guid != 0)?,
+            self.resolve_optional_string_handle(state.weapon_template)?,
+        ))
+    }
+
+    /// The template of the shape the actor took, and the flags it took it with.
+    pub(crate) fn actor_shape_record(&self, actor_guid: i32) -> Option<(String, u32)> {
+        let state = self.world_state.actor(actor_guid)?.shape_shift?;
+        Some((
+            self.resolve_optional_string_handle(state.template_name)?,
+            state.flags as u32,
+        ))
     }
 
     pub fn thing_template_name(&self, thing_guid: i32) -> Option<String> {

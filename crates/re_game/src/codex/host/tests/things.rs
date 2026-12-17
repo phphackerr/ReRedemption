@@ -496,3 +496,32 @@ pub(crate) fn a_weapon_with_a_trail_takes_a_guid_for_it_as_it_becomes_the_weapon
     assert_eq!(host.thing_guids().next(), 41);
     assert_eq!(host.actor_weapon_overlay_by_guid.get(&7), None);
 }
+
+#[test]
+pub(crate) fn a_saved_override_and_shape_come_back_without_taking_guids() {
+    let mut host = RuntimeCodexHost::new(test_catalog(Vec::new()));
+    host.seed_thing_template_defaults(
+        "wolf",
+        re_scene::ThingTemplateMetadata {
+            thing_type: Some(0),
+            ..Default::default()
+        },
+    );
+    host.thing_guids().set(50);
+    host.restore_override_weapon(7, 44, "torch_weapon", true);
+    host.restore_shape(7, "wolf", 0);
+    assert_eq!(host.thing_guids().next(), 50);
+    assert!(host.world_commands().iter().any(|command| matches!(
+        command,
+        RuntimeWorldCommand::ActorOverrideWeapon {
+            actor_guid: 7,
+            weapon_guid: 44,
+            remove_shield: true,
+            ..
+        }
+    )));
+    assert!(host.world_commands().iter().any(|command| matches!(
+        command,
+        RuntimeWorldCommand::ActorShapeShift { actor_guid: 7, .. }
+    )));
+}

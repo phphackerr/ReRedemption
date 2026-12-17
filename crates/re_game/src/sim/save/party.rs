@@ -13,6 +13,35 @@ pub struct SavedCompanion {
     pub yaw: u32,
     pub inventory: Vec<re_scene::RenderSceneStartingItemPlan>,
 }
+/// Takes up again the weapon a script made the actor fight with in place of its own, and the
+/// shape it took, as they were saved. The game makes nothing that takes a guid while it loads.
+pub(super) fn restore_weapon_and_shape(
+    runtime: &mut GameRuntime,
+    layer: usize,
+    id: i32,
+    override_weapon: Option<&(u32, String)>,
+    equipped: &[u32; 6],
+    shape: Option<&(String, u32)>,
+) {
+    let Some(session) = runtime.sessions.get_mut(layer) else {
+        return;
+    };
+    let host = session.session.script_runtime.host_mut();
+    if let Some((guid, template)) = override_weapon
+        && let Ok(guid) = i32::try_from(*guid)
+    {
+        // The shield an override put aside is saved in its own slot.
+        host.restore_override_weapon(id, guid, template, equipped[4] != 0);
+    }
+    if let Some((template, flags)) = shape {
+        host.restore_shape(id, template, *flags as i32);
+    }
+    if override_weapon.is_some() || shape.is_some() {
+        let (_, updates) = runtime.apply_new_world_commands_for_session(layer);
+        runtime.initial_render_updates.extend(updates);
+    }
+}
+
 /// Restores a party member as `id`.
 pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, gold: i32) {
     let orientation = [0., 0., member.yaw];
@@ -28,6 +57,18 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
         }
     }
     runtime.restore_carried_effects(id, &member.effects);
+    restore_weapon_and_shape(
+        runtime,
+        0,
+        id,
+        member
+            .override_weapon
+            .as_ref()
+            .map(|weapon| (weapon.guid, weapon.template.clone()))
+            .as_ref(),
+        &member.equipped,
+        member.shape.as_ref(),
+    );
     if let Some(p) = runtime.world_state.players.get_mut(&id) {
         p.unspent_experience = member.xp;
         p.total_experience_awarded = member.total_xp;
@@ -225,6 +266,8 @@ pub(super) fn capture(
                 .and_then(|guid| u32::try_from(guid).ok())
                 .unwrap_or(0),
             equipped: runtime.actor_equipped_guids(id),
+            override_weapon: runtime.actor_override_weapon_record(id),
+            shape: runtime.actor_shape_record(id),
             template: record.map_or_else(
                 || runtime.thing_template_name(id).unwrap_or_default(),
                 |r| r.name.clone(),

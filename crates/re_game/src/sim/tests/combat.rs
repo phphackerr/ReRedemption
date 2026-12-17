@@ -741,6 +741,7 @@ pub(crate) fn shield_visibility_tracks_enable_and_temporary_weapon_removal() {
         .world_state
         .apply_command(&crate::RuntimeWorldCommand::ActorOverrideWeapon {
             actor_guid: 22,
+            weapon_guid: 0,
             weapon_template: Some(701),
             remove_shield: true,
             remove_hands: false,
@@ -753,12 +754,35 @@ pub(crate) fn shield_visibility_tracks_enable_and_temporary_weapon_removal() {
 }
 
 #[test]
+pub(crate) fn an_override_puts_the_own_weapon_and_the_shield_aside_in_the_saved_slots() {
+    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
+    runtime.world_state.actor_mut(22);
+    runtime.world_state.seed_unarmed_weapon(22, 21, None);
+    if let Some(actor) = runtime.world_state.actor_mut(22) {
+        actor.secondary_armor_guid = Some(30);
+        actor.visible_armor_guid = Some(31);
+    }
+    assert_eq!(runtime.actor_equipped_guids(22), [21, 0, 31, 30, 0, 0]);
+    runtime
+        .world_state
+        .apply_command(&crate::RuntimeWorldCommand::ActorOverrideWeapon {
+            actor_guid: 22,
+            weapon_guid: 40,
+            weapon_template: Some(701),
+            remove_shield: true,
+            remove_hands: false,
+        });
+    assert_eq!(runtime.actor_equipped_guids(22), [40, 21, 31, 0, 30, 0]);
+}
+
+#[test]
 pub(crate) fn weapon_override_and_cancel_emit_actor_weapon_variant_update() {
     let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
     let override_update = runtime.render_update_for_world_command(
         0,
         &crate::RuntimeWorldCommand::ActorOverrideWeapon {
             actor_guid: 22,
+            weapon_guid: 0,
             weapon_template: Some(701),
             remove_shield: true,
             remove_hands: false,
@@ -824,6 +848,7 @@ pub(crate) fn fist_surface_visibility_tracks_weapon_and_override_hands() {
         .world_state
         .apply_command(&crate::RuntimeWorldCommand::ActorOverrideWeapon {
             actor_guid: 22,
+            weapon_guid: 0,
             weapon_template: Some(701),
             remove_shield: false,
             remove_hands: true,

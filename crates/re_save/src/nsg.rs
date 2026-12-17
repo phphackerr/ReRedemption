@@ -4,8 +4,8 @@ use crate::campaign::{self, Campaign, QUEST_SLOTS, QuestRecord, QuestStep};
 use crate::io::{Result, SaveError, ensure};
 use crate::stream::Name;
 use crate::thing::{
-    self, KIND_AMMO, KIND_ITEM, KIND_PLAYER, KIND_WEAPON, Thing, ThingData, transform_yaw,
-    yaw_transform,
+    self, ACTOR_WEAPON_OVERRIDDEN, KIND_AMMO, KIND_ITEM, KIND_PLAYER, KIND_WEAPON, Thing,
+    ThingData, transform_yaw, yaw_transform,
 };
 
 pub use campaign::Exit;
@@ -84,6 +84,12 @@ pub struct SavedActor {
     pub total_xp: i32,
     pub items: Vec<SavedItem>,
     pub unarmed: Option<SavedItem>,
+    /// The weapon a script made the member fight with in place of their own.
+    pub override_weapon: Option<SavedItem>,
+    /// The guids of what the member has on: [`crate::thing::Actor::equipped`].
+    pub equipped: [u32; 6],
+    /// The template of the shape the member took, and the flags they took it with.
+    pub shape: Option<(String, u32)>,
     pub effects: Vec<EffectState>,
 }
 
@@ -140,6 +146,11 @@ pub struct ActorUpdate {
     pub unarmed_guid: u32,
     /// The guids of what the member has on: [`crate::thing::Actor::equipped`].
     pub equipped: [u32; 6],
+    /// The guid and template of the weapon a script made the member fight with in place of
+    /// their own.
+    pub override_weapon: Option<(u32, String)>,
+    /// The template of the shape the member took, and the flags they took it with.
+    pub shape: Option<(String, u32)>,
     pub position: [f32; 3],
     pub yaw: f32,
     pub sector: Option<u32>,
@@ -335,6 +346,16 @@ impl SavedActor {
                 .filter_map(SavedItem::from_thing)
                 .collect(),
             unarmed: actor.unarmed.as_ref().and_then(SavedItem::from_thing),
+            override_weapon: actor
+                .worn
+                .as_ref()
+                .filter(|_| actor.flags2 & ACTOR_WEAPON_OVERRIDDEN != 0)
+                .and_then(SavedItem::from_thing),
+            equipped: actor.equipped,
+            shape: actor
+                .shape
+                .as_ref()
+                .map(|(name, flags)| (name.text(), *flags)),
             effects: actor
                 .effects
                 .iter()
@@ -605,6 +626,22 @@ impl NsgFile {
     }
 }
 
+/// Keeps the weapon a script made an actor fight with in place of its own, and the shape it
+/// took, as the game keeps them.
+pub(crate) fn set_override_and_shape(
+    actor: &mut thing::Actor,
+    override_weapon: Option<&(u32, String)>,
+    shape: Option<&(String, u32)>,
+) {
+    actor.worn = override_weapon.map(|(guid, template)| Thing::new(KIND_WEAPON, *guid, template));
+    if override_weapon.is_some() {
+        actor.flags2 |= ACTOR_WEAPON_OVERRIDDEN;
+    } else {
+        actor.flags2 &= !ACTOR_WEAPON_OVERRIDDEN;
+    }
+    actor.shape = shape.map(|(template, flags)| (Name::new(template), *flags));
+}
+
 fn apply_actor(
     data: &mut Campaign,
     thing: &mut Thing,
@@ -618,6 +655,11 @@ fn apply_actor(
         unarmed.guid = change.unarmed_guid;
     }
     if let Some(actor) = thing.actor_mut() {
+        set_override_and_shape(
+            actor,
+            change.override_weapon.as_ref(),
+            change.shape.as_ref(),
+        );
         actor.equipped = change.equipped;
         // With nothing else in hand the member fights with the unarmed weapon.
         if actor.equipped[0] == 0 {
@@ -855,6 +897,8 @@ mod tests {
             guid: 0,
             unarmed_guid: 0,
             equipped: [0; 6],
+            override_weapon: None,
+            shape: None,
             template: template.into(),
             position: [x, 2., 3.],
             yaw: 90.,
@@ -895,6 +939,46 @@ mod tests {
     }
 
     #[test]
+    fn an_override_and_a_shape_of_a_member_are_kept_and_dropped() {
+        let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
+        let update = |override_weapon, shape| CampaignUpdate {
+            title: String::new(),
+            current: 0,
+            gold: 0,
+            active: 0,
+            locations: file.locations.clone(),
+            party: vec![MemberChange::Update(ActorUpdate {
+                equipped: [700, 1, 0, 0, 0, 0],
+                override_weapon,
+                shape,
+                ..member("hero", 1.)
+            })],
+            quests: Vec::new(),
+        };
+        let on = file
+            .updated(update(
+                Some((700, "torch_weapon".into())),
+                Some(("wolf".into(), 1)),
+            ))
+            .unwrap();
+        let saved = parse_nsg(&on.main_bytes()).unwrap();
+        let hero = &saved.party[0];
+        assert_eq!(hero.override_weapon.as_ref().unwrap().guid, 700);
+        assert_eq!(
+            hero.override_weapon.as_ref().unwrap().template,
+            "torch_weapon"
+        );
+        assert_eq!(hero.shape, Some(("wolf".into(), 1)));
+        assert_eq!(hero.equipped, [700, 1, 0, 0, 0, 0]);
+        let off = saved.updated(update(None, None)).unwrap();
+        let saved = parse_nsg(&off.main_bytes()).unwrap();
+        assert!(saved.party[0].override_weapon.is_none() && saved.party[0].shape.is_none());
+        let actor = off.campaign().party[0].actor().unwrap();
+        assert_eq!(actor.flags2 & ACTOR_WEAPON_OVERRIDDEN, 0);
+        assert!(actor.worn.is_none());
+    }
+
+    #[test]
     fn companions_who_joined_are_saved_with_their_things() {
         let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
         let updated = file
@@ -925,6 +1009,7 @@ mod tests {
         // With nothing in hand the member fights with the unarmed weapon, as the game saves it.
         let actor = updated.campaign().party[1].actor().unwrap();
         assert_eq!(actor.equipped[0], actor.unarmed.as_ref().unwrap().guid);
+        assert!(joined.override_weapon.is_none() && joined.shape.is_none());
         assert_eq!(
             joined.effects,
             member("", 0.).effects,

@@ -100,6 +100,7 @@ pub(crate) fn equipment_compatibility_blocks_two_handed_conflicts() {
         .world_state
         .apply_command(&crate::RuntimeWorldCommand::ActorOverrideWeapon {
             actor_guid: 22,
+            weapon_guid: 0,
             weapon_template: Some(701),
             remove_shield: false,
             remove_hands: false,

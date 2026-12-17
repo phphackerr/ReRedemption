@@ -62,6 +62,13 @@ pub struct WorldObject {
     pub actor: Option<ActorState>,
     /// The guid of the weapon an actor fights with when it holds none.
     pub unarmed: Option<u32>,
+    /// The guids of what an actor has on: [`crate::thing::Actor::equipped`].
+    pub equipped: [u32; 6],
+    /// The guid and template of the weapon a script made an actor fight with in place of its
+    /// own.
+    pub override_weapon: Option<(u32, String)>,
+    /// The template of the shape an actor took, and the flags it took it with.
+    pub shape: Option<(String, u32)>,
     pub guid: u32,
     pub script: Option<SavedScript>,
     pub name: String,
@@ -127,6 +134,20 @@ impl WorldObject {
                 .actor()
                 .and_then(|actor| actor.unarmed.as_ref())
                 .map(|weapon| weapon.guid),
+            equipped: thing.actor().map_or([0; 6], |actor| actor.equipped),
+            override_weapon: thing.actor().and_then(|actor| {
+                actor
+                    .worn
+                    .as_ref()
+                    .filter(|_| actor.flags2 & crate::thing::ACTOR_WEAPON_OVERRIDDEN != 0)
+                    .map(|weapon| (weapon.guid, weapon.template.text()))
+            }),
+            shape: thing.actor().and_then(|actor| {
+                actor
+                    .shape
+                    .as_ref()
+                    .map(|(name, flags)| (name.text(), *flags))
+            }),
             guid: thing.guid,
             script: thing.script.as_ref().map(|s| SavedScript {
                 class_name: s.class_name.text(),
@@ -282,6 +303,11 @@ pub struct ObjectRecord<'a> {
     /// The guids of what an actor has on: [`crate::thing::Actor::equipped`]. With no current
     /// weapon there, the actor fights with its unarmed one.
     pub equipped: [u32; 6],
+    /// The guid and template of the weapon a script made an actor fight with in place of its
+    /// own.
+    pub override_weapon: Option<(u32, String)>,
+    /// The template of the shape an actor took, and the flags it took it with.
+    pub shape: Option<(String, u32)>,
     pub container_flags: i32,
     pub container_health: u32,
     pub item_category: u32,
@@ -508,6 +534,11 @@ impl WorldWriter {
                     actor.stats = state.stats;
                     actor.base_stats = state.base_stats;
                 }
+                crate::nsg::set_override_and_shape(
+                    actor,
+                    obj.override_weapon.as_ref(),
+                    obj.shape.as_ref(),
+                );
                 actor.equipped = obj.equipped;
                 if let Some((guid, template)) = obj.unarmed {
                     actor.unarmed = Some(Thing::new(KIND_WEAPON, guid, template));
@@ -609,6 +640,8 @@ mod tests {
             actor: None,
             unarmed: None,
             equipped: [0; 6],
+            override_weapon: None,
+            shape: None,
             container_flags: 1,
             container_health: 9,
             item_category: 0,
@@ -678,6 +711,31 @@ mod tests {
         assert_eq!(actor.unarmed.as_ref().unwrap().template.text(), "halberd");
         // With no weapon of its own on, the actor fights with its unarmed one.
         assert_eq!(actor.equipped, [273, 0, 300, 0, 0, 0]);
+    }
+
+    #[test]
+    fn an_override_and_a_shape_are_kept_as_the_game_keeps_them() {
+        let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
+        let mut writer =
+            WorldWriter::resume(parse_nsw(&empty, 0).unwrap(), &Default::default()).unwrap();
+        writer
+            .push(ObjectRecord {
+                name: "ghoul",
+                unarmed: Some((273, "claws")),
+                equipped: [280, 273, 0, 0, 301, 0],
+                override_weapon: Some((280, "torch_weapon".into())),
+                shape: Some(("wolf".into(), 9)),
+                ..record(KIND_ACTOR, 274, None)
+            })
+            .unwrap();
+        let bytes = writer.finish(&[], &[]);
+        let object = &parse_nsw(&bytes, 0).unwrap().objects[0];
+        assert_eq!(object.override_weapon, Some((280, "torch_weapon".into())));
+        assert_eq!(object.shape, Some(("wolf".into(), 9)));
+        assert_eq!(object.equipped, [280, 273, 0, 0, 301, 0]);
+        let world = World::parse(&bytes).unwrap();
+        let actor = world.things[0].actor().unwrap();
+        assert_ne!(actor.flags2 & crate::thing::ACTOR_WEAPON_OVERRIDDEN, 0);
     }
 
     #[test]

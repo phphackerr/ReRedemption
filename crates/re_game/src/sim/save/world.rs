@@ -164,6 +164,8 @@ fn build(
             actor,
             unarmed: unarmed.as_ref().map(|(guid, name)| (*guid, name.as_str())),
             equipped: runtime.actor_equipped_guids(guid),
+            override_weapon: runtime.actor_override_weapon_record(guid),
+            shape: runtime.actor_shape_record(guid),
             container_flags: thing.container_flags,
             container_health: thing.container_health_bits,
             item_category: thing.item_category,

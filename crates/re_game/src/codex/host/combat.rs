@@ -601,6 +601,34 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Int(old_owner_guid))
     }
 
+    /// The weapon a script made the actor fight with in place of its own when it was saved.
+    /// Loading makes nothing that takes a guid, and no trail.
+    pub fn restore_override_weapon(
+        &mut self,
+        actor_guid: i32,
+        weapon_guid: i32,
+        weapon_template: &str,
+        remove_shield: bool,
+    ) {
+        if actor_guid == 0
+            || self
+                .actor_override_saved_inventory_by_guid
+                .contains_key(&actor_guid)
+        {
+            return;
+        }
+        let weapon_template = Some(self.intern_host_string(weapon_template.trim()));
+        self.seed_actor_override_weapon_started(actor_guid);
+        self.world_commands
+            .push(RuntimeWorldCommand::ActorOverrideWeapon {
+                actor_guid,
+                weapon_guid,
+                weapon_template,
+                remove_shield,
+                remove_hands: false,
+            });
+    }
+
     pub(crate) fn actor_override_weapon(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 4 {
             return CodexNativeOutcome::Fault;
@@ -620,12 +648,13 @@ impl RuntimeCodexHost {
             .contains_key(&actor_guid);
         // The override weapon is made as a thing, which takes a guid, and becomes the actor's
         // weapon unless one already overrides it.
+        let mut weapon_guid = 0;
         if let Some(name) = weapon_template
             .and_then(|handle| self.string_value(handle))
             .map(|name| name.trim().to_ascii_lowercase())
             && let Some(metadata) = self.thing_template_defaults.get(&name).copied()
         {
-            self.take_thing_guid();
+            weapon_guid = self.take_thing_guid();
             if metadata.thing_type == Some(5) && !override_already_active {
                 self.weapon_became_current(actor_guid, &name);
             }
@@ -635,6 +664,7 @@ impl RuntimeCodexHost {
             self.world_commands
                 .push(RuntimeWorldCommand::ActorOverrideWeapon {
                     actor_guid,
+                    weapon_guid,
                     weapon_template,
                     remove_shield,
                     remove_hands,

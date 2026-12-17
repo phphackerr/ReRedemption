@@ -554,6 +554,7 @@ pub(crate) fn print_scene_plan(args: &Args, scene_path: &str) -> Result<()> {
                     weapon_template,
                     remove_shield,
                     remove_hands,
+                    ..
                 } => println!(
                     "codex_scene_world_override_weapon actor={} weapon={} remove_shield={} remove_hands={}",
                     actor_guid,

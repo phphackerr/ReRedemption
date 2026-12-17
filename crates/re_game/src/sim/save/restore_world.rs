@@ -207,6 +207,14 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
                 }
             }
         }
+        party::restore_weapon_and_shape(
+            runtime,
+            layer,
+            id,
+            obj.override_weapon.as_ref(),
+            &obj.equipped,
+            obj.shape.as_ref(),
+        );
         if let Some((health, max)) = obj.health {
             if f32::from_bits(health).is_finite() && f32::from_bits(max) > 0. {
                 runtime

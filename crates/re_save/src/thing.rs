@@ -265,12 +265,15 @@ pub struct Actor {
     pub inventory: Vec<Thing>,
     pub held: Option<Thing>,
     pub unarmed: Option<Thing>,
+    /// The weapon a script made the actor fight with in place of its own; kept only while
+    /// [`ACTOR_WEAPON_OVERRIDDEN`] of the second flags is set.
     pub worn: Option<Thing>,
     /// The guids of the things equipped in the actor's slots.
     pub equipped: [u32; 6],
     pub disciplines: Vec<Discipline>,
     pub selected_discipline: Name,
-    pub behaviour: Option<(Name, u32)>,
+    /// The template of the shape the actor took, and the flags it took it with.
+    pub shape: Option<(Name, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -704,7 +707,7 @@ impl Actor {
         })?;
         let selected_discipline = input.name()?;
         input.expect(41)?;
-        let behaviour = if input.flag()? {
+        let shape = if input.flag()? {
             Some((input.name()?, input.u32()?))
         } else {
             None
@@ -735,7 +738,7 @@ impl Actor {
             equipped,
             disciplines,
             selected_discipline,
-            behaviour,
+            shape,
         })
     }
     fn write(&self, out: &mut Output) {
@@ -783,8 +786,8 @@ impl Actor {
         }
         out.name(&self.selected_discipline);
         out.u32(41);
-        out.flag(self.behaviour.is_some());
-        if let Some((name, value)) = &self.behaviour {
+        out.flag(self.shape.is_some());
+        if let Some((name, value)) = &self.shape {
             out.name(name);
             out.u32(*value);
         }
@@ -857,6 +860,10 @@ pub fn yaw_transform(position: [f32; 3], yaw: f32) -> [f32; 12] {
 pub fn transform_yaw(transform: &[f32; 12]) -> f32 {
     transform[1].atan2(transform[0]).to_degrees()
 }
+
+/// Set in an actor's second flags while a script makes it fight with a weapon in place of its
+/// own.
+pub const ACTOR_WEAPON_OVERRIDDEN: u32 = 0x4;
 
 impl Thing {
     /// A thing made in play from a template: nowhere yet, drawn as the template says.
@@ -979,7 +986,7 @@ impl Actor {
             equipped: [0; 6],
             disciplines: Vec::new(),
             selected_discipline: Name::default(),
-            behaviour: None,
+            shape: None,
         }
     }
 }

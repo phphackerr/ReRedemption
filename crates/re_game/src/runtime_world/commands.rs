@@ -647,12 +647,14 @@ impl RuntimeWorldState {
             }
             RuntimeWorldCommand::ActorOverrideWeapon {
                 actor_guid,
+                weapon_guid,
                 weapon_template,
                 remove_shield,
                 remove_hands,
             } => {
                 if let Some(actor) = self.actor_mut(actor_guid) {
                     actor.override_weapon = Some(RuntimeActorOverrideWeaponState {
+                        weapon_guid,
                         weapon_template,
                         remove_shield,
                         remove_hands,

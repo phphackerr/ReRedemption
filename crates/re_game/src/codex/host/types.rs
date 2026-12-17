@@ -521,6 +521,8 @@ pub enum RuntimeWorldCommand {
     },
     ActorOverrideWeapon {
         actor_guid: i32,
+        /// The guid the override weapon took when it was made.
+        weapon_guid: i32,
         weapon_template: Option<u32>,
         remove_shield: bool,
         remove_hands: bool,
