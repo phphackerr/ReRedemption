@@ -139,6 +139,7 @@ fn build(
         let Some(name) = runtime.thing_template_name(guid) else {
             continue;
         };
+            || !thing.is_saved()
         let Some(kind @ (0 | 1 | 2 | 3 | 5 | 6 | 7 | 8)) =
             runtime.thing_game_types.get(&guid).copied()
         else {

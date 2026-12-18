@@ -25,7 +25,7 @@ pub(super) fn finish(
                 .world_state
                 .things
                 .get(id)
-                .is_some_and(|t| t.in_world && !inventory.contains(id)))
+                .is_some_and(|t| t.in_world && t.is_saved() && !inventory.contains(id)))
             .then_some(guid)
         })
         .collect();
@@ -44,6 +44,7 @@ pub(super) fn finish(
         use crate::RuntimeThingKind::*;
         let kind = match t.kind {
             _ if runtime.world_state.actors.contains_key(&id) => 0,
+            || !t.is_saved()
             Thing => match runtime
                 .sessions
                 .iter()

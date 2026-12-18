@@ -34,7 +34,17 @@ const CONTAINER_OPENED: i32 = 0x01;
 /// The container is opened by breaking it, not by hand.
 const CONTAINER_BREAKABLE: i32 = 0x02;
 
+/// Set on things that go with the moment, such as a burst of sparks, and are never saved.
+const THING_FLAG_PASSING: i32 = 1;
+
+/// Set on a thing once it has been put in a scene.
+pub(crate) const THING_FLAG_PLACED: i32 = 0x1000_0000;
+
 impl RuntimeThingState {
+    pub(crate) fn is_saved(&self) -> bool {
+        self.flags & THING_FLAG_PASSING == 0
+    }
+
     pub fn is_opened_container(&self) -> bool {
         self.container_flags & CONTAINER_OPENED != 0
     }
