@@ -863,8 +863,19 @@ impl CodexSceneSession {
         invocation
     }
 
-    /// What a script's own save callback writes, or `None` when it cannot run.
+    fn script_has_callback(&self, instance_index: usize, name: &str) -> bool {
+        self.scene_runtime
+            .instances
+            .get(instance_index)
+            .is_some_and(|script| script.binding.callbacks.iter().any(|c| c.name == name))
+    }
+
+    /// What a script's own save callback writes, or `None` when it cannot run. A script
+    /// without one has nothing to write.
     pub(crate) fn save_script_data(&mut self, instance_index: usize) -> Option<Vec<u8>> {
+        if !self.script_has_callback(instance_index, "save") {
+            return Some(Vec::new());
+        }
         self.script_runtime.host_mut().save_stream = Some(Vec::new());
         let call = self.scene_runtime.invoke_callback(
             &mut self.script_runtime,
@@ -879,6 +890,9 @@ impl CodexSceneSession {
     /// Hands a script what its save callback wrote. The script is left as it was unless its
     /// restore callback runs to the end and reads all of it.
     pub(crate) fn restore_script_data(&mut self, instance_index: usize, data: &[u8]) -> bool {
+        if data.is_empty() && !self.script_has_callback(instance_index, "restore") {
+            return true;
+        }
         let mut vm = self.script_runtime.clone();
         vm.host_mut().restore_stream = Some(re_save::nsw::ScriptInput::new(data.to_vec()));
         let result = self.scene_runtime.invoke_callback(

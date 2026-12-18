@@ -1323,3 +1323,21 @@ fn scene_things_without_a_script_run_their_templates_script() {
         CodexSceneScriptSource::Template
     );
 }
+
+#[test]
+fn a_script_without_save_callbacks_keeps_nothing_and_goes_on() {
+    let mut session = CodexSceneSession {
+        script_runtime: crate::codex::host::test_script_runtime(Vec::new()),
+        scene_runtime: CodexSceneRuntime {
+            plan: CodexSceneScriptPlan::default(),
+            instances: vec![CodexSceneScriptInstance {
+                binding: callback_binding("Claws", 7, 0, "effectstarted", "(IIII)V"),
+                script_handle: 100,
+                constructor: None,
+            }],
+        },
+    };
+    assert_eq!(session.save_script_data(0), Some(Vec::new()));
+    assert!(session.restore_script_data(0, &[]));
+    assert!(!session.restore_script_data(0, &[1, 0, 0, 0]));
+}

@@ -775,7 +775,15 @@ pub(crate) fn set_override_and_shape(
     override_weapon: Option<&(u32, String)>,
     shape: Option<&(String, u32)>,
 ) {
-    actor.worn = override_weapon.map(|(guid, template)| Thing::new(KIND_WEAPON, *guid, template));
+    actor.worn = override_weapon.map(|(guid, template)| {
+        actor
+            .worn
+            .take()
+            .filter(|weapon| {
+                weapon.guid == *guid && weapon.template.text().eq_ignore_ascii_case(template)
+            })
+            .unwrap_or_else(|| Thing::new(KIND_WEAPON, *guid, template))
+    });
     if override_weapon.is_some() {
         actor.flags2 |= ACTOR_WEAPON_OVERRIDDEN;
     } else {
@@ -1089,6 +1097,23 @@ mod tests {
         );
         assert_eq!(hero.shape, Some(("wolf".into(), 1)));
         assert_eq!(hero.equipped, [700, 1, 0, 0, 0, 0]);
+
+        // What the save tells of the weapon stays while the actor fights with it.
+        let mut saved = saved;
+        if let ThingData::Player(actor, _) = &mut saved.data.party[0].data {
+            actor.worn.as_mut().unwrap().description = Name::new("TORCH");
+        }
+        let description = |guid| {
+            let weapon = Some((guid, "torch_weapon".into()));
+            let file = saved.updated(update(weapon, None)).unwrap();
+            let ThingData::Player(actor, _) = &file.campaign().party[0].data else {
+                panic!("The hero is not a player");
+            };
+            actor.worn.as_ref().unwrap().description.text()
+        };
+        assert_eq!(description(700), "TORCH");
+        assert_ne!(description(701), "TORCH");
+
         let off = saved.updated(update(None, None)).unwrap();
         let saved = parse_nsg(&off.main_bytes()).unwrap();
         assert!(saved.party[0].override_weapon.is_none() && saved.party[0].shape.is_none());
