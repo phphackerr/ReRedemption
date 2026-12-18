@@ -35,6 +35,12 @@ pub(super) fn description_key(runtime: &GameRuntime, id: i32) -> Option<&str> {
         .find_map(|s| s.session.script_runtime.host().thing_description_key(id))
 }
 
+/// The flags of an item, as far as they are known.
+pub(super) fn item_flags(runtime: &GameRuntime, id: i32) -> Option<u32> {
+    let flags = runtime.world_state.item_flags.get(&id)?;
+    Some(*flags as u32)
+}
+
 /// The clip a thing stays at the end of, if it does, as far as its motion set is known.
 pub(super) fn pose(
     runtime: &GameRuntime,
@@ -60,17 +66,17 @@ pub(super) fn pose(
     )
 }
 
+/// What the scene's last record of a kind says of a thing.
+fn scene_record(thing: &re_formats::NsdThing, kind: u32) -> Option<&[u8]> {
+    let mut records = thing.template_records.iter().rev();
+    let record = records.find(|record| record.record_type == kind)?;
+    Some(&record.payload)
+}
+
 /// The sector the scene puts a thing in.
 fn scene_sector(thing: &re_formats::NsdThing) -> Option<u32> {
-    thing
-        .template_records
-        .iter()
-        .rev()
-        .find(|record| record.record_type == SCENE_SECTOR)
-        .map(|record| {
-            let [a, b, c, d, ..] = record.payload;
-            u32::from_le_bytes([a, b, c, d])
-        })
+    let bytes = scene_record(thing, SCENE_SECTOR)?.first_chunk()?;
+    Some(u32::from_le_bytes(*bytes))
 }
 
 fn build(
@@ -131,6 +137,7 @@ fn build(
     for (&guid, thing) in runtime.world_state.things.iter().rev() {
         if runtime.dynamic_things.contains(&guid)
             || !thing.in_world
+            || !thing.is_saved()
             || guid <= 0
             || party::travels_with_party(runtime, guid)
         {
@@ -139,7 +146,6 @@ fn build(
         let Some(name) = runtime.thing_template_name(guid) else {
             continue;
         };
-            || !thing.is_saved()
         let Some(kind @ (0 | 1 | 2 | 3 | 5 | 6 | 7 | 8)) =
             runtime.thing_game_types.get(&guid).copied()
         else {
@@ -225,6 +231,8 @@ fn build(
             height: instance.collide_height_bits,
             model,
             motion_set: look.motion_set.as_deref(),
+            item_flags: item_flags(runtime, guid),
+            item: runtime.item_state(guid),
             render_flags: thing.render_flags,
             bounds: instance
                 .drawable_index

@@ -19,7 +19,7 @@ pub(super) fn restore_weapon_and_shape(
     runtime: &mut GameRuntime,
     layer: usize,
     id: i32,
-    override_weapon: Option<&(u32, String)>,
+    override_weapon: Option<&re_save::nsg::OverrideWeapon>,
     equipped: &[u32; 6],
     shape: Option<&(String, u32)>,
 ) {
@@ -27,11 +27,11 @@ pub(super) fn restore_weapon_and_shape(
         return;
     };
     let host = session.session.script_runtime.host_mut();
-    if let Some((guid, template)) = override_weapon
-        && let Ok(guid) = i32::try_from(*guid)
+    if let Some(weapon) = override_weapon
+        && let Ok(guid) = i32::try_from(weapon.guid)
     {
         // The shield an override put aside is saved in its own slot.
-        host.restore_override_weapon(id, guid, template, equipped[4] != 0);
+        host.restore_override_weapon(id, guid, &weapon.template, equipped[4] != 0);
     }
     if let Some((template, flags)) = shape {
         host.restore_shape(id, template, *flags as i32);
@@ -39,6 +39,11 @@ pub(super) fn restore_weapon_and_shape(
     if override_weapon.is_some() || shape.is_some() {
         let (_, updates) = runtime.apply_new_world_commands_for_session(layer);
         runtime.initial_render_updates.extend(updates);
+    }
+    if let Some(weapon) = override_weapon
+        && let (Ok(guid), Some(mode)) = (i32::try_from(weapon.guid), weapon.attack_mode)
+    {
+        runtime.weapon_active_attack_modes.insert(guid, mode.into());
     }
 }
 
@@ -85,7 +90,11 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
         member
             .override_weapon
             .as_ref()
-            .map(|weapon| (weapon.guid, weapon.template.clone()))
+            .map(|weapon| re_save::nsg::OverrideWeapon {
+                guid: weapon.guid,
+                template: weapon.template.clone(),
+                attack_mode: weapon.state.attack_mode,
+            })
             .as_ref(),
         &member.equipped,
         member.shape.as_ref(),
@@ -229,6 +238,7 @@ pub(super) fn inventory_updates(runtime: &GameRuntime, actor_guid: i32) -> Resul
             flags: runtime.world_state.item_flags.get(&guid).map(|v| *v as u32),
             placement,
             given: runtime.item_effect_links(guid),
+            state: runtime.item_state(guid),
         });
     }
     Ok(inventory)

@@ -1545,6 +1545,52 @@ impl GameRuntime {
         }
     }
 
+    /// What play made of an item besides its charges and where it is carried.
+    pub(crate) fn item_state(&self, item_guid: i32) -> re_save::nsg::ItemState {
+        let placed = self.dynamic_things.contains(&item_guid)
+            || self
+                .sessions
+                .iter()
+                .any(|session| session.frame_positions.contains_key(&(item_guid as u32)));
+        let placed = if placed {
+            crate::runtime_world::THING_FLAG_PLACED
+        } else {
+            0
+        };
+        let loaded = |mode| self.weapon_attack_ammo_current.get(&(item_guid, mode));
+        re_save::nsg::ItemState {
+            thing_flags: self
+                .world_state
+                .thing(item_guid)
+                .map(|thing| (thing.flags | placed) as u32),
+            loaded: [loaded(0).copied(), loaded(1).copied()],
+            attack_mode: self
+                .weapon_active_attack_modes
+                .get(&item_guid)
+                .map(|&mode| mode as u8),
+        }
+    }
+
+    pub(crate) fn restore_item_state(&mut self, item_guid: i32, state: &re_save::nsg::ItemState) {
+        if self.world_state.thing(item_guid).is_none() {
+            return;
+        }
+        if let Some(flags) = state.thing_flags {
+            self.world_state.seed_thing_flags(item_guid, flags as i32);
+            self.seed_thing_flags(item_guid, flags as i32);
+        }
+        for (mode, loaded) in (0..).zip(state.loaded) {
+            if let Some(loaded) = loaded {
+                self.weapon_attack_ammo_current
+                    .insert((item_guid, mode), loaded);
+            }
+        }
+        if let Some(mode) = state.attack_mode {
+            self.weapon_active_attack_modes
+                .insert(item_guid, mode.into());
+        }
+    }
+
     pub(crate) fn seed_item_flags(&mut self, item_guid: i32, flags: i32) {
         for session in &mut self.sessions {
             session

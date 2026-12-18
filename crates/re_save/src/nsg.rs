@@ -41,6 +41,68 @@ pub struct SavedItem {
     pub grid: [u32; 2],
     /// The guids of the effects the item gave its wearer: [`ItemUpdate::given`].
     pub given: Vec<u32>,
+    pub state: ItemState,
+}
+
+/// What play makes of an item besides its charges and where it is carried. `None` says
+/// nothing of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemState {
+    /// The flags the item has as a thing, [`THING_PLACED`] once it has lain in a scene.
+    pub thing_flags: Option<u32>,
+    /// What a weapon has loaded for each way to attack with it.
+    pub loaded: [Option<u32>; 2],
+    /// The way to attack picked on a weapon.
+    pub attack_mode: Option<u8>,
+}
+
+impl ItemState {
+    pub(crate) fn read(thing: &Thing) -> Self {
+        let mut state = Self {
+            thing_flags: Some(thing.flags),
+            ..Self::default()
+        };
+        if let Some(thing::ItemExtra::Weapon { attacks, selected }) =
+            thing.item().map(|item| &item.extra)
+        {
+            state.loaded = std::array::from_fn(|mode| attacks.get(mode).copied());
+            state.attack_mode = Some(*selected);
+        }
+        state
+    }
+
+    pub(crate) fn write(&self, thing: &mut Thing) {
+        if let Some(flags) = self.thing_flags {
+            thing.flags = flags;
+        }
+        if let Some(thing::ItemExtra::Weapon { attacks, selected }) =
+            thing.item_mut().map(|item| &mut item.extra)
+        {
+            for (loaded, now) in attacks.iter_mut().zip(self.loaded) {
+                *loaded = now.unwrap_or(*loaded);
+            }
+            *selected = self.attack_mode.unwrap_or(*selected);
+        }
+    }
+}
+
+/// The weapon a script made an actor fight with in place of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverrideWeapon {
+    pub guid: u32,
+    pub template: String,
+    /// [`ItemState::attack_mode`].
+    pub attack_mode: Option<u8>,
+}
+
+impl OverrideWeapon {
+    pub(crate) fn read(weapon: &Thing) -> Self {
+        Self {
+            guid: weapon.guid,
+            template: weapon.template.text(),
+            attack_mode: ItemState::read(weapon).attack_mode,
+        }
+    }
 }
 
 /// The script running for an effect, with what its save callback wrote.
@@ -144,6 +206,7 @@ pub struct ItemUpdate {
     /// For each effect the item's template gives, in order, the guid of the one it gave its
     /// wearer, or 0.
     pub given: Vec<u32>,
+    pub state: ItemState,
 }
 
 pub struct ActorUpdate {
@@ -164,7 +227,7 @@ pub struct ActorUpdate {
     pub equipped: [u32; 6],
     /// The guid and template of the weapon a script made the member fight with in place of
     /// their own.
-    pub override_weapon: Option<(u32, String)>,
+    pub override_weapon: Option<OverrideWeapon>,
     /// The template of the shape the member took, and the flags they took it with.
     pub shape: Option<(String, u32)>,
     /// How the member looks in a shape of their own.
@@ -258,6 +321,7 @@ impl SavedItem {
             slot: item.slot,
             grid: item.grid,
             given: given_effects(item),
+            state: ItemState::read(thing),
         })
     }
 }
@@ -344,13 +408,20 @@ impl EffectState {
     }
 }
 
-/// Numbers the scripts of disciplines and effects that have no guid yet from `next`.
+/// Numbers the scripts of disciplines, effects and carried items that have no guid yet from
+/// `next`.
 pub(crate) fn number_scripts(things: &mut [Thing], next: &mut u32) {
     let actors = things.iter_mut().filter_map(Thing::actor_mut);
     for actor in actors {
         let disciplines = actor.disciplines.iter_mut().map(|d| &mut d.values[4]);
         let effects = actor.effects.iter_mut().filter_map(|e| e.script.as_mut());
-        for guid in disciplines.chain(effects.map(|script| &mut script.guid)) {
+        let items = actor.inventory.iter_mut();
+        let weapons = [&mut actor.held, &mut actor.unarmed, &mut actor.worn];
+        let items = items
+            .chain(weapons.into_iter().flatten())
+            .filter_map(|item| item.script.as_mut());
+        let scripts = effects.chain(items).map(|script| &mut script.guid);
+        for guid in disciplines.chain(scripts) {
             if *guid == 0 {
                 *guid = *next;
                 *next += 1;
@@ -754,6 +825,7 @@ impl ItemUpdate {
             flags: Some(item.flags),
             placement: Some([item.slot, item.grid[0], item.grid[1]]),
             given: given_effects(item),
+            state: ItemState::read(thing),
         })
     }
 }
@@ -792,6 +864,7 @@ pub(crate) fn update_item_record(record: &mut Thing, item: &ItemUpdate) -> Resul
     if item.guid != 0 {
         record.guid = item.guid;
     }
+    item.state.write(record);
     let fields = record
         .item_mut()
         .ok_or(SaveError("Inventory record is not an item"))?;
@@ -816,18 +889,25 @@ pub(crate) fn update_item_record(record: &mut Thing, item: &ItemUpdate) -> Resul
 /// took, as the game keeps them.
 pub(crate) fn set_override_and_shape(
     actor: &mut thing::Actor,
-    override_weapon: Option<&(u32, String)>,
+    override_weapon: Option<&OverrideWeapon>,
     shape: Option<&(String, u32)>,
     make: MakeThing,
 ) {
-    actor.worn = override_weapon.map(|(guid, template)| {
-        actor
+    actor.worn = override_weapon.map(|over| {
+        let (guid, template) = (over.guid, &over.template);
+        let mut weapon = actor
             .worn
             .take()
             .filter(|weapon| {
-                weapon.guid == *guid && weapon.template.text().eq_ignore_ascii_case(template)
+                weapon.guid == guid && weapon.template.text().eq_ignore_ascii_case(template)
             })
-            .unwrap_or_else(|| make(KIND_WEAPON, *guid, template))
+            .unwrap_or_else(|| make(KIND_WEAPON, guid, template));
+        let state = ItemState {
+            attack_mode: over.attack_mode,
+            ..Default::default()
+        };
+        state.write(&mut weapon);
+        weapon
     });
     if override_weapon.is_some() {
         actor.flags2 |= ACTOR_WEAPON_OVERRIDDEN;
@@ -1092,6 +1172,7 @@ mod tests {
                 flags: Some(0x200),
                 placement: Some([1, 2, 3]),
                 given: Vec::new(),
+                state: ItemState::default(),
             }],
             effects: vec![EffectState {
                 guid: 40 + x as u32,
@@ -1132,7 +1213,11 @@ mod tests {
         };
         let on = file
             .updated(update(
-                Some((700, "torch_weapon".into())),
+                Some(OverrideWeapon {
+                    guid: 700,
+                    template: "torch_weapon".into(),
+                    attack_mode: Some(1),
+                }),
                 Some(("wolf".into(), 1)),
             ))
             .unwrap();
@@ -1143,6 +1228,10 @@ mod tests {
             hero.override_weapon.as_ref().unwrap().template,
             "torch_weapon"
         );
+        assert_eq!(
+            hero.override_weapon.as_ref().unwrap().state.attack_mode,
+            Some(1)
+        );
         assert_eq!(hero.shape, Some(("wolf".into(), 1)));
         assert_eq!(hero.equipped, [700, 1, 0, 0, 0, 0]);
 
@@ -1152,7 +1241,11 @@ mod tests {
             actor.worn.as_mut().unwrap().description = Name::new("TORCH");
         }
         let description = |guid| {
-            let weapon = Some((guid, "torch_weapon".into()));
+            let weapon = Some(OverrideWeapon {
+                guid,
+                template: "torch_weapon".into(),
+                attack_mode: None,
+            });
             let file = saved.updated(update(weapon, None)).unwrap();
             let ThingData::Player(actor, _) = &file.campaign().party[0].data else {
                 panic!("The hero is not a player");

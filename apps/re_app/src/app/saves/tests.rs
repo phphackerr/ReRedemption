@@ -672,7 +672,8 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
                 let place = runtime.thing_position(made).context("No place for loot")?;
                 let away = (place[0] - at[0]).hypot(place[1] - at[1]);
                 println!("{template} {guid} left {name} {made} {away:.1} away {place:?}");
-                assert!(away < 100.0 && (place[2] - at[2]).abs() < 61.0);
+                // Long weapons are put down further off than the rest.
+                assert!(away < 160.0 && (place[2] - at[2]).abs() < 61.0);
                 *left.entry(name.to_ascii_lowercase()).or_default() += 1;
                 if matches!(
                     thing.kind,
@@ -725,5 +726,62 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
             "{name} is gone"
         );
     }
+    items_keep_what_play_made_of_them(shell)
+}
+
+/// Puts down one thing the player carries and fires another, then saves and loads.
+#[cfg(all(test, target_os = "windows"))]
+fn items_keep_what_play_made_of_them(shell: &mut WindowShell) -> Result<()> {
+    let carried = |shell: &WindowShell, template: &str| {
+        let runtime = shell.script_runtime.as_ref()?;
+        let items = runtime.carried_items(runtime.current_player_guid());
+        let item = items
+            .into_iter()
+            .find(|item| item.template_name.eq_ignore_ascii_case(template))?;
+        Some(item.guid as i32)
+    };
+    let sword = carried(shell, "broadsword").context("No sword")?;
+    let letter = carried(shell, "cuthbertletter").context("No letter")?;
+    let player = shell.player.as_ref().context("No player")?;
+    let at = player.controller.position;
+    let collision = player.collision.clone();
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    runtime.weapon_attack_ammo_current.insert((sword, 0), 3);
+    let spark = runtime
+        .spawn_unowned_nex_thing(runtime.current_player_guid(), "smokepuff", at, [0.0; 3])
+        .projectile_guid
+        .context("No smoke")?;
+    assert!(runtime.begin_current_player_inventory_drag(letter).0);
+    let effects = runtime.drop_current_player_held_inventory_item(at, at, &collision);
+    shell.apply_window_script_effects("test", effects);
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    assert!(runtime.world_state.thing(letter).unwrap().in_world);
+    runtime.world_state.things.get_mut(&spark).unwrap().flags |= 1;
+    let place = runtime.thing_position(letter).context("No place")?;
+
+    shell.saves.confirm = true;
+    shell.save_slot(26)?;
+    // Saving again finds the letter where it was saved.
+    let again = shell.snapshot_slot()?;
+    shell.saves = Default::default();
+    free_replaced_gpu_resources(shell)?;
+    shell.load_slot(26)?;
+    let save = shell.saves.loaded.as_ref().unwrap();
+    for save in [&again, save] {
+        let current = save.campaign.current;
+        let world = re_save::nsw::parse_nsw(&save.worlds[&current], current)?;
+        let lying: Vec<_> = world.objects.iter().map(|o| o.guid as i32).collect();
+        assert_eq!(lying.iter().filter(|&&guid| guid == letter).count(), 1);
+        assert!(!lying.contains(&spark));
+    }
+    assert_eq!(carried(shell, "broadsword"), Some(sword));
+    assert_eq!(carried(shell, "cuthbertletter"), None);
+    let runtime = shell.script_runtime.as_ref().unwrap();
+    assert_eq!(
+        runtime.weapon_attack_ammo_current.get(&(sword, 0)),
+        Some(&3)
+    );
+    assert!(runtime.world_state.thing(letter).unwrap().in_world);
+    assert_eq!(runtime.thing_position(letter), Some(place));
     Ok(())
 }

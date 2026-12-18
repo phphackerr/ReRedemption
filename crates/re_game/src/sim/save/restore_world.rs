@@ -184,6 +184,14 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
                 .seed_thing_description_id(id, &obj.description);
         }
         restore_look(runtime, layer, id, &obj.look);
+        if let Some(flags) = obj.item_flags {
+            runtime.world_state.item_flags.insert(id, flags as i32);
+            runtime.seed_item_flags(id, flags as i32);
+        }
+        runtime.restore_item_state(id, &obj.item);
+        for item in obj.inventory.iter().flatten() {
+            runtime.restore_item_state(item.guid as i32, &item.state);
+        }
         if let Some((clip, _)) = &obj.pose {
             runtime.saved_poses.push((id, clip.clone()));
         }
@@ -386,6 +394,13 @@ pub(super) fn update(
             }
             Some(None) if has_moved(runtime, id) => obj.pose = None,
             _ => {}
+        }
+        if obj.item_flags.is_some() {
+            obj.item_flags = super::world::item_flags(runtime, id).or(obj.item_flags);
+            obj.item = re_save::nsg::ItemState {
+                thing_flags: None,
+                ..runtime.item_state(id)
+            };
         }
         let look = party::look(runtime, id);
         if look.model.is_some() {

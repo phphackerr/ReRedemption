@@ -67,10 +67,14 @@ pub struct WorldObject {
     pub equipped: [u32; 6],
     /// The guid and template of the weapon a script made an actor fight with in place of its
     /// own.
-    pub override_weapon: Option<(u32, String)>,
+    pub override_weapon: Option<crate::nsg::OverrideWeapon>,
     /// The template of the shape an actor took, and the flags it took it with.
     pub shape: Option<(String, u32)>,
     pub look: Look,
+    /// The flags of an item.
+    pub item_flags: Option<u32>,
+    /// What play made of an item besides.
+    pub item: crate::nsg::ItemState,
     /// What an actor carries; editing it changes what the actor is saved with.
     pub inventory: Option<Vec<crate::nsg::ItemUpdate>>,
     /// The effects on an actor; editing them changes what the actor is saved with.
@@ -190,7 +194,7 @@ impl WorldObject {
                     .worn
                     .as_ref()
                     .filter(|_| actor.flags2 & crate::thing::ACTOR_WEAPON_OVERRIDDEN != 0)
-                    .map(|weapon| (weapon.guid, weapon.template.text()))
+                    .map(crate::nsg::OverrideWeapon::read)
             }),
             shape: thing.actor().and_then(|actor| {
                 actor
@@ -199,6 +203,11 @@ impl WorldObject {
                     .map(|(name, flags)| (name.text(), *flags))
             }),
             look: Look::read(thing),
+            item_flags: thing.item().map(|item| item.flags),
+            item: crate::nsg::ItemState {
+                thing_flags: None,
+                ..crate::nsg::ItemState::read(thing)
+            },
             guid: thing.guid,
             script: thing.script.as_ref().map(|s| SavedScript {
                 class_name: s.class_name.text(),
@@ -235,6 +244,7 @@ impl WorldObject {
     fn apply(&self, thing: &mut Thing, make: MakeThing) {
         thing.sector = self.sector as i32;
         self.look.write(thing);
+        self.item.write(thing);
         for (i, &v) in self.basis.iter().flatten().enumerate() {
             if (thing.transform[i] - v).abs() > 1e-5 {
                 thing.transform[i] = v;
@@ -276,6 +286,9 @@ impl WorldObject {
             ThingData::Item(item) => {
                 if let Some(charges) = self.charges {
                     item.charges = charges;
+                }
+                if let Some(flags) = self.item_flags {
+                    item.flags = flags;
                 }
             }
             ThingData::Container { flags, health } | ThingData::Trigger { flags, health, .. } => {
@@ -422,7 +435,7 @@ pub struct ObjectRecord<'a> {
     pub equipped: [u32; 6],
     /// The guid and template of the weapon a script made an actor fight with in place of its
     /// own.
-    pub override_weapon: Option<(u32, String)>,
+    pub override_weapon: Option<crate::nsg::OverrideWeapon>,
     /// The template of the shape an actor took, and the flags it took it with.
     pub shape: Option<(String, u32)>,
     /// What an actor carries.
@@ -438,6 +451,10 @@ pub struct ObjectRecord<'a> {
     pub container_flags: i32,
     pub container_health: u32,
     pub charges: i32,
+    /// The flags of an item, if not what its template gives.
+    pub item_flags: Option<u32>,
+    /// What play made of an item besides.
+    pub item: crate::nsg::ItemState,
 }
 
 pub struct WorldWriter<'a> {
@@ -741,6 +758,9 @@ impl<'a> WorldWriter<'a> {
             }
             ThingData::Item(item) => {
                 item.charges = obj.charges;
+                if let Some(flags) = obj.item_flags {
+                    item.flags = flags;
+                }
             }
             ThingData::Container { flags, health } => {
                 *flags = obj.container_flags as u32;
@@ -759,6 +779,7 @@ impl<'a> WorldWriter<'a> {
             }
             _ => {}
         }
+        obj.item.write(&mut thing);
         self.world.things.push(thing);
         Ok(())
     }
@@ -859,6 +880,8 @@ mod tests {
             container_flags: 1,
             container_health: 9,
             charges: 0,
+            item_flags: None,
+            item: crate::nsg::ItemState::default(),
         }
     }
 
@@ -946,7 +969,68 @@ mod tests {
             flags: Some(0x10),
             placement: Some([slot, 1, 0]),
             given: Vec::new(),
+            state: crate::nsg::ItemState {
+                thing_flags: Some(THING_PLACED),
+                ..Default::default()
+            },
         }
+    }
+
+    #[test]
+    fn what_play_made_of_an_item_is_written() {
+        let make = |kind, guid, template: &str| {
+            let mut thing = Thing::new(kind, guid, template);
+            if let Some(item) = thing.item_mut()
+                && let crate::thing::ItemExtra::Weapon { attacks, .. } = &mut item.extra
+            {
+                *attacks = vec![20, 6];
+            }
+            thing.script = (template == "taser").then(|| Script {
+                class_name: Name::new("Shock"),
+                guid: 0,
+                flags: 0,
+                variables: Vec::new(),
+                data: Vec::new(),
+            });
+            thing
+        };
+        let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
+        let world = parse_nsw(&empty, 0).unwrap();
+        let mut writer = WorldWriter::resume(world, &Default::default(), &make).unwrap();
+        let state = crate::nsg::ItemState {
+            thing_flags: Some(THING_PLACED),
+            loaded: [None, Some(4)],
+            attack_mode: Some(1),
+        };
+        let mut taser = carried(300, "taser", 3);
+        taser.kind = KIND_WEAPON;
+        taser.state = state.clone();
+        writer
+            .push(ObjectRecord {
+                inventory: vec![taser],
+                ..record(KIND_ACTOR, 274, None)
+            })
+            .unwrap();
+        writer
+            .push(ObjectRecord {
+                item_flags: Some(0x40),
+                item: state.clone(),
+                ..record(KIND_WEAPON, 275, None)
+            })
+            .unwrap();
+        writer.number_scripts(&mut 70);
+        let file = parse_nsw(&writer.finish(&[], &[]), 0).unwrap();
+        let written = crate::nsg::ItemState {
+            loaded: [Some(20), Some(4)],
+            ..state
+        };
+        let items = file.objects[0].inventory.as_ref().unwrap();
+        assert_eq!(items[0].state, written);
+        let carrier = file.world.things[0].actor().unwrap();
+        assert_eq!(carrier.inventory[0].script.as_ref().unwrap().guid, 70);
+        assert_eq!(file.objects[1].item_flags, Some(0x40));
+        assert_eq!(file.objects[1].item.loaded, written.loaded);
+        assert_eq!(file.objects[1].item.attack_mode, Some(1));
     }
 
     #[test]
@@ -1012,19 +1096,24 @@ mod tests {
             &Thing::new,
         )
         .unwrap();
+        let torch = crate::nsg::OverrideWeapon {
+            guid: 280,
+            template: "torch_weapon".into(),
+            attack_mode: Some(1),
+        };
         writer
             .push(ObjectRecord {
                 name: "ghoul",
                 unarmed: Some((273, "claws")),
                 equipped: [280, 273, 0, 0, 301, 0],
-                override_weapon: Some((280, "torch_weapon".into())),
+                override_weapon: Some(torch.clone()),
                 shape: Some(("wolf".into(), 9)),
                 ..record(KIND_ACTOR, 274, None)
             })
             .unwrap();
         let bytes = writer.finish(&[], &[]);
         let object = &parse_nsw(&bytes, 0).unwrap().objects[0];
-        assert_eq!(object.override_weapon, Some((280, "torch_weapon".into())));
+        assert_eq!(object.override_weapon, Some(torch));
         assert_eq!(object.shape, Some(("wolf".into(), 9)));
         assert_eq!(object.equipped, [280, 273, 0, 0, 301, 0]);
         let world = World::parse(&bytes).unwrap();

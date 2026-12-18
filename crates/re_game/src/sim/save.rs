@@ -392,6 +392,7 @@ mod tests {
             flags: None,
             placement: None,
             given: Vec::new(),
+            state: Default::default(),
         };
         let saved = SavedSceneGuids {
             base: [(0, 272)].into(),

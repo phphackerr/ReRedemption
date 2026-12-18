@@ -29,6 +29,8 @@ pub struct PersistentRpgState {
     pub players: BTreeMap<i32, PersistentPlayerRpgState>,
     /// How the players of a loaded campaign looked when it was saved.
     pub saved_looks: BTreeMap<i32, PersistentPlayerLook>,
+    /// What play made of the items the players carry, which they keep from scene to scene.
+    pub item_states: BTreeMap<i32, re_save::nsg::ItemState>,
     /// The campaign's game time so far.
     pub game_time_ms: u32,
     pub(crate) quests: Vec<PersistentQuestRpgState>,
@@ -113,6 +115,13 @@ impl PersistentRpgState {
                 .and_then(|actor| actor.unarmed_guid)
                 .and_then(|guid| u32::try_from(guid).ok());
         }
+        self.item_states = runtime
+            .world_state
+            .players
+            .keys()
+            .flat_map(|&player_guid| runtime.carried_items(player_guid))
+            .map(|item| (item.guid as i32, runtime.item_state(item.guid as i32)))
+            .collect();
         for (&player_guid, player) in &runtime.world_state.players {
             let Some(actor) = runtime.world_state.actors.get(&player_guid) else {
                 continue;

@@ -1,7 +1,7 @@
 //! Records of things new to a save, as their templates make them.
 use re_formats::{NotModifier, NotTemplateFile};
 use re_save::Name;
-use re_save::thing::{Item, ItemExtra, ItemModifier, Movement, Render, Thing, ThingData};
+use re_save::thing::{Item, ItemExtra, ItemModifier, Movement, Render, Script, Thing, ThingData};
 
 /// The words of what a falling or flying thing keeps of its motion.
 const FALL_WORDS: usize = 18;
@@ -41,6 +41,18 @@ pub(super) fn make_thing(files: &[NotTemplateFile], kind: u32, guid: u32, templa
         for modifier in &modifiers {
             apply_to_item(item, modifier);
         }
+        // The scripts of items are constructed with nothing. They are numbered when saved.
+        let script = modifiers.iter().rev().find(|m| m.modifier_type == 0x0b);
+        thing.script = script
+            .map(name)
+            .filter(|class| !class.is_empty())
+            .map(|class_name| Script {
+                class_name,
+                guid: 0,
+                flags: 0,
+                variables: Vec::new(),
+                data: Vec::new(),
+            });
     }
     thing
 }

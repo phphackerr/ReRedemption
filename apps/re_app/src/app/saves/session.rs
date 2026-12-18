@@ -239,6 +239,13 @@ impl WindowShell {
                 (member.guid as i32, look)
             })
             .collect();
+        progress.item_states = save
+            .campaign
+            .party
+            .iter()
+            .flat_map(|member| &member.items)
+            .map(|item| (item.guid as i32, item.state.clone()))
+            .collect();
         progress.saved_template = Some(actor.name.clone());
         Ok(progress)
     }

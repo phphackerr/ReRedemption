@@ -955,6 +955,7 @@ impl RuntimeWorldState {
             RuntimeWorldCommand::ThingReturnToWorld { thing_guid } => {
                 if let Some(thing) = self.thing_mut(thing_guid) {
                     thing.in_world = true;
+                    thing.flags |= THING_FLAG_PLACED;
                 }
             }
             RuntimeWorldCommand::ActorSetHealth {

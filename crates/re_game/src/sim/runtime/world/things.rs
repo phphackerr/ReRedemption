@@ -470,14 +470,21 @@ impl GameRuntime {
 
     /// The guid and template of the weapon a script made the actor fight with in place of its
     /// own.
-    pub(crate) fn actor_override_weapon_record(&self, actor_guid: i32) -> Option<(u32, String)> {
+    pub(crate) fn actor_override_weapon_record(
+        &self,
+        actor_guid: i32,
+    ) -> Option<re_save::nsg::OverrideWeapon> {
         let state = self.world_state.actor(actor_guid)?.override_weapon?;
-        Some((
-            u32::try_from(state.weapon_guid)
+        Some(re_save::nsg::OverrideWeapon {
+            guid: u32::try_from(state.weapon_guid)
                 .ok()
                 .filter(|&guid| guid != 0)?,
-            self.resolve_optional_string_handle(state.weapon_template)?,
-        ))
+            template: self.resolve_optional_string_handle(state.weapon_template)?,
+            attack_mode: self
+                .weapon_active_attack_modes
+                .get(&state.weapon_guid)
+                .map(|&mode| mode as u8),
+        })
     }
 
     /// The template of the shape the actor took, and the flags it took it with.

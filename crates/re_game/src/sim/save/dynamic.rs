@@ -29,11 +29,22 @@ pub(super) fn finish(
             .then_some(guid)
         })
         .collect();
+    // An item carried here and put down is not of the scene, unless its record is kept.
+    let of_scene: BTreeSet<i32> = world
+        .objects
+        .iter()
+        .filter_map(|obj| restore_world::resolve(runtime, obj))
+        .map(|(_, id)| id)
+        .collect();
     let mut added = BTreeMap::new();
     let mut kinds = BTreeMap::new();
     for (&id, t) in &runtime.world_state.things {
-        if !runtime.dynamic_things.contains(&id)
+        let put_down = matches!(runtime.thing_game_types.get(&id), Some(1 | 5 | 6))
+            && id > 0
+            && !of_scene.contains(&id);
+        if !(runtime.dynamic_things.contains(&id) || put_down)
             || !t.in_world
+            || !t.is_saved()
             || inventory.contains(&id)
             || ids.values().any(|&v| v == id)
             || runtime.world_state.players.contains_key(&id)
@@ -44,7 +55,6 @@ pub(super) fn finish(
         use crate::RuntimeThingKind::*;
         let kind = match t.kind {
             _ if runtime.world_state.actors.contains_key(&id) => 0,
-            || !t.is_saved()
             Thing => match runtime
                 .sessions
                 .iter()
@@ -115,6 +125,8 @@ pub(super) fn finish(
                 .as_deref()
                 .or_else(|| instance.and_then(|i| i.model_name.as_deref())),
             motion_set: look.motion_set.as_deref(),
+            item_flags: super::world::item_flags(runtime, id),
+            item: runtime.item_state(id),
             render_flags: t.render_flags,
             bounds: instance
                 .and_then(|i| i.drawable_index)

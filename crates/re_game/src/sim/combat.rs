@@ -1124,6 +1124,18 @@ pub fn load_script_runtime(
         }
         let client_guid = session.session.script_runtime.host().current_player_guid();
         created_invocations += session.session.create_scene_things().len();
+        // What is carried into the scene runs its scripts as what lies in it does.
+        if session_index == 0 {
+            for (item, &item_guid) in effective_starting_items.iter().zip(&starting_item_guids) {
+                if let Some(class_name) =
+                    template_script_classes.get(&item.template_name.to_ascii_lowercase())
+                {
+                    session
+                        .session
+                        .instantiate_template_thing_script(class_name, item_guid as u32);
+                }
+            }
+        }
         begin_invocations += session.session.begin_scene(client_guid, 0).len();
         let mut startup_command_cursor = 0usize;
         for _ in 0..8 {
@@ -1437,6 +1449,9 @@ pub fn load_script_runtime(
         }
     }
     runtime.share_effects_given_at_start();
+    for (&item_guid, state) in &persistent_rpg_state.item_states {
+        runtime.restore_item_state(item_guid, state);
+    }
     for (&player_guid, progress) in &persistent_rpg_state.players {
         if runtime.world_state.players.contains_key(&player_guid) {
             // Their disciplines they have had since before the scene's scripts began.
