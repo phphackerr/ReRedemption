@@ -6,6 +6,7 @@ use crate::thing::{
     KIND_ACTOR, KIND_AMMO, KIND_CONTAINER, KIND_DOOR, KIND_ITEM, KIND_PLAYER, KIND_TRIGGER,
     KIND_WEAPON, LAYER_BASE, LAYER_DYNAMIC, Render, Script, ScriptVariable, Thing, ThingData,
 };
+use crate::traits::{ActorTraits, PlayerTraits};
 use crate::world::{SceneHeader, Sector, World};
 use re_formats::{NilWorld, NsdScene, NsdThing};
 mod scripts;
@@ -48,7 +49,6 @@ pub struct SavedScript {
 pub struct ActorState {
     pub flags: i32,
     pub flags2: i32,
-    pub archetype: Option<u8>,
     pub stats: [u32; 19],
     pub base_stats: [u32; 19],
 }
@@ -71,6 +71,10 @@ pub struct WorldObject {
     pub shape: Option<(String, u32)>,
     /// What an actor carries; editing it changes what the actor is saved with.
     pub inventory: Option<Vec<crate::nsg::ItemUpdate>>,
+    /// What an actor is past its stats.
+    pub traits: Option<ActorTraits>,
+    /// What a player is besides an actor.
+    pub player: Option<PlayerTraits>,
     /// The experience a player has to spend and has been given in all.
     pub experience: Option<(i32, i32)>,
     pub guid: u32,
@@ -121,7 +125,6 @@ impl WorldObject {
                 Some(ActorState {
                     flags: a.flags as i32,
                     flags2: a.flags2 as i32,
-                    archetype: Some(a.archetype),
                     stats: a.stats,
                     base_stats: a.base_stats,
                 }),
@@ -146,6 +149,11 @@ impl WorldObject {
                     .filter_map(crate::nsg::ItemUpdate::from_thing)
                     .collect()
             }),
+            traits: thing.actor().and_then(ActorTraits::read),
+            player: match &thing.data {
+                ThingData::Player(_, player) => Some(PlayerTraits::read(player)),
+                _ => None,
+            },
             experience: match &thing.data {
                 ThingData::Player(_, player) => Some((player.xp, player.total_xp)),
                 _ => None,
@@ -216,6 +224,9 @@ impl WorldObject {
             player.xp = xp;
             player.total_xp = total_xp;
         }
+        if let (ThingData::Player(_, player), Some(traits)) = (&mut thing.data, &self.player) {
+            traits.write(player);
+        }
         match &mut thing.data {
             ThingData::Item(item) => {
                 if let Some(charges) = self.charges {
@@ -245,6 +256,9 @@ impl WorldObject {
                     self.shape.as_ref(),
                 );
                 actor.equipped = self.equipped;
+                if let Some(traits) = &self.traits {
+                    traits.write(actor);
+                }
                 if let Some(items) = &self.inventory
                     && let Ok(inventory) =
                         crate::nsg::merge_inventory(actor.inventory.clone(), items)
@@ -345,6 +359,10 @@ pub struct ObjectRecord<'a> {
     pub inventory: Vec<crate::nsg::ItemUpdate>,
     /// The experience a player has to spend and has been given in all.
     pub experience: Option<(i32, i32)>,
+    /// What an actor is past its stats.
+    pub traits: Option<ActorTraits>,
+    /// What a player is besides an actor.
+    pub player: Option<PlayerTraits>,
     pub container_flags: i32,
     pub container_health: u32,
     pub item_category: u32,
@@ -567,15 +585,18 @@ impl WorldWriter {
             player.xp = xp;
             player.total_xp = total_xp;
         }
+        if let (ThingData::Player(_, player), Some(traits)) = (&mut thing.data, &obj.player) {
+            traits.write(player);
+        }
         match &mut thing.data {
             ThingData::Actor(actor) | ThingData::Player(actor, _) => {
                 actor.inventory = crate::nsg::merge_inventory(Vec::new(), &obj.inventory)?;
+                if let Some(traits) = &obj.traits {
+                    traits.write(actor);
+                }
                 if let Some(state) = obj.actor {
                     actor.flags = state.flags as u32;
                     actor.flags2 = state.flags2 as u32;
-                    if let Some(kind) = state.archetype {
-                        actor.archetype = kind;
-                    }
                     actor.stats = state.stats;
                     actor.base_stats = state.base_stats;
                 }
@@ -689,6 +710,8 @@ mod tests {
             shape: None,
             inventory: Vec::new(),
             experience: None,
+            traits: None,
+            player: None,
             container_flags: 1,
             container_health: 9,
             item_category: 0,

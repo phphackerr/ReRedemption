@@ -213,6 +213,12 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             player.unspent_experience = xp;
             player.total_experience_awarded = total_xp;
         }
+        if let Some(traits) = &obj.traits {
+            runtime.restore_actor_traits(id, traits);
+            if let Some(player) = &obj.player {
+                runtime.restore_player_traits(layer, id, player);
+            }
+        }
         party::restore_weapon_and_shape(
             runtime,
             layer,
@@ -319,9 +325,13 @@ pub(super) fn update(
             obj.equipped = runtime.actor_equipped_guids(id);
             obj.override_weapon = runtime.actor_override_weapon_record(id);
             obj.shape = runtime.actor_shape_record(id);
+            obj.traits = Some(runtime.actor_traits(id));
         }
         if obj.experience.is_some() {
             obj.experience = party::experience(runtime, id);
+            if let Some(player) = runtime.player_traits(id) {
+                obj.player = Some(player);
+            }
         }
         if let Some(actor) = runtime.world_state.actors.get(&id) {
             obj.health = Some((actor.health_bits, actor.max_health_bits));

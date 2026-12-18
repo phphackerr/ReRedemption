@@ -133,7 +133,7 @@ fn save_slot_roundtrip() -> Result<()> {
             &Default::default(),
             &Default::default(),
             &Default::default(),
-            &Default::default(),
+            &[PLAYER_VISUAL_THING_GUID as i32].into(),
             &Default::default(),
             &Default::default(),
             &Default::default(),
@@ -197,6 +197,85 @@ fn save_slot_roundtrip() -> Result<()> {
             assert_eq!(hero.xp, xp);
             assert_eq!(hero.items.len(), item_count);
         }
+        // What the records say of an actor is what the game wrote of it.
+        let mut fresh = SaveGame::new_game(&info, &saved.campaign.party[0].name)?;
+        fresh.update(
+            &game,
+            &name,
+            "test",
+            pos,
+            25.,
+            Some(0),
+            &exits,
+            &shell.provider,
+            &plan,
+        )?;
+        let theirs = read_slot(&dir)?;
+        let of = |actor: &re_save::thing::Actor| {
+            let mut actor = actor.clone();
+            // This scene was loaded without what the actors hold.
+            actor.inventory.clear();
+            actor.unarmed = None;
+            actor.equipped = [0; 6];
+            // Effects go by the clock and the numbers of their own campaign.
+            actor.effects.clear();
+            actor
+        };
+        let leader = |save: &SaveGame| match &save.campaign.campaign().party[0].data {
+            re_save::thing::ThingData::Player(actor, player) => (of(actor), player.clone()),
+            _ => panic!("The leader is not a player"),
+        };
+        assert_eq!(leader(&fresh), leader(&theirs));
+        let current = theirs.campaign.current;
+        let ours = re_save::World::parse(&fresh.worlds[&current])?;
+        for thing in &re_save::World::parse(&theirs.worlds[&current])?.things {
+            let Some(actor) = thing.actor() else { continue };
+            let made = ours
+                .things
+                .iter()
+                .find(|t| t.layer == thing.layer && t.scene_index == thing.scene_index)
+                .and_then(|t| t.actor())
+                .with_context(|| format!("No {:?}", thing.template))?;
+            assert_eq!(of(made), of(actor), "{:?}", thing.template);
+        }
+        // Disciplines, their quick slots and the name come back as they were saved.
+        let run = |game: &mut GameRuntime, cmd: &str, arg: &str| {
+            game.console_gameplay(cmd, &[arg.to_owned()])
+        };
+        run(&mut game, "addalldisciplines", "2")?;
+        run(&mut game, "rename", "Tester")?;
+        run(&mut game, "aura", "Calm")?;
+        assert!(game.assign_actor_discipline_hot_slot(guid, "celerity", 3));
+        let save = |game: &GameRuntime, fresh: &mut SaveGame| {
+            fresh.update(
+                game,
+                &name,
+                "test",
+                pos,
+                25.,
+                Some(0),
+                &exits,
+                &shell.provider,
+                &plan,
+            )?;
+            anyhow::Ok(fresh.campaign.party[0].clone())
+        };
+        let before = save(&game, &mut fresh)?;
+        let disciplines = &before.traits.as_ref().unwrap().disciplines;
+        assert!(
+            disciplines
+                .iter()
+                .any(|d| (d.name.as_str(), d.level, d.slot) == ("celerity", 2, 3))
+        );
+        assert_eq!(before.player.display_name, "Tester");
+        run(&mut game, "addalldisciplines", "4")?;
+        run(&mut game, "rename", "Other")?;
+        run(&mut game, "aura", "Angry")?;
+        assert!(game.assign_actor_discipline_hot_slot(guid, "celerity", 1));
+        fresh.restore(&mut game)?;
+        let after = save(&game, &mut fresh)?;
+        assert_eq!(after.traits, before.traits);
+        assert_eq!(after.player, before.player);
         count += 1;
     }
     assert!(count > 0);

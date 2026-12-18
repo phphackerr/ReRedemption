@@ -28,7 +28,9 @@ pub(crate) const MOD_ACTOR_TEAM: u32 = 0xf9;
 pub(crate) const MOD_ACTOR_HEALTH: u32 = 0x34;
 /// The actor flags a template starts its actor with (invulnerable, paused, talkable...).
 pub(crate) const MOD_ACTOR_FLAGS: u32 = 0x72;
+const MOD_ACTOR_CLAN: u32 = 0x1a;
 const MOD_ACTOR_AURA: u32 = 0x1b;
+const MOD_PLAYER_HEAD_MODEL: u32 = 0x39;
 const MOD_TREASURE_CLASS: u32 = 0x5c;
 const MOD_DROP_TEMPLATE: u32 = 0x73;
 /// The experience the party gets for killing the actor.
@@ -357,6 +359,14 @@ pub struct ThingItemRequirementMetadata {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ThingTemplateMetadata {
     pub actor_aura: u8,
+    /// The team of an actor of the template, when it gives one.
+    pub actor_team: Option<i32>,
+    pub actor_clan: [u8; 32],
+    pub actor_walk_speed_bits: u32,
+    pub actor_run_speed_bits: u32,
+    /// The experience the party gets for killing an actor of the template.
+    pub actor_experience: i32,
+    pub actor_head_model: [u8; 32],
     pub treasure_class: u32,
     pub drop_template: [u8; 32],
     pub thing_type: Option<u32>,
@@ -426,6 +436,8 @@ pub struct PlayerTemplateRuntimePlan {
     pub profile: re_formats::PlayerProfile,
     pub thing_type: Option<u32>,
     pub thing_flags: i32,
+    /// The actor flags the template starts the player with.
+    pub actor_flags: i32,
     pub collide_type: i32,
     pub collide_radius_bits: u32,
     pub collide_height_bits: u32,
@@ -436,8 +448,6 @@ pub struct PlayerTemplateRuntimePlan {
     pub archetype: Option<u8>,
     pub default_weapon_template: Option<String>,
     pub starting_items: Vec<RenderSceneStartingItemPlan>,
-    /// The actor flags the template starts the player with.
-    pub actor_flags: i32,
     /// The things the template makes before the player, in the order they take guids: each
     /// item of the profile, the overlay of a worn weapon that has one, then the unarmed
     /// weapon.
@@ -566,6 +576,16 @@ pub(crate) fn thing_template_metadata_from_templates(
     Ok(Some(ThingTemplateMetadata {
         actor_aura: modifier_payload_u32_value(&flattened, MOD_ACTOR_AURA).unwrap_or_default()
             as u8,
+        actor_team: modifier_payload_i32_value(&flattened, MOD_ACTOR_TEAM)
+            .map(|team| team.clamp(0, 19)),
+        actor_clan: item_modifier_name(&flattened, MOD_ACTOR_CLAN),
+        actor_walk_speed_bits: modifier_payload_u32_value(&flattened, MOD_ACTOR_WALK_SPEED)
+            .unwrap_or_default(),
+        actor_run_speed_bits: modifier_payload_u32_value(&flattened, MOD_ACTOR_RUN_SPEED)
+            .unwrap_or_default(),
+        actor_experience: modifier_payload_i32_value(&flattened, MOD_ACTOR_EXPERIENCE)
+            .unwrap_or_default(),
+        actor_head_model: item_modifier_name(&flattened, MOD_PLAYER_HEAD_MODEL),
         treasure_class: modifier_payload_u32_value(&flattened, MOD_TREASURE_CLASS)
             .unwrap_or_default(),
         drop_template: item_modifier_name(&flattened, MOD_DROP_TEMPLATE),
@@ -2626,6 +2646,7 @@ impl RenderSceneBuildCache {
             profile,
             thing_type,
             thing_flags: metadata.thing_flags.unwrap_or(0) as i32,
+            actor_flags: actor_start_flags(thing_type, Some(&flattened)).unwrap_or(0),
             collide_type: metadata.collide_type,
             collide_radius_bits: metadata.collide_radius_bits,
             collide_height_bits: metadata.collide_height_bits,
@@ -2646,7 +2667,6 @@ impl RenderSceneBuildCache {
     }
 
     pub fn item_template_metadata_catalog(
-            actor_flags: actor_start_flags(thing_type, Some(&flattened)).unwrap_or(0),
         &mut self,
         provider: &AssetProvider,
     ) -> Result<Vec<(String, ThingTemplateMetadata)>, DataError> {

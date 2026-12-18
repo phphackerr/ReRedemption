@@ -38,6 +38,46 @@ impl RuntimeCodexHost {
             .collect()
     }
 
+    /// The disciplines the actor has or may learn next, with the quick slots they are in.
+    pub(crate) fn actor_discipline_states(
+        &self,
+        actor_guid: i32,
+    ) -> Vec<re_save::traits::DisciplineState> {
+        self.actor_discipline_levels_with_handles(actor_guid)
+            .into_iter()
+            .map(|(handle, name, level)| re_save::traits::DisciplineState {
+                name,
+                level,
+                slot: self
+                    .actor_discipline_slots_by_guid
+                    .get(&(actor_guid, Some(handle)))
+                    .copied()
+                    .unwrap_or(-1),
+            })
+            .collect()
+    }
+
+    /// Takes up again the disciplines an actor was saved with, in place of those it has.
+    pub(crate) fn restore_actor_disciplines(
+        &mut self,
+        actor_guid: i32,
+        disciplines: &[re_save::traits::DisciplineState],
+        selected: Option<&str>,
+    ) {
+        self.actor_discipline_levels_by_guid
+            .retain(|&(guid, _), _| guid != actor_guid);
+        self.actor_discipline_slots_by_guid
+            .retain(|&(guid, _), _| guid != actor_guid);
+        for state in disciplines {
+            self.seed_actor_discipline_name(actor_guid, &state.name, state.level, Some(state.slot));
+        }
+        self.actor_selected_discipline_by_guid
+            .insert(actor_guid, None);
+        if let Some(selected) = selected {
+            self.select_actor_discipline_name(actor_guid, selected);
+        }
+    }
+
     pub(crate) fn actor_discipline_levels_with_handles(
         &self,
         actor_guid: i32,

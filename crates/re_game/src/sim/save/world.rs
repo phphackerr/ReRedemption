@@ -130,7 +130,6 @@ fn build(
         let actor = runtime.world_state.actors.get(&guid).map(|a| ActorState {
             flags: a.flags,
             flags2: a.flags2,
-            archetype: instance.actor_archetype,
             stats: std::array::from_fn(|n| a.stat_bits.get(&(n as i32)).copied().unwrap_or(0)),
             base_stats: std::array::from_fn(|n| {
                 a.base_stat_bits.get(&(n as i32)).copied().unwrap_or(0)
@@ -169,6 +168,12 @@ fn build(
             shape: runtime.actor_shape_record(guid),
             inventory: party::inventory_updates(runtime, guid)?,
             experience: party::experience(runtime, guid),
+            traits: runtime
+                .world_state
+                .actors
+                .contains_key(&guid)
+                .then(|| runtime.actor_traits(guid)),
+            player: runtime.player_traits(guid),
             container_flags: thing.container_flags,
             container_health: thing.container_health_bits,
             item_category: thing.item_category,

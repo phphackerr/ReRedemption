@@ -74,6 +74,19 @@ impl RuntimeCodexHost {
             .or_insert(soak_bits);
     }
 
+    /// Takes up again how an actor soaked damage when it was saved.
+    pub(crate) fn restore_actor_soak_bits(
+        &mut self,
+        actor_guid: i32,
+        base_bits: [u32; 10],
+        bits: [u32; 10],
+    ) {
+        self.seed_actor_base_soak_bits(actor_guid, base_bits);
+        if actor_guid != 0 {
+            self.actor_soak_bits_by_guid.insert(actor_guid, bits);
+        }
+    }
+
     pub(crate) fn actor_base_soak_bits(&self, actor_guid: i32) -> [u32; 10] {
         self.actor_base_soak_bits_by_guid
             .get(&actor_guid)

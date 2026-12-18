@@ -237,6 +237,7 @@ pub struct Effect {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Discipline {
     pub name: Name,
+    /// Flags, level, quick slot, how many times it was used and the guid of its script.
     pub values: [u32; 5],
 }
 
@@ -245,18 +246,25 @@ pub struct Actor {
     pub flags: u32,
     pub flags2: u32,
     pub archetype: u8,
+    /// The actor's aura: [`crate::traits::ActorTraits::aura`].
     pub field_1fe: u8,
+    /// The treasure class.
     pub field_22c: u32,
     pub field_230: u32,
+    /// The text of an aura of the actor's own.
     pub description: Vec<u8>,
+    /// The actor's clan.
     pub group: Option<Name>,
-    /// Kept only when flag 0x800 of the second flags is set.
+    /// Kept only while [`ACTOR_HAS_PORTRAIT`] of the second flags is set.
     pub portrait: Option<Box<[u8; 80]>>,
+    /// The actor's team, twice.
     pub field_1ff: u8,
     pub field_200: u8,
-    /// Health, maximum health and the other values before the stats.
+    /// Health, maximum health, walking and running speed, two factors and the experience
+    /// given for a kill.
     pub vitals: [u32; 7],
     pub stats: [u32; 19],
+    /// How the actor soaks each kind of damage.
     pub skills: [u32; 10],
     pub base_stats: [u32; 19],
     pub base_skills: [u32; 10],
@@ -271,6 +279,8 @@ pub struct Actor {
     /// The guids of the things equipped in the actor's slots.
     pub equipped: [u32; 6],
     pub disciplines: Vec<Discipline>,
+    /// "..." when none is selected. The game never leaves it empty, so an empty one marks a
+    /// record that has nothing of its actor's template yet.
     pub selected_discipline: Name,
     /// The template of the shape the actor took, and the flags it took it with.
     pub shape: Option<(Name, u32)>,
@@ -281,7 +291,8 @@ pub struct Player {
     pub display_name: Name,
     pub xp: i32,
     pub total_xp: i32,
-    pub skin: Option<Name>,
+    /// The model of the head, which scripts may change.
+    pub head_model: Option<Name>,
     pub field_494: Name,
     pub field_4b4: u8,
     pub field_4b5: u8,
@@ -670,7 +681,7 @@ impl Actor {
         } else {
             None
         };
-        let portrait = if flags2 & 0x800 != 0 {
+        let portrait = if flags2 & ACTOR_HAS_PORTRAIT != 0 {
             Some(Box::new(input.array()?))
         } else {
             None
@@ -752,8 +763,8 @@ impl Actor {
         if let Some(group) = &self.group {
             out.name(group);
         }
-        if let Some(portrait) = &self.portrait {
-            out.bytes(&portrait[..]);
+        if self.flags2 & ACTOR_HAS_PORTRAIT != 0 {
+            out.bytes(self.portrait.as_deref().unwrap_or(&[0; 80]));
         }
         out.u8(self.field_1ff);
         out.u8(self.field_200);
@@ -804,7 +815,7 @@ impl Player {
             display_name: input.name()?,
             xp: input.i32()?,
             total_xp: input.i32()?,
-            skin: if input.flag()? {
+            head_model: if input.flag()? {
                 Some(input.name()?)
             } else {
                 None
@@ -819,9 +830,9 @@ impl Player {
         out.name(&self.display_name);
         out.i32(self.xp);
         out.i32(self.total_xp);
-        out.flag(self.skin.is_some());
-        if let Some(skin) = &self.skin {
-            out.name(skin);
+        out.flag(self.head_model.is_some());
+        if let Some(head) = &self.head_model {
+            out.name(head);
         }
         out.name(&self.field_494);
         out.u8(self.field_4b4);
@@ -860,6 +871,9 @@ pub fn yaw_transform(position: [f32; 3], yaw: f32) -> [f32; 12] {
 pub fn transform_yaw(transform: &[f32; 12]) -> f32 {
     transform[1].atan2(transform[0]).to_degrees()
 }
+
+/// Set in an actor's second flags when its record holds a portrait.
+const ACTOR_HAS_PORTRAIT: u32 = 0x800;
 
 /// Set in an actor's second flags while a script makes it fight with a weapon in place of its
 /// own.
@@ -949,33 +963,33 @@ impl Item {
 }
 
 impl Actor {
-    /// A fresh actor. Players fight with their fists when they hold nothing.
+    /// A fresh actor, before its template says anything of it. Players fight with their fists
+    /// when they hold nothing.
     fn new(unarmed: Option<Thing>) -> Self {
-        let player = unarmed.is_some();
         Self {
             flags: 0x2100_8000,
             flags2: 0x1000,
             archetype: 2,
-            field_1fe: 20,
+            field_1fe: 0,
             field_22c: 0,
             field_230: 0,
             description: Vec::new(),
-            group: Some(Name::new(if player { "brujah" } else { "" })),
+            group: None,
             portrait: None,
-            field_1ff: 0,
-            field_200: 0,
+            field_1ff: 8,
+            field_200: 8,
             vitals: [
                 100f32.to_bits(),
                 100f32.to_bits(),
-                115f32.to_bits(),
-                250f32.to_bits(),
+                0,
+                0,
                 1f32.to_bits(),
                 1f32.to_bits(),
                 0,
             ],
-            stats: [0; 19],
+            stats: [20f32.to_bits(); 19],
             skills: [0; 10],
-            base_stats: [0; 19],
+            base_stats: [20f32.to_bits(); 19],
             base_skills: [0; 10],
             field_3b8: 0,
             effects: Vec::new(),
@@ -997,7 +1011,7 @@ impl Player {
             display_name: Name::new(display_name),
             xp: 0,
             total_xp: 0,
-            skin: None,
+            head_model: None,
             field_494: Name::default(),
             field_4b4: 0,
             field_4b5: 0,

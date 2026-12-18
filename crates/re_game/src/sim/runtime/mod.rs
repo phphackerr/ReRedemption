@@ -12,6 +12,7 @@ mod party;
 mod quests;
 mod scripts;
 mod shop;
+mod traits;
 mod world;
 
 pub use advancement::*;

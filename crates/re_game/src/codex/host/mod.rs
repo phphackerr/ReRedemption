@@ -210,7 +210,9 @@ pub struct RuntimeCodexHost {
     actor_stats_by_guid: BTreeMap<(i32, i32), u32>,
     actor_base_stats_by_guid: BTreeMap<(i32, i32), u32>,
     aura_names: Vec<String>,
-    actor_auras: BTreeMap<i32, String>,
+    /// The auras scripts gave, by number and text: [`re_save::traits::AURA_OWN_TEXT`] for a text
+    /// that is none of the game's.
+    actor_auras: BTreeMap<i32, (u8, String)>,
     actor_archetypes_by_guid: BTreeMap<i32, u8>,
     actor_first_inventory_item_by_guid: BTreeMap<i32, i32>,
     actor_held_item_by_guid: BTreeMap<i32, i32>,

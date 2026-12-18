@@ -61,6 +61,27 @@ impl RuntimeCodexHost {
         }
     }
 
+    /// The name the player goes by.
+    pub(crate) fn player_name(&self, player_guid: i32) -> Option<&str> {
+        self.string_value((*self.player_names_by_guid.get(&player_guid)?)?)
+    }
+
+    pub(crate) fn seed_player_name(&mut self, player_guid: i32, name: &str) {
+        if player_guid != 0 {
+            let name = self.intern_host_string(name);
+            self.player_names_by_guid.insert(player_guid, Some(name));
+        }
+    }
+
+    /// Gives the player the head they were saved with.
+    pub(crate) fn restore_player_head_model(&mut self, player_guid: i32, model_name: &str) {
+        let name = self.intern_host_string(model_name);
+        self.player_set_head_model(&[
+            CodexHostValue::Object(player_guid as u32),
+            CodexHostValue::Object(name),
+        ]);
+    }
+
     pub(crate) fn player_set_current(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;

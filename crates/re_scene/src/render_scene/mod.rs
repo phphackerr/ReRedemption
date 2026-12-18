@@ -82,6 +82,13 @@ impl Default for RenderModelLighting {
     }
 }
 
+fn fixed_text(bytes: &[u8]) -> Option<&str> {
+    let end = bytes.iter().position(|&byte| byte == 0);
+    std::str::from_utf8(&bytes[..end.unwrap_or(bytes.len())])
+        .ok()
+        .filter(|text| !text.is_empty())
+}
+
 impl ThingTemplateMetadata {
     pub fn script_class(&self) -> Option<&str> {
         let end = self
@@ -118,6 +125,14 @@ impl ThingTemplateMetadata {
             return None;
         }
         std::str::from_utf8(&self.actor_cast_name[..end]).ok()
+    }
+
+    pub fn actor_clan(&self) -> Option<&str> {
+        fixed_text(&self.actor_clan)
+    }
+
+    pub fn actor_head_model(&self) -> Option<&str> {
+        fixed_text(&self.actor_head_model)
     }
 
     pub fn item_icon_name(&self) -> Option<&str> {

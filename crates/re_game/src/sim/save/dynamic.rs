@@ -89,7 +89,6 @@ pub(super) fn finish(
         let actor = runtime.world_state.actors.get(&id).map(|a| ActorState {
             flags: a.flags,
             flags2: a.flags2,
-            archetype: instance.and_then(|i| i.actor_archetype),
             stats: std::array::from_fn(|n| a.stat_bits.get(&(n as i32)).copied().unwrap_or(0)),
             base_stats: std::array::from_fn(|n| {
                 a.base_stat_bits.get(&(n as i32)).copied().unwrap_or(0)
@@ -138,6 +137,12 @@ pub(super) fn finish(
             shape: runtime.actor_shape_record(id),
             inventory: party::inventory_updates(runtime, id)?,
             experience: None,
+            traits: runtime
+                .world_state
+                .actors
+                .contains_key(&id)
+                .then(|| runtime.actor_traits(id)),
+            player: None,
             container_flags: t.container_flags,
             container_health: t.container_health_bits,
             item_category: t.item_category,

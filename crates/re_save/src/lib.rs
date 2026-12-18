@@ -6,6 +6,7 @@ pub mod nsg;
 pub mod nsw;
 mod stream;
 pub mod thing;
+pub mod traits;
 pub mod world;
 
 pub use campaign::Campaign;

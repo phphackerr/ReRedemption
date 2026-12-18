@@ -7,6 +7,7 @@ use crate::thing::{
     self, ACTOR_WEAPON_OVERRIDDEN, KIND_AMMO, KIND_ITEM, KIND_PLAYER, KIND_WEAPON, Thing,
     ThingData, transform_yaw, yaw_transform,
 };
+use crate::traits::{ActorTraits, PlayerTraits};
 
 pub use campaign::Exit;
 
@@ -77,7 +78,11 @@ pub struct SavedActor {
     pub yaw: f32,
     pub health: f32,
     pub max_health: f32,
-    pub archetype: u8,
+    /// Both words of the member's flags.
+    pub flags: [u32; 2],
+    /// `None` for a member whose record was never given any.
+    pub traits: Option<ActorTraits>,
+    pub player: PlayerTraits,
     pub stats: [u32; 19],
     pub base_stats: [u32; 19],
     pub xp: i32,
@@ -145,6 +150,12 @@ pub struct ActorUpdate {
     pub guid: u32,
     /// The guid of the member's unarmed weapon in the game; 0 keeps the saved one.
     pub unarmed_guid: u32,
+    /// The template of the unarmed weapon of a member whose record is new.
+    pub unarmed_template: Option<String>,
+    /// Both words of the member's flags.
+    pub flags: [u32; 2],
+    pub traits: ActorTraits,
+    pub player: PlayerTraits,
     /// The guids of what the member has on: [`crate::thing::Actor::equipped`].
     pub equipped: [u32; 6],
     /// The guid and template of the weapon a script made the member fight with in place of
@@ -212,6 +223,8 @@ const EFFECT_CREATOR: usize = 4;
 const EFFECT_FLAGS: usize = 5;
 /// Set on effects that act once when given.
 const EFFECT_INSTANT: u32 = 0x80_0000;
+/// Set in an actor's flags while it goes with the party.
+const ACTOR_IN_PARTY: u32 = 0x2000_0000;
 /// Set on effects to be dropped without ending.
 const EFFECT_DISCARDED: u32 = 0x200_0000;
 /// Guids below this belong to the first player and the things made with them.
@@ -336,7 +349,9 @@ impl SavedActor {
             yaw: transform_yaw(&thing.transform),
             health,
             max_health,
-            archetype: actor.archetype,
+            flags: [actor.flags, actor.flags2],
+            traits: ActorTraits::read(actor),
+            player: PlayerTraits::read(player),
             stats: actor.stats,
             base_stats: actor.base_stats,
             xp: player.xp,
@@ -716,17 +731,26 @@ fn apply_actor(
     change: &ActorUpdate,
 ) -> Result<()> {
     thing.location = current as i32;
+    if let Some(actor) = thing.actor_mut()
+        && actor.selected_discipline.is_empty()
+        && let (Some(unarmed), Some(template)) = (&mut actor.unarmed, &change.unarmed_template)
+    {
+        *unarmed = Thing::new(KIND_WEAPON, unarmed.guid, template);
+    }
     if change.unarmed_guid != 0
         && let Some(unarmed) = thing.actor_mut().and_then(|a| a.unarmed.as_mut())
     {
         unarmed.guid = change.unarmed_guid;
     }
     if let Some(actor) = thing.actor_mut() {
+        [actor.flags, actor.flags2] = change.flags;
+        actor.flags |= ACTOR_IN_PARTY;
         set_override_and_shape(
             actor,
             change.override_weapon.as_ref(),
             change.shape.as_ref(),
         );
+        change.traits.write(actor);
         actor.equipped = change.equipped;
         // With nothing else in hand the member fights with the unarmed weapon.
         if actor.equipped[0] == 0 {
@@ -806,6 +830,7 @@ fn apply_actor(
     if let ThingData::Player(_, player) = &mut thing.data {
         player.xp = change.xp;
         player.total_xp = change.total_xp;
+        change.player.write(player);
     }
     Ok(())
 }
@@ -941,6 +966,10 @@ mod tests {
         ActorUpdate {
             guid: 0,
             unarmed_guid: 0,
+            unarmed_template: None,
+            flags: [0; 2],
+            traits: ActorTraits::default(),
+            player: PlayerTraits::default(),
             equipped: [0; 6],
             override_weapon: None,
             shape: None,

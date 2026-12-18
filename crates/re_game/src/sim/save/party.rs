@@ -56,6 +56,17 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
             break;
         }
     }
+    if let Some(traits) = &member.traits {
+        let [flags, flags2] = member.flags.map(|word| word as i32);
+        if let Some(actor) = runtime.world_state.actor_mut(id) {
+            actor.flags = flags;
+            actor.flags2 = flags2;
+        }
+        runtime.seed_actor_flags(id, flags, false);
+        runtime.seed_actor_flags(id, flags2, true);
+        runtime.restore_actor_traits(id, traits);
+        runtime.restore_player_traits(0, id, &member.player);
+    }
     runtime.restore_carried_effects(id, &member.effects);
     restore_weapon_and_shape(
         runtime,
@@ -83,7 +94,6 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
         }
         for s in &mut runtime.sessions {
             let host = s.session.script_runtime.host_mut();
-            host.seed_actor_archetype(id, member.archetype);
             host.seed_actor_health_profile_bits(id, a.health_bits, a.max_health_bits);
             host.seed_actor_gold(id, gold);
             for i in 0..19 {
@@ -291,6 +301,12 @@ pub(super) fn capture(
                 .unarmed_guid
                 .and_then(|guid| u32::try_from(guid).ok())
                 .unwrap_or(0),
+            unarmed_template: runtime
+                .actor_unarmed_weapon_record(id)
+                .map(|(_, name)| name),
+            flags: [a.flags as u32, a.flags2 as u32],
+            traits: runtime.actor_traits(id),
+            player: runtime.player_traits(id).unwrap_or_default(),
             equipped: runtime.actor_equipped_guids(id),
             override_weapon: runtime.actor_override_weapon_record(id),
             shape: runtime.actor_shape_record(id),

@@ -46,6 +46,10 @@ pub struct PersistentPlayerRpgState {
     /// The player's kind (vampire, ghoul, human), which scripts may change mid-chronicle.
     pub archetype: Option<u8>,
     pub look: PersistentPlayerLook,
+    /// The player's name, which scripts may change.
+    pub name: Option<String>,
+    /// What the player is past their stats, their disciplines' quick slots among it.
+    pub traits: Option<re_save::traits::ActorTraits>,
     /// The player's money. It goes with them, instead of the cash their profile starts them with.
     pub gold: i32,
     /// Lasting effects, such as a discipline still running.
@@ -135,6 +139,8 @@ impl PersistentRpgState {
                             .actor_archetype(player_guid)
                     }),
                     look: runtime.player_look(player_guid),
+                    name: runtime.player_name(player_guid),
+                    traits: Some(runtime.actor_traits(player_guid)),
                     gold: runtime.actor_gold(player_guid),
                     effects: runtime.carried_effects(player_guid),
                 },

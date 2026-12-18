@@ -711,6 +711,11 @@ pub fn load_script_runtime(
         }
         for (&player_guid, profile) in &player_profiles {
             seed_player_profile_disciplines(script_runtime.host_mut(), player_guid, profile);
+            if let Some(name) = &profile.name {
+                script_runtime
+                    .host_mut()
+                    .seed_player_name(player_guid, name);
+            }
         }
         let mut starting_item_seeds = Vec::new();
         for (item, &item_guid) in effective_starting_items.iter().zip(&starting_item_guids) {
@@ -1431,6 +1436,12 @@ pub fn load_script_runtime(
     }
     for (&player_guid, progress) in &persistent_rpg_state.players {
         if runtime.world_state.players.contains_key(&player_guid) {
+            if let Some(traits) = &progress.traits {
+                runtime.restore_actor_traits(player_guid, traits);
+            }
+            if let Some(name) = &progress.name {
+                runtime.seed_player_name(player_guid, name);
+            }
             runtime.restore_carried_effects(player_guid, &progress.effects);
         }
     }

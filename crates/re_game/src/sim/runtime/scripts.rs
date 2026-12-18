@@ -1443,6 +1443,19 @@ impl GameRuntime {
                             .seed_actor_base_soak_bits(actor_guid, soak);
                     }
                 }
+                crate::RuntimeWorldCommand::PlayerSetName {
+                    player_guid,
+                    name: Some(name),
+                } => {
+                    let source = self.sessions.get(source_session_index.unwrap_or(0));
+                    let name = source.and_then(|session| {
+                        let host = session.session.script_runtime.host();
+                        host.string_value(name).map(str::to_owned)
+                    });
+                    if let Some(name) = name {
+                        self.seed_player_name(player_guid, &name);
+                    }
+                }
                 crate::RuntimeWorldCommand::ActorSetFlags {
                     actor_guid,
                     new_flags,
