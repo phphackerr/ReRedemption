@@ -1021,15 +1021,9 @@ impl RuntimeWorldState {
                     actor.base_stat_bits.insert(stat, new_stat_bits);
                 }
             }
-            RuntimeWorldCommand::ActorSetDisciplineLevel {
-                actor_guid,
-                discipline_name,
-                level,
-            } => {
-                if let Some(actor) = self.actor_mut(actor_guid) {
-                    actor.discipline_levels.insert(discipline_name, level);
-                }
-            }
+            // The script hosts keep what disciplines an actor has.
+            RuntimeWorldCommand::ActorSetDisciplineLevel { .. }
+            | RuntimeWorldCommand::ActorSetDisciplineSlot { .. } => {}
             RuntimeWorldCommand::ActorSetFrenzyState {
                 actor_guid,
                 new_state,

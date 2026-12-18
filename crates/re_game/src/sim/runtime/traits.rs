@@ -88,7 +88,24 @@ impl GameRuntime {
         })
     }
 
+    /// What an actor was saved as, its disciplines too.
     pub(crate) fn restore_actor_traits(&mut self, actor_guid: i32, traits: &ActorTraits) {
+        self.carry_actor_traits(actor_guid, traits);
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .restore_actor_disciplines(
+                    actor_guid,
+                    &traits.disciplines,
+                    traits.selected_discipline.as_deref(),
+                );
+        }
+    }
+
+    /// What an actor is apart from its disciplines, which go with it on their own.
+    pub(crate) fn carry_actor_traits(&mut self, actor_guid: i32, traits: &ActorTraits) {
         self.world_state
             .seed_actor_base_soak_bits(actor_guid, traits.base_soaks);
         for session in &mut self.sessions {
@@ -98,24 +115,6 @@ impl GameRuntime {
             }
             host.restore_actor_aura(actor_guid, traits.aura, traits.aura_text.as_deref());
             host.restore_actor_soak_bits(actor_guid, traits.base_soaks, traits.soaks);
-            host.restore_actor_disciplines(
-                actor_guid,
-                &traits.disciplines,
-                traits.selected_discipline.as_deref(),
-            );
-        }
-        // The levels go by the names the first layer's scripts know them by.
-        if let Some(session) = self.sessions.first()
-            && let Some(actor) = self.world_state.actor_mut(actor_guid)
-        {
-            actor.discipline_levels = session
-                .session
-                .script_runtime
-                .host()
-                .actor_discipline_levels_with_handles(actor_guid)
-                .into_iter()
-                .map(|(handle, _, level)| (Some(handle), level))
-                .collect();
         }
     }
 

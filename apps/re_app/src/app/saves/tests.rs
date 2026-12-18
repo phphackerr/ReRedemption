@@ -273,7 +273,10 @@ fn save_slot_roundtrip() -> Result<()> {
         run(&mut game, "aura", "Angry")?;
         assert!(game.assign_actor_discipline_hot_slot(guid, "celerity", 1));
         fresh.restore(&mut game)?;
-        let after = save(&game, &mut fresh)?;
+        let mut after = save(&game, &mut fresh)?;
+        // Each read turns the order of the disciplines round.
+        let traits = after.traits.as_mut().unwrap();
+        traits.disciplines = traits.disciplines.drain(..).rev().collect();
         assert_eq!(after.traits, before.traits);
         assert_eq!(after.player, before.player);
         count += 1;

@@ -218,8 +218,8 @@ pub struct RuntimeCodexHost {
     actor_held_item_by_guid: BTreeMap<i32, i32>,
     actor_override_saved_inventory_by_guid: BTreeMap<i32, (i32, i32)>,
     actor_no_item_armor_by_guid: BTreeMap<i32, Option<u32>>,
-    actor_discipline_levels_by_guid: BTreeMap<(i32, Option<u32>), i32>,
-    actor_discipline_slots_by_guid: BTreeMap<(i32, Option<u32>), i32>,
+    /// The disciplines each actor has or may learn next; the one it came by last is first.
+    actor_disciplines: BTreeMap<i32, Vec<ActorDiscipline>>,
     actor_selected_discipline_by_guid: BTreeMap<i32, Option<u32>>,
     discipline_definitions: DisciplineDefinitionTable,
     actor_ai_possessed_guids: BTreeSet<i32>,

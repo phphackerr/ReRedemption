@@ -12,6 +12,7 @@ const DISCIPLINE_NEW: u32 = 8;
 const DISCIPLINE_FLAGS: usize = 0;
 const DISCIPLINE_LEVEL: usize = 1;
 const DISCIPLINE_SLOT: usize = 2;
+const DISCIPLINE_USES: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisciplineState {
@@ -20,6 +21,10 @@ pub struct DisciplineState {
     pub level: i32,
     /// The quick slot it is in, or -1.
     pub slot: i32,
+    /// How many times the actor has cast it.
+    pub uses: u32,
+    /// The actor may learn it and has not been shown so yet.
+    pub new: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +43,7 @@ pub struct ActorTraits {
     pub kill_experience: u32,
     pub soaks: [u32; 10],
     pub base_soaks: [u32; 10],
+    /// The one the actor came by last is first.
     pub disciplines: Vec<DisciplineState>,
     pub selected_discipline: Option<String>,
 }
@@ -97,6 +103,8 @@ impl ActorTraits {
                     name: d.name.text(),
                     level: d.values[DISCIPLINE_LEVEL] as i32,
                     slot: d.values[DISCIPLINE_SLOT] as i32,
+                    uses: d.values[DISCIPLINE_USES],
+                    new: d.values[DISCIPLINE_FLAGS] & DISCIPLINE_NEW != 0,
                 })
                 .collect(),
             selected_discipline: (selected != NO_DISCIPLINE).then_some(selected),
@@ -131,35 +139,28 @@ impl ActorTraits {
         }
         actor.soaks = self.soaks;
         actor.base_soaks = self.base_soaks;
-        let is = |record: &Discipline, state: &DisciplineState| {
-            record.name.text().eq_ignore_ascii_case(&state.name)
-        };
-        actor
-            .disciplines
-            .retain(|record| self.disciplines.iter().any(|state| is(record, state)));
+        let mut records = std::mem::take(&mut actor.disciplines);
         for state in &self.disciplines {
-            let index = actor
-                .disciplines
+            let known = records
                 .iter()
-                .position(|record| is(record, state));
-            let index = index.unwrap_or_else(|| {
-                // The newest comes first. One without a script guid takes the next free one
-                // when the game reads it.
-                actor.disciplines.insert(
-                    0,
-                    Discipline {
-                        name: Name::new(&state.name.to_ascii_lowercase()),
-                        values: [0; 5],
-                    },
-                );
-                0
-            });
-            let values = &mut actor.disciplines[index].values;
-            if state.level != -1 {
-                values[DISCIPLINE_FLAGS] &= !DISCIPLINE_NEW;
+                .position(|record| record.name.text().eq_ignore_ascii_case(&state.name));
+            // One without a script guid takes the next free one when the game reads it.
+            let mut record = known.map_or_else(
+                || Discipline {
+                    name: Name::new(&state.name.to_ascii_lowercase()),
+                    values: [0; 5],
+                },
+                |index| records.remove(index),
+            );
+            let values = &mut record.values;
+            values[DISCIPLINE_FLAGS] &= !DISCIPLINE_NEW;
+            if state.new {
+                values[DISCIPLINE_FLAGS] |= DISCIPLINE_NEW;
             }
             values[DISCIPLINE_LEVEL] = state.level as u32;
             values[DISCIPLINE_SLOT] = state.slot as u32;
+            values[DISCIPLINE_USES] = state.uses;
+            actor.disciplines.push(record);
         }
         let selected = self.selected_discipline.as_deref();
         let selected = selected.unwrap_or(NO_DISCIPLINE);
@@ -203,31 +204,36 @@ mod tests {
             name: name.into(),
             level,
             slot,
+            uses: 6,
+            new: level == -1,
         };
         let mut traits = ActorTraits {
             clan: Some("brujah".into()),
             team: 3,
             walk_speed: 100f32.to_bits(),
-            disciplines: vec![state("Celerity", 1, -1), state("Potence", -1, -1)],
+            disciplines: vec![state("Potence", -1, -1), state("Celerity", 1, -1)],
             ..Default::default()
         };
         assert_eq!(ActorTraits::read(actor), None);
         traits.write(actor);
         assert_eq!(actor.selected_discipline.text(), "...");
         assert_eq!((actor.field_1ff, actor.field_200), (3, 3));
-        // The one learned last is saved first.
         assert_eq!(actor.disciplines[0].name.text(), "potence");
-        actor.disciplines[0].values = [8, u32::MAX, u32::MAX, 0, 41];
-        actor.disciplines[1].values = [0, 1, u32::MAX, 6, 40];
+        assert_eq!(actor.disciplines[0].values, [8, u32::MAX, u32::MAX, 6, 0]);
+        assert_eq!(actor.disciplines[1].values, [0, 1, u32::MAX, 6, 0]);
+        actor.disciplines[0].values[4] = 41;
+        actor.disciplines[1].values[4] = 40;
+        actor.disciplines[1].values[0] = 2;
         actor.vitals[2] = 70f32.to_bits();
 
+        // Reading a save turns their order round.
         traits.disciplines = vec![state("Celerity", 2, 3), state("Potence", 0, -1)];
         traits.selected_discipline = Some("celerity".into());
         traits.aura = AURA_OWN_TEXT;
         traits.aura_text = Some("Calm".into());
         traits.write(actor);
-        assert_eq!(actor.disciplines[0].values, [0, 0, u32::MAX, 0, 41]);
-        assert_eq!(actor.disciplines[1].values, [0, 2, 3, 6, 40]);
+        assert_eq!(actor.disciplines[0].values, [2, 2, 3, 6, 40]);
+        assert_eq!(actor.disciplines[1].values, [0, 0, u32::MAX, 6, 41]);
         assert_eq!(actor.vitals[2], 70f32.to_bits());
         let read = ActorTraits::read(actor).unwrap();
         assert_eq!(read.selected_discipline, traits.selected_discipline);

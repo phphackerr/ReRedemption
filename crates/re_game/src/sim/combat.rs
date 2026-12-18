@@ -271,37 +271,6 @@ pub(crate) fn seed_player_profile_disciplines(
             (discipline.quick_slot >= 0).then_some(discipline.quick_slot),
         );
     }
-
-    // Setting a discipline level auto-creates definition->next as an unlocked
-    // level -1 node. Definition->next is the next loaded definition in the
-    // same discipline group (game.ndd preserves that authored load order).
-    let definitions = host.discipline_definitions().to_vec();
-    let explicit = profile
-        .disciplines
-        .iter()
-        .map(|discipline| discipline.name.to_ascii_lowercase())
-        .collect::<BTreeSet<_>>();
-    for discipline in &profile.disciplines {
-        if discipline.level == -1 {
-            continue;
-        }
-        let Some(index) = definitions
-            .iter()
-            .position(|definition| definition.name.eq_ignore_ascii_case(&discipline.name))
-        else {
-            continue;
-        };
-        let group = definitions[index].group.as_str();
-        let Some(next) = definitions[index + 1..]
-            .iter()
-            .find(|definition| definition.group.eq_ignore_ascii_case(group))
-        else {
-            continue;
-        };
-        if !explicit.contains(&next.name) {
-            host.seed_actor_discipline_name(player_guid, &next.name, -1, None);
-        }
-    }
 }
 
 pub(crate) fn seed_player_profile_progress(
@@ -1082,19 +1051,6 @@ pub fn load_script_runtime(
         }
         persistent_rpg_state
             .seed_world_for_present_players(&mut world_state, &effective_thing_types);
-        for (&player_guid, &game_type) in &effective_thing_types {
-            if game_type != THING_TYPE_PLAYER {
-                continue;
-            }
-            let host = script_runtime.host();
-            if let Some(actor) = world_state.actors.get_mut(&player_guid) {
-                actor.discipline_levels = host
-                    .actor_discipline_levels_with_handles(player_guid)
-                    .into_iter()
-                    .map(|(handle, _, level)| (Some(handle), level))
-                    .collect();
-            }
-        }
         // The leader is made before the scene, then the layer's things in turn.
         let leader = synthetic_player_guid
             .into_iter()
@@ -1461,8 +1417,9 @@ pub fn load_script_runtime(
     runtime.share_effects_given_at_start();
     for (&player_guid, progress) in &persistent_rpg_state.players {
         if runtime.world_state.players.contains_key(&player_guid) {
+            // Their disciplines they have had since before the scene's scripts began.
             if let Some(traits) = &progress.traits {
-                runtime.restore_actor_traits(player_guid, traits);
+                runtime.carry_actor_traits(player_guid, traits);
             }
             if let Some(name) = &progress.name {
                 runtime.seed_player_name(player_guid, name);

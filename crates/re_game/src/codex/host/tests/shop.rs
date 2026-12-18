@@ -684,44 +684,6 @@ pub(crate) fn closing_active_buy_sell_clears_shopper_and_preserves_feedback_scri
 }
 
 #[test]
-pub(crate) fn advancement_discipline_state_keeps_negative_one_and_replace_removes_unlocks() {
-    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
-    host.seed_discipline_definitions(re_formats::parse_ndd(
-        b"PresenceOne DGRP_Presence icon Script - 0x0 1 0 1 0 0 500 0 0 0 0 0 0 0 0 0 0 - - - - - -\n\
-          PresenceTwo DGRP_Presence icon Script - 0x0 1 0 1 0 0 600 0 0 0 0 0 0 0 0 0 0 - - - - - -\n",
-    ));
-
-    let first = host
-        .seed_actor_discipline_name(7, "PresenceOne", 1, Some(2))
-        .expect("first handle");
-    let second = host
-        .seed_actor_discipline_name(7, "PresenceTwo", -1, None)
-        .expect("unlocked handle");
-    assert_ne!(first, second);
-    assert!(
-        host.actor_discipline_levels_named(7)
-            .iter()
-            .any(|(name, level)| name.eq_ignore_ascii_case("PresenceTwo") && *level == -1)
-    );
-
-    let restored = host.replace_actor_discipline_levels_named(7, &[("PresenceOne".to_owned(), 1)]);
-    assert_eq!(restored.len(), 1);
-    assert_eq!(restored[0].1.to_ascii_lowercase(), "presenceone");
-    let restored_handle = restored[0].0;
-    assert_eq!(
-        host.actor_discipline_slots_by_guid
-            .get(&(7, Some(restored_handle))),
-        Some(&2)
-    );
-    assert!(
-        !host
-            .actor_discipline_levels_named(7)
-            .iter()
-            .any(|(name, _)| name.eq_ignore_ascii_case("PresenceTwo"))
-    );
-}
-
-#[test]
 pub(crate) fn inventory_grid_placement_matches_icon_mask_order_and_dimensions() {
     let mut host = RuntimeCodexHost::new(world_state_test_catalog());
     let seed_profile =

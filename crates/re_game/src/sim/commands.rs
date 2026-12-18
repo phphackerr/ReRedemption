@@ -198,19 +198,6 @@ impl GameRuntime {
                         h.seed_actor_discipline_name(id, key, level, None);
                     }
                 }
-                let levels = self.sessions[0]
-                    .session
-                    .script_runtime
-                    .host()
-                    .actor_discipline_levels_with_handles(id);
-                self.world_state
-                    .actors
-                    .get_mut(&id)
-                    .context("No actor")?
-                    .discipline_levels = levels
-                    .into_iter()
-                    .map(|(h, _, level)| (Some(h), level))
-                    .collect();
                 format!("{} disciplines at level {level}", names.len())
             }
             "castdiscipline" => {

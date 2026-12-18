@@ -51,14 +51,10 @@ pub(crate) fn player_discipline_reload_time_uses_selected_slot_definition() {
     host.register_string(100, "Fireball");
     host.register_string(101, "Firestorm");
     host.register_thing_kind(22, RuntimeThingKind::Player);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(100)), 3);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(101)), 2);
-    host.actor_discipline_slots_by_guid
-        .insert((22, Some(100)), 0);
-    host.actor_discipline_slots_by_guid
-        .insert((22, Some(101)), 1);
+    host.seed_actor_discipline_name(22, "Fireball", 3, None);
+    host.seed_actor_discipline_name(22, "Firestorm", 2, None);
+    host.set_actor_discipline_slot_named(22, "Fireball", 0);
+    host.set_actor_discipline_slot_named(22, "Firestorm", 1);
 
     let reload = |host: &mut RuntimeCodexHost, level| {
         host.call_native(CodexNativeCall {
@@ -124,8 +120,7 @@ pub(crate) fn actor_action_cast_matches_wrapper_validation_and_metadata() {
     host.register_string(100, "Fireball");
     host.register_thing_kind(22, RuntimeThingKind::Actor);
     host.register_thing_kind(33, RuntimeThingKind::Player);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(100)), 3);
+    host.seed_actor_discipline_name(22, "Fireball", 3, None);
 
     assert_eq!(
         host.call_native(CodexNativeCall {
@@ -211,10 +206,8 @@ pub(crate) fn selected_actor_discipline_target_reuses_cast_command_path() {
     host.register_string(100, "Fireball");
     host.register_thing_kind(22, RuntimeThingKind::Player);
     host.register_thing_kind(33, RuntimeThingKind::Actor);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(100)), 3);
-    host.actor_discipline_slots_by_guid
-        .insert((22, Some(100)), 0);
+    host.seed_actor_discipline_name(22, "Fireball", 3, None);
+    host.set_actor_discipline_slot_named(22, "Fireball", 0);
 
     assert!(host.actor_action_cast_selected_target(22, 33));
     assert!(matches!(
@@ -238,10 +231,8 @@ pub(crate) fn selected_area_discipline_position_reuses_cast_pos_command_path() {
     ));
     host.register_string(101, "Firestorm");
     host.register_thing_kind(22, RuntimeThingKind::Player);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(101)), 2);
-    host.actor_discipline_slots_by_guid
-        .insert((22, Some(101)), 0);
+    host.seed_actor_discipline_name(22, "Firestorm", 2, None);
+    host.set_actor_discipline_slot_named(22, "Firestorm", 0);
     let position = [10.0f32.to_bits(), 20.0f32.to_bits(), 30.0f32.to_bits()];
 
     assert!(host.actor_action_cast_selected_position(22, position));
@@ -266,8 +257,7 @@ pub(crate) fn actor_action_cast_pos_matches_wrapper_metadata() {
     ));
     host.register_string(101, "Firestorm");
     host.register_thing_kind(22, RuntimeThingKind::Actor);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(101)), 2);
+    host.seed_actor_discipline_name(22, "Firestorm", 2, None);
     let position = [10.0f32.to_bits(), 20.0f32.to_bits(), 30.0f32.to_bits()];
 
     assert_eq!(
@@ -339,8 +329,7 @@ pub(crate) fn actor_action_cast_rejects_unowned_discipline_but_allows_null_targe
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(false))
     );
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(101)), 0);
+    host.seed_actor_discipline_name(22, "CloakOfShadows", 0, None);
     assert_eq!(
         host.call_native(CodexNativeCall {
             class_name: "CodexActor",
@@ -376,11 +365,9 @@ pub(crate) fn actor_discipline_definition_requires_owned_nonnegative_level() {
     ));
     host.register_string(100, "Fireball");
     assert!(host.actor_discipline_definition(22, Some(100)).is_none());
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(100)), -1);
+    host.seed_actor_discipline_name(22, "Fireball", -1, None);
     assert!(host.actor_discipline_definition(22, Some(100)).is_none());
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(100)), 0);
+    host.seed_actor_discipline_name(22, "Fireball", 0, None);
 
     let (level, definition) = host
         .actor_discipline_definition(22, Some(100))
@@ -400,8 +387,7 @@ pub(crate) fn actor_discipline_stat_requirements_match_min_and_max_checks() {
     ));
     host.register_string(100, "Decay");
     host.register_thing_kind(22, RuntimeThingKind::Player);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(100)), 1);
+    host.seed_actor_discipline_name(22, "Decay", 1, None);
     host.seed_actor_base_stat_bits(22, 4, 35.0f32.to_bits());
     host.seed_actor_base_stat_bits(22, 7, 60.0f32.to_bits());
 
@@ -432,8 +418,7 @@ pub(crate) fn actor_discipline_stat_requirements_only_gate_players() {
     ));
     host.register_string(100, "Decay");
     host.register_thing_kind(22, RuntimeThingKind::Actor);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(100)), 1);
+    host.seed_actor_discipline_name(22, "Decay", 1, None);
     host.seed_actor_base_stat_bits(22, 4, 0.0f32.to_bits());
     host.seed_actor_base_stat_bits(22, 7, 999.0f32.to_bits());
 
@@ -450,8 +435,7 @@ pub(crate) fn actor_discipline_resource_gate_uses_zero_default_stat() {
         b"Fireball DGRP_Fire fireIcon DisciplineFireball - 0x4028 10 0.0 1000.0 0.0 2 500 7 11 13 17 19 1000 1000 1000 1000 1000 - - - - - -\n",
     ));
     host.register_string(100, "Fireball");
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(100)), 0);
+    host.seed_actor_discipline_name(22, "Fireball", 0, None);
 
     let (level, resource_stat, cost_bits, sufficient) = host
         .actor_discipline_resource_metadata_for_name(22, Some(100))
@@ -468,48 +452,105 @@ pub(crate) fn actor_discipline_resource_gate_uses_zero_default_stat() {
     assert_eq!(sufficient, Some(true));
 }
 
-#[test]
-pub(crate) fn actor_discipline_level_and_slot_methods_track_runtime_state() {
-    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+/// Asks one of the actor's discipline methods as a script would.
+fn ask(host: &mut RuntimeCodexHost, method: &str, name: u32, value: Option<i32>) -> CodexHostValue {
+    let args = [
+        Some(CodexHostValue::Object(22)),
+        Some(CodexHostValue::Object(name)),
+        value.map(CodexHostValue::Int),
+    ];
+    let args: Vec<_> = args.into_iter().flatten().collect();
+    let outcome = host.call_native(CodexNativeCall {
+        class_name: "CodexActor",
+        method_name: method,
+        descriptor: if value.is_some() {
+            "(Ljava/lang/String;I)Z"
+        } else {
+            "(Ljava/lang/String;)I"
+        },
+        static_method: false,
+        args: &args,
+    });
+    let CodexNativeOutcome::Returned(value) = outcome else {
+        panic!("{method}: {outcome:?}")
+    };
+    value
+}
 
+#[test]
+fn scripts_open_and_teach_disciplines_by_name() {
+    const LEVEL: &str = "GetActorDisciplineLevel";
+    const SET_LEVEL: &str = "SetActorDisciplineLevel";
+    const SET_SLOT: &str = "SetActorDisciplineSlot";
+    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+    host.seed_discipline_definitions(re_formats::parse_ndd(
+        b"HeightenedSenses DGRP_Auspex icon Script - 0x0 1 0 1 0 0 500 0 0 0 0 0 0 0 0 0 0 - - - - - -\n\
+          Feed DGRP_Common icon Script - 0x0 1 0 1 0 0 500 0 0 0 0 0 0 0 0 0 0 - - - - - -\n\
+          AuraPerception DGRP_Auspex icon Script - 0x0 1 0 1 0 0 600 0 0 0 0 0 0 0 0 0 0 - - - - - -\n",
+    ));
+    host.register_string(100, "HeightenedSenses");
+    host.register_string(101, "heightenedsenses");
+    host.register_string(102, "AuraPerception");
+    host.register_string(103, "Nonsense");
+    let names = |host: &RuntimeCodexHost| -> Vec<(String, i32, bool)> {
+        host.actor_discipline_states(22)
+            .into_iter()
+            .map(|state| (state.name.to_ascii_lowercase(), state.level, state.new))
+            .collect()
+    };
+
+    // A tome teaches only someone who has not begun the discipline.
+    assert_eq!(ask(&mut host, LEVEL, 100, None), CodexHostValue::Int(-2));
     assert_eq!(
-        host.call_native(CodexNativeCall {
-            class_name: "CodexActor",
-            method_name: "SetActorDisciplineLevel",
-            descriptor: "(Ljava/lang/String;I)Z",
-            static_method: false,
-            args: &[
-                CodexHostValue::Object(22),
-                CodexHostValue::Object(100),
-                CodexHostValue::Int(3),
-            ],
-        }),
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
+        ask(&mut host, SET_SLOT, 100, Some(1)),
+        CodexHostValue::Boolean(false)
     );
+    host.seed_actor_discipline_name(22, "Feed", 1, None);
+    let yes = CodexHostValue::Boolean(true);
+    assert_eq!(ask(&mut host, SET_LEVEL, 100, Some(-1)), yes);
+    assert_eq!(ask(&mut host, LEVEL, 101, None), CodexHostValue::Int(-1));
+    // The one come by last is first.
     assert_eq!(
-        host.call_native(CodexNativeCall {
-            class_name: "CodexActor",
-            method_name: "GetActorDisciplineLevel",
-            descriptor: "(Ljava/lang/String;)I",
-            static_method: false,
-            args: &[CodexHostValue::Object(22), CodexHostValue::Object(100)],
-        }),
-        CodexNativeOutcome::Returned(CodexHostValue::Int(3))
+        names(&host),
+        [
+            ("heightenedsenses".to_owned(), -1, true),
+            ("feed".to_owned(), 1, false)
+        ]
     );
+
+    assert_eq!(host.show_new_disciplines(22), ["DGRP_Auspex"]);
+    assert!(host.show_new_disciplines(22).is_empty());
+
+    // A level opens the next discipline of the group.
+    assert_eq!(ask(&mut host, SET_LEVEL, 101, Some(0)), yes);
+    assert_eq!(ask(&mut host, LEVEL, 102, None), CodexHostValue::Int(-1));
+    assert_eq!(ask(&mut host, SET_SLOT, 100, Some(2)), yes);
+    for (name, level) in [(103, 0), (100, 5), (100, -2)] {
+        assert_eq!(
+            ask(&mut host, SET_LEVEL, name, Some(level)),
+            CodexHostValue::Boolean(false)
+        );
+    }
     assert_eq!(
-        host.call_native(CodexNativeCall {
-            class_name: "CodexActor",
-            method_name: "SetActorDisciplineSlot",
-            descriptor: "(Ljava/lang/String;I)Z",
-            static_method: false,
-            args: &[
-                CodexHostValue::Object(22),
-                CodexHostValue::Object(100),
-                CodexHostValue::Int(2),
-            ],
-        }),
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
+        names(&host),
+        [
+            ("auraperception".to_owned(), -1, false),
+            ("heightenedsenses".to_owned(), 0, false),
+            ("feed".to_owned(), 1, false)
+        ]
     );
+
+    // What was cast is counted, and reading a save turns the order round.
+    host.count_discipline_use(22, "HEIGHTENEDSENSES");
+    host.select_actor_discipline_name(22, "heightenedsenses");
+    let states = host.actor_discipline_states(22);
+    assert_eq!((states[1].uses, states[1].slot), (1, 2));
+    host.carry_actor_disciplines(22, &states, Some("heightenedsenses"));
+    assert_eq!(host.actor_discipline_states(22), states);
+    host.restore_actor_disciplines(22, &states, Some("heightenedsenses"));
+    let states: Vec<_> = states.into_iter().rev().collect();
+    assert_eq!(host.actor_discipline_states(22), states);
+    assert!(host.selected_actor_discipline_name(22).is_some());
 }
 
 #[test]
@@ -542,11 +583,8 @@ pub(crate) fn actor_discipline_status_slots_match_hot_slot_and_selected_state() 
         host.actor_discipline_status_slots(22),
         vec![(4, "Fireball".to_owned(), 0, "fireIcon".to_owned())]
     );
-    assert_eq!(
-        host.actor_discipline_slots_by_guid
-            .get(&(22, Some(decay_handle))),
-        Some(&-1)
-    );
+    let decay = &host.actor_disciplines(22)[1];
+    assert_eq!((decay.name, decay.state.slot), (decay_handle, -1));
     assert_eq!(
         host.selected_actor_discipline_status(22),
         Some(("Decay".to_owned(), 2, "decayIcon".to_owned()))

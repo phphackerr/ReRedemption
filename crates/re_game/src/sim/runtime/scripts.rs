@@ -1419,6 +1419,38 @@ impl GameRuntime {
                     new_health_bits,
                     ..
                 } => self.seed_actor_health_bits(actor_guid, new_health_bits),
+                crate::RuntimeWorldCommand::ActorSetDisciplineLevel {
+                    actor_guid,
+                    discipline_name,
+                    level,
+                } => {
+                    let name = self.resolve_optional_string_handle(discipline_name);
+                    for session in &mut self.sessions {
+                        if let Some(name) = &name {
+                            session
+                                .session
+                                .script_runtime
+                                .host_mut()
+                                .set_actor_discipline_level(actor_guid, name, level);
+                        }
+                    }
+                }
+                crate::RuntimeWorldCommand::ActorSetDisciplineSlot {
+                    actor_guid,
+                    discipline_name,
+                    slot,
+                } => {
+                    let name = self.resolve_optional_string_handle(discipline_name);
+                    for session in &mut self.sessions {
+                        if let Some(name) = &name {
+                            session
+                                .session
+                                .script_runtime
+                                .host_mut()
+                                .set_actor_discipline_slot_named(actor_guid, name, slot);
+                        }
+                    }
+                }
                 crate::RuntimeWorldCommand::ActorSetStat {
                     actor_guid,
                     stat,

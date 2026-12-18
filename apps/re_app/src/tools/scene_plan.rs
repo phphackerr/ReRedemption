@@ -863,6 +863,16 @@ pub(crate) fn print_scene_plan(args: &Args, scene_path: &str) -> Result<()> {
                     describe_runtime_string(host, discipline_name),
                     level
                 ),
+                re_game::RuntimeWorldCommand::ActorSetDisciplineSlot {
+                    actor_guid,
+                    discipline_name,
+                    slot,
+                } => println!(
+                    "codex_scene_world_actor_set_discipline_slot actor={} discipline={} slot={}",
+                    actor_guid,
+                    describe_runtime_string(host, discipline_name),
+                    slot
+                ),
                 re_game::RuntimeWorldCommand::ActorSetFrenzyState {
                     actor_guid,
                     old_state,

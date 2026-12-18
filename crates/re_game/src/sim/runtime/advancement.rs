@@ -138,25 +138,11 @@ impl GameRuntime {
         }
         let actor = self.world_state.actor(player_guid)?;
         let player = self.world_state.players.get(&player_guid)?;
-        let original_discipline_levels = self
-            .sessions
-            .first()
-            .map(|session| {
-                session
-                    .session
-                    .script_runtime
-                    .host()
-                    .actor_discipline_levels_named(player_guid)
-                    .into_iter()
-                    .map(|(name, level)| (name.to_ascii_lowercase(), level))
-                    .collect()
-            })
-            .unwrap_or_default();
         Some(AdvancementSnapshot {
             player_guid,
             original_base_stat_bits: actor.base_stat_bits.clone(),
             original_stat_bits: actor.stat_bits.clone(),
-            original_discipline_levels,
+            traits_before: self.actor_traits(player_guid),
             original_unspent_experience: player.unspent_experience,
             original_total_experience: player.total_experience_awarded,
         })
@@ -474,58 +460,17 @@ impl GameRuntime {
         }
 
         let new_level = current_level + 1;
-        let definitions = self
-            .sessions
-            .first()
-            .map(|session| {
-                session
-                    .session
-                    .script_runtime
-                    .host()
-                    .discipline_definitions()
-                    .to_vec()
-            })
-            .unwrap_or_default();
-        let next_name = definitions
-            .iter()
-            .position(|definition| definition.name.eq_ignore_ascii_case(discipline_name))
-            .and_then(|index| {
-                let group = definitions[index].group.clone();
-                definitions[index + 1..]
-                    .iter()
-                    .find(|definition| definition.group.eq_ignore_ascii_case(&group))
-                    .map(|definition| definition.name.clone())
-            });
-
-        let mut world_levels = None;
+        let mut learned = false;
         for session in &mut self.sessions {
-            let host = session.session.script_runtime.host_mut();
-            if host
-                .seed_actor_discipline_name(player_guid, discipline_name, new_level, None)
-                .is_none()
-            {
-                continue;
-            }
-            if let Some(next_name) = next_name.as_deref()
-                && !host
-                    .actor_discipline_levels_named(player_guid)
-                    .iter()
-                    .any(|(name, _)| name.eq_ignore_ascii_case(next_name))
-            {
-                host.seed_actor_discipline_name(player_guid, next_name, -1, None);
-            }
-            if world_levels.is_none() {
-                world_levels = Some(host.actor_discipline_levels_with_handles(player_guid));
-            }
+            learned |= session
+                .session
+                .script_runtime
+                .host_mut()
+                .set_actor_discipline_level(player_guid, discipline_name, new_level)
+                .is_some();
         }
-        let Some(world_levels) = world_levels else {
+        if !learned {
             return false;
-        };
-        if let Some(actor) = self.world_state.actors.get_mut(&player_guid) {
-            actor.discipline_levels = world_levels
-                .into_iter()
-                .map(|(handle, _, level)| (Some(handle), level))
-                .collect();
         }
         if let Some(player) = self.world_state.players.get_mut(&player_guid) {
             player.unspent_experience = player.unspent_experience.wrapping_sub(cost);
@@ -535,7 +480,6 @@ impl GameRuntime {
 
     pub fn reset_advancement(&mut self, state: &AdvancementSnapshot) {
         let player_guid = state.player_guid;
-        let mut restored_world_levels = None;
         if let Some(actor) = self.world_state.actors.get_mut(&player_guid) {
             actor.base_stat_bits = state.original_base_stat_bits.clone();
             actor.stat_bits = state.original_stat_bits.clone();
@@ -552,24 +496,11 @@ impl GameRuntime {
             for (&stat, &bits) in &state.original_stat_bits {
                 host.seed_actor_stat_bits(player_guid, stat, bits);
             }
-            let disciplines = state
-                .original_discipline_levels
-                .iter()
-                .map(|(name, &level)| (name.clone(), level))
-                .collect::<Vec<_>>();
-            let restored = host.replace_actor_discipline_levels_named(player_guid, &disciplines);
-            if restored_world_levels.is_none() {
-                restored_world_levels = Some(restored);
-            }
-        }
-        if let (Some(actor), Some(restored)) = (
-            self.world_state.actors.get_mut(&player_guid),
-            restored_world_levels,
-        ) {
-            actor.discipline_levels = restored
-                .into_iter()
-                .map(|(handle, _, level)| (Some(handle), level))
-                .collect();
+            host.carry_actor_disciplines(
+                player_guid,
+                &state.traits_before.disciplines,
+                state.traits_before.selected_discipline.as_deref(),
+            );
         }
     }
 }

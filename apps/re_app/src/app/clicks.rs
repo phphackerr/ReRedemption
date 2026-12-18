@@ -172,6 +172,7 @@ impl WindowShell {
                     self.discipline_pane.group_index = group_index;
                     self.discipline_pane.tab_offset = tab_offset;
                 }
+                self.tell_of_new_disciplines();
             }
             if !self.discipline_open {
                 self.discipline_pane.pressed_control = None;

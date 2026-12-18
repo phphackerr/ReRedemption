@@ -167,10 +167,8 @@ pub(crate) fn selected_inventory_discipline_accepts_item_without_changing_codex_
     host.register_string(102, "UseItem");
     host.register_thing_kind(22, RuntimeThingKind::Player);
     host.register_thing_kind(44, RuntimeThingKind::Item);
-    host.actor_discipline_levels_by_guid
-        .insert((22, Some(102)), 1);
-    host.actor_discipline_slots_by_guid
-        .insert((22, Some(102)), 0);
+    host.seed_actor_discipline_name(22, "UseItem", 1, None);
+    host.set_actor_discipline_slot_named(22, "UseItem", 0);
 
     assert!(host.actor_action_cast_selected_item_target(22, 44));
     assert!(matches!(

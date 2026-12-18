@@ -1,6 +1,19 @@
 //! Discipline host methods.
 
 use super::*;
+use re_save::traits::DisciplineState;
+
+const QUICK_SLOTS: std::ops::Range<i32> = 0..6;
+/// What scripts are told of a discipline an actor does not even have open to learn.
+const NO_DISCIPLINE_LEVEL: i32 = -2;
+
+/// A discipline an actor has, or may learn next.
+#[derive(Debug, Clone)]
+pub(crate) struct ActorDiscipline {
+    /// The handle scripts know its name by.
+    pub(crate) name: u32,
+    pub(crate) state: DisciplineState,
+}
 
 impl RuntimeCodexHost {
     pub(crate) fn set_cast_id(&mut self, cast_id: impl AsRef<str>, thing_guid: i32) {
@@ -25,35 +38,42 @@ impl RuntimeCodexHost {
         &self.discipline_definitions.definitions
     }
 
-    pub(crate) fn actor_discipline_levels_named(&self, actor_guid: i32) -> Vec<(String, i32)> {
-        self.actor_discipline_levels_by_guid
+    pub(crate) fn actor_disciplines(&self, actor_guid: i32) -> &[ActorDiscipline] {
+        self.actor_disciplines
+            .get(&actor_guid)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn actor_discipline(&self, actor_guid: i32, name_handle: u32) -> Option<&ActorDiscipline> {
+        let name = self.strings_by_handle.get(&name_handle)?;
+        self.actor_disciplines(actor_guid)
             .iter()
-            .filter_map(|(&(guid, name_handle), &level)| {
-                if guid != actor_guid {
-                    return None;
-                }
-                let name = self.strings_by_handle.get(&name_handle?)?;
-                Some((name.clone(), level))
-            })
+            .find(|discipline| discipline.state.name.eq_ignore_ascii_case(name))
+    }
+
+    fn actor_discipline_named_mut(
+        &mut self,
+        actor_guid: i32,
+        name: &str,
+    ) -> Option<&mut ActorDiscipline> {
+        self.actor_disciplines
+            .get_mut(&actor_guid)?
+            .iter_mut()
+            .find(|discipline| discipline.state.name.eq_ignore_ascii_case(name))
+    }
+
+    pub(crate) fn actor_discipline_levels_named(&self, actor_guid: i32) -> Vec<(String, i32)> {
+        self.actor_disciplines(actor_guid)
+            .iter()
+            .map(|discipline| (discipline.state.name.clone(), discipline.state.level))
             .collect()
     }
 
-    /// The disciplines the actor has or may learn next, with the quick slots they are in.
-    pub(crate) fn actor_discipline_states(
-        &self,
-        actor_guid: i32,
-    ) -> Vec<re_save::traits::DisciplineState> {
-        self.actor_discipline_levels_with_handles(actor_guid)
-            .into_iter()
-            .map(|(handle, name, level)| re_save::traits::DisciplineState {
-                name,
-                level,
-                slot: self
-                    .actor_discipline_slots_by_guid
-                    .get(&(actor_guid, Some(handle)))
-                    .copied()
-                    .unwrap_or(-1),
-            })
+    /// The disciplines the actor has or may learn next, the one it came by last first.
+    pub(crate) fn actor_discipline_states(&self, actor_guid: i32) -> Vec<DisciplineState> {
+        self.actor_disciplines(actor_guid)
+            .iter()
+            .map(|discipline| discipline.state.clone())
             .collect()
     }
 
@@ -61,16 +81,45 @@ impl RuntimeCodexHost {
     pub(crate) fn restore_actor_disciplines(
         &mut self,
         actor_guid: i32,
-        disciplines: &[re_save::traits::DisciplineState],
+        disciplines: &[DisciplineState],
         selected: Option<&str>,
     ) {
-        self.actor_discipline_levels_by_guid
-            .retain(|&(guid, _), _| guid != actor_guid);
-        self.actor_discipline_slots_by_guid
-            .retain(|&(guid, _), _| guid != actor_guid);
+        self.actor_disciplines.remove(&actor_guid);
         for state in disciplines {
-            self.seed_actor_discipline_name(actor_guid, &state.name, state.level, Some(state.slot));
+            if self
+                .set_actor_discipline_level(actor_guid, &state.name, state.level)
+                .is_none()
+            {
+                continue;
+            }
+            if let Some(discipline) = self.actor_discipline_named_mut(actor_guid, &state.name) {
+                discipline.state.slot = state.slot;
+                discipline.state.uses = state.uses;
+                discipline.state.new = state.new;
+            }
         }
+        self.restore_selected_discipline(actor_guid, selected);
+    }
+
+    /// Gives an actor the disciplines it had a moment ago, just as they were.
+    pub(crate) fn carry_actor_disciplines(
+        &mut self,
+        actor_guid: i32,
+        disciplines: &[DisciplineState],
+        selected: Option<&str>,
+    ) {
+        let disciplines = disciplines
+            .iter()
+            .map(|state| ActorDiscipline {
+                name: self.discipline_name_handle(&state.name),
+                state: state.clone(),
+            })
+            .collect();
+        self.actor_disciplines.insert(actor_guid, disciplines);
+        self.restore_selected_discipline(actor_guid, selected);
+    }
+
+    fn restore_selected_discipline(&mut self, actor_guid: i32, selected: Option<&str>) {
         self.actor_selected_discipline_by_guid
             .insert(actor_guid, None);
         if let Some(selected) = selected {
@@ -78,45 +127,18 @@ impl RuntimeCodexHost {
         }
     }
 
-    pub(crate) fn actor_discipline_levels_with_handles(
-        &self,
-        actor_guid: i32,
-    ) -> Vec<(u32, String, i32)> {
-        self.actor_discipline_levels_by_guid
-            .iter()
-            .filter_map(|(&(guid, name_handle), &level)| {
-                if guid != actor_guid {
-                    return None;
-                }
-                let handle = name_handle?;
-                let name = self.strings_by_handle.get(&handle)?;
-                Some((handle, name.clone(), level))
-            })
-            .collect()
-    }
-
     pub(crate) fn actor_discipline_status_slots(
         &self,
         actor_guid: i32,
     ) -> Vec<(i32, String, i32, String)> {
         let mut slots = self
-            .actor_discipline_slots_by_guid
+            .actor_disciplines(actor_guid)
             .iter()
-            .filter_map(|(&(guid, name_handle), &slot)| {
-                if guid != actor_guid || !(0..6).contains(&slot) {
-                    return None;
-                }
-                let handle = name_handle?;
-                let level = self
-                    .actor_discipline_levels_by_guid
-                    .get(&(actor_guid, Some(handle)))
-                    .copied()?;
-                if level < 0 {
-                    return None;
-                }
-                let name = self.strings_by_handle.get(&handle)?.clone();
-                let icon = self.discipline_definition(&name)?.icon.clone();
-                Some((slot, name, level, icon))
+            .map(|discipline| &discipline.state)
+            .filter(|state| QUICK_SLOTS.contains(&state.slot) && state.level >= 0)
+            .filter_map(|state| {
+                let icon = self.discipline_definition(&state.name)?.icon.clone();
+                Some((state.slot, state.name.clone(), state.level, icon))
             })
             .collect::<Vec<_>>();
         slots.sort_by_key(|(slot, _, _, _)| *slot);
@@ -128,14 +150,12 @@ impl RuntimeCodexHost {
         actor_guid: i32,
     ) -> Option<(String, i32, String)> {
         let handle = self.selected_actor_discipline_name(actor_guid)?;
-        let level = self
-            .actor_discipline_levels_by_guid
-            .get(&(actor_guid, Some(handle)))
-            .copied()
-            .filter(|level| *level >= 0)?;
-        let name = self.strings_by_handle.get(&handle)?.clone();
-        let icon = self.discipline_definition(&name)?.icon.clone();
-        Some((name, level, icon))
+        let state = &self.actor_discipline(actor_guid, handle)?.state;
+        if state.level < 0 {
+            return None;
+        }
+        let icon = self.discipline_definition(&state.name)?.icon.clone();
+        Some((state.name.clone(), state.level, icon))
     }
 
     pub fn assign_actor_discipline_hot_slot(
@@ -144,38 +164,25 @@ impl RuntimeCodexHost {
         discipline_name: &str,
         slot: i32,
     ) -> bool {
-        if actor_guid == 0 || discipline_name.is_empty() || !(0..6).contains(&slot) {
+        if !QUICK_SLOTS.contains(&slot) {
             return false;
         }
-        let Some(handle) =
-            self.actor_discipline_levels_by_guid
-                .keys()
-                .find_map(|&(guid, handle)| {
-                    if guid != actor_guid {
-                        return None;
-                    }
-                    let handle = handle?;
-                    self.strings_by_handle
-                        .get(&handle)
-                        .is_some_and(|name| name.eq_ignore_ascii_case(discipline_name))
-                        .then_some(handle)
-                })
+        let Some(disciplines) = self.actor_disciplines.get_mut(&actor_guid) else {
+            return false;
+        };
+        let Some(index) = disciplines
+            .iter()
+            .position(|discipline| discipline.state.name.eq_ignore_ascii_case(discipline_name))
         else {
             return false;
         };
-
-        if let Some(old_handle) = self.actor_discipline_slots_by_guid.iter().find_map(
-            |(&(guid, candidate), &candidate_slot)| {
-                (guid == actor_guid && candidate_slot == slot)
-                    .then_some(candidate)
-                    .flatten()
-            },
-        ) {
-            self.actor_discipline_slots_by_guid
-                .insert((actor_guid, Some(old_handle)), -1);
+        if let Some(before) = disciplines
+            .iter_mut()
+            .find(|discipline| discipline.state.slot == slot)
+        {
+            before.state.slot = -1;
         }
-        self.actor_discipline_slots_by_guid
-            .insert((actor_guid, Some(handle)), slot);
+        disciplines[index].state.slot = slot;
         true
     }
 
@@ -184,22 +191,15 @@ impl RuntimeCodexHost {
         actor_guid: i32,
         discipline_name: &str,
     ) -> bool {
-        if actor_guid == 0 || discipline_name.is_empty() {
-            return false;
-        }
-        let selected = self.actor_discipline_levels_by_guid.iter().find_map(
-            |(&(guid, name_handle), &level)| {
-                if guid != actor_guid || level == -1 {
-                    return None;
-                }
-                let name_handle = name_handle?;
-                self.strings_by_handle
-                    .get(&name_handle)
-                    .is_some_and(|name| name.eq_ignore_ascii_case(discipline_name))
-                    .then_some(name_handle)
-            },
-        );
-        let Some(selected) = selected else {
+        let Some(selected) = self
+            .actor_disciplines(actor_guid)
+            .iter()
+            .find(|discipline| {
+                discipline.state.level != -1
+                    && discipline.state.name.eq_ignore_ascii_case(discipline_name)
+            })
+            .map(|discipline| discipline.name)
+        else {
             return false;
         };
         self.actor_selected_discipline_by_guid
@@ -278,17 +278,15 @@ impl RuntimeCodexHost {
     }
 
     pub fn select_actor_discipline_slot(&mut self, actor_guid: i32, slot: i32) -> bool {
-        if actor_guid == 0 || !(0..6).contains(&slot) {
+        if !QUICK_SLOTS.contains(&slot) {
             return false;
         }
-        let selected = self
-            .actor_discipline_slots_by_guid
+        let Some(selected) = self
+            .actor_disciplines(actor_guid)
             .iter()
-            .find_map(|(&(guid, discipline_name), &candidate_slot)| {
-                (guid == actor_guid && candidate_slot == slot).then_some(discipline_name)
-            })
-            .flatten();
-        let Some(selected) = selected else {
+            .find(|discipline| discipline.state.slot == slot)
+            .map(|discipline| discipline.name)
+        else {
             return false;
         };
         self.actor_selected_discipline_by_guid
@@ -300,20 +298,10 @@ impl RuntimeCodexHost {
         if let Some(selected) = self.actor_selected_discipline_by_guid.get(&actor_guid) {
             return *selected;
         }
-        self.actor_discipline_slots_by_guid
+        self.actor_disciplines(actor_guid)
             .iter()
-            .find_map(|(&(guid, discipline_name), &slot)| {
-                if guid != actor_guid || slot != 0 {
-                    return None;
-                }
-                let discipline_name = discipline_name?;
-                let level = self
-                    .actor_discipline_levels_by_guid
-                    .get(&(actor_guid, Some(discipline_name)))
-                    .copied()
-                    .unwrap_or(-1);
-                (level != -1).then_some(discipline_name)
-            })
+            .find(|discipline| discipline.state.slot == 0 && discipline.state.level != -1)
+            .map(|discipline| discipline.name)
     }
 
     pub(crate) fn actor_discipline_definition(
@@ -321,15 +309,9 @@ impl RuntimeCodexHost {
         actor_guid: i32,
         discipline_name: Option<u32>,
     ) -> Option<(i32, &DisciplineDefinition)> {
-        let discipline_name_handle = discipline_name?;
-        let discipline_name = self.strings_by_handle.get(&discipline_name_handle)?;
-        let definition = self.discipline_definition(discipline_name)?;
-        let level = self
-            .actor_discipline_levels_by_guid
-            .get(&(actor_guid, Some(discipline_name_handle)))
-            .copied()
-            .unwrap_or(-1);
-        (level >= 0).then_some((level, definition))
+        let state = &self.actor_discipline(actor_guid, discipline_name?)?.state;
+        let definition = self.discipline_definition(&state.name)?;
+        (state.level >= 0).then_some((state.level, definition))
     }
 
     pub(crate) fn actor_discipline_resource_metadata(
@@ -410,33 +392,109 @@ impl RuntimeCodexHost {
         level: i32,
         slot: Option<i32>,
     ) -> Option<u32> {
-        if actor_guid == 0 || discipline_name.is_empty() || !(-1..=4).contains(&level) {
-            return None;
-        }
-        let handle = self
-            .strings_by_handle
-            .iter()
-            .find_map(|(&handle, value)| {
-                value
-                    .eq_ignore_ascii_case(discipline_name)
-                    .then_some(handle)
-            })
-            .unwrap_or_else(|| {
-                let mut handle = 0xE000_0000u32;
-                while self.strings_by_handle.contains_key(&handle) {
-                    handle = handle.wrapping_add(1);
-                }
-                self.strings_by_handle
-                    .insert(handle, discipline_name.to_owned());
-                handle
-            });
-        self.actor_discipline_levels_by_guid
-            .insert((actor_guid, Some(handle)), level);
-        if let Some(slot) = slot.filter(|slot| (0..6).contains(slot)) {
-            self.actor_discipline_slots_by_guid
-                .insert((actor_guid, Some(handle)), slot);
+        let handle = self.set_actor_discipline_level(actor_guid, discipline_name, level)?;
+        if let Some(slot) = slot.filter(|slot| QUICK_SLOTS.contains(slot))
+            && let Some(discipline) = self.actor_discipline_named_mut(actor_guid, discipline_name)
+        {
+            discipline.state.slot = slot;
         }
         Some(handle)
+    }
+
+    /// Gives an actor a level of a discipline, or opens it to be learned with a level of -1.
+    /// The first level of one opens the next of its group. `None` when there is no such
+    /// discipline.
+    pub(crate) fn set_actor_discipline_level(
+        &mut self,
+        actor_guid: i32,
+        discipline_name: &str,
+        level: i32,
+    ) -> Option<u32> {
+        if actor_guid == 0 {
+            return None;
+        }
+        let definitions = &self.discipline_definitions.definitions;
+        let index = definitions
+            .iter()
+            .position(|definition| definition.name.eq_ignore_ascii_case(discipline_name))?;
+        let next = definitions[index + 1..]
+            .iter()
+            .find(|next| next.group.eq_ignore_ascii_case(&definitions[index].group))
+            .map(|next| next.name.clone());
+        let level = level.clamp(-1, 4);
+        let discipline = self.actor_discipline_entry(actor_guid, discipline_name);
+        discipline.state.level = level;
+        if level != -1 {
+            discipline.state.new = false;
+        }
+        let handle = discipline.name;
+        if level != -1
+            && let Some(next) = next
+            && self.actor_discipline_named_mut(actor_guid, &next).is_none()
+        {
+            self.actor_discipline_entry(actor_guid, &next).state.new = false;
+        }
+        Some(handle)
+    }
+
+    fn actor_discipline_entry(&mut self, actor_guid: i32, name: &str) -> &mut ActorDiscipline {
+        let handle = self.discipline_name_handle(name);
+        let disciplines = self.actor_disciplines.entry(actor_guid).or_default();
+        let known = disciplines
+            .iter()
+            .position(|discipline| discipline.state.name.eq_ignore_ascii_case(name));
+        let index = known.unwrap_or_else(|| {
+            disciplines.insert(
+                0,
+                ActorDiscipline {
+                    name: handle,
+                    state: DisciplineState {
+                        name: name.to_owned(),
+                        level: -1,
+                        slot: -1,
+                        uses: 0,
+                        new: true,
+                    },
+                },
+            );
+            0
+        });
+        &mut disciplines[index]
+    }
+
+    fn discipline_name_handle(&mut self, name: &str) -> u32 {
+        let known = self
+            .strings_by_handle
+            .iter()
+            .find_map(|(&handle, value)| value.eq_ignore_ascii_case(name).then_some(handle));
+        known.unwrap_or_else(|| self.intern_host_string(name))
+    }
+
+    /// The groups of the disciplines the actor may learn and has not been shown yet, which it
+    /// now has been.
+    pub(crate) fn show_new_disciplines(&mut self, actor_guid: i32) -> Vec<String> {
+        let mut shown = Vec::new();
+        for discipline in self
+            .actor_disciplines
+            .get_mut(&actor_guid)
+            .into_iter()
+            .flatten()
+        {
+            if std::mem::take(&mut discipline.state.new) {
+                shown.push(discipline.state.name.clone());
+            }
+        }
+        shown
+            .iter()
+            .filter_map(|name| Some(self.discipline_definition(name)?.group.clone()))
+            .collect()
+    }
+
+    /// Counts a cast of one of the actor's own disciplines.
+    pub(crate) fn count_discipline_use(&mut self, actor_guid: i32, discipline_name: &str) {
+        if let Some(discipline) = self.actor_discipline_named_mut(actor_guid, discipline_name) {
+            discipline.state.uses = discipline.state.uses.wrapping_add(1);
+        }
     }
 
     pub(crate) fn actor_owned_discipline_of_type(
@@ -444,22 +502,17 @@ impl RuntimeCodexHost {
         actor_guid: i32,
         discipline_type: u32,
     ) -> Option<(u32, i32, &DisciplineDefinition)> {
-        self.actor_discipline_levels_by_guid
+        self.actor_disciplines(actor_guid)
             .iter()
-            .filter_map(|(&(guid, name_handle), &level)| {
-                if guid != actor_guid || level < 0 {
-                    return None;
-                }
-                let name_handle = name_handle?;
-                let name = self.strings_by_handle.get(&name_handle)?;
-                let definition = self.discipline_definition(name)?;
+            .filter(|discipline| discipline.state.level >= 0)
+            .find_map(|discipline| {
+                let definition = self.discipline_definition(&discipline.state.name)?;
                 (definition.discipline_type == discipline_type).then_some((
-                    name_handle,
-                    level,
+                    discipline.name,
+                    discipline.state.level,
                     definition,
                 ))
             })
-            .next()
     }
 
     pub(crate) fn actor_owned_discipline_cast_metadata_of_type(
@@ -693,25 +746,28 @@ impl RuntimeCodexHost {
         let Some(level) = int_arg(args, 2) else {
             return CodexNativeOutcome::Fault;
         };
-        if actor_guid != 0 && discipline_name.is_some() {
-            let removing_selected =
-                level == -1 && self.selected_actor_discipline_name(actor_guid) == discipline_name;
-            self.actor_discipline_levels_by_guid
-                .insert((actor_guid, discipline_name), level);
-            if removing_selected {
-                self.actor_selected_discipline_by_guid
-                    .insert(actor_guid, None);
-            }
-        }
-        self.world_commands
-            .push(RuntimeWorldCommand::ActorSetDisciplineLevel {
-                actor_guid,
-                discipline_name,
-                level,
+        let name = discipline_name.and_then(|handle| self.string_value(handle).map(str::to_owned));
+        let removing_selected = level == -1
+            && discipline_name.is_some()
+            && self.selected_actor_discipline_name(actor_guid) == discipline_name;
+        let set = (-1..5).contains(&level)
+            && name.is_some_and(|name| {
+                self.set_actor_discipline_level(actor_guid, &name, level)
+                    .is_some()
             });
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(
-            actor_guid != 0 && discipline_name.is_some(),
-        ))
+        if set && removing_selected {
+            self.actor_selected_discipline_by_guid
+                .insert(actor_guid, None);
+        }
+        if set {
+            self.world_commands
+                .push(RuntimeWorldCommand::ActorSetDisciplineLevel {
+                    actor_guid,
+                    discipline_name,
+                    level,
+                });
+        }
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(set))
     }
 
     pub(crate) fn actor_get_discipline_level(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
@@ -722,11 +778,9 @@ impl RuntimeCodexHost {
         let Some(discipline_name) = nullable_handle_arg(args, 1) else {
             return CodexNativeOutcome::Fault;
         };
+        let discipline = discipline_name.and_then(|name| self.actor_discipline(actor_guid, name));
         CodexNativeOutcome::Returned(CodexHostValue::Int(
-            self.actor_discipline_levels_by_guid
-                .get(&(actor_guid, discipline_name))
-                .copied()
-                .unwrap_or(0),
+            discipline.map_or(NO_DISCIPLINE_LEVEL, |discipline| discipline.state.level),
         ))
     }
 
@@ -744,12 +798,30 @@ impl RuntimeCodexHost {
         let Some(slot) = int_arg(args, 2) else {
             return CodexNativeOutcome::Fault;
         };
-        if actor_guid != 0 && discipline_name.is_some() {
-            self.actor_discipline_slots_by_guid
-                .insert((actor_guid, discipline_name), slot);
+        let name = discipline_name.and_then(|handle| self.string_value(handle).map(str::to_owned));
+        let set = slot < QUICK_SLOTS.end
+            && name
+                .is_some_and(|name| self.set_actor_discipline_slot_named(actor_guid, &name, slot));
+        if set {
+            self.world_commands
+                .push(RuntimeWorldCommand::ActorSetDisciplineSlot {
+                    actor_guid,
+                    discipline_name,
+                    slot,
+                });
         }
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(
-            actor_guid != 0 && discipline_name.is_some(),
-        ))
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(set))
+    }
+
+    pub(crate) fn set_actor_discipline_slot_named(
+        &mut self,
+        actor_guid: i32,
+        discipline_name: &str,
+        slot: i32,
+    ) -> bool {
+        let discipline = self.actor_discipline_named_mut(actor_guid, discipline_name);
+        discipline
+            .map(|discipline| discipline.state.slot = slot)
+            .is_some()
     }
 }

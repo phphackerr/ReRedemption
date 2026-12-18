@@ -122,6 +122,19 @@ pub(crate) fn advancement_discipline_restriction_stat_key(stat: i32) -> Option<&
 }
 
 impl WindowShell {
+    /// Tells the player of each group they have begun since they last opened the pane.
+    pub(crate) fn tell_of_new_disciplines(&mut self) {
+        let Some(runtime) = self.script_runtime.as_mut() else {
+            return;
+        };
+        let groups = runtime.show_new_disciplines(runtime.current_player_guid());
+        let text = self.localized_rollover_string("RPG_DISCIPLINELEARNED");
+        for group in groups {
+            let group = self.localized_rollover_string(&group);
+            self.push_status_message(&text.replace("%d", &group), 0xffff_ff00);
+        }
+    }
+
     pub(crate) fn discipline_target_list(&self, flags: u32) -> String {
         advancement_discipline_target_keys(flags)
             .into_iter()

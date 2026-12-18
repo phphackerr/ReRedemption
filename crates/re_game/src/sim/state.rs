@@ -42,7 +42,6 @@ pub(crate) struct PersistentQuestRpgState {
 pub struct PersistentPlayerRpgState {
     pub stat_bits: BTreeMap<i32, u32>,
     pub base_stat_bits: BTreeMap<i32, u32>,
-    pub discipline_levels: BTreeMap<String, i32>,
     pub unspent_experience: i32,
     pub total_experience: i32,
     /// The player's kind (vampire, ghoul, human), which scripts may change mid-chronicle.
@@ -121,20 +120,6 @@ impl PersistentRpgState {
                 PersistentPlayerRpgState {
                     stat_bits: actor.stat_bits.clone(),
                     base_stat_bits: actor.base_stat_bits.clone(),
-                    discipline_levels: runtime
-                        .sessions
-                        .first()
-                        .map(|session| {
-                            session
-                                .session
-                                .script_runtime
-                                .host()
-                                .actor_discipline_levels_named(player_guid)
-                                .into_iter()
-                                .map(|(name, level)| (name.to_ascii_lowercase(), level))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
                     unspent_experience: player.unspent_experience,
                     total_experience: player.total_experience_awarded,
                     archetype: runtime.sessions.iter().find_map(|session| {
@@ -185,12 +170,13 @@ impl PersistentRpgState {
             for (&stat, &value_bits) in &progress.stat_bits {
                 host.seed_actor_stat_bits(player_guid, stat, value_bits);
             }
-            let disciplines = progress
-                .discipline_levels
-                .iter()
-                .map(|(name, &level)| (name.clone(), level))
-                .collect::<Vec<_>>();
-            host.replace_actor_discipline_levels_named(player_guid, &disciplines);
+            if let Some(traits) = &progress.traits {
+                host.carry_actor_disciplines(
+                    player_guid,
+                    &traits.disciplines,
+                    traits.selected_discipline.as_deref(),
+                );
+            }
             if let Some(archetype) = progress.archetype {
                 host.seed_actor_archetype(player_guid, archetype);
             }
@@ -213,9 +199,6 @@ impl PersistentRpgState {
             actor.stat_bits = progress.stat_bits.clone();
             actor.base_stat_bits = progress.base_stat_bits.clone();
             actor.gold = progress.gold;
-            // Discipline handles are session-local and are seeded below from the
-            // matching Codex host after its named state has been restored.
-            actor.discipline_levels.clear();
             let Some(player) = world_state.players.get_mut(&player_guid) else {
                 continue;
             };
@@ -267,7 +250,7 @@ pub struct AdvancementSnapshot {
     pub player_guid: i32,
     pub original_base_stat_bits: BTreeMap<i32, u32>,
     pub(crate) original_stat_bits: BTreeMap<i32, u32>,
-    pub(crate) original_discipline_levels: BTreeMap<String, i32>,
+    pub(crate) traits_before: re_save::traits::ActorTraits,
     pub(crate) original_unspent_experience: i32,
     pub(crate) original_total_experience: i32,
 }

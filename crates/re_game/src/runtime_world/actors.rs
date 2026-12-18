@@ -219,7 +219,6 @@ pub struct RuntimeActorState {
     pub shape_shift: Option<RuntimeActorShapeShiftState>,
     pub inventory: Vec<i32>,
     pub held_item_guid: Option<i32>,
-    pub discipline_levels: BTreeMap<Option<u32>, i32>,
     pub effects: Vec<RuntimeActorEffectState>,
     pub(crate) stopped_action: bool,
 }

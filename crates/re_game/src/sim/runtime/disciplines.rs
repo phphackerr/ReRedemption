@@ -547,6 +547,34 @@ impl GameRuntime {
         Ok((invocation, effects))
     }
 
+    /// The groups of the disciplines the player may learn and has not been shown yet. Opening
+    /// the discipline pane shows them.
+    pub fn show_new_disciplines(&mut self, player_guid: i32) -> Vec<String> {
+        let mut groups = Vec::new();
+        for session in &mut self.sessions {
+            let host = session.session.script_runtime.host_mut();
+            let shown = host.show_new_disciplines(player_guid);
+            if groups.is_empty() {
+                groups = shown;
+            }
+        }
+        groups
+    }
+
+    /// Counts a cast of a discipline of the actor's own.
+    pub fn count_discipline_use(&mut self, actor_guid: i32, discipline_name: Option<u32>) {
+        let Some(name) = self.resolve_optional_string_handle(discipline_name) else {
+            return;
+        };
+        for session in &mut self.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .count_discipline_use(actor_guid, &name);
+        }
+    }
+
     pub fn release_discipline_script_instance(
         &mut self,
         session_index: usize,

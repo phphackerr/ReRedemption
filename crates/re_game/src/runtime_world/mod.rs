@@ -136,7 +136,6 @@ impl RuntimeActorState {
             shape_shift: None,
             inventory: Vec::new(),
             held_item_guid: None,
-            discipline_levels: BTreeMap::new(),
             effects: Vec::new(),
             stopped_action: false,
         }

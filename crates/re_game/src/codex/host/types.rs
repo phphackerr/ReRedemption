@@ -725,6 +725,11 @@ pub enum RuntimeWorldCommand {
         discipline_name: Option<u32>,
         level: i32,
     },
+    ActorSetDisciplineSlot {
+        actor_guid: i32,
+        discipline_name: Option<u32>,
+        slot: i32,
+    },
     ActorSetFrenzyState {
         actor_guid: i32,
         old_state: bool,

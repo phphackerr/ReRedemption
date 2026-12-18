@@ -531,6 +531,9 @@ impl WindowShell {
         }
         let (invocation, script_effects) = {
             let script_runtime = self.script_runtime.as_mut().ok_or("missing_runtime")?;
+            if cast.source_item_guid == 0 {
+                script_runtime.count_discipline_use(actor_guid, cast.discipline_name);
+            }
             script_runtime.invoke_discipline_cast(
                 cast.source_session_index,
                 actor_guid,
