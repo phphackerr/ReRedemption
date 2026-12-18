@@ -339,11 +339,7 @@ pub(crate) fn append_binding_for_candidate(
         scene_name: scene.name.clone(),
         thing_index,
         thing_handle: thing_handle_from_index(thing_index),
-        constructor_descriptor: constructor_descriptor_for_binding(
-            runtime,
-            &class_name,
-            thing.codex_params.len(),
-        ),
+        constructor_descriptor: script_constructor(runtime, &class_name),
         constructor_args: constructor_args_for_binding(runtime, scene, thing, &class_name),
         callbacks: callbacks_for_class(runtime, &class_name),
         class_name,
@@ -352,35 +348,25 @@ pub(crate) fn append_binding_for_candidate(
     true
 }
 
-pub(crate) fn constructor_descriptor_for_binding(
-    runtime: &CodexScriptRuntime,
-    class_name: &str,
-    available_params: usize,
-) -> Option<String> {
-    let descriptors = runtime.constructor_descriptors(class_name);
-    descriptors
-        .iter()
-        .find(|descriptor| {
-            available_params != 0
-                && descriptor_parameter_count(descriptor) == Some(available_params)
-        })
-        .cloned()
-        .or_else(|| {
-            descriptors
+/// The constructor a script is always made with: the first its class has.
+pub(crate) fn script_constructor(runtime: &CodexScriptRuntime, class_name: &str) -> Option<String> {
+    runtime
+        .constructor_descriptors(class_name)
+        .into_iter()
+        .next()
+}
+
+/// What a script made with nothing given to it is constructed with.
+pub(crate) fn default_constructor_args(descriptor: &str) -> Vec<CodexSceneConstructorArg> {
+    parse_codex_method_descriptor(descriptor)
+        .map(|parsed| {
+            parsed
+                .parameters
                 .iter()
-                .filter(|descriptor| {
-                    descriptor_parameter_count(descriptor)
-                        .is_some_and(|count| count != 0 && count <= available_params)
-                })
-                .max_by_key(|descriptor| descriptor_parameter_count(descriptor).unwrap_or(0))
-                .cloned()
+                .map(default_constructor_arg)
+                .collect()
         })
-        .or_else(|| {
-            descriptors
-                .iter()
-                .find(|descriptor| descriptor_parameter_count(descriptor) == Some(0))
-                .cloned()
-        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn constructor_args_for_binding(
@@ -389,9 +375,7 @@ pub(crate) fn constructor_args_for_binding(
     thing: &NsdThing,
     class_name: &str,
 ) -> Vec<CodexSceneConstructorArg> {
-    let Some(descriptor) =
-        constructor_descriptor_for_binding(runtime, class_name, thing.codex_params.len())
-    else {
+    let Some(descriptor) = script_constructor(runtime, class_name) else {
         return Vec::new();
     };
     let Some(parsed) = parse_codex_method_descriptor(&descriptor) else {
@@ -484,13 +468,12 @@ pub(crate) fn scene_thing_constructor_arg_from_value(
 
 pub(crate) fn constructor_host_args(
     runtime: &mut CodexScriptRuntime,
-    binding: &CodexSceneScriptBinding,
+    class_name: &str,
+    args: &[CodexSceneConstructorArg],
 ) -> Vec<CodexHostValue> {
-    binding
-        .constructor_args
-        .iter()
+    args.iter()
         .enumerate()
-        .map(|(index, arg)| constructor_host_arg(runtime, &binding.class_name, index, arg))
+        .map(|(index, arg)| constructor_host_arg(runtime, class_name, index, arg))
         .collect()
 }
 

@@ -152,6 +152,39 @@ fn template_thing_script_registers_direct_clicked_callback() {
 }
 
 #[test]
+fn a_script_made_with_nothing_given_is_constructed_with_all_its_constructor_takes() {
+    const DESC: &str = "(FILjava/lang/String;LCodexActor;)V";
+    let mut class = callback_class("Wanderer", callback_method("<init>", DESC, &[0xb1], 0, 5));
+    class
+        .methods
+        .push(callback_method("touched", "(III)V", &[0xb1], 0, 4));
+    let mut session = CodexSceneSession {
+        script_runtime: crate::codex::host::test_script_runtime(vec![class]),
+        scene_runtime: CodexSceneRuntime {
+            plan: CodexSceneScriptPlan::default(),
+            instances: Vec::new(),
+        },
+    };
+    let index = session
+        .instantiate_template_thing_script("Wanderer", 77)
+        .unwrap();
+    let instance = &session.scene_runtime.instances[index];
+    assert_eq!(
+        instance.binding.constructor_args,
+        [
+            CodexSceneConstructorArg::FloatBits(0),
+            CodexSceneConstructorArg::Int(0),
+            CodexSceneConstructorArg::Null,
+            CodexSceneConstructorArg::Null,
+        ]
+    );
+    assert!(matches!(
+        instance.constructor.as_ref().unwrap().exit,
+        CodexScriptExit::ReturnedVoid
+    ));
+}
+
+#[test]
 fn template_thing_script_routes_touched_callback() {
     const DESC: &str = "(III)V";
     let trigger = callback_class(

@@ -17,6 +17,12 @@ pub(super) fn capture(
     let binding = &inst.binding;
     let class_name = binding.class_name.clone();
     let mut arguments = Vec::new();
+    let parameters = binding
+        .constructor_descriptor
+        .as_deref()
+        .and_then(re_codex::parse_codex_method_descriptor)
+        .map(|descriptor| descriptor.parameters)
+        .unwrap_or_default();
     use crate::CodexSceneConstructorArg::*;
     for (arg_index, arg) in binding.constructor_args.iter().enumerate() {
         let (kind, value) = match arg {
@@ -26,6 +32,13 @@ pub(super) fn capture(
             SceneThing { thing_handle, .. } => (8, *thing_handle),
             String(s) => {
                 arguments.push(ScriptArgument::Text(s.clone()));
+                continue;
+            }
+            Null if parameters
+                .get(arg_index)
+                .is_some_and(|parameter| parameter.class_name == "java/lang/String") =>
+            {
+                arguments.push(ScriptArgument::Text(std::string::String::new()));
                 continue;
             }
             Null => (8, 0),

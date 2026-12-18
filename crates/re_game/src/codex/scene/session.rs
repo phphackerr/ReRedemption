@@ -23,10 +23,6 @@ pub(crate) fn default_args_for_descriptor(descriptor: &str) -> Option<Vec<CodexH
         .collect()
 }
 
-pub(crate) fn descriptor_parameter_count(descriptor: &str) -> Option<usize> {
-    parse_codex_method_descriptor(descriptor).map(|descriptor| descriptor.parameters.len())
-}
-
 pub(crate) fn codex_param_script_candidates(thing: &NsdThing) -> Vec<String> {
     thing
         .codex_params
@@ -133,7 +129,11 @@ impl CodexSceneRuntime {
                     .constructor_descriptor
                     .as_ref()
                     .and_then(|descriptor| {
-                        let args = constructor_host_args(runtime, &binding);
+                        let args = constructor_host_args(
+                            runtime,
+                            &binding.class_name,
+                            &binding.constructor_args,
+                        );
                         runtime.invoke_instance(
                             &binding.class_name,
                             "<init>",
@@ -785,15 +785,15 @@ impl CodexSceneSession {
                 script_guid,
             );
         }
-        if let Some(constructor_descriptor) =
-            constructor_descriptor_for_binding(&self.script_runtime, class_name, 0)
-        {
+        if let Some(constructor_descriptor) = script_constructor(&self.script_runtime, class_name) {
+            let args = default_constructor_args(&constructor_descriptor);
+            let args = constructor_host_args(&mut self.script_runtime, class_name, &args);
             let _ = self.script_runtime.invoke_instance(
                 class_name,
                 "<init>",
                 &constructor_descriptor,
                 script_handle,
-                &[],
+                &args,
             );
         }
         self.script_runtime.invoke_instance(
@@ -935,8 +935,11 @@ impl CodexSceneSession {
         if !self.script_runtime.has_class(class_name) {
             return None;
         }
-        let constructor_descriptor =
-            constructor_descriptor_for_binding(&self.script_runtime, class_name, 0);
+        let constructor_descriptor = script_constructor(&self.script_runtime, class_name);
+        let constructor_args = constructor_descriptor
+            .as_deref()
+            .map(default_constructor_args)
+            .unwrap_or_default();
         let callbacks = callbacks_for_class(&self.script_runtime, class_name);
         if callbacks.is_empty() {
             return None;
@@ -963,12 +966,14 @@ impl CodexSceneSession {
             );
         }
         let constructor = constructor_descriptor.as_ref().and_then(|descriptor| {
+            let args =
+                constructor_host_args(&mut self.script_runtime, class_name, &constructor_args);
             self.script_runtime.invoke_instance(
                 class_name,
                 "<init>",
                 descriptor,
                 script_handle,
-                &[],
+                &args,
             )
         });
         let instance_index = self.scene_runtime.instances.len();
@@ -980,7 +985,7 @@ impl CodexSceneSession {
                 class_name: class_name.to_owned(),
                 source: CodexSceneScriptSource::TemplateRecord,
                 constructor_descriptor,
-                constructor_args: Vec::new(),
+                constructor_args,
                 callbacks,
             },
             script_handle,

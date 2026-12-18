@@ -376,6 +376,8 @@ pub enum ScriptArgument {
 pub struct ScriptState {
     pub guid: u32,
     pub class_name: String,
+    /// What the script was constructed with. The game reads as many as the constructor of the
+    /// class takes, whatever the save says of their number.
     pub arguments: Vec<ScriptArgument>,
     pub data: Vec<u8>,
 }
@@ -671,7 +673,7 @@ impl<'a> WorldWriter<'a> {
                         bytes.push(0);
                         ScriptVariable::Text(bytes)
                     }
-                    ScriptArgument::Value { kind: 7, .. } => ScriptVariable::Text(Vec::new()),
+                    ScriptArgument::Value { kind: 7, .. } => ScriptVariable::Text(vec![0]),
                     ScriptArgument::Value { kind, value } => {
                         let mut bytes = [0; 12];
                         bytes[..4].copy_from_slice(&value.to_le_bytes());
