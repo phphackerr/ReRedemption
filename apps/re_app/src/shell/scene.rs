@@ -493,11 +493,14 @@ pub(crate) fn load_window_plan_pipeline(
             .as_ref()
             .and_then(|context| context.player_template.as_deref())
     });
-    let synthetic_player_plan = if plan
-        .instances
-        .iter()
-        .any(|instance| instance.thing_type == Some(7))
-    {
+    // Others a scene has for players are those who may join the leader there.
+    let synthetic_player_plan = if plan.instances.iter().any(|instance| {
+        instance.thing_type == Some(7)
+            && leader_template.is_none_or(|leader| {
+                let name = instance.template_name.as_deref();
+                name.is_some_and(|name| name.eq_ignore_ascii_case(leader))
+            })
+    }) {
         None
     } else if let Some(player_template) = leader_template {
         let plan = render_build_cache

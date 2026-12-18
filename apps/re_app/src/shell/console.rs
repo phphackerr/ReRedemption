@@ -568,10 +568,10 @@ pub(crate) fn preload_window_static_scene(
     if let Some(guids) = &thing_guids {
         plan.renumber_things(guids);
     }
-    // A scene without a player of its own is entered by the party's leader.
+    // The party's leader enters the scene, unless it has them already.
     let player_visual_guid = target
         .player_guid
-        .filter(|_| !plan.instances.iter().any(|i| i.thing_type == Some(7)))
+        .filter(|&leader| !plan.instances.iter().any(|i| i.thing_guid == leader))
         .unwrap_or(PLAYER_VISUAL_THING_GUID);
     let player_visual = append_window_player_visual_to_render_plan(
         provider,
