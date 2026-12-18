@@ -2004,6 +2004,7 @@ impl GameRuntime {
                 source_session_index: session_index,
                 thing_guid,
                 model_name,
+                loaded: false,
             }),
             crate::RuntimeWorldCommand::PlayerSetHeadModel {
                 player_guid,

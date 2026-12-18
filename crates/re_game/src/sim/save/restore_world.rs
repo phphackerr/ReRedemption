@@ -183,6 +183,7 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
                 .host_mut()
                 .seed_thing_description_id(id, &obj.description);
         }
+        restore_look(runtime, layer, id, &obj.look);
         if let Some((clip, _)) = &obj.pose {
             runtime.saved_poses.push((id, clip.clone()));
         }
@@ -281,6 +282,28 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
     Ok(())
 }
 
+/// Makes a thing look as it was saved.
+fn restore_look(runtime: &mut GameRuntime, layer: usize, id: i32, look: &re_save::thing::Look) {
+    if look.model.is_none() && look.motion_set.is_none() {
+        return;
+    }
+    if let Some(model) = &look.model {
+        let host = runtime.sessions[layer].session.script_runtime.host_mut();
+        let model_name = Some(host.intern_host_string(model.as_str()));
+        runtime
+            .initial_render_updates
+            .push(ScriptRenderUpdate::ModelSet {
+                source_session_index: layer,
+                thing_guid: id,
+                model_name,
+                loaded: true,
+            });
+    }
+    let carried = runtime.carried_looks.entry(id).or_default();
+    carried.model_name.clone_from(&look.model);
+    carried.foley_name.clone_from(&look.motion_set);
+}
+
 /// Whether a clip was played on the thing since the scene began.
 fn has_moved(runtime: &GameRuntime, id: i32) -> bool {
     runtime
@@ -363,6 +386,13 @@ pub(super) fn update(
             }
             Some(None) if has_moved(runtime, id) => obj.pose = None,
             _ => {}
+        }
+        let look = party::look(runtime, id);
+        if look.model.is_some() {
+            obj.look.model = look.model;
+        }
+        if look.motion_set.is_some() {
+            obj.look.motion_set = look.motion_set;
         }
         if let Some(key) = super::world::description_key(runtime, id) {
             obj.description = key.to_owned();

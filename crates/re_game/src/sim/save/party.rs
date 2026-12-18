@@ -175,6 +175,15 @@ pub(super) fn experience(runtime: &GameRuntime, guid: i32) -> Option<(i32, i32)>
     Some((player.unspent_experience, player.total_experience_awarded))
 }
 
+/// How scripts have made a thing look, as the campaign and world files keep it.
+pub(super) fn look(runtime: &GameRuntime, guid: i32) -> re_save::thing::Look {
+    let look = runtime.thing_look(guid);
+    re_save::thing::Look {
+        model: look.model_name,
+        motion_set: look.foley_name,
+    }
+}
+
 /// What the actor carries, as the campaign and world files keep it.
 pub(super) fn inventory_updates(runtime: &GameRuntime, actor_guid: i32) -> Result<Vec<ItemUpdate>> {
     let mut inventory = vec![];
@@ -320,6 +329,7 @@ pub(super) fn capture(
             equipped: runtime.actor_equipped_guids(id),
             override_weapon: runtime.actor_override_weapon_record(id),
             shape: runtime.actor_shape_record(id),
+            look: look(runtime, id),
             template: record.map_or_else(
                 || runtime.thing_template_name(id).unwrap_or_default(),
                 |r| r.name.clone(),

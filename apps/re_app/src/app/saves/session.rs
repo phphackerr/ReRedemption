@@ -226,6 +226,19 @@ impl WindowShell {
                     inventory: inventory(other)?,
                 });
         }
+        progress.saved_looks = save
+            .campaign
+            .party
+            .iter()
+            .map(|member| {
+                let look = re_game::sim::PersistentPlayerLook {
+                    model_name: member.look.model.clone(),
+                    head_model_name: member.player.head_model.clone(),
+                    foley_name: member.look.motion_set.clone(),
+                };
+                (member.guid as i32, look)
+            })
+            .collect();
         progress.saved_template = Some(actor.name.clone());
         Ok(progress)
     }

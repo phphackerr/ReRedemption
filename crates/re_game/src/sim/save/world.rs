@@ -186,10 +186,11 @@ fn build(
         let mut matrix = re_scene::animation::thing_matrix_from_degrees(angles);
         matrix[9..].copy_from_slice(&pos);
 
-        let model = instance
+        let look = party::look(runtime, guid);
+        let model = look.model.as_deref().or(instance
             .model_name
             .as_deref()
-            .filter(|s| !s.is_empty() && instance.model_loaded);
+            .filter(|s| !s.is_empty() && instance.model_loaded));
         let actor = runtime.world_state.actors.get(&guid).map(|a| ActorState {
             flags: a.flags,
             flags2: a.flags2,
@@ -222,6 +223,7 @@ fn build(
             radius: instance.collide_radius_bits,
             height: instance.collide_height_bits,
             model,
+            motion_set: look.motion_set.as_deref(),
             render_flags: thing.render_flags,
             bounds: instance
                 .drawable_index

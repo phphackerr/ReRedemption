@@ -93,7 +93,7 @@ impl WindowShell {
                 let given = self
                     .script_runtime
                     .as_ref()
-                    .and_then(|runtime| runtime.player_look(guid).head_model_name);
+                    .and_then(|runtime| runtime.thing_look(guid).head_model_name);
                 plan.drawables
                     .iter()
                     .find(|drawable| drawable.thing_guid == thing_guid)

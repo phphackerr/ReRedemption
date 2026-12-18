@@ -70,7 +70,7 @@ impl GameRuntime {
     }
 
     fn player_head_model(&self, player_guid: i32) -> Option<String> {
-        self.player_look(player_guid).head_model_name.or_else(|| {
+        self.thing_look(player_guid).head_model_name.or_else(|| {
             self.actor_template_metadata(player_guid)?
                 .actor_head_model()
                 .map(str::to_owned)

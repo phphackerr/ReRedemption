@@ -713,6 +713,7 @@ pub(crate) fn thing_set_model_becomes_ordered_model_replace_update() {
             source_session_index: 3,
             thing_guid: 22,
             model_name: Some(77),
+            loaded: false,
         })
     );
 }
@@ -1153,7 +1154,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         saved_spawns: Default::default(),
         initial_render_updates: Vec::new(),
         saved_poses: Vec::new(),
-        carried_player_looks: BTreeMap::new(),
+        carried_looks: BTreeMap::new(),
         initial_camera_events: Vec::new(),
         render_positions: BTreeMap::from([(key, [0.0, 0.0, 0.0])]),
         render_orientations: BTreeMap::new(),

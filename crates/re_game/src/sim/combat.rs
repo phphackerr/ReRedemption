@@ -1317,7 +1317,7 @@ pub fn load_script_runtime(
         saved_spawns: Default::default(),
         initial_render_updates,
         saved_poses: Vec::new(),
-        carried_player_looks: persistent_rpg_state.carried_player_looks(),
+        carried_looks: persistent_rpg_state.carried_looks(),
         initial_camera_events,
         render_positions,
         render_orientations,
@@ -1782,6 +1782,7 @@ pub(crate) fn initial_static_render_update_for_world_command(
             source_session_index: session_index,
             thing_guid,
             model_name,
+            loaded: false,
         }),
         crate::RuntimeWorldCommand::ThingPlayMotionSetMode {
             thing_guid,

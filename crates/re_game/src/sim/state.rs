@@ -27,6 +27,8 @@ pub struct PersistentRpgState {
     pub saved_inventory: Option<Vec<re_scene::RenderSceneStartingItemPlan>>,
     pub saved_template: Option<String>,
     pub players: BTreeMap<i32, PersistentPlayerRpgState>,
+    /// How the players of a loaded campaign looked when it was saved.
+    pub saved_looks: BTreeMap<i32, PersistentPlayerLook>,
     /// The campaign's game time so far.
     pub game_time_ms: u32,
     pub(crate) quests: Vec<PersistentQuestRpgState>,
@@ -60,8 +62,8 @@ pub struct PersistentPlayerRpgState {
     pub item_effects: BTreeMap<i32, Vec<u32>>,
 }
 
-/// What scripts have made of a player's appearance. The player goes from scene to scene as
-/// they are, so it holds until a script changes it again; `None` is the player's own.
+/// What scripts have made of how a thing looks. A player goes from scene to scene as they
+/// are, so it holds until a script changes it again; `None` is the thing's own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PersistentPlayerLook {
     pub model_name: Option<String>,
@@ -129,7 +131,7 @@ impl PersistentRpgState {
                             .host()
                             .actor_archetype(player_guid)
                     }),
-                    look: runtime.player_look(player_guid),
+                    look: runtime.thing_look(player_guid),
                     name: runtime.player_name(player_guid),
                     traits: Some(runtime.actor_traits(player_guid)),
                     gold: runtime.actor_gold(player_guid),
@@ -145,11 +147,20 @@ impl PersistentRpgState {
         }
     }
 
-    pub(crate) fn carried_player_looks(&self) -> BTreeMap<i32, PersistentPlayerLook> {
-        self.players
-            .iter()
-            .map(|(&player_guid, progress)| (player_guid, progress.look.clone()))
-            .collect()
+    pub(crate) fn carried_looks(&self) -> BTreeMap<i32, PersistentPlayerLook> {
+        let mut looks = self.saved_looks.clone();
+        for (&player_guid, progress) in &self.players {
+            looks.insert(player_guid, progress.look.clone());
+        }
+        looks
+    }
+
+    /// How a player who comes into a scene looks.
+    pub fn player_look(&self, player_guid: i32) -> Option<&PersistentPlayerLook> {
+        match self.players.get(&player_guid) {
+            Some(progress) => Some(&progress.look),
+            None => self.saved_looks.get(&player_guid),
+        }
     }
 
     pub(crate) fn seed_host_for_present_players(
@@ -543,7 +554,7 @@ pub struct GameRuntime {
     /// The clips that things of a loaded game stay at the end of, still to be shown.
     pub saved_poses: Vec<(i32, String)>,
     /// How each player looked when they came into the scene.
-    pub(crate) carried_player_looks: BTreeMap<i32, PersistentPlayerLook>,
+    pub(crate) carried_looks: BTreeMap<i32, PersistentPlayerLook>,
     /// What the scene's opening scripts did with the camera, in order.
     pub initial_camera_events: Vec<ScriptSequenceEvent>,
     pub render_positions: BTreeMap<(usize, u32), [f32; 3]>,
@@ -1632,6 +1643,8 @@ pub enum ScriptRenderUpdate {
         source_session_index: usize,
         thing_guid: i32,
         model_name: Option<u32>,
+        /// The model a loaded thing was saved with, which it most often has already.
+        loaded: bool,
     },
     PlayerHeadModelSet {
         source_session_index: usize,
@@ -1989,7 +2002,7 @@ impl GameRuntime {
             saved_spawns: Default::default(),
             initial_render_updates: Vec::new(),
             saved_poses: Vec::new(),
-            carried_player_looks: BTreeMap::new(),
+            carried_looks: BTreeMap::new(),
             initial_camera_events: Vec::new(),
             render_positions: BTreeMap::new(),
             render_orientations: BTreeMap::new(),

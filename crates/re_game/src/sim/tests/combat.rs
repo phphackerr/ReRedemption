@@ -1034,6 +1034,7 @@ pub(crate) fn startup_intro_preserves_model_motion_and_weapon_visibility_command
             source_session_index: 3,
             thing_guid: player_guid,
             model_name: Some(77),
+            loaded: false,
         })
     );
     assert_eq!(

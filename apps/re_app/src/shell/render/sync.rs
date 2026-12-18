@@ -337,6 +337,7 @@ impl WindowShell {
         source_session_index: usize,
         thing_guid: i32,
         model_name_handle: Option<u32>,
+        loaded: bool,
     ) -> bool {
         let Some(model_name) = self.runtime_template_name(source_session_index, model_name_handle)
         else {
@@ -349,6 +350,10 @@ impl WindowShell {
             return false;
         };
         let skip_animation_drawable_index = model_drawable_index_for_guid(plan, thing_guid_u32);
+        let drawn = skip_animation_drawable_index.and_then(|index| plan.drawables.get(index));
+        if loaded && drawn.is_none_or(|drawn| drawn.model_name.eq_ignore_ascii_case(&model_name)) {
+            return false;
+        }
         let Ok(replaced) = re_scene::replace_model_drawable_in_render_scene_plan_with_cache(
             &self.provider,
             plan,
@@ -727,9 +732,11 @@ impl WindowShell {
                 source_session_index,
                 thing_guid,
                 model_name,
+                loaded,
             } = *update
             {
-                let _ = self.set_runtime_model(source_session_index, thing_guid, model_name);
+                let _ =
+                    self.set_runtime_model(source_session_index, thing_guid, model_name, loaded);
             }
             if let ScriptRenderUpdate::PlayerHeadModelSet {
                 source_session_index,

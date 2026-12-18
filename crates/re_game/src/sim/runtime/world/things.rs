@@ -340,17 +340,13 @@ impl GameRuntime {
             .world_state
             .thing(thing_guid)
             .and_then(|thing| thing.foley_name);
-        self.resolve_optional_string_handle(handle).or_else(|| {
-            self.carried_player_looks
-                .get(&thing_guid)?
-                .foley_name
-                .clone()
-        })
+        self.resolve_optional_string_handle(handle)
+            .or_else(|| self.carried_looks.get(&thing_guid)?.foley_name.clone())
     }
 
-    /// How scripts have made a player look: what this scene's gave them, over what they came
-    /// in with.
-    pub fn player_look(&self, player_guid: i32) -> PersistentPlayerLook {
+    /// How scripts have made a thing look: what this scene's gave it, over what it came in
+    /// with.
+    pub fn thing_look(&self, player_guid: i32) -> PersistentPlayerLook {
         // A name's handle means something only to the script session that gave it.
         let name_given =
             |current: Option<u32>,
@@ -372,7 +368,7 @@ impl GameRuntime {
         let thing = self.world_state.thing(player_guid);
         let player = self.world_state.players.get(&player_guid);
         let carried = self
-            .carried_player_looks
+            .carried_looks
             .get(&player_guid)
             .cloned()
             .unwrap_or_default();

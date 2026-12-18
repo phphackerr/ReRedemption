@@ -90,7 +90,7 @@ pub(super) fn finish(
                 a.base_stat_bits.get(&(n as i32)).copied().unwrap_or(0)
             }),
         });
-        let model = runtime.resolve_optional_string_handle(t.model_name);
+        let look = party::look(runtime, id);
         let unarmed = runtime.actor_unarmed_weapon_record(id);
         writer.push(ObjectRecord {
             name: &name,
@@ -109,9 +109,11 @@ pub(super) fn finish(
             collision: t.collide_type,
             radius: t.collide_radius_bits,
             height: t.collide_height_bits,
-            model: model
+            model: look
+                .model
                 .as_deref()
                 .or_else(|| instance.and_then(|i| i.model_name.as_deref())),
+            motion_set: look.motion_set.as_deref(),
             render_flags: t.render_flags,
             bounds: instance
                 .and_then(|i| i.drawable_index)

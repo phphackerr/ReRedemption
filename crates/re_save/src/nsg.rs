@@ -97,6 +97,7 @@ pub struct SavedActor {
     pub equipped: [u32; 6],
     /// The template of the shape the member took, and the flags they took it with.
     pub shape: Option<(String, u32)>,
+    pub look: thing::Look,
     pub effects: Vec<EffectState>,
 }
 
@@ -166,6 +167,8 @@ pub struct ActorUpdate {
     pub override_weapon: Option<(u32, String)>,
     /// The template of the shape the member took, and the flags they took it with.
     pub shape: Option<(String, u32)>,
+    /// How the member looks in a shape of their own.
+    pub look: thing::Look,
     pub position: [f32; 3],
     pub yaw: f32,
     pub sector: Option<u32>,
@@ -435,6 +438,7 @@ impl SavedActor {
                 .shape
                 .as_ref()
                 .map(|(name, flags)| (name.text(), *flags)),
+            look: thing::Look::read(thing),
             effects: effect_states(actor),
         })
     }
@@ -841,6 +845,7 @@ fn apply_actor(
     make: MakeThing,
 ) -> Result<()> {
     thing.location = current as i32;
+    change.look.write(thing);
     if let Some(actor) = thing.actor_mut()
         && actor.selected_discipline.is_empty()
         && let (Some(unarmed), Some(template)) = (&mut actor.unarmed, &change.unarmed_template)
@@ -1068,6 +1073,7 @@ mod tests {
             equipped: [0; 6],
             override_weapon: None,
             shape: None,
+            look: thing::Look::default(),
             template: template.into(),
             position: [x, 2., 3.],
             yaw: 90.,
@@ -1162,6 +1168,44 @@ mod tests {
         let actor = off.campaign().party[0].actor().unwrap();
         assert_eq!(actor.flags2 & ACTOR_WEAPON_OVERRIDDEN, 0);
         assert!(actor.worn.is_none());
+    }
+
+    #[test]
+    fn what_scripts_make_a_member_look_like_is_saved() {
+        let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
+        let update = |file: &NsgFile, look| {
+            let made = file.updated(CampaignUpdate {
+                make: &Thing::new,
+                title: String::new(),
+                current: 0,
+                gold: 0,
+                active: 0,
+                locations: file.locations.clone(),
+                party: vec![MemberChange::Update(ActorUpdate {
+                    look,
+                    ..member("hero", 1.)
+                })],
+                quests: Vec::new(),
+            });
+            parse_nsg(&made.unwrap().main_bytes()).unwrap()
+        };
+        let human = thing::Look {
+            model: Some("human.nod".into()),
+            motion_set: Some("human.nag".into()),
+        };
+        // A new campaign's leader has no model until they are drawn with one.
+        let mut file = file;
+        file.data.party[0].render = Render::Model {
+            flags: 0,
+            skin: None,
+            model: Name::new("hero.nod"),
+            animation: None,
+        };
+        let saved = update(&file, human.clone());
+        assert_eq!(saved.party[0].look, human);
+        // A look nothing is known of stays as it was saved.
+        let saved = update(&saved, thing::Look::default());
+        assert_eq!(saved.party[0].look, human);
     }
 
     #[test]

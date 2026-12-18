@@ -307,6 +307,45 @@ pub struct Player {
     pub field_4b5: u8,
 }
 
+/// What scripts may change of how a thing looks and moves. `None` says nothing of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub model: Option<String>,
+    /// The file of the motions and sounds the thing has.
+    pub motion_set: Option<String>,
+}
+
+impl Look {
+    pub(crate) fn read(thing: &Thing) -> Self {
+        Self {
+            model: match &thing.render {
+                Render::Model { model, .. } => Some(model.text()),
+                _ => None,
+            },
+            motion_set: thing.motion.as_ref().map(Name::text),
+        }
+    }
+
+    /// Writes what is known of the look, leaving a name that did not change as it is stored.
+    pub(crate) fn write(&self, thing: &mut Thing) {
+        let differs =
+            |stored: &Name, name: &String| !stored.text().eq_ignore_ascii_case(name.as_str());
+        if let (Render::Model { model, .. }, Some(name)) = (&mut thing.render, &self.model)
+            && differs(model, name)
+        {
+            *model = Name::new(name);
+        }
+        if let Some(name) = &self.motion_set
+            && thing
+                .motion
+                .as_ref()
+                .is_none_or(|stored| differs(stored, name))
+        {
+            thing.motion = Some(Name::new(name));
+        }
+    }
+}
+
 impl Thing {
     pub fn is_actor(&self) -> bool {
         matches!(self.data, ThingData::Actor(_) | ThingData::Player(..))

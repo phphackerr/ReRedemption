@@ -4,8 +4,8 @@ use crate::io::{Result, SaveError, ensure};
 use crate::stream::Name;
 use crate::thing::{
     KIND_ACTOR, KIND_AMMO, KIND_CONTAINER, KIND_DOOR, KIND_ITEM, KIND_PLAYER, KIND_TRIGGER,
-    KIND_WEAPON, LAYER_BASE, LAYER_DYNAMIC, MakeThing, Movement, Render, Script, ScriptVariable,
-    THING_PLACED, Thing, ThingData,
+    KIND_WEAPON, LAYER_BASE, LAYER_DYNAMIC, Look, MakeThing, Movement, Render, Script,
+    ScriptVariable, THING_PLACED, Thing, ThingData,
 };
 use crate::traits::{ActorTraits, PlayerTraits};
 use crate::world::{SceneHeader, Sector, World};
@@ -70,6 +70,7 @@ pub struct WorldObject {
     pub override_weapon: Option<(u32, String)>,
     /// The template of the shape an actor took, and the flags it took it with.
     pub shape: Option<(String, u32)>,
+    pub look: Look,
     /// What an actor carries; editing it changes what the actor is saved with.
     pub inventory: Option<Vec<crate::nsg::ItemUpdate>>,
     /// The effects on an actor; editing them changes what the actor is saved with.
@@ -197,6 +198,7 @@ impl WorldObject {
                     .as_ref()
                     .map(|(name, flags)| (name.text(), *flags))
             }),
+            look: Look::read(thing),
             guid: thing.guid,
             script: thing.script.as_ref().map(|s| SavedScript {
                 class_name: s.class_name.text(),
@@ -232,6 +234,7 @@ impl WorldObject {
     /// Writes the fields back, leaving the stored bits of a value that did not change.
     fn apply(&self, thing: &mut Thing, make: MakeThing) {
         thing.sector = self.sector as i32;
+        self.look.write(thing);
         for (i, &v) in self.basis.iter().flatten().enumerate() {
             if (thing.transform[i] - v).abs() > 1e-5 {
                 thing.transform[i] = v;
@@ -403,6 +406,8 @@ pub struct ObjectRecord<'a> {
     pub radius: u32,
     pub height: u32,
     pub model: Option<&'a str>,
+    /// The file of motions and sounds a script gave the thing.
+    pub motion_set: Option<&'a str>,
     pub render_flags: i32,
     /// The corners of the thing's model.
     pub bounds: Option<([f32; 3], [f32; 3])>,
@@ -600,6 +605,9 @@ impl<'a> WorldWriter<'a> {
         );
         let mut thing = (self.make)(obj.kind, obj.guid, obj.name);
         thing.field_90 = obj.expires_at;
+        if let Some(name) = obj.motion_set {
+            thing.motion = Some(Name::new(name));
+        }
         if let Some(key) = obj.description {
             thing.description = Name::new(key);
         }
@@ -833,6 +841,7 @@ mod tests {
             radius: 14f32.to_bits(),
             height: 6f32.to_bits(),
             model: Some("chest_model"),
+            motion_set: Some("chest.nag"),
             render_flags: 4,
             bounds: None,
             pose: None,
@@ -884,8 +893,15 @@ mod tests {
             o.charges = o.charges.map(|_| 3);
         })
         .unwrap();
-        let file = parse_nsw(&bytes, 2).unwrap();
+        let mut file = parse_nsw(&bytes, 2).unwrap();
         assert_eq!(file.objects[0].position[0], 7.);
+        let look = file.objects[0].look.clone();
+        assert_eq!(look.model.as_deref(), Some("chest_model"));
+        assert_eq!(look.motion_set.as_deref(), Some("chest.nag"));
+        let mut bytes = bytes;
+        update_nsw(&mut bytes, 2, |o| o.look.model = Some("broken".into())).unwrap();
+        file = parse_nsw(&bytes, 2).unwrap();
+        assert_eq!(file.objects[0].look.model.as_deref(), Some("broken"));
         assert_eq!(file.objects[1].charges, Some(3));
         let removed = [41].into();
         let bytes = WorldWriter::resume(file, &removed, &Thing::new)

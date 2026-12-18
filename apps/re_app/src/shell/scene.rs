@@ -688,7 +688,7 @@ pub(crate) fn load_window_plan_pipeline(
             .as_ref()
             .map_or(PLAYER_VISUAL_THING_GUID, |player| player.actor_guid),
     );
-    apply_carried_player_looks_to_render_plan(
+    apply_carried_looks_to_render_plan(
         provider,
         &mut plan,
         render_build_cache,

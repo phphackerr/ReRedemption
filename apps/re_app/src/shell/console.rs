@@ -290,7 +290,7 @@ pub(crate) fn window_player_models(plan: &re_scene::RenderScenePlan) -> WindowPl
 }
 
 /// Gives the players of a scene about to load the models they left the last scene with.
-pub(crate) fn apply_carried_player_looks_to_render_plan(
+pub(crate) fn apply_carried_looks_to_render_plan(
     provider: &re_assets::AssetProvider,
     plan: &mut re_scene::RenderScenePlan,
     render_build_cache: &mut re_scene::RenderSceneBuildCache,
@@ -299,13 +299,14 @@ pub(crate) fn apply_carried_player_looks_to_render_plan(
     for (player_guid, (model_name, head_model_name)) in window_player_models(plan) {
         let Some(look) = i32::try_from(player_guid)
             .ok()
-            .and_then(|guid| persistent_rpg_state.players.get(&guid))
-            .map(|player| &player.look)
+            .and_then(|guid| persistent_rpg_state.player_look(guid))
         else {
             continue;
         };
         if let Some(carried) = look.model_name.as_deref()
-            && model_name.as_deref() != Some(carried)
+            && !model_name
+                .as_deref()
+                .is_some_and(|drawn| drawn.eq_ignore_ascii_case(carried))
         {
             re_scene::replace_model_drawable_in_render_scene_plan_with_cache(
                 provider,
@@ -316,8 +317,9 @@ pub(crate) fn apply_carried_player_looks_to_render_plan(
             )?;
         }
         if let Some(carried) = look.head_model_name.as_deref()
-            && head_model_name.is_some()
-            && head_model_name.as_deref() != Some(carried)
+            && head_model_name
+                .as_deref()
+                .is_some_and(|drawn| !drawn.eq_ignore_ascii_case(carried))
         {
             re_scene::replace_player_head_drawable_in_render_scene_plan_with_cache(
                 provider,

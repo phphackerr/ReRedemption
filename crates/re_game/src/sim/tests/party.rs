@@ -80,7 +80,7 @@ fn scene_that_sets_player_models(persistent: &PersistentRpgState, models: &[&str
         applied_console_print_event_count: 0,
         last_timer_tick: Instant::now(),
     });
-    runtime.carried_player_looks = persistent.carried_player_looks();
+    runtime.carried_looks = persistent.carried_looks();
     runtime
 }
 
@@ -102,6 +102,25 @@ pub(crate) fn a_look_scripts_gave_a_player_holds_until_they_change_it() {
         look_after(&["christof_human.nod"]).as_deref(),
         Some("christof_human.nod")
     );
+}
+
+#[test]
+pub(crate) fn a_look_a_campaign_was_saved_with_holds_until_scripts_change_it() {
+    let saved = PersistentPlayerLook {
+        model_name: Some("christof_human.nod".to_owned()),
+        head_model_name: None,
+        foley_name: Some("christof_human.nag".to_owned()),
+    };
+    let persistent = PersistentRpgState {
+        saved_looks: [(7, saved.clone())].into(),
+        ..Default::default()
+    };
+    let runtime = scene_that_sets_player_models(&persistent, &[]);
+    assert_eq!(runtime.thing_look(7), saved);
+    let runtime = scene_that_sets_player_models(&persistent, &["christof.nod"]);
+    let look = runtime.thing_look(7);
+    assert_eq!(look.model_name.as_deref(), Some("christof.nod"));
+    assert_eq!(look.foley_name, saved.foley_name);
 }
 
 #[test]
