@@ -4,6 +4,7 @@ use anyhow::ensure;
 use re_save::{
     nsg::{CampaignUpdate, NsgFile},
     nsw,
+    thing::MakeThing,
 };
 mod campaign;
 mod dynamic;
@@ -11,6 +12,7 @@ mod party;
 mod quests;
 mod restore_world;
 mod scripts;
+mod templates;
 mod world;
 pub use party::SavedCompanion;
 pub use re_save::nsg::SavedActor;
@@ -270,7 +272,11 @@ impl SaveGame {
         base.reserve_ids(base.next_id()?.max(counter.map_or(0, |c| c.next())));
         let effects = runtime.effect_guid_counter();
         base.reserve_effect_ids(effects.map_or(0, |c| c.next()));
+        let templates = re_scene::templates::load_default_template_files(provider)?;
+        let make =
+            |kind, guid, template: &str| templates::make_thing(&templates, kind, guid, template);
         let campaign = base.updated(CampaignUpdate {
+            make: &make,
             current,
             title: title.into(),
             gold: runtime.actor_gold(selected),
@@ -288,7 +294,7 @@ impl SaveGame {
         if old.is_some() {
             ids.extend(&runtime.saved_spawns);
         }
-        let bytes = world::save_world(runtime, current, old, provider, plan, &mut ids)?;
+        let bytes = world::save_world(runtime, current, old, provider, plan, &mut ids, &make)?;
         self.spawns.insert(current, ids);
         let next = campaign.next_id()?;
         if let Some(counter) = counter {
@@ -357,8 +363,6 @@ mod tests {
             guid,
             template: "sword".into(),
             kind: re_save::thing::KIND_WEAPON,
-            category: 1,
-            subtype: 0,
             charges: 0,
             flags: None,
             placement: None,

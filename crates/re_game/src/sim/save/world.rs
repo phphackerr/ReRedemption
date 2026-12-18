@@ -10,13 +10,14 @@ pub(super) fn save_world(
     provider: &crate::AssetProvider,
     plan: &re_scene::RenderScenePlan,
     ids: &mut BTreeMap<u32, i32>,
+    make: MakeThing,
 ) -> Result<Vec<u8>> {
     let bytes = if let Some(old) = previous {
         old.clone()
     } else {
-        build(runtime, provider, plan, current)?
+        build(runtime, provider, plan, current, make)?
     };
-    dynamic::finish(runtime, plan, current, &bytes, ids)
+    dynamic::finish(runtime, plan, current, &bytes, ids, make)
 }
 
 fn build(
@@ -24,6 +25,7 @@ fn build(
     provider: &crate::AssetProvider,
     plan: &re_scene::RenderScenePlan,
     current: usize,
+    make: MakeThing,
 ) -> Result<Vec<u8>> {
     let level = plan.level.as_ref().context("Missing level for NSW")?;
     let blob = provider.open(
@@ -59,7 +61,7 @@ fn build(
             }
         }
     }
-    let mut writer = WorldWriter::new(&nil, &scenes, &paths, current, &links)?;
+    let mut writer = WorldWriter::new(&nil, &scenes, &paths, current, &links, make)?;
     let mut sessions: Vec<_> = runtime.sessions.iter().map(|s| s.session.clone()).collect();
 
     for (&guid, thing) in runtime.world_state.things.iter().rev() {
@@ -178,8 +180,6 @@ fn build(
             player: runtime.player_traits(guid),
             container_flags: thing.container_flags,
             container_health: thing.container_health_bits,
-            item_category: thing.item_category,
-            item_subtype: thing.item_subtype,
             charges: thing.item_charges,
         })?;
     }

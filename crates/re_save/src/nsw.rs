@@ -4,7 +4,8 @@ use crate::io::{Result, SaveError, ensure};
 use crate::stream::Name;
 use crate::thing::{
     KIND_ACTOR, KIND_AMMO, KIND_CONTAINER, KIND_DOOR, KIND_ITEM, KIND_PLAYER, KIND_TRIGGER,
-    KIND_WEAPON, LAYER_BASE, LAYER_DYNAMIC, Render, Script, ScriptVariable, Thing, ThingData,
+    KIND_WEAPON, LAYER_BASE, LAYER_DYNAMIC, MakeThing, Render, Script, ScriptVariable,
+    THING_PLACED, Thing, ThingData,
 };
 use crate::traits::{ActorTraits, PlayerTraits};
 use crate::world::{SceneHeader, Sector, World};
@@ -201,7 +202,7 @@ impl WorldObject {
     }
 
     /// Writes the fields back, leaving the stored bits of a value that did not change.
-    fn apply(&self, thing: &mut Thing) {
+    fn apply(&self, thing: &mut Thing, make: MakeThing) {
         thing.sector = self.sector as i32;
         for (i, &v) in self.basis.iter().flatten().enumerate() {
             if (thing.transform[i] - v).abs() > 1e-5 {
@@ -261,6 +262,7 @@ impl WorldObject {
                     actor,
                     self.override_weapon.as_ref(),
                     self.shape.as_ref(),
+                    make,
                 );
                 actor.equipped = self.equipped;
                 if let Some(traits) = &self.traits {
@@ -268,7 +270,7 @@ impl WorldObject {
                 }
                 if let Some(items) = &self.inventory
                     && let Ok(inventory) =
-                        crate::nsg::merge_inventory(actor.inventory.clone(), items)
+                        crate::nsg::merge_inventory(actor.inventory.clone(), items, make)
                 {
                     actor.inventory = inventory;
                 }
@@ -308,10 +310,15 @@ fn objects(things: &[Thing], current: usize) -> impl Iterator<Item = WorldObject
         .filter_map(|(i, t)| Some(WorldObject::new(i, t, SceneLayer::from_value(t.layer)?)))
 }
 
-fn edit_things(things: &mut [Thing], current: usize, mut edit: impl FnMut(&mut WorldObject)) {
+fn edit_things(
+    things: &mut [Thing],
+    current: usize,
+    make: MakeThing,
+    mut edit: impl FnMut(&mut WorldObject),
+) {
     for mut object in objects(things, current).collect::<Vec<_>>() {
         edit(&mut object);
-        object.apply(&mut things[object.slot]);
+        object.apply(&mut things[object.slot], make);
     }
 }
 
@@ -322,7 +329,7 @@ pub fn update_nsw(
     mut edit: impl FnMut(&mut WorldObject),
 ) -> Result<()> {
     let mut world = World::parse(bytes)?;
-    edit_things(&mut world.things, current, &mut edit);
+    edit_things(&mut world.things, current, &Thing::new, &mut edit);
     *bytes = world.to_bytes();
     Ok(())
 }
@@ -382,12 +389,12 @@ pub struct ObjectRecord<'a> {
     pub player: Option<PlayerTraits>,
     pub container_flags: i32,
     pub container_health: u32,
-    pub item_category: u32,
-    pub item_subtype: u32,
     pub charges: i32,
 }
 
-pub struct WorldWriter {
+pub struct WorldWriter<'a> {
+    /// Makes the records of what the world does not have yet.
+    make: MakeThing<'a>,
     world: World,
     current: usize,
 }
@@ -422,10 +429,14 @@ fn scene_header(scene: &NsdScene, path: &str) -> SceneHeader {
     }
 }
 
-impl WorldWriter {
+impl<'a> WorldWriter<'a> {
     /// Continues a saved world: things keep their records, scripts take the data `world`
     /// holds for them now, and the dynamic things in `removed` are dropped.
-    pub fn resume(world: NswFile, removed: &std::collections::BTreeSet<u32>) -> Result<Self> {
+    pub fn resume(
+        world: NswFile,
+        removed: &std::collections::BTreeSet<u32>,
+        make: MakeThing<'a>,
+    ) -> Result<Self> {
         let NswFile {
             objects,
             world: mut saved,
@@ -447,6 +458,7 @@ impl WorldWriter {
         }
         saved.things.retain(|t| !removed.contains(&t.guid));
         Ok(Self {
+            make,
             world: saved,
             current,
         })
@@ -458,6 +470,7 @@ impl WorldWriter {
         paths: &[&str],
         current: usize,
         links: &[Vec<u32>],
+        make: MakeThing<'a>,
     ) -> Result<Self> {
         ensure!(
             links.len() == nil.sectors.len() && paths.len() == scenes.len(),
@@ -505,6 +518,7 @@ impl WorldWriter {
             None => [None, first],
         };
         Ok(Self {
+            make,
             world: World {
                 sectors,
                 starts,
@@ -534,7 +548,7 @@ impl WorldWriter {
             ),
             "Unsupported world object"
         );
-        let mut thing = Thing::new(obj.kind, obj.guid, obj.name);
+        let mut thing = (self.make)(obj.kind, obj.guid, obj.name);
         thing.field_90 = obj.expires_at;
         if let Some(key) = obj.description {
             thing.description = Name::new(key);
@@ -544,7 +558,7 @@ impl WorldWriter {
         thing.sector = obj.sector.map_or(-1, |s| s as i32);
         thing.transform = obj.matrix;
         thing.previous_transform = obj.matrix;
-        thing.flags = obj.flags as u32;
+        thing.flags = obj.flags as u32 | THING_PLACED;
         thing.physics_flags = obj.physics_flags as u32;
         thing.shape[..4].copy_from_slice(&obj.collision.to_le_bytes());
         thing.shape[4..8].copy_from_slice(&obj.radius.to_le_bytes());
@@ -608,7 +622,8 @@ impl WorldWriter {
         }
         match &mut thing.data {
             ThingData::Actor(actor) | ThingData::Player(actor, _) => {
-                actor.inventory = crate::nsg::merge_inventory(Vec::new(), &obj.inventory)?;
+                actor.inventory =
+                    crate::nsg::merge_inventory(Vec::new(), &obj.inventory, self.make)?;
                 actor.effects = crate::nsg::merge_effects(Vec::new(), &obj.effects);
                 if let Some(traits) = &obj.traits {
                     traits.write(actor);
@@ -623,18 +638,17 @@ impl WorldWriter {
                     actor,
                     obj.override_weapon.as_ref(),
                     obj.shape.as_ref(),
+                    self.make,
                 );
                 actor.equipped = obj.equipped;
                 if let Some((guid, template)) = obj.unarmed {
-                    actor.unarmed = Some(Thing::new(KIND_WEAPON, guid, template));
+                    actor.unarmed = Some((self.make)(KIND_WEAPON, guid, template));
                     if actor.equipped[0] == 0 {
                         actor.equipped[0] = guid;
                     }
                 }
             }
             ThingData::Item(item) => {
-                item.category = obj.item_category;
-                item.subtype = obj.item_subtype;
                 item.charges = obj.charges;
             }
             ThingData::Container { flags, health } | ThingData::Trigger { flags, health, .. } => {
@@ -649,7 +663,7 @@ impl WorldWriter {
 
     /// Changes the things written so far through their fields.
     pub fn update(&mut self, edit: impl FnMut(&mut WorldObject)) {
-        edit_things(&mut self.world.things, self.current, edit);
+        edit_things(&mut self.world.things, self.current, self.make, edit);
     }
 
     pub fn finish(mut self, timers: &[Timer], captures: &[Capture]) -> Vec<u8> {
@@ -697,7 +711,7 @@ mod tests {
         assert_eq!(world.timers[0].params, [1, 2, 3, 4]);
         assert_eq!(world.captures[0].target, 7);
         let (timers, captures) = (world.timers.clone(), world.captures.clone());
-        let writer = WorldWriter::resume(world, &Default::default()).unwrap();
+        let writer = WorldWriter::resume(world, &Default::default(), &Thing::new).unwrap();
         assert_eq!(writer.finish(&timers, &captures), bytes);
     }
 
@@ -735,8 +749,6 @@ mod tests {
             player: None,
             container_flags: 1,
             container_health: 9,
-            item_category: 0,
-            item_subtype: 0,
             charges: 0,
         }
     }
@@ -745,7 +757,7 @@ mod tests {
     fn written_things_read_back_and_update_in_place() {
         let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
         let file = parse_nsw(&empty, 2).unwrap();
-        let mut writer = WorldWriter::resume(file, &Default::default()).unwrap();
+        let mut writer = WorldWriter::resume(file, &Default::default(), &Thing::new).unwrap();
         let script = ScriptState {
             class_name: "Chest".into(),
             arguments: vec![
@@ -775,7 +787,7 @@ mod tests {
         assert_eq!(file.objects[0].position[0], 7.);
         assert_eq!(file.objects[1].charges, Some(3));
         let removed = [41].into();
-        let bytes = WorldWriter::resume(file, &removed)
+        let bytes = WorldWriter::resume(file, &removed, &Thing::new)
             .unwrap()
             .finish(&[], &[]);
         assert_eq!(parse_nsw(&bytes, 2).unwrap().objects.len(), 1);
@@ -784,8 +796,12 @@ mod tests {
     #[test]
     fn an_actor_is_written_with_its_unarmed_weapon() {
         let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
-        let mut writer =
-            WorldWriter::resume(parse_nsw(&empty, 0).unwrap(), &Default::default()).unwrap();
+        let mut writer = WorldWriter::resume(
+            parse_nsw(&empty, 0).unwrap(),
+            &Default::default(),
+            &Thing::new,
+        )
+        .unwrap();
         writer
             .push(ObjectRecord {
                 name: "convknight",
@@ -809,8 +825,6 @@ mod tests {
             guid,
             template: template.into(),
             kind: crate::thing::KIND_ITEM,
-            category: 4,
-            subtype: 1,
             charges: 2,
             flags: Some(0x10),
             placement: Some([slot, 1, 0]),
@@ -821,8 +835,12 @@ mod tests {
     #[test]
     fn what_actors_carry_is_kept_and_follows_them() {
         let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
-        let mut writer =
-            WorldWriter::resume(parse_nsw(&empty, 0).unwrap(), &Default::default()).unwrap();
+        let mut writer = WorldWriter::resume(
+            parse_nsw(&empty, 0).unwrap(),
+            &Default::default(),
+            &Thing::new,
+        )
+        .unwrap();
         writer
             .push(ObjectRecord {
                 name: "ghoul",
@@ -871,8 +889,12 @@ mod tests {
     #[test]
     fn an_override_and_a_shape_are_kept_as_the_game_keeps_them() {
         let empty = words(&[18, 21, 20, 0, 0, 19, 0, 23, 0, 23, 0, 24, 0, 25, 0, 26, 0]);
-        let mut writer =
-            WorldWriter::resume(parse_nsw(&empty, 0).unwrap(), &Default::default()).unwrap();
+        let mut writer = WorldWriter::resume(
+            parse_nsw(&empty, 0).unwrap(),
+            &Default::default(),
+            &Thing::new,
+        )
+        .unwrap();
         writer
             .push(ObjectRecord {
                 name: "ghoul",
@@ -922,7 +944,7 @@ mod tests {
                     }
                 }
                 let (timers, captures) = (world.timers.clone(), world.captures.clone());
-                let resumed = WorldWriter::resume(world, &Default::default())
+                let resumed = WorldWriter::resume(world, &Default::default(), &Thing::new)
                     .unwrap()
                     .finish(&timers, &captures);
                 assert!(resumed == bytes, "{}", file.path().display());

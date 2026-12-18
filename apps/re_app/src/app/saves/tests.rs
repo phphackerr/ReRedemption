@@ -338,7 +338,8 @@ fn save_window_roundtrip() -> Result<()> {
                 id: 731,
             });
             let (timers, captures) = (world.timers.clone(), world.captures.clone());
-            let writer = WorldWriter::resume(world, &Default::default())?;
+            let writer =
+                WorldWriter::resume(world, &Default::default(), &re_save::thing::Thing::new)?;
             saved
                 .worlds
                 .insert(current, writer.finish(&timers, &captures));

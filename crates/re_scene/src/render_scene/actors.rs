@@ -531,7 +531,9 @@ pub(crate) fn item_effect_metadata_from_modifiers(
                 *dst = src;
             }
             if name[0] != 0 {
-                effects[count] = Some(ThingItemEffectMetadata {
+                // An item holds, gives and saves first what its template lists last.
+                effects.copy_within(..count, 1);
+                effects[0] = Some(ThingItemEffectMetadata {
                     name,
                     level: -1,
                     value_bits: 0,
@@ -544,7 +546,7 @@ pub(crate) fn item_effect_metadata_from_modifiers(
         if !(0xa7..=0xcd).contains(&modifier_type) || count == 0 {
             continue;
         }
-        let Some(effect) = effects[count - 1].as_mut() else {
+        let Some(effect) = effects[0].as_mut() else {
             continue;
         };
         match (modifier_type - 0xa6) % 4 {
@@ -1262,19 +1264,21 @@ pub(crate) fn item_effects_from_modifiers(
         if is_item_effect_name_modifier(modifier_type) {
             let name = modifier.payload_string.trim_end_matches('\0').trim();
             if !name.is_empty() {
-                effects.push(RenderSceneStartingItemEffectPlan {
+                // As for [`item_effect_metadata_from_modifiers`].
+                let effect = RenderSceneStartingItemEffectPlan {
                     name: name.to_owned(),
                     level: -1,
                     value_bits: 0,
                     duration_ms: 0,
-                });
+                };
+                effects.insert(0, effect);
             }
             continue;
         }
         if !(0xa7..=0xcd).contains(&modifier_type) {
             continue;
         }
-        let Some(effect) = effects.last_mut() else {
+        let Some(effect) = effects.first_mut() else {
             continue;
         };
         match (modifier_type - 0xa6) % 4 {

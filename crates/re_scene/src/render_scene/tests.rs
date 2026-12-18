@@ -56,7 +56,7 @@ fn material_binding_merges_sources() {
 }
 
 #[test]
-fn starting_item_effect_records_follow_modifier_sequence() {
+fn starting_item_effects_begin_with_the_last_the_template_lists() {
     let modifiers = vec![
         not_modifier_string(0xa6, "healBlood"),
         not_modifier_u32(0xa7, 3),
@@ -71,10 +71,10 @@ fn starting_item_effect_records_follow_modifier_sequence() {
         item_effects_from_modifiers(&modifiers),
         vec![
             RenderSceneStartingItemEffectPlan {
-                name: "healBlood".to_owned(),
-                level: 3,
-                value_bits: 4,
-                duration_ms: 5,
+                name: "buffSpeed".to_owned(),
+                level: -1,
+                value_bits: 0,
+                duration_ms: 0,
             },
             RenderSceneStartingItemEffectPlan {
                 name: "healHealth".to_owned(),
@@ -83,10 +83,10 @@ fn starting_item_effect_records_follow_modifier_sequence() {
                 duration_ms: 0,
             },
             RenderSceneStartingItemEffectPlan {
-                name: "buffSpeed".to_owned(),
-                level: -1,
-                value_bits: 0,
-                duration_ms: 0,
+                name: "healBlood".to_owned(),
+                level: 3,
+                value_bits: 4,
+                duration_ms: 5,
             },
         ]
     );

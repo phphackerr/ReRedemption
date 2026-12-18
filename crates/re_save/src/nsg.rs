@@ -4,8 +4,8 @@ use crate::campaign::{self, Campaign, QUEST_SLOTS, QuestRecord, QuestStep};
 use crate::io::{Result, SaveError, ensure};
 use crate::stream::Name;
 use crate::thing::{
-    self, ACTOR_WEAPON_OVERRIDDEN, KIND_AMMO, KIND_ITEM, KIND_PLAYER, KIND_WEAPON, Thing,
-    ThingData, transform_yaw, yaw_transform,
+    self, ACTOR_WEAPON_OVERRIDDEN, KIND_AMMO, KIND_ITEM, KIND_PLAYER, KIND_WEAPON, MakeThing,
+    THING_PLACED, Thing, ThingData, transform_yaw, yaw_transform,
 };
 use crate::traits::{ActorTraits, PlayerTraits};
 
@@ -139,8 +139,6 @@ pub struct ItemUpdate {
     pub guid: u32,
     pub template: String,
     pub kind: u32,
-    pub category: u32,
-    pub subtype: u32,
     pub charges: i32,
     pub flags: Option<u32>,
     pub placement: Option<[u32; 3]>,
@@ -193,7 +191,9 @@ pub enum MemberChange {
     Left,
 }
 
-pub struct CampaignUpdate {
+pub struct CampaignUpdate<'a> {
+    /// Makes the records of what the save does not have yet.
+    pub make: MakeThing<'a>,
     pub title: String,
     pub current: usize,
     pub gold: i32,
@@ -648,7 +648,8 @@ impl NsgFile {
                     0 => Self::take_guid(&mut data)?,
                     guid => guid,
                 };
-                let mut member = Thing::new(KIND_PLAYER, guid, &change.template);
+                let mut member = (changes.make)(KIND_PLAYER, guid, &change.template);
+                member.flags |= THING_PLACED;
                 if let Some(unarmed) = member.actor_mut().and_then(|a| a.unarmed.as_mut()) {
                     unarmed.guid = punch;
                 }
@@ -659,7 +660,13 @@ impl NsgFile {
         }
         for (index, change) in changes.party.iter().enumerate() {
             if let MemberChange::Update(change) = change {
-                apply_actor(&mut data, &mut party[index], changes.current, change)?;
+                apply_actor(
+                    &mut data,
+                    &mut party[index],
+                    changes.current,
+                    change,
+                    changes.make,
+                )?;
             }
         }
         data.selected = party[changes.active].guid;
@@ -706,8 +713,6 @@ impl ItemUpdate {
             guid: thing.guid,
             template: thing.template.text(),
             kind: thing.kind,
-            category: item.category,
-            subtype: item.subtype,
             charges: item.charges,
             flags: Some(item.flags),
             placement: Some([item.slot, item.grid[0], item.grid[1]]),
@@ -718,13 +723,17 @@ impl ItemUpdate {
 
 /// The records of a carried inventory as `items` lists it. A record saved before is kept by
 /// its guid, with what the game keeps of it that `items` does not say.
-pub(crate) fn merge_inventory(saved: Vec<Thing>, items: &[ItemUpdate]) -> Result<Vec<Thing>> {
+pub(crate) fn merge_inventory(
+    saved: Vec<Thing>,
+    items: &[ItemUpdate],
+    make: MakeThing,
+) -> Result<Vec<Thing>> {
     let mut unused = saved;
     let mut inventory = Vec::new();
     for item in items {
         let mut record = match unused.iter().position(|t| t.guid == item.guid) {
             Some(i) => unused.remove(i),
-            None => new_item_record(item, item.guid)?,
+            None => new_item_record(item, item.guid, make)?,
         };
         update_item_record(&mut record, item)?;
         inventory.push(record);
@@ -733,17 +742,12 @@ pub(crate) fn merge_inventory(saved: Vec<Thing>, items: &[ItemUpdate]) -> Result
 }
 
 /// The record of an item carried in an inventory, made afresh.
-pub(crate) fn new_item_record(item: &ItemUpdate, guid: u32) -> Result<Thing> {
+pub(crate) fn new_item_record(item: &ItemUpdate, guid: u32, make: MakeThing) -> Result<Thing> {
     ensure!(
         matches!(item.kind, KIND_ITEM | KIND_WEAPON | KIND_AMMO),
         "Invalid inventory item"
     );
-    let mut record = Thing::new(item.kind, guid, &item.template);
-    if let Some(fields) = record.item_mut() {
-        fields.category = item.category;
-        fields.subtype = item.subtype;
-    }
-    Ok(record)
+    Ok(make(item.kind, guid, &item.template))
 }
 
 /// Writes what changed of a carried item into its record.
@@ -763,7 +767,10 @@ pub(crate) fn update_item_record(record: &mut Thing, item: &ItemUpdate) -> Resul
         fields.grid = [x, y];
     }
     for (effect, &guid) in fields.modifiers.iter_mut().zip(&item.given) {
-        effect.values[3] = guid;
+        // The game leaves the guid of an effect that is gone.
+        if guid != 0 {
+            effect.values[3] = guid;
+        }
     }
     Ok(())
 }
@@ -774,6 +781,7 @@ pub(crate) fn set_override_and_shape(
     actor: &mut thing::Actor,
     override_weapon: Option<&(u32, String)>,
     shape: Option<&(String, u32)>,
+    make: MakeThing,
 ) {
     actor.worn = override_weapon.map(|(guid, template)| {
         actor
@@ -782,7 +790,7 @@ pub(crate) fn set_override_and_shape(
             .filter(|weapon| {
                 weapon.guid == *guid && weapon.template.text().eq_ignore_ascii_case(template)
             })
-            .unwrap_or_else(|| Thing::new(KIND_WEAPON, *guid, template))
+            .unwrap_or_else(|| make(KIND_WEAPON, *guid, template))
     });
     if override_weapon.is_some() {
         actor.flags2 |= ACTOR_WEAPON_OVERRIDDEN;
@@ -797,13 +805,14 @@ fn apply_actor(
     thing: &mut Thing,
     current: usize,
     change: &ActorUpdate,
+    make: MakeThing,
 ) -> Result<()> {
     thing.location = current as i32;
     if let Some(actor) = thing.actor_mut()
         && actor.selected_discipline.is_empty()
         && let (Some(unarmed), Some(template)) = (&mut actor.unarmed, &change.unarmed_template)
     {
-        *unarmed = Thing::new(KIND_WEAPON, unarmed.guid, template);
+        *unarmed = make(KIND_WEAPON, unarmed.guid, template);
     }
     if change.unarmed_guid != 0
         && let Some(unarmed) = thing.actor_mut().and_then(|a| a.unarmed.as_mut())
@@ -817,6 +826,7 @@ fn apply_actor(
             actor,
             change.override_weapon.as_ref(),
             change.shape.as_ref(),
+            make,
         );
         change.traits.write(actor);
         actor.equipped = change.equipped;
@@ -858,7 +868,7 @@ fn apply_actor(
                 0 => NsgFile::take_guid(data)?,
                 guid => guid,
             };
-            new_item_record(item, guid)?
+            new_item_record(item, guid, make)?
         };
         update_item_record(&mut record, item)?;
         inventory.push(record);
@@ -992,6 +1002,7 @@ mod tests {
             icon_template: "icon".into(),
         });
         let changes = CampaignUpdate {
+            make: &Thing::new,
             title: "Camp".into(),
             current: 1,
             gold: 15,
@@ -1038,8 +1049,6 @@ mod tests {
                 guid: 900 + x as u32,
                 template: "sword".into(),
                 kind: KIND_WEAPON,
-                category: 1,
-                subtype: 2,
                 charges: 3,
                 flags: Some(0x200),
                 placement: Some([1, 2, 3]),
@@ -1069,6 +1078,7 @@ mod tests {
     fn an_override_and_a_shape_of_a_member_are_kept_and_dropped() {
         let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
         let update = |override_weapon, shape| CampaignUpdate {
+            make: &Thing::new,
             title: String::new(),
             current: 0,
             gold: 0,
@@ -1127,6 +1137,7 @@ mod tests {
         let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
         let updated = file
             .updated(CampaignUpdate {
+                make: &Thing::new,
                 title: String::new(),
                 current: 0,
                 gold: 0,
@@ -1161,6 +1172,7 @@ mod tests {
         );
         let again = saved
             .updated(CampaignUpdate {
+                make: &Thing::new,
                 title: String::new(),
                 current: 0,
                 gold: 0,
@@ -1196,6 +1208,7 @@ mod tests {
         let later = parse_nsg(
             &saved
                 .updated(CampaignUpdate {
+                    make: &Thing::new,
                     title: String::new(),
                     current: 0,
                     gold: 0,
@@ -1236,6 +1249,7 @@ mod tests {
     fn a_companion_who_left_is_dropped_from_the_party() {
         let file = NsgFile::create("test.nsc", &[Location::default()], "", "hero").unwrap();
         let update = |file: &NsgFile, party, active| CampaignUpdate {
+            make: &Thing::new,
             title: String::new(),
             current: 0,
             gold: 0,
@@ -1308,6 +1322,7 @@ mod tests {
             assert_eq!(save.main_bytes(), b);
             let same = save
                 .updated(CampaignUpdate {
+                    make: &Thing::new,
                     title: save.title.clone(),
                     current: save.current,
                     gold: save.gold,

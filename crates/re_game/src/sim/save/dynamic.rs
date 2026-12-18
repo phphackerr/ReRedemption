@@ -7,6 +7,7 @@ pub(super) fn finish(
     current: usize,
     bytes: &[u8],
     ids: &mut BTreeMap<u32, i32>,
+    make: MakeThing,
 ) -> Result<Vec<u8>> {
     let mut world = nsw::parse_nsw(bytes, current)?;
     let inventory: BTreeSet<_> = runtime
@@ -63,7 +64,7 @@ pub(super) fn finish(
     scripts::refresh(runtime, &mut world, ids, &added, &removed);
     let timers = std::mem::take(&mut world.timers);
     let captures = std::mem::take(&mut world.captures);
-    let mut writer = WorldWriter::resume(world, &removed)?;
+    let mut writer = WorldWriter::resume(world, &removed, make)?;
     for (&guid, &id) in &added {
         let t = &runtime.world_state.things[&id];
         let name = runtime
@@ -147,8 +148,6 @@ pub(super) fn finish(
             player: None,
             container_flags: t.container_flags,
             container_health: t.container_health_bits,
-            item_category: t.item_category,
-            item_subtype: t.item_subtype,
             charges: t.item_charges,
         })?;
     }

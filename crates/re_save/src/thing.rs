@@ -147,6 +147,10 @@ pub struct Attachment {
     pub transform: [f32; 12],
 }
 
+/// Makes the record of a thing new to a save from its kind, its guid and the template it is
+/// made from.
+pub type MakeThing<'a> = &'a dyn Fn(u32, u32, &str) -> Thing;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Thing {
     pub kind: u32,
@@ -215,9 +219,11 @@ pub struct ItemModifier {
 pub struct Item {
     pub flags: u32,
     pub charges: i32,
-    pub field_214: u32,
-    pub category: u32,
-    pub subtype: u32,
+    /// What the item is worth.
+    pub value: u32,
+    /// Which merchants take the item.
+    pub sell_mask: u32,
+    pub field_21c: u32,
     /// The inventory slot the item is in.
     pub slot: u32,
     /// The cell of the slot's grid it lies in.
@@ -569,9 +575,9 @@ impl Item {
         input.expect(44)?;
         let flags = input.u32()?;
         let charges = input.i32()?;
-        let field_214 = input.u32()?;
-        let category = input.u32()?;
-        let subtype = input.u32()?;
+        let value = input.u32()?;
+        let sell_mask = input.u32()?;
+        let field_21c = input.u32()?;
         let slot = input.u32()?;
         let grid = input.words()?;
         let effects = input.list(8, |input| input.words())?;
@@ -600,9 +606,9 @@ impl Item {
         Ok(Self {
             flags,
             charges,
-            field_214,
-            category,
-            subtype,
+            value,
+            sell_mask,
+            field_21c,
             slot,
             grid,
             effects,
@@ -615,9 +621,9 @@ impl Item {
         out.u32(self.flags);
         out.i32(self.charges);
         out.words(&[
-            self.field_214,
-            self.category,
-            self.subtype,
+            self.value,
+            self.sell_mask,
+            self.field_21c,
             self.slot,
             self.grid[0],
             self.grid[1],
@@ -892,6 +898,9 @@ const ACTOR_HAS_PORTRAIT: u32 = 0x800;
 /// Set in an actor's second flags while a script makes it fight with a weapon in place of its
 /// own.
 pub const ACTOR_WEAPON_OVERRIDDEN: u32 = 0x4;
+/// Set in the thing's flags once it has been placed in a world. The game then neither places
+/// it again nor gives an actor the effects it starts with.
+pub const THING_PLACED: u32 = 0x1000_0000;
 
 impl Thing {
     /// A thing made in play from a template: nowhere yet, drawn as the template says.
@@ -957,9 +966,9 @@ impl Item {
         Self {
             flags: 0,
             charges: 0,
-            field_214: 0,
-            category: 0,
-            subtype: 0,
+            value: 0,
+            sell_mask: 0,
+            field_21c: 0,
             slot: 0,
             grid: [0; 2],
             effects: Vec::new(),

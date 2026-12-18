@@ -216,8 +216,6 @@ pub(super) fn inventory_updates(runtime: &GameRuntime, actor_guid: i32) -> Resul
             guid: guid as u32,
             template: name,
             kind,
-            category: thing.item_category,
-            subtype: thing.item_subtype,
             charges: thing.item_charges,
             flags: runtime.world_state.item_flags.get(&guid).map(|v| *v as u32),
             placement,
