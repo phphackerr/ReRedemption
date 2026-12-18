@@ -329,7 +329,7 @@ pub(crate) fn seed_created_player_host(
     if let Some(cast_id) = plan.profile.name.as_deref() {
         host.set_cast_id(cast_id, player_guid);
     }
-    host.seed_actor_flags(player_guid, plan.thing_flags, false);
+    host.seed_actor_flags(player_guid, plan.actor_flags | THING_AF_INPARTY, false);
     host.seed_actor_flags(player_guid, THING_AF2_PARTY_ACTIVE, true);
     // The profile's cash is added to the party's gold as the player is made.
     if let Some(cash) = plan.profile.cash {
@@ -349,15 +349,14 @@ pub(crate) fn seed_created_player_world(
     if !world_state.party_player_guids.contains(&player_guid) {
         world_state.apply_command(&crate::RuntimeWorldCommand::PlayerAddToParty { player_guid });
     }
-    if plan.thing_flags != 0 {
-        world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetFlags {
-            actor_guid: player_guid,
-            old_flags: 0,
-            new_flags: plan.thing_flags,
-            changed_flags: plan.thing_flags,
-            flags2: false,
-        });
-    }
+    let flags = plan.actor_flags | THING_AF_INPARTY;
+    world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetFlags {
+        actor_guid: player_guid,
+        old_flags: 0,
+        new_flags: flags,
+        changed_flags: flags,
+        flags2: false,
+    });
     world_state.apply_command(&crate::RuntimeWorldCommand::ActorSetFlags {
         actor_guid: player_guid,
         old_flags: 0,

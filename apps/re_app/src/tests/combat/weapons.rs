@@ -102,6 +102,7 @@ pub(crate) fn synthetic_player_initial_weapon_prefers_worn_starting_item_over_de
         profile: re_formats::PlayerProfile::default(),
         thing_type: Some(THING_TYPE_PLAYER),
         thing_flags: 0,
+        actor_flags: 0,
         collide_type: 0,
         collide_radius_bits: 0,
         collide_height_bits: 0,

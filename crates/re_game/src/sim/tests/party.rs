@@ -207,7 +207,7 @@ pub(crate) fn created_chronicle_player_is_current_before_scene_callbacks() {
         template_name: "player".to_owned(),
         profile_name: Some("ChristophDa".to_owned()),
         thing_type: Some(THING_TYPE_PLAYER),
-        thing_flags: 0x20,
+        actor_flags: 0x20,
         ..re_scene::PlayerTemplateRuntimePlan::default()
     };
     let player_guid = i32::try_from(PLAYER_VISUAL_THING_GUID).expect("player guid");
@@ -227,7 +227,7 @@ pub(crate) fn created_chronicle_player_is_current_before_scene_callbacks() {
     assert_eq!(world.sequence.current_player_guid, Some(player_guid));
     assert_eq!(world.party_player_guids, vec![player_guid]);
     let actor = world.actor(player_guid).expect("synthetic player actor");
-    assert_eq!(actor.flags & 0x20, 0x20);
+    assert_eq!(actor.flags, 0x20 | THING_AF_INPARTY);
     assert_ne!(actor.flags2 & THING_AF2_PARTY_ACTIVE, 0);
 }
 

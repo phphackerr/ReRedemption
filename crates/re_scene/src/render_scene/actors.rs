@@ -436,6 +436,8 @@ pub struct PlayerTemplateRuntimePlan {
     pub archetype: Option<u8>,
     pub default_weapon_template: Option<String>,
     pub starting_items: Vec<RenderSceneStartingItemPlan>,
+    /// The actor flags the template starts the player with.
+    pub actor_flags: i32,
     /// The things the template makes before the player, in the order they take guids: each
     /// item of the profile, the overlay of a worn weapon that has one, then the unarmed
     /// weapon.
@@ -2644,6 +2646,7 @@ impl RenderSceneBuildCache {
     }
 
     pub fn item_template_metadata_catalog(
+            actor_flags: actor_start_flags(thing_type, Some(&flattened)).unwrap_or(0),
         &mut self,
         provider: &AssetProvider,
     ) -> Result<Vec<(String, ThingTemplateMetadata)>, DataError> {
