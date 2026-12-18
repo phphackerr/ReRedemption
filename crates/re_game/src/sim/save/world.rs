@@ -153,6 +153,7 @@ fn build(
             sector,
             matrix,
             flags: thing.flags,
+            expires_at: thing.expire_time_ms as u32,
             physics_flags: thing.physics_flags,
             collision: instance.collide_type,
             radius: instance.collide_radius_bits,

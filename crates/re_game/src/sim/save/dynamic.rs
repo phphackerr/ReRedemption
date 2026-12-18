@@ -120,6 +120,7 @@ pub(super) fn finish(
             sector,
             matrix,
             flags: t.flags,
+            expires_at: t.expire_time_ms as u32,
             physics_flags: t.physics_flags,
             collision: t.collide_type,
             radius: t.collide_radius_bits,

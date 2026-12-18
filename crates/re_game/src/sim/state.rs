@@ -614,7 +614,10 @@ pub struct GameRuntime {
     pub(crate) actor_next_pedwander_at: BTreeMap<i32, Instant>,
     pub(crate) actor_pedfly_destinations: BTreeMap<i32, [f32; 3]>,
     pub(crate) actor_next_pedfly_at: BTreeMap<i32, Instant>,
-    pub(crate) actor_corpse_target_until: BTreeMap<i32, Instant>,
+    /// When the bodies of the dead fade from sight, in game time.
+    pub(crate) body_fade_times: BTreeMap<i32, u32>,
+    /// Summoned pets just let go, to begin fading.
+    pub(crate) released_pets: Vec<i32>,
     pub(crate) actor_attack_approach_running: BTreeMap<i32, (i32, bool)>,
     pub npc_chase_locomotion: BTreeSet<i32>,
     pub party_chase_locomotion: BTreeSet<i32>,
@@ -2051,7 +2054,8 @@ impl GameRuntime {
             actor_next_pedwander_at: BTreeMap::new(),
             actor_pedfly_destinations: BTreeMap::new(),
             actor_next_pedfly_at: BTreeMap::new(),
-            actor_corpse_target_until: BTreeMap::new(),
+            body_fade_times: BTreeMap::new(),
+            released_pets: Vec::new(),
             actor_attack_approach_running: BTreeMap::new(),
             npc_chase_locomotion: BTreeSet::new(),
             party_chase_locomotion: BTreeSet::new(),

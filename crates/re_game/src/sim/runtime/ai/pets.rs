@@ -245,8 +245,7 @@ impl GameRuntime {
         if actor.flags & 0x1000 != 0 {
             // This branch intentionally keeps the AiState lock bit 2 set and forces
             // AFRAID regardless of normal immunity or mode-lock gates.
-            self.actor_corpse_target_until
-                .insert(pet_guid, now + Duration::from_millis(5000));
+            self.release_summoned_pet(pet_guid, now);
             let mut ignored_effects = ScriptEffects::default();
             self.apply_afraid_transition(pet_guid, master_guid, now, true, &mut ignored_effects);
             return;

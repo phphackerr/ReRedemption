@@ -12,32 +12,6 @@ pub(crate) fn runtime_thing_expire_deadline_passed(
 }
 
 impl GameRuntime {
-    pub(crate) fn mark_actor_corpse_target_window(&mut self, actor_guid: i32, now: Instant) {
-        if actor_guid == 0 {
-            return;
-        }
-        let duration = if self.thing_game_types.get(&actor_guid) == Some(&THING_TYPE_PLAYER) {
-            Duration::from_secs(5)
-        } else {
-            Duration::from_secs(30)
-        };
-        self.actor_corpse_target_until
-            .insert(actor_guid, now + duration);
-    }
-
-    pub(crate) fn actor_corpse_targetable(
-        &self,
-        actor_guid: i32,
-        kind: crate::RuntimeThingKind,
-    ) -> bool {
-        if kind == crate::RuntimeThingKind::Player {
-            return true;
-        }
-        self.actor_corpse_target_until
-            .get(&actor_guid)
-            .is_some_and(|until| *until >= re_core::clock::now())
-    }
-
     /// Makes `mode` (0 or 1) the attack mode of the actor's active weapon when the weapon's
     /// template defines that mode. Returns whether the mode was set.
     pub fn select_actor_weapon_attack_mode(&mut self, actor_guid: i32, mode: u32) -> bool {
@@ -589,7 +563,7 @@ impl GameRuntime {
             new_world_commands += 1;
         }
         self.cancel_actor_move_animation(actor_guid);
-        self.mark_actor_corpse_target_window(actor_guid, re_core::clock::now());
+        self.lay_out_body(actor_guid, re_core::clock::now());
         self.dispatch_actor_killed(actor_guid, killer_guid, effects, 0);
         self.end_effects_of_the_dead(actor_guid, effects, 0);
         new_world_commands

@@ -248,9 +248,7 @@ pub(crate) fn discipline_target_validator_matches_actor_and_corpse_rules() {
         DISCIPLINE_TARGET_DEAD,
         100.0,
     ));
-    runtime
-        .actor_corpse_target_until
-        .insert(20, Instant::now() + Duration::from_secs(1));
+    runtime.lay_out_body(20, Instant::now());
     assert!(runtime.discipline_object_target_allowed(
         5,
         20,
@@ -258,9 +256,10 @@ pub(crate) fn discipline_target_validator_matches_actor_and_corpse_rules() {
         DISCIPLINE_TARGET_DEAD,
         100.0,
     ));
-    runtime
-        .actor_corpse_target_until
-        .insert(20, Instant::now() - Duration::from_secs(1));
+    runtime.advance_fading_bodies(
+        Instant::now() + Duration::from_secs(31),
+        &mut ScriptAdvanceReport::default(),
+    );
     assert!(!runtime.discipline_object_target_allowed(
         5,
         20,
@@ -290,9 +289,7 @@ pub(crate) fn discipline_target_validator_matches_actor_and_corpse_rules() {
         .get_mut(&20)
         .expect("profile")
         .team = Some(1);
-    runtime
-        .actor_corpse_target_until
-        .insert(20, Instant::now() + Duration::from_secs(1));
+    runtime.lay_out_body(20, Instant::now());
     assert!(!runtime.discipline_object_target_allowed(
         5,
         20,

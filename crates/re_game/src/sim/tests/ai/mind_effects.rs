@@ -705,10 +705,25 @@ pub(crate) fn pet_link_special_flag_unlink_forces_afraid_and_keeps_pet_bit() {
             .and_then(|actor| actor.target_guid),
         Some(7)
     );
+    // It fades from sight and is gone five seconds later.
+    let gone_at = runtime.game_time_ms_at(now + Duration::from_secs(6)) as i32;
     assert_eq!(
-        runtime.actor_corpse_target_until.get(&5),
-        Some(&(now + Duration::from_secs(6))),
+        runtime
+            .world_state
+            .thing(5)
+            .map(|thing| thing.expire_time_ms),
+        Some(gone_at)
     );
+    let mut report = ScriptAdvanceReport::default();
+    runtime.advance_fading_bodies(now + Duration::from_secs(1), &mut report);
+    assert!(matches!(
+        report.render_updates[..],
+        [ScriptRenderUpdate::ModelAlpha {
+            thing_guid: 5,
+            alpha_bits: 0,
+            ..
+        }]
+    ));
 }
 
 #[test]

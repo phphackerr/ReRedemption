@@ -2,6 +2,7 @@ use super::*;
 
 mod advancement;
 mod ai;
+mod bodies;
 mod combat;
 mod conversation;
 mod disciplines;

@@ -166,6 +166,7 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
                 .seed_container_profile(id, flags, health);
         }
         runtime.seed_thing_flags(id, flags);
+        runtime.seed_thing_expire_time(id, obj.expires_at as i32);
         runtime.seed_thing_render_flags(id, render);
         if let Some(update) = thing_hidden_render_update_for_session(
             &runtime.sessions[layer],
@@ -321,6 +322,7 @@ pub(super) fn update(
                 obj.charges = Some(thing.item_charges);
             }
             obj.flags = thing.flags;
+            obj.expires_at = thing.expire_time_ms as u32;
             let hidden = if thing.in_world {
                 0
             } else {

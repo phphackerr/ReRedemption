@@ -33,6 +33,7 @@ impl GameRuntime {
         {
             traits.team = team.clamp(0, 19) as u8;
         }
+        traits.body_fades_at = self.body_fade_times.get(&actor_guid).copied().unwrap_or(0);
         let hosts = || {
             self.sessions
                 .iter()
@@ -106,6 +107,12 @@ impl GameRuntime {
 
     /// What an actor is apart from its disciplines, which go with it on their own.
     pub(crate) fn carry_actor_traits(&mut self, actor_guid: i32, traits: &ActorTraits) {
+        if traits.body_fades_at == 0 {
+            self.body_fade_times.remove(&actor_guid);
+        } else {
+            self.body_fade_times
+                .insert(actor_guid, traits.body_fades_at);
+        }
         self.world_state
             .seed_actor_base_soak_bits(actor_guid, traits.base_soaks);
         for session in &mut self.sessions {

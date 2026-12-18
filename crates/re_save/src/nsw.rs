@@ -88,6 +88,8 @@ pub struct WorldObject {
     pub sector: u32,
     pub basis: [[f32; 3]; 3],
     pub flags: i32,
+    /// The game time at which the thing is taken from the world, or 0.
+    pub expires_at: u32,
     pub render_flags: Option<i32>,
     pub container: Option<(i32, u32)>,
     pub health: Option<(u32, u32)>,
@@ -187,6 +189,7 @@ impl WorldObject {
             sector: thing.sector as u32,
             basis: [[t[0], t[1], t[2]], [t[3], t[4], t[5]], [t[6], t[7], t[8]]],
             flags: thing.flags as i32,
+            expires_at: thing.field_90,
             render_flags: render_flags(&thing.render),
             container: match thing.data {
                 ThingData::Container { flags, health }
@@ -211,6 +214,7 @@ impl WorldObject {
             }
         }
         thing.flags = self.flags as u32;
+        thing.field_90 = self.expires_at;
         if let (Some(value), Render::Scene { flags, .. } | Render::Model { flags, .. }) =
             (self.render_flags, &mut thing.render)
         {
@@ -345,6 +349,8 @@ pub struct ObjectRecord<'a> {
     pub sector: Option<u32>,
     pub matrix: [f32; 12],
     pub flags: i32,
+    /// The game time at which the thing is taken from the world, or 0.
+    pub expires_at: u32,
     pub physics_flags: i32,
     pub collision: i32,
     pub radius: u32,
@@ -529,6 +535,7 @@ impl WorldWriter {
             "Unsupported world object"
         );
         let mut thing = Thing::new(obj.kind, obj.guid, obj.name);
+        thing.field_90 = obj.expires_at;
         if let Some(key) = obj.description {
             thing.description = Name::new(key);
         }
@@ -707,6 +714,7 @@ mod tests {
             sector: Some(3),
             matrix: crate::thing::yaw_transform([1., 2., 3.], 0.),
             flags: 0x1000_0000,
+            expires_at: 0,
             physics_flags: 0,
             collision: 2,
             radius: 14f32.to_bits(),

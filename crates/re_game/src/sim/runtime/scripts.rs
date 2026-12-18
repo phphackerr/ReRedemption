@@ -503,6 +503,7 @@ impl GameRuntime {
         self.game_touch_frame_token = self.game_touch_frame_token.wrapping_add(1);
         self.advance_proximity_triggers(touch_frame_token, &mut report);
         self.advance_expired_things(now, &mut report);
+        self.advance_fading_bodies(now, &mut report);
         for session_index in 0..self.sessions.len() {
             let invocations = {
                 let session = &mut self.sessions[session_index];
@@ -1530,7 +1531,7 @@ impl GameRuntime {
                 } => {
                     self.seed_actor_flags(actor_guid, new_flags, flags2);
                     if !flags2 && new_flags & THING_AF_DEAD == 0 {
-                        self.actor_corpse_target_until.remove(&actor_guid);
+                        self.raise_body(actor_guid);
                     }
                 }
                 crate::RuntimeWorldCommand::ActorSetTarget {
@@ -1814,7 +1815,7 @@ impl GameRuntime {
                     }
                 }
                 crate::RuntimeWorldCommand::ThingRemove { thing_guid } => {
-                    self.actor_corpse_target_until.remove(&thing_guid);
+                    self.body_fade_times.remove(&thing_guid);
                 }
                 crate::RuntimeWorldCommand::ThingSetRenderFlags {
                     thing_guid,

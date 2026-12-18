@@ -46,6 +46,8 @@ pub struct ActorTraits {
     /// The one the actor came by last is first.
     pub disciplines: Vec<DisciplineState>,
     pub selected_discipline: Option<String>,
+    /// The game time at which the body of a dead actor fades from sight, or 0.
+    pub body_fades_at: u32,
 }
 
 impl Default for ActorTraits {
@@ -65,6 +67,7 @@ impl Default for ActorTraits {
             base_soaks: [0; 10],
             disciplines: Vec::new(),
             selected_discipline: None,
+            body_fades_at: 0,
         }
     }
 }
@@ -108,6 +111,7 @@ impl ActorTraits {
                 })
                 .collect(),
             selected_discipline: (selected != NO_DISCIPLINE).then_some(selected),
+            body_fades_at: actor.body_fades_at,
         })
     }
 
@@ -139,6 +143,7 @@ impl ActorTraits {
         }
         actor.soaks = self.soaks;
         actor.base_soaks = self.base_soaks;
+        actor.body_fades_at = self.body_fades_at;
         let mut records = std::mem::take(&mut actor.disciplines);
         for state in &self.disciplines {
             let known = records

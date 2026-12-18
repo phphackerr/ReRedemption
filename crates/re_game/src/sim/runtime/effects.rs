@@ -692,7 +692,7 @@ impl GameRuntime {
         }
         let current_player_guid = self.current_player_guid();
         for (actor_guid, killer_guid) in actor_deaths_from_world_commands(&new_commands) {
-            self.mark_actor_corpse_target_window(actor_guid, re_core::clock::now());
+            self.lay_out_body(actor_guid, re_core::clock::now());
             if actor_guid == current_player_guid
                 && let Some((outcome, invocations)) = self.close_active_buy_sell(true)
             {
