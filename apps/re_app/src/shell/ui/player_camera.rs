@@ -136,19 +136,9 @@ impl WindowShell {
         camera.pitch_radians = (-pitch_degrees).to_radians();
         let target_distance = self.player_camera.distance(pitch_degrees);
         camera.max_distance = camera.max_distance.max(target_distance);
-        camera.distance = re_input::ease_camera_distance(camera.distance, target_distance, dt);
         sync_camera_to_player(camera, self.player.as_ref());
-        // A wall between the player and the camera pulls the camera in front of it; the
-        // camera eases back out once the view clears.
-        if let Some(player) = &self.player
-            && let Some(direction) = camera.eye_offset().try_normalize()
-            && let Some(hit) =
-                player
-                    .collision
-                    .raycast_solid(camera.target, direction.to_array(), camera.distance)
-        {
-            camera.distance = re_input::camera_distance_before_wall(hit.distance);
-        }
+        let collision = self.player.as_ref().map(|player| &player.collision);
+        follow_at_distance(camera, target_distance, dt, collision);
         self.player_camera.end_frame(edges.any());
 
         // Free look keeps the cursor where it was when the look began.
@@ -268,6 +258,28 @@ impl WindowShell {
                 self.player_camera.end_frame(false);
             }
         }
+    }
+}
+
+/// Eases the camera towards `target_distance` from what it looks at. A wall in between stops
+/// the sphere around the camera where they touch; the camera eases back out once the view
+/// clears.
+pub(crate) fn follow_at_distance(
+    camera: &mut re_scene::SceneDebugCamera,
+    target_distance: f32,
+    dt: f32,
+    collision: Option<&re_game::WorldCollisionMesh>,
+) {
+    camera.distance = re_input::ease_camera_distance(camera.distance, target_distance, dt);
+    if let Some(stop) = collision.and_then(|collision| {
+        collision.sweep_sphere_facing(
+            camera.target,
+            camera.eye_offset().to_array(),
+            camera.distance,
+            re_input::PLAYER_CAMERA_COLLISION_RADIUS,
+        )
+    }) {
+        camera.distance = stop;
     }
 }
 

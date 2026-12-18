@@ -167,12 +167,6 @@ pub fn ease_camera_distance(current: f32, target: f32, dt: f32) -> f32 {
     }
 }
 
-/// Distance the camera may keep when a wall lies `hit_distance` away along its line to the
-/// player: the sphere around the camera stops against the wall.
-pub fn camera_distance_before_wall(hit_distance: f32) -> f32 {
-    (hit_distance - PLAYER_CAMERA_COLLISION_RADIUS).max(0.0)
-}
-
 /// Steepest the first-person view may look up or down, in degrees.
 pub const FIRST_PERSON_PITCH_LIMIT_DEGREES: f32 = 80.0;
 /// Height above the player's position the first-person view uses when the model has no
@@ -314,12 +308,10 @@ mod tests {
     }
 
     #[test]
-    fn distance_eases_out_and_stops_at_walls() {
+    fn distance_eases_towards_its_target() {
         assert_eq!(ease_camera_distance(100.0, 354.0, 0.1), 200.0);
         assert_eq!(ease_camera_distance(300.0, 354.0, 0.1), 354.0);
         assert_eq!(ease_camera_distance(400.0, 354.0, 0.01), 390.0);
-        assert_eq!(camera_distance_before_wall(60.0), 50.0);
-        assert_eq!(camera_distance_before_wall(4.0), 0.0);
     }
 
     #[test]

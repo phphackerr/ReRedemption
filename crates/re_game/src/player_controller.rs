@@ -390,6 +390,47 @@ impl WorldCollisionMesh {
             .min_by(|a, b| a.distance.total_cmp(&b.distance))
     }
 
+    /// How far a sphere of `radius` goes from `origin` along `direction` before it touches a
+    /// surface facing it, if it does so within `max_distance`. Surfaces seen from behind and
+    /// those a view passes through are no hindrance; a sphere that starts out against a surface
+    /// it does not move away from goes nowhere.
+    pub fn sweep_sphere_facing(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+        radius: f32,
+    ) -> Option<f32> {
+        let length = dot3(direction, direction).sqrt();
+        if !(length > 0.0001 && length.is_finite() && max_distance > 0.0) {
+            return None;
+        }
+        let direction = direction.map(|value| value / length);
+        self.triangles
+            .iter()
+            .filter_map(|triangle| {
+                let [x, y, z, d] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
+                let normal = [x, y, z];
+                let height = dot3(origin, normal) - d;
+                let climb = dot3(direction, normal);
+                if climb > 0.0 || height < -radius {
+                    return None;
+                }
+                let distance = if height < radius {
+                    0.0
+                } else if height > radius && height + climb * max_distance < radius {
+                    (height - radius) / -climb
+                } else {
+                    return None;
+                };
+                let center = [0, 1, 2].map(|axis| origin[axis] + direction[axis] * distance);
+                let height = dot3(center, normal) - d;
+                let foot = [0, 1, 2].map(|axis| center[axis] - normal[axis] * height);
+                (triangle.distance_sq_in_plane(foot) <= radius * radius).then_some(distance)
+            })
+            .min_by(f32::total_cmp)
+    }
+
     /// The floor's path nodes: the node of each source triangle (in the order the mesh was
     /// built from), and the nodes with their wall edges and the ways between them.
     pub fn set_path_nodes(
@@ -1225,6 +1266,28 @@ impl CollisionTriangle {
         })
     }
 
+    /// How far, squared, the triangle is from `point`, a point in its plane.
+    fn distance_sq_in_plane(&self, point: [f32; 3]) -> f32 {
+        let edges = [(self.a, self.b), (self.b, self.c), (self.c, self.a)];
+        let cross = cross3(sub3(self.b, self.a), sub3(self.c, self.a));
+        let inside = edges
+            .iter()
+            .all(|&(from, to)| dot3(cross3(sub3(to, from), sub3(point, from)), cross) >= 0.0);
+        if inside {
+            return 0.0;
+        }
+        edges
+            .iter()
+            .map(|&(from, to)| {
+                let edge = sub3(to, from);
+                let along =
+                    (dot3(sub3(point, from), edge) / dot3(edge, edge).max(1.0e-6)).clamp(0.0, 1.0);
+                let away = [0, 1, 2].map(|axis| point[axis] - from[axis] - edge[axis] * along);
+                dot3(away, away)
+            })
+            .fold(f32::INFINITY, f32::min)
+    }
+
     fn is_walkable(&self) -> bool {
         self.normal[2].abs() >= 0.42
     }
@@ -1842,6 +1905,47 @@ mod tests {
         assert_eq!(view(&mesh), Some(10.0));
         mesh.set_view_planes(vec![None, None]);
         assert_eq!(view(&mesh), None);
+    }
+
+    #[test]
+    fn a_sphere_stops_where_it_touches_a_surface_facing_it() {
+        let wall = [
+            [100.0, -50.0, -50.0],
+            [100.0, 50.0, -50.0],
+            [100.0, 0.0, 50.0],
+        ];
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices(&wall, &[0, 1, 2]);
+        mesh.set_view_planes(vec![Some([-1.0, 0.0, 0.0, -100.0])]);
+        let along_x = |y: f32, reach: f32| {
+            mesh.sweep_sphere_facing([0.0, y, -40.0], [1.0, 0.0, 0.0], reach, 10.0)
+        };
+        assert_eq!(along_x(0.0, 300.0), Some(90.0), "straight at the wall");
+        assert_eq!(
+            along_x(0.0, 95.0),
+            Some(90.0),
+            "the wall is in the sphere's reach"
+        );
+        assert_eq!(along_x(0.0, 90.0), None, "not yet there");
+        assert_eq!(along_x(54.0, 300.0), Some(90.0), "brushing the wall's end");
+        assert_eq!(along_x(70.0, 300.0), None, "past the wall's end");
+
+        let slanted = mesh
+            .sweep_sphere_facing([0.0, 0.0, -40.0], [1.0, 0.1, 0.0], 300.0, 10.0)
+            .expect("wall");
+        assert!((slanted - 90.0 * 1.01f32.sqrt()).abs() < 0.001);
+
+        let from = |x: f32, dx: f32| {
+            mesh.sweep_sphere_facing([x, 0.0, -40.0], [dx, 0.0, 0.0], 300.0, 10.0)
+        };
+        assert_eq!(from(95.0, 1.0), Some(0.0), "already against it");
+        assert_eq!(from(95.0, -1.0), None, "leaving it");
+        assert_eq!(from(200.0, -1.0), None, "seen from behind");
+        mesh.set_view_planes(vec![None]);
+        assert_eq!(
+            mesh.sweep_sphere_facing([0.0, 0.0, -40.0], [1.0, 0.0, 0.0], 300.0, 10.0),
+            None,
+            "a shaft of light or the like"
+        );
     }
 
     #[test]

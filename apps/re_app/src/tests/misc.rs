@@ -1274,6 +1274,37 @@ fn released_camera_sits_behind_the_player_looking_down() {
 }
 
 #[test]
+fn a_camera_against_a_wall_holds_still() {
+    // A wall across the view, 200 units behind what the camera looks at.
+    let wall = [
+        [200.0, -900.0, -900.0],
+        [200.0, 900.0, -900.0],
+        [200.0, 0.0, 900.0],
+    ];
+    let mut mesh = re_game::WorldCollisionMesh::from_indexed_vertices(&wall, &[0, 1, 2]);
+    mesh.set_view_planes(vec![Some([-1.0, 0.0, 0.0, -200.0])]);
+    for frames_per_second in [30.0, 60.0, 144.0, 500.0] {
+        let mut camera = re_scene::SceneDebugCamera::from_bounds(None);
+        camera.target = [0.0; 3];
+        camera.yaw_radians = 0.0;
+        camera.pitch_radians = 0.0;
+        camera.distance = 50.0;
+        for frame in 0..1000 {
+            follow_at_distance(&mut camera, 354.0, 1.0 / frames_per_second, Some(&mesh));
+            let settled = frame as f32 / frames_per_second > 0.3;
+            assert!(
+                !settled || (camera.distance - 190.0).abs() < 0.001,
+                "{} at {frames_per_second} frames a second",
+                camera.distance
+            );
+        }
+        // Once nothing is in the way it eases back out.
+        follow_at_distance(&mut camera, 354.0, 0.1, None);
+        assert!((camera.distance - 290.0).abs() < 0.01);
+    }
+}
+
+#[test]
 pub(crate) fn a_motion_played_over_an_action_waits_until_the_action_ends() {
     let mut runtime = GameRuntime::from_world_state(re_game::RuntimeWorldState::default());
     runtime.play_actor_motion_set_mode(22, 140, false, 30.0);

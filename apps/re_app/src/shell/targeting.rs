@@ -353,7 +353,7 @@ pub(crate) fn sync_camera_to_player(
         position[1],
         position[2] + re_input::PLAYER_CAMERA_AIM_HEIGHT,
     ];
-    camera.distance = camera.distance.clamp(24.0, camera.max_distance.max(24.0));
+    camera.distance = camera.distance.clamp(0.0, camera.max_distance.max(0.0));
 }
 
 pub(crate) fn sync_window_player_visual_state_to_controller(
