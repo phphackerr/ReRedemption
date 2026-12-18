@@ -1350,7 +1350,7 @@ impl WindowShell {
                 let _ = self.consume_thing_foley_rng(actor_guid, ITEM_USE_FOLEY_MODE);
             }
             if let ScriptSequenceEvent::ThingFoley { thing_guid, mode } = *event
-                && let Some(mode_name) = inventory_foley_mode_name(mode)
+                && let Some(mode_name) = thing_foley_mode_name(mode)
             {
                 let _ = self.consume_thing_foley_rng(thing_guid, mode_name);
             }

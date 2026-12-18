@@ -282,34 +282,24 @@ impl WindowShell {
 
         if container_wins {
             let (hit_guid, _) = container_hit.expect("container hit checked");
-            let (new_health, hit_sound_class, destroyed_now) =
+            let (new_health, hit_sound_class, effects) =
                 if let Some(script_runtime) = &mut self.script_runtime {
                     script_runtime.seed_projectile_launch_runtime(
                         projectile.projectile_guid,
                         projectile.position,
                         projectile.velocity,
                     );
-                    let was_destroyed = script_runtime
+                    let (new_health, effects) = script_runtime
+                        .damage_container(hit_guid, projectile.source.projectile_damage_rating());
+                    let hit_sound_class = script_runtime
                         .world_state
                         .thing(hit_guid)
-                        .is_some_and(|thing| thing.container_flags & 0x01 != 0);
-                    let new_health = script_runtime.damage_container_from_projectile(
-                        hit_guid,
-                        projectile.source.projectile_damage_rating(),
-                    );
-                    let (hit_sound_class, is_destroyed) = script_runtime
-                        .world_state
-                        .thing(hit_guid)
-                        .map_or((0, false), |thing| {
-                            (thing.hit_sound_class, thing.container_flags & 0x01 != 0)
-                        });
-                    (new_health, hit_sound_class, !was_destroyed && is_destroyed)
+                        .map_or(0, |thing| thing.hit_sound_class);
+                    (new_health, hit_sound_class, effects)
                 } else {
-                    (None, 0, false)
+                    (None, 0, ScriptEffects::default())
                 };
-            if destroyed_now {
-                let _ = self.consume_thing_foley_rng(hit_guid, CONTAINER_DESTROY_FOLEY_MODE);
-            }
+            self.apply_window_script_effects("combat_container_open", effects);
             let _ = self.consume_projectile_hit_foley_rng(&projectile, hit_sound_class);
             let exploded = if projectile.source.explodes_on_container_contact() {
                 self.spawn_active_projectile_explosion(

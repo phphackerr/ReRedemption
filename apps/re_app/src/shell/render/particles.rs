@@ -83,6 +83,38 @@ impl WindowShell {
         appended
     }
 
+    /// Sets off an explosion just made in the world.
+    fn start_spawned_explosion(
+        &mut self,
+        source_session_index: usize,
+        thing_guid: i32,
+        owner_guid: i32,
+        template_name: Option<u32>,
+    ) -> bool {
+        let Some(position) = self
+            .script_runtime
+            .as_ref()
+            .filter(|runtime| {
+                runtime.thing_game_types.get(&thing_guid) == Some(&THING_TYPE_EXPLOSION)
+            })
+            .and_then(|runtime| runtime.thing_position(thing_guid))
+        else {
+            return false;
+        };
+        let Some(template_name) = self.runtime_template_name(source_session_index, template_name)
+        else {
+            return false;
+        };
+        self.start_active_explosion(
+            thing_guid,
+            owner_guid,
+            &template_name,
+            position,
+            re_core::clock::now(),
+        );
+        true
+    }
+
     pub(crate) fn apply_particle_control_update(&mut self, update: &ScriptRenderUpdate) -> bool {
         match *update {
             ScriptRenderUpdate::ParticleThingSpawned {
@@ -96,6 +128,14 @@ impl WindowShell {
                     thing_guid,
                     template_name,
                 );
+                if self.start_spawned_explosion(
+                    source_session_index,
+                    thing_guid,
+                    owner_guid,
+                    template_name,
+                ) {
+                    return true;
+                }
                 let drawn = self.spawn_runtime_particle_thing(
                     source_session_index,
                     thing_guid,

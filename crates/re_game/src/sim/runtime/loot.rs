@@ -7,6 +7,13 @@ const DROP_FOLEY: u32 = 0x12;
 const NEAR_ANY_FLOOR: i32 = 8;
 /// Places and turns a thing.
 const NEAR_PLACE_AND_TURN: i32 = 3;
+/// The sound and the motion of a container as it opens.
+const OPEN_FOLEY: u32 = 1;
+const MOTION_OPEN: i32 = 0x79;
+const OPEN_FRAMES_PER_SECOND: f32 = 30.0;
+/// How long what is left of a broken container takes to fade, and when it is gone.
+const REMAINS_FADE_MS: f32 = 9_000.0;
+const REMAINS_GONE_MS: u32 = 10_000;
 
 impl GameRuntime {
     /// Lets an actor who just died, or a container just opened, leave what it has to leave. It
@@ -44,6 +51,174 @@ impl GameRuntime {
                 mode: DROP_FOLEY,
             });
         Some(loot_guid)
+    }
+
+    pub fn is_container(&self, thing_guid: i32) -> bool {
+        self.thing_game_types.get(&thing_guid) == Some(&THING_TYPE_CONTAINER)
+    }
+
+    /// Hurts a container that can be broken, which breaks once nothing is left of its health.
+    /// Tells the health left, none for a container that takes no harm.
+    pub fn damage_container(
+        &mut self,
+        container_guid: i32,
+        damage: f32,
+    ) -> (Option<f32>, ScriptEffects) {
+        let health = self.world_state.damage_container(container_guid, damage);
+        let effects = if health.is_some_and(|health| health <= 0.0) {
+            self.open_container(container_guid, 0)
+        } else {
+            ScriptEffects::default()
+        };
+        (health, effects)
+    }
+
+    /// Opens a container: it leaves its loot beside it, then stays open, or, if its template
+    /// says what is left of it, goes and leaves that. `opener_guid` is 0 for one broken open.
+    pub fn open_container(&mut self, container_guid: i32, opener_guid: i32) -> ScriptEffects {
+        let mut effects = ScriptEffects::default();
+        if self
+            .world_state
+            .thing(container_guid)
+            .is_none_or(|thing| thing.removed || thing.is_opened_container())
+        {
+            return effects;
+        }
+        self.leave_loot(container_guid, &mut effects, 0);
+        if let Some(container) = self.world_state.things.get_mut(&container_guid) {
+            container.open_container();
+        }
+        self.add_thing_flags(container_guid, THING_FLAG_NOHIGHLIGHT);
+        effects.new_world_commands += 1;
+        effects
+            .sequence_events
+            .push(ScriptSequenceEvent::ThingFoley {
+                thing_guid: container_guid,
+                mode: OPEN_FOLEY,
+            });
+        if self.remains_template(container_guid).is_some() {
+            self.mark_thing_removed(container_guid);
+            effects
+                .render_updates
+                .push(ScriptRenderUpdate::ParticleThingRemoved {
+                    thing_guid: container_guid,
+                });
+            self.leave_remains(container_guid, &mut effects, 0);
+        } else {
+            self.play_actor_motion_set_mode(
+                container_guid,
+                MOTION_OPEN,
+                false,
+                OPEN_FRAMES_PER_SECOND,
+            );
+            effects
+                .render_updates
+                .push(ScriptRenderUpdate::ModelMotionSetMode {
+                    thing_guid: container_guid,
+                    motion_set_mode: MOTION_OPEN,
+                    motion: false,
+                    speed_bits: OPEN_FRAMES_PER_SECOND.to_bits(),
+                });
+        }
+        self.dispatch_thing_destroyed(container_guid, opener_guid, &mut effects, 0);
+        effects
+    }
+
+    /// The template of what is left of a thing once it goes.
+    fn remains_template(&self, thing_guid: i32) -> Option<String> {
+        let template_name = self.thing_template_name(thing_guid)?;
+        let host = self.sessions.first()?.session.script_runtime.host();
+        host.template_metadata(&template_name)?
+            .remains_template_name()
+            .map(str::to_owned)
+    }
+
+    /// Puts what is left of a thing that just went in its place: an explosion, or pieces that
+    /// soon fade.
+    pub(crate) fn leave_remains(
+        &mut self,
+        thing_guid: i32,
+        effects: &mut ScriptEffects,
+        depth: usize,
+    ) -> Option<i32> {
+        let template_name = self.remains_template(thing_guid)?;
+        let explodes = self
+            .sessions
+            .first()?
+            .session
+            .script_runtime
+            .host()
+            .template_metadata(&template_name)?
+            .thing_type
+            == Some(THING_TYPE_EXPLOSION);
+        let owner_guid = if explodes { thing_guid } else { 0 };
+        let remains_guid =
+            self.make_thing_at(thing_guid, owner_guid, &template_name, None, effects, depth)?;
+        if !explodes {
+            self.let_thing_go(
+                remains_guid,
+                REMAINS_FADE_MS,
+                REMAINS_GONE_MS,
+                re_core::clock::now(),
+            );
+        }
+        Some(remains_guid)
+    }
+
+    /// A closed container a player can open by hand, as something to click on.
+    pub(crate) fn openable_container(&self, container_guid: i32) -> Option<Interactable> {
+        let container = self.world_state.thing(container_guid)?;
+        if !self.is_container(container_guid)
+            || container.removed
+            || container.is_opened_container()
+            || container.is_breakable_container()
+        {
+            return None;
+        }
+        let (session_index, thing_index) = self
+            .thing_render_position(container_guid)
+            .map_or((0, 0), |(session_index, _, thing_index, _)| {
+                (session_index, thing_index)
+            });
+        Some(Interactable {
+            session_index,
+            scene_path: self
+                .sessions
+                .get(session_index)
+                .map(|session| session.scene_path.clone())
+                .unwrap_or_default(),
+            thing_handle: u32::try_from(container_guid).ok()?,
+            thing_index,
+            class_names: Vec::new(),
+            callbacks: BTreeSet::new(),
+            position: self.thing_position(container_guid)?,
+            trigger_bounds: None,
+            region_volume: None,
+        })
+    }
+
+    /// A container still closed that has to be broken, as something to strike.
+    pub(crate) fn container_attack_target(
+        &self,
+        container_guid: i32,
+        reference_position: [f32; 3],
+    ) -> Option<CombatTarget> {
+        let container = self
+            .world_state
+            .thing(container_guid)
+            .filter(|thing| thing.is_breakable_container())?;
+        let position = self.thing_position(container_guid)?;
+        Some(CombatTarget {
+            actor_guid: container_guid,
+            thing_handle: u32::try_from(container_guid).ok()?,
+            thing_index: self
+                .thing_render_position(container_guid)
+                .map_or(0, |(_, _, thing_index, _)| thing_index),
+            position,
+            distance: interaction_distance(reference_position, position),
+            health: f32::from_bits(container.container_health_bits),
+            flags: 0,
+        })
     }
 
     /// Makes a thing of a template where another stands, turned as it is.

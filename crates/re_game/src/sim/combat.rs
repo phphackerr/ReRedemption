@@ -1392,7 +1392,7 @@ pub fn load_script_runtime(
         actor_pedfly_destinations: BTreeMap::new(),
         actor_next_pedfly_at: BTreeMap::new(),
         body_fade_times: BTreeMap::new(),
-        released_pets: Vec::new(),
+        fading_things: Vec::new(),
         actor_attack_approach_running: BTreeMap::new(),
         npc_chase_locomotion: BTreeSet::new(),
         party_chase_locomotion: BTreeSet::new(),

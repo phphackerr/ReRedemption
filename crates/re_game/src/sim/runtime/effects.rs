@@ -724,6 +724,7 @@ impl GameRuntime {
                     self.region_trigger_sectors.remove(&thing_guid);
                     self.region_trigger_dirty_things.remove(&thing_guid);
                     self.end_passing_effects(thing_guid, effects, depth + 1);
+                    self.leave_remains(thing_guid, effects, depth + 1);
                     self.dispatch_thing_destroyed(thing_guid, 0, effects, depth + 1)
                 }
                 crate::RuntimeWorldCommand::ThingTrigger {

@@ -2582,7 +2582,7 @@ impl WindowShell {
             let Some(item_guid) = transferred_item_guid else {
                 return false;
             };
-            if let Some(foley_mode) = inventory_foley_mode_name(0x14) {
+            if let Some(foley_mode) = thing_foley_mode_name(0x14) {
                 let _ = self.consume_thing_foley_rng(item_guid, foley_mode);
             }
             return true;

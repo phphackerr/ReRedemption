@@ -60,6 +60,10 @@ impl GameRuntime {
     }
 
     pub fn interactable_by_key(&self, key: PendingInteract) -> Option<Interactable> {
+        let thing_guid = i32::try_from(key.thing_handle).unwrap_or(0);
+        if self.is_container(thing_guid) {
+            return self.openable_container(thing_guid);
+        }
         self.sessions
             .get(key.session_index)?
             .interactables
@@ -346,6 +350,18 @@ impl GameRuntime {
         if thing_guid == 0 || thing_guid == player_guid {
             return None;
         }
+        if self.is_container(thing_guid) {
+            return self
+                .container_attack_target(thing_guid, player_position)
+                .map(ClickTarget::Attack)
+                .or_else(|| {
+                    let interactable = self.openable_container(thing_guid)?;
+                    Some(ClickTarget::Interactable(InteractionHit {
+                        distance: interaction_distance(player_position, interactable.position),
+                        interactable,
+                    }))
+                });
+        }
         if let Some(interactable) = self.interactables().find(|interactable| {
             interactable.thing_handle as i32 == thing_guid
                 && interactable.callbacks.contains("clicked")
@@ -422,7 +438,7 @@ impl GameRuntime {
 
         for interactable in self
             .interactables()
-            .filter(|interactable| interactable.callbacks.contains("clicked"))
+            .filter(|interactable| self.interactable_takes_click(interactable))
         {
             let pick_position = interactable
                 .trigger_bounds
@@ -585,12 +601,15 @@ impl GameRuntime {
             .map(|(_, target)| target)
     }
 
+    /// An actor, or a container that has to be broken, as something to attack.
     pub fn actor_target_for_guid(
         &self,
         actor_guid: i32,
         reference_position: [f32; 3],
     ) -> Option<CombatTarget> {
-        let actor = self.world_state.actor(actor_guid)?;
+        let Some(actor) = self.world_state.actor(actor_guid) else {
+            return self.container_attack_target(actor_guid, reference_position);
+        };
         self.combat_target_for_actor(actor, reference_position)
     }
 
@@ -848,7 +867,16 @@ impl GameRuntime {
     ) -> Option<InteractionHit> {
         self.nearest_interactions(position, radius)
             .into_iter()
-            .find(|hit| hit.interactable.callbacks.contains("clicked"))
+            .find(|hit| self.interactable_takes_click(&hit.interactable))
+    }
+
+    /// Whether a click near a thing may be meant for it. An opened container takes none.
+    fn interactable_takes_click(&self, interactable: &Interactable) -> bool {
+        interactable.callbacks.contains("clicked")
+            && i32::try_from(interactable.thing_handle)
+                .ok()
+                .and_then(|thing_guid| self.world_state.thing(thing_guid))
+                .is_none_or(|thing| !thing.is_opened_container())
     }
 
     pub fn best_interaction(&self, query: InteractionQuery, radius: f32) -> Option<InteractionHit> {
@@ -1058,6 +1086,17 @@ impl GameRuntime {
     }
 
     pub fn activate_interactable(&mut self, interactable: &Interactable) -> InteractionReport {
+        let thing_guid = i32::try_from(interactable.thing_handle).unwrap_or(0);
+        if self.is_container(thing_guid) {
+            let effects = self.open_container(thing_guid, self.current_player_guid());
+            return InteractionReport {
+                callback_name: "opened".to_owned(),
+                invocations: 1,
+                new_world_commands: effects.new_world_commands,
+                render_updates: effects.render_updates,
+                sequence_events: effects.sequence_events,
+            };
+        }
         let session_index = interactable.session_index;
         let callback_name = if interactable.callbacks.contains("clicked") {
             "clicked"

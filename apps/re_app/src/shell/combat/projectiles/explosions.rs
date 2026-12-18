@@ -280,6 +280,10 @@ impl WindowShell {
         ) else {
             return;
         };
+        // Whoever set it off is known better than by the thing that made it.
+        self.combat
+            .active_explosions
+            .retain(|active| active.explosion_guid != explosion_guid);
         self.combat.active_explosions.push(explosion);
     }
 
@@ -714,25 +718,12 @@ impl WindowShell {
                     continue;
                 }
                 let damage = explosion_damage_value(explosion, distance);
-                let (new_health, destroyed_now) = if let Some(runtime) = &mut self.script_runtime {
-                    let was_destroyed = runtime
-                        .world_state
-                        .thing(thing.guid)
-                        .is_some_and(|thing| thing.container_flags & 0x01 != 0);
-                    let new_health = runtime.damage_container_from_projectile(thing.guid, damage);
-                    let is_destroyed = runtime
-                        .world_state
-                        .thing(thing.guid)
-                        .is_some_and(|thing| thing.container_flags & 0x01 != 0);
-                    (new_health, !was_destroyed && is_destroyed)
-                } else {
-                    (None, false)
-                };
-                if destroyed_now {
-                    // Container damage -> destroy dispatches the container's own Foley
-                    // slot 1 ("activate") before returning to the projectile/explosion caller.
-                    let _ = self.consume_thing_foley_rng(thing.guid, CONTAINER_DESTROY_FOLEY_MODE);
-                }
+                let (new_health, effects) = self
+                    .script_runtime
+                    .as_mut()
+                    .map(|runtime| runtime.damage_container(thing.guid, damage))
+                    .unwrap_or_default();
+                self.apply_window_script_effects("combat_container_open", effects);
                 self.console.runtime.print(format!(
                     "combat_explosion_container source={} explosion={} target={} damage={:.1} health={}",
                     explosion.source_guid,

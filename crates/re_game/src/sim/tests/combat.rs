@@ -1157,6 +1157,38 @@ pub(crate) fn party_assist_preserves_existing_target_until_event_actor_low_healt
 }
 
 #[test]
+pub(crate) fn the_party_is_not_called_to_break_a_container() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for actor_guid in [5, 6] {
+        world_state.seed_actor_health_profile_bits(
+            actor_guid,
+            100.0f32.to_bits(),
+            100.0f32.to_bits(),
+        );
+        world_state.apply_command(&crate::RuntimeWorldCommand::PlayerAddToParty {
+            player_guid: actor_guid,
+        });
+    }
+    world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
+    world_state.seed_thing_kind(80, crate::RuntimeThingKind::Thing);
+    world_state.seed_container_profile(80, 2, 10.0f32.to_bits());
+    world_state.seed_actor_ai_mode(6, Some(AI_MODE_RAW_PARTY));
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime.thing_game_types.insert(80, THING_TYPE_CONTAINER);
+    runtime.render_positions.insert((0, 5), [0.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 6), [100.0, 0.0, 0.0]);
+
+    runtime.set_party_attack_targets_with(
+        5,
+        80,
+        MOTION_SWORDSLASH,
+        true,
+        &mut ScriptEffects::default(),
+    );
+    assert_eq!(runtime.world_state.actor(6).unwrap().target_guid, None);
+}
+
+#[test]
 pub(crate) fn party_assist_sets_current_player_target_without_starting_attack_action() {
     let mut world_state = crate::RuntimeWorldState::default();
     for actor_guid in [5, 6, 7] {

@@ -63,9 +63,25 @@ impl GameRuntime {
 
     /// Lets a summoned pet fade from sight and then takes it from the world.
     pub(crate) fn release_summoned_pet(&mut self, pet_guid: i32, now: Instant) {
-        let gone_at = self.game_time_ms_at(now).wrapping_add(RELEASED_PET_FADE_MS);
-        self.seed_thing_expire_time(pet_guid, gone_at as i32);
-        self.released_pets.push(pet_guid);
+        self.let_thing_go(
+            pet_guid,
+            RELEASED_PET_FADE_MS as f32,
+            RELEASED_PET_FADE_MS,
+            now,
+        );
+    }
+
+    /// Lets a thing fade from sight and then, `gone_ms` from now, takes it from the world.
+    pub(crate) fn let_thing_go(
+        &mut self,
+        thing_guid: i32,
+        fade_ms: f32,
+        gone_ms: u32,
+        now: Instant,
+    ) {
+        let gone_at = self.game_time_ms_at(now).wrapping_add(gone_ms);
+        self.seed_thing_expire_time(thing_guid, gone_at as i32);
+        self.fading_things.push((thing_guid, fade_ms));
     }
 
     fn fade_thing(&mut self, thing_guid: i32, fade_ms: f32) -> ScriptRenderUpdate {
@@ -84,8 +100,8 @@ impl GameRuntime {
     }
 
     pub(crate) fn advance_fading_bodies(&mut self, now: Instant, report: &mut ScriptAdvanceReport) {
-        for pet_guid in std::mem::take(&mut self.released_pets) {
-            let update = self.fade_thing(pet_guid, RELEASED_PET_FADE_MS as f32);
+        for (thing_guid, fade_ms) in std::mem::take(&mut self.fading_things) {
+            let update = self.fade_thing(thing_guid, fade_ms);
             report.render_updates.push(update);
         }
         let now_ms = self.game_time_ms_at(now);

@@ -346,6 +346,7 @@ fn save_window_roundtrip() -> Result<()> {
         }
         shell.game_data = temp.path().to_owned();
         write_slot(temp.path(), 29, &saved, true)?;
+        free_replaced_gpu_resources(&shell)?;
         shell.load_slot(29)?;
         let save = shell.saves.loaded.as_ref().unwrap();
         let actor = &save.campaign.party[save.campaign.active];
@@ -422,6 +423,7 @@ fn save_window_roundtrip() -> Result<()> {
         };
         assert_eq!(templates(&first)?, templates(&rebuilt.worlds[&current])?);
         shell.saves.loaded = None;
+        free_replaced_gpu_resources(&shell)?;
         shell.load_slot((n % 29) + 1)?;
         assert_eq!(shell.player.as_ref().unwrap().controller.position, pos);
         let reloaded = shell.saves.loaded.as_ref().unwrap();
@@ -437,6 +439,7 @@ fn save_window_roundtrip() -> Result<()> {
     shell.persistent_rpg_state = Default::default();
     shell.sequence_exit_state = Default::default();
     shell.script_runtime = None;
+    free_replaced_gpu_resources(&shell)?;
     shell.try_scene_request(
         WindowLoadRequest::Chronicle {
             chronicle: "prague.nsc".into(),
@@ -517,6 +520,7 @@ fn save_window_roundtrip() -> Result<()> {
     assert_eq!(dynamic(&shell.snapshot_slot()?)?, first);
     assert!(directory(fresh.path(), 28).join("location_2.nsw").is_file());
     shell.saves = Default::default();
+    free_replaced_gpu_resources(&shell)?;
     shell.load_slot(28)?;
     let runtime = shell.script_runtime.as_mut().unwrap();
     let rats: Vec<_> = runtime
@@ -574,6 +578,7 @@ fn save_window_roundtrip() -> Result<()> {
         0.625f32.to_bits()
     );
     assert!(shell.player.is_some());
+    free_replaced_gpu_resources(&shell)?;
     shell.try_scene_request(
         WindowLoadRequest::Chronicle {
             chronicle: "prague.nsc".into(),
@@ -585,5 +590,140 @@ fn save_window_roundtrip() -> Result<()> {
     )?;
     shell.save_slot(27)?;
     assert_eq!(read_slot(&directory(fresh.path(), 27))?.worlds.len(), 2);
+    containers_give_up_what_they_hold(&mut shell)
+}
+
+/// No frames are drawn here, and it is a frame that frees what the GPU no longer needs.
+#[cfg(all(test, target_os = "windows"))]
+fn free_replaced_gpu_resources(shell: &WindowShell) -> Result<()> {
+    let renderer = shell.renderer.as_ref().context("No renderer")?;
+    renderer.queue().submit([]);
+    renderer
+        .device()
+        .poll(wgpu::PollType::wait_indefinitely())?;
+    Ok(())
+}
+
+/// Opens and breaks the containers of a scene that has every kind, then saves and loads it.
+#[cfg(all(test, target_os = "windows"))]
+fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
+    free_replaced_gpu_resources(shell)?;
+    shell.try_scene_request(
+        WindowLoadRequest::Chronicle {
+            chronicle: "prague.nsc".into(),
+            location: Some("JosefTunnels".into()),
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    let mut left = BTreeMap::<String, i32>::new();
+    let mut loot = Vec::new();
+    let mut opened = BTreeMap::new();
+    for (template, count) in [
+        ("container_barrel1", 3),
+        ("container_barrel2", 1),
+        ("barrel1_explode", 1),
+        ("container_chest1", 1),
+        ("container_chest2", 1),
+        ("container_smallchest", 3),
+        ("coffincontainer", 2),
+    ] {
+        let runtime = shell.script_runtime.as_ref().context("No runtime")?;
+        let containers: Vec<i32> = runtime
+            .world_state
+            .things
+            .keys()
+            .copied()
+            .filter(|&guid| {
+                runtime
+                    .thing_template_name(guid)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(template))
+            })
+            .take(count)
+            .collect();
+        assert_eq!(containers.len(), count, "{template}");
+        for guid in containers {
+            free_replaced_gpu_resources(shell)?;
+            let runtime = shell.script_runtime.as_mut().unwrap();
+            let before: BTreeSet<i32> = runtime.world_state.things.keys().copied().collect();
+            let at = runtime.thing_position(guid).context("No place")?;
+            match runtime.click_target_for_thing(guid, at) {
+                Some(ClickTarget::Attack(target)) => {
+                    let (_, effects) = runtime.damage_container(guid, target.health + 1.0);
+                    shell.apply_window_script_effects("test", effects);
+                }
+                Some(ClickTarget::Interactable(hit)) => {
+                    let report = runtime.activate_interactable(&hit.interactable);
+                    shell.apply_interaction_report(hit, report);
+                    assert!(shell.render_thing_shows_action(guid as u32), "{template}");
+                }
+                other => panic!("{template} {other:?}"),
+            }
+            let runtime = shell.script_runtime.as_ref().unwrap();
+            let thing = runtime.world_state.thing(guid).unwrap();
+            assert!(thing.is_opened_container());
+            opened.insert(guid, thing.removed);
+            for (&made, thing) in &runtime.world_state.things {
+                if before.contains(&made) || !thing.in_world {
+                    continue;
+                }
+                let name = runtime.thing_template_name(made).unwrap_or_default();
+                let place = runtime.thing_position(made).context("No place for loot")?;
+                let away = (place[0] - at[0]).hypot(place[1] - at[1]);
+                println!("{template} {guid} left {name} {made} {away:.1} away {place:?}");
+                assert!(away < 100.0 && (place[2] - at[2]).abs() < 61.0);
+                *left.entry(name.to_ascii_lowercase()).or_default() += 1;
+                if matches!(
+                    thing.kind,
+                    re_game::RuntimeThingKind::Item
+                        | re_game::RuntimeThingKind::Weapon
+                        | re_game::RuntimeThingKind::Armor
+                ) {
+                    loot.push((name, place, thing.item_charges));
+                }
+                let drawn = shell.scene_plan.as_ref().is_some_and(|plan| {
+                    plan.instances
+                        .iter()
+                        .any(|instance| instance.thing_guid == made as u32)
+                });
+                assert!(
+                    drawn || runtime.thing_game_types.get(&made) == Some(&THING_TYPE_EXPLOSION),
+                    "{made} is not drawn"
+                );
+            }
+        }
+    }
+    assert_eq!(left["_container_barrel1_destroyed"], 4);
+    assert_eq!(left["rat_small_wander"], 1);
+    assert_eq!(left["exp_fireball"], 1);
+    assert_eq!(shell.combat.active_explosions.len(), 1);
+    assert!(!loot.is_empty());
+
+    shell.saves.confirm = true;
+    shell.save_slot(26)?;
+    shell.saves = Default::default();
+    free_replaced_gpu_resources(shell)?;
+    shell.load_slot(26)?;
+    let runtime = shell.script_runtime.as_ref().unwrap();
+    for (guid, removed) in opened {
+        let thing = runtime.world_state.thing(guid);
+        if removed {
+            assert!(thing.is_none_or(|thing| thing.removed), "{guid} is back");
+        } else {
+            assert!(thing.is_some_and(|thing| thing.is_opened_container()));
+            assert!(runtime.click_target_for_thing(guid, [0.0; 3]).is_none());
+        }
+    }
+    for (name, place, charges) in loot {
+        assert!(
+            runtime.world_state.things.iter().any(|(&guid, thing)| {
+                thing.item_charges == charges
+                    && runtime.thing_position(guid) == Some(place)
+                    && runtime.thing_template_name(guid).as_deref() == Some(&name)
+            }),
+            "{name} is gone"
+        );
+    }
     Ok(())
 }

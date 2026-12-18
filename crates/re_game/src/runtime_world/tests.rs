@@ -511,7 +511,7 @@ fn container_damage_honors_damageable_and_destroyed_bits() {
     let mut world = RuntimeWorldState::default();
     world.seed_thing_kind(80, RuntimeThingKind::Thing);
     world.seed_container_profile(80, 0, 100.0f32.to_bits());
-    assert_eq!(world.damage_container(80, 25.0), Some(0.0));
+    assert_eq!(world.damage_container(80, 25.0), None);
     assert_eq!(
         world
             .thing(80)
@@ -524,9 +524,9 @@ fn container_damage_honors_damageable_and_destroyed_bits() {
     assert_eq!(world.damage_container(80, 100.0), Some(-25.0));
     let container = world.thing(80).expect("container");
     assert_eq!(f32::from_bits(container.container_health_bits), -25.0);
-    assert_ne!(container.container_flags & 0x01, 0);
 
-    assert_eq!(world.damage_container(80, 10.0), Some(0.0));
+    world.mark_container_opened(80);
+    assert_eq!(world.damage_container(80, 10.0), None);
     assert_eq!(
         world
             .thing(80)

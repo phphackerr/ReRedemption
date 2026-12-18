@@ -36,6 +36,20 @@ fn template(name: &str) -> re_scene::ThingTemplateMetadata {
             template.item_charges = 3;
         }
         "dagger" => template.thing_type = Some(THING_TYPE_WEAPON),
+        "chest" | "barrel" | "drum" => {
+            template.thing_type = Some(THING_TYPE_CONTAINER);
+            template.treasure_class = 12;
+            let (health, remains): (f32, &[u8]) = match name {
+                "barrel" => (30.0, b"Splinters"),
+                "drum" => (30.0, b"Blast"),
+                _ => (0.0, b""),
+            };
+            template.container_health_bits = health.to_bits();
+            template.container_flags = i32::from(health > 0.0) << 1;
+            template.remains_template[..remains.len()].copy_from_slice(remains);
+        }
+        "splinters" => template.thing_type = Some(THING_TYPE_PROP),
+        "blast" => template.thing_type = Some(THING_TYPE_EXPLOSION),
         _ => unreachable!(),
     }
     template
@@ -56,13 +70,25 @@ fn scene(holder_template: &str) -> GameRuntime {
     let mut first = crate::codex::host::test_script_runtime(Vec::new());
     let host = first.host_mut();
     host.seed_treasure_catalog(re_formats::parse_ntt(TREASURE));
-    for name in ["guard", "keeper", "goldbag", "dagger"] {
+    for name in [
+        "guard",
+        "keeper",
+        "goldbag",
+        "dagger",
+        "chest",
+        "barrel",
+        "drum",
+        "splinters",
+        "blast",
+    ] {
         host.seed_thing_template_defaults(name, template(name));
     }
     let handle = host.intern_host_string(holder_template);
     host.seed_thing_template_name(HOLDER, Some(handle));
     world.seed_thing_template_name(HOLDER, Some(handle));
     world.seed_thing_collision_profile(HOLDER, THING_COLLIDE_CYL, 20f32.to_bits(), 0);
+    let holder = template(holder_template);
+    world.seed_container_profile(HOLDER, holder.container_flags, holder.container_health_bits);
     let layers = [first.clone(), first];
     let mut runtime = GameRuntime::from_world_state(world);
     for mut script_runtime in layers {
@@ -91,6 +117,9 @@ fn scene(holder_template: &str) -> GameRuntime {
             last_timer_tick: Instant::now(),
         });
     }
+    runtime
+        .thing_game_types
+        .insert(HOLDER, holder.thing_type.unwrap());
     runtime.seed_thing_position(HOLDER, [100.0, 200.0, 0.0]);
     runtime.seed_thing_orientation(HOLDER, [0.0, 0.0, 90.0]);
     runtime
@@ -196,4 +225,149 @@ fn one_killed_by_a_script_leaves_its_loot_once() {
     let mut effects = ScriptEffects::default();
     runtime.collect_new_world_command_effects(1, &mut effects, 0);
     assert_eq!(made(&runtime, &effects).len(), 1);
+}
+
+/// The motions the window is told to play.
+fn motions(effects: &ScriptEffects) -> Vec<(i32, i32, bool, f32)> {
+    effects
+        .render_updates
+        .iter()
+        .filter_map(|update| match *update {
+            ScriptRenderUpdate::ModelMotionSetMode {
+                thing_guid,
+                motion_set_mode,
+                motion,
+                speed_bits,
+            } => Some((
+                thing_guid,
+                motion_set_mode,
+                motion,
+                f32::from_bits(speed_bits),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_chest_is_opened_by_hand_and_stays_open() {
+    let mut runtime = scene("chest");
+    assert!(!runtime.actor_is_attack_target(HOLDER));
+    assert_eq!(runtime.damage_container(HOLDER, 500.0).0, None);
+    let Some(ClickTarget::Interactable(hit)) = runtime.click_target_for_thing(HOLDER, [0.0; 3])
+    else {
+        panic!("a closed chest is there to be opened");
+    };
+    let key = PendingInteract::from_interactable(&hit.interactable);
+    assert!(runtime.interactable_by_key(key).is_some());
+
+    let report = runtime.activate_interactable(&hit.interactable);
+    let effects = ScriptEffects {
+        new_world_commands: report.new_world_commands,
+        render_updates: report.render_updates,
+        sequence_events: report.sequence_events,
+    };
+    let left = made(&runtime, &effects);
+    assert_eq!(left.len(), 1);
+    assert_eq!(sounds(&effects), [(left[0].0, 0x12), (HOLDER, 1)]);
+    assert_eq!(motions(&effects), [(HOLDER, 0x79, false, 30.0)]);
+    let chest = runtime.world_state.thing(HOLDER).unwrap();
+    assert!(chest.is_opened_container() && chest.in_world && chest.action.is_some());
+    assert_ne!(chest.flags & THING_FLAG_NOHIGHLIGHT, 0);
+
+    // Nothing more comes of it.
+    assert!(runtime.click_target_for_thing(HOLDER, [0.0; 3]).is_none());
+    assert!(runtime.interactable_by_key(key).is_none());
+    let again = runtime.open_container(HOLDER, PLAYER);
+    assert!(again.render_updates.is_empty() && again.sequence_events.is_empty());
+}
+
+#[test]
+fn a_barrel_is_broken_and_its_pieces_fade() {
+    let mut runtime = scene("barrel");
+    let Some(ClickTarget::Attack(target)) = runtime.click_target_for_thing(HOLDER, [0.0; 3]) else {
+        panic!("a barrel is there to be broken");
+    };
+    assert_eq!((target.actor_guid, target.health), (HOLDER, 30.0));
+    assert!(runtime.actor_is_attack_target(HOLDER));
+
+    let (health, effects) = runtime.damage_container(HOLDER, 10.0);
+    assert_eq!(health, Some(20.0));
+    assert!(made(&runtime, &effects).is_empty());
+
+    let (health, effects) = runtime.damage_container(HOLDER, 25.0);
+    assert_eq!(health, Some(-5.0));
+    let left = made(&runtime, &effects);
+    let [(_, gold), (pieces, splinters)] = left.as_slice() else {
+        panic!("{left:?}");
+    };
+    assert_eq!(
+        (gold.as_str(), splinters.as_str()),
+        ("goldbag", "Splinters")
+    );
+    assert!(motions(&effects).is_empty());
+    assert!(
+        effects
+            .render_updates
+            .contains(&ScriptRenderUpdate::ParticleThingRemoved { thing_guid: HOLDER })
+    );
+    assert!(runtime.world_state.thing(HOLDER).unwrap().removed);
+    assert!(!runtime.actor_is_attack_target(HOLDER));
+    assert_eq!(runtime.thing_position(*pieces), Some([100.0, 200.0, 0.0]));
+    assert_eq!(runtime.thing_orientation(*pieces), Some([0.0, 0.0, 90.0]));
+
+    // The gold still finds its spot beside where the barrel stood.
+    assert_eq!(runtime.resolve_pending_move_near(None), 1);
+
+    let gone_at = runtime.world_state.thing(*pieces).unwrap().expire_time_ms;
+    let now_ms = runtime.game_time_ms_at(re_core::clock::now()) as i32;
+    assert!((now_ms + 9_000..=now_ms + 10_000).contains(&gone_at));
+    let mut report = ScriptAdvanceReport::default();
+    runtime.advance_fading_bodies(re_core::clock::now(), &mut report);
+    assert_eq!(
+        report.render_updates,
+        [ScriptRenderUpdate::ModelAlpha {
+            thing_guid: *pieces,
+            alpha_bits: 0,
+            ramp_time_bits: 9_000f32.to_bits(),
+        }]
+    );
+}
+
+#[test]
+fn a_drum_goes_up_in_an_explosion_it_is_the_cause_of() {
+    let mut runtime = scene("drum");
+    let (_, effects) = runtime.damage_container(HOLDER, 30.0);
+    let left = made(&runtime, &effects);
+    assert_eq!(left[1].1, "Blast");
+    let blast = runtime.world_state.thing(left[1].0).unwrap();
+    assert_eq!(blast.owner_guid, Some(HOLDER));
+    assert_eq!(blast.expire_time_ms, 0);
+}
+
+#[test]
+fn a_player_fights_a_container_until_it_breaks() {
+    let mut runtime = scene("barrel");
+    runtime
+        .world_state
+        .seed_actor_health_profile_bits(PLAYER, 100f32.to_bits(), 100f32.to_bits());
+    let mut effects = ScriptEffects::default();
+    assert!(runtime.set_actor_attack_target(PLAYER, HOLDER, 66, &mut effects, 0));
+    assert!(
+        runtime
+            .prune_invalid_player_combat_target(PLAYER, [100.0, 170.0, 0.0], None)
+            .is_none()
+    );
+    assert!(
+        runtime
+            .active_player_combat_source(PLAYER, [100.0, 170.0, 0.0])
+            .is_some_and(|source| source.target.actor_guid == HOLDER)
+    );
+    let _ = runtime.damage_container(HOLDER, 30.0);
+    assert_eq!(
+        runtime
+            .prune_invalid_player_combat_target(PLAYER, [100.0, 170.0, 0.0], None)
+            .map(|report| report.reason),
+        Some("target_inactive")
+    );
 }

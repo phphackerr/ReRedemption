@@ -523,6 +523,32 @@ impl WindowShell {
         self.combat.attack_sequence = self.combat.attack_sequence.wrapping_add(1);
     }
 
+    /// A blow at a container always lands, and nothing softens it. Tells whether the target
+    /// was one.
+    fn strike_container(&mut self, source: &PlayerCombatSource, target_guid: i32) -> bool {
+        let Some(runtime) = self
+            .script_runtime
+            .as_mut()
+            .filter(|runtime| runtime.is_container(target_guid))
+        else {
+            return false;
+        };
+        let damage = runtime.melee_weapon_damage(
+            source.player_guid,
+            source.damage,
+            source.weapon_attack_flags,
+        ) + 1.0;
+        let (health, effects) = runtime.damage_container(target_guid, damage);
+        self.apply_window_script_effects("combat_container_open", effects);
+        self.console.runtime.print(format!(
+            "combat_container actor={} target={target_guid} damage={damage:.1} health={}",
+            source.player_guid,
+            health.map_or_else(|| "none".to_owned(), |health| format!("{health:.1}")),
+        ));
+        self.emit_pending_console_output();
+        true
+    }
+
     pub(crate) fn resolve_pending_player_attack(
         &mut self,
         source: PlayerCombatSource,
@@ -618,6 +644,9 @@ impl WindowShell {
                 return;
             }
             if source.weapon_attack_flags & 1 == 0 {
+                if self.strike_container(&source, target.actor_guid) {
+                    return;
+                }
                 let outcome = self.resolve_direct_weapon_hit(
                     source.player_guid,
                     target.clone(),
@@ -742,6 +771,9 @@ impl WindowShell {
                 started_at,
                 now,
             );
+            return;
+        }
+        if self.strike_container(&source, target.actor_guid) {
             return;
         }
         let special_action_selected = self

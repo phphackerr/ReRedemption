@@ -29,6 +29,28 @@ pub struct RuntimeWorldState {
     pub item_flags: BTreeMap<i32, i32>,
 }
 
+/// The container has been opened or broken.
+const CONTAINER_OPENED: i32 = 0x01;
+/// The container is opened by breaking it, not by hand.
+const CONTAINER_BREAKABLE: i32 = 0x02;
+
+impl RuntimeThingState {
+    pub fn is_opened_container(&self) -> bool {
+        self.container_flags & CONTAINER_OPENED != 0
+    }
+
+    /// Whether this is a container still closed that has to be broken to get at what it holds.
+    pub fn is_breakable_container(&self) -> bool {
+        !self.removed
+            && self.container_flags & (CONTAINER_OPENED | CONTAINER_BREAKABLE)
+                == CONTAINER_BREAKABLE
+    }
+
+    pub(crate) fn open_container(&mut self) {
+        self.container_flags |= CONTAINER_OPENED;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeThingState {
     pub guid: i32,

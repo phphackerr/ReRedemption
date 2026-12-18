@@ -156,23 +156,21 @@ impl RuntimeWorldState {
     #[cfg(test)]
     pub(crate) fn mark_container_opened(&mut self, thing_guid: i32) {
         if let Some(thing) = self.thing_mut(thing_guid) {
-            thing.container_flags |= 1;
+            thing.open_container();
         }
     }
 
+    /// Takes health from a closed container that can be broken, and tells what is left of it.
     pub(crate) fn damage_container(&mut self, thing_guid: i32, damage: f32) -> Option<f32> {
         if !damage.is_finite() {
             return None;
         }
-        let thing = self.thing_mut(thing_guid)?;
-        if thing.container_flags & 0x01 != 0 || thing.container_flags & 0x02 == 0 {
-            return Some(0.0);
+        let thing = self.things.get_mut(&thing_guid)?;
+        if !thing.is_breakable_container() {
+            return None;
         }
         let health = f32::from_bits(thing.container_health_bits) - damage;
         thing.container_health_bits = health.to_bits();
-        if health <= 0.0 {
-            thing.container_flags |= 0x01;
-        }
         Some(health)
     }
 

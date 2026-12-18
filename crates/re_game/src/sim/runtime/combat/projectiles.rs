@@ -288,14 +288,6 @@ impl GameRuntime {
             .min_by(|left, right| left.1.total_cmp(&right.1))
     }
 
-    pub fn damage_container_from_projectile(
-        &mut self,
-        container_guid: i32,
-        damage: f32,
-    ) -> Option<f32> {
-        self.world_state.damage_container(container_guid, damage)
-    }
-
     pub fn projectile_attack_margin(&mut self, attacker_guid: i32, target_guid: i32) -> i32 {
         let attacker_is_actor = matches!(
             self.thing_game_types.get(&attacker_guid).copied(),

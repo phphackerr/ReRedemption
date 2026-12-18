@@ -120,7 +120,10 @@ impl GameRuntime {
 
     pub(crate) fn actor_is_attack_target(&self, actor_guid: i32) -> bool {
         let Some(actor) = self.world_state.actor(actor_guid) else {
-            return false;
+            return self
+                .world_state
+                .thing(actor_guid)
+                .is_some_and(|thing| thing.is_breakable_container());
         };
         let health = f32::from_bits(actor.health_bits);
         if !health.is_finite() || health <= 0.0 {
@@ -560,7 +563,7 @@ impl GameRuntime {
                 break_distance: None,
             });
         }
-        let Some(_target_actor) = self.world_state.actor(target_guid) else {
+        if self.world_state.actor(target_guid).is_none() && !self.is_container(target_guid) {
             self.clear_actor_combat_target(player_guid);
             return Some(ActorTargetClearReport {
                 actor_guid: player_guid,
@@ -569,7 +572,7 @@ impl GameRuntime {
                 distance: None,
                 break_distance: None,
             });
-        };
+        }
         if !self.actor_is_attack_target(target_guid) {
             self.clear_actor_combat_target(player_guid);
             return Some(ActorTargetClearReport {
@@ -1075,7 +1078,10 @@ impl GameRuntime {
         {
             return;
         }
-        if !self.actor_is_attack_target(target_guid) {
+        // No one is called to help break a container.
+        if self.world_state.actor(target_guid).is_none()
+            || !self.actor_is_attack_target(target_guid)
+        {
             return;
         }
         let event_actor_position = self.actor_position(event_actor_guid);

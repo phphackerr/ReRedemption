@@ -11,7 +11,7 @@ pub(crate) fn foley_asset_path(path: &str) -> String {
     }
 }
 
-pub(crate) const CONTAINER_DESTROY_FOLEY_MODE: &str = "activate";
+pub(crate) const CONTAINER_OPEN_FOLEY_MODE: &str = "activate";
 
 // Foley mode table order.
 pub(crate) const WEAPON_OUT_OF_AMMO_FOLEY_MODE: &str = "outofammo";
@@ -24,8 +24,10 @@ pub(crate) const STOP_MOVE_FOLEY_MODE: &str = "stopmove";
 
 pub(crate) const MOVING_FOLEY_MODE: &str = "moving";
 
-pub(crate) fn inventory_foley_mode_name(mode: u32) -> Option<&'static str> {
+/// The sounds the game asks for by number: those of things put down, taken, used and opened.
+pub(crate) fn thing_foley_mode_name(mode: u32) -> Option<&'static str> {
     match mode {
+        0x01 => Some(CONTAINER_OPEN_FOLEY_MODE),
         0x12 => Some("drop"),
         0x13 => Some("pickup"),
         0x14 => Some("wear"),

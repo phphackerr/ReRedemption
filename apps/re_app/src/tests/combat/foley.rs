@@ -20,12 +20,12 @@ pub(crate) fn weapon_foley_modes_match_binary_table() {
     assert_eq!(ITEM_USE_FOLEY_MODE, "use");
     assert_eq!(INVENTORY_FULL_FOLEY_MODE, "vox_inventoryfull");
     assert_eq!(CANNOT_AFFORD_FOLEY_MODE, "vox_cannotafford");
-    assert_eq!(inventory_foley_mode_name(0x12), Some("drop"));
-    assert_eq!(inventory_foley_mode_name(0x13), Some("pickup"));
-    assert_eq!(inventory_foley_mode_name(0x14), Some("wear"));
-    assert_eq!(inventory_foley_mode_name(0x15), Some("remove"));
-    assert_eq!(inventory_foley_mode_name(0x16), Some("use"));
-    assert_eq!(inventory_foley_mode_name(0x17), None);
+    assert_eq!(thing_foley_mode_name(0x12), Some("drop"));
+    assert_eq!(thing_foley_mode_name(0x13), Some("pickup"));
+    assert_eq!(thing_foley_mode_name(0x14), Some("wear"));
+    assert_eq!(thing_foley_mode_name(0x15), Some("remove"));
+    assert_eq!(thing_foley_mode_name(0x16), Some("use"));
+    assert_eq!(thing_foley_mode_name(0x17), None);
     assert_eq!(ui_foley_mode_name(7), Some("afterpurchaseda"));
     assert_eq!(ui_foley_mode_name(8), Some("afterpurchasemd"));
     assert_eq!(ui_foley_mode_name(9), Some("aftersellda"));
@@ -114,10 +114,11 @@ pub(crate) fn foley_surface_rng_requires_multiple_variants_of_same_mode() {
     // Mode slot 1 is "activate"; container destruction dispatches exactly
     // this slot before projectile hit Foley.
     let activate = "activate Sounds\\break1.wav\nactivate Sounds\\break2.wav\n";
-    assert_eq!(CONTAINER_DESTROY_FOLEY_MODE, "activate");
+    assert_eq!(CONTAINER_OPEN_FOLEY_MODE, "activate");
+    assert_eq!(thing_foley_mode_name(1), Some(CONTAINER_OPEN_FOLEY_MODE));
     assert!(foley_mode_has_multiple_variants(
         activate,
-        CONTAINER_DESTROY_FOLEY_MODE,
+        CONTAINER_OPEN_FOLEY_MODE,
     ));
 }
 
