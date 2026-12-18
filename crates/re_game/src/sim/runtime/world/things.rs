@@ -328,6 +328,8 @@ impl GameRuntime {
             self.apply_new_world_commands_for_session(session_index);
         self.seed_thing_position(thing_guid, position);
         self.seed_thing_orientation(thing_guid, orientation);
+        let place = crate::sim::save::origins::thing_matrix(position, orientation);
+        self.first_places.insert(thing_guid, place);
         ProjectileFireReport {
             projectile_guid: Some(thing_guid),
             new_world_commands: new_commands.len(),

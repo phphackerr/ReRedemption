@@ -16,7 +16,9 @@ pub(super) fn make_thing(files: &[NotTemplateFile], kind: u32, guid: u32, templa
         return thing;
     };
     thing.description = Name::default();
+    // It has not been placed anywhere yet.
     thing.flags = 0;
+    thing.previous_transform = [0.0; 12];
     thing.physics_flags = 0;
     thing.shape = [0; 40];
     thing.movement = Movement::Still;

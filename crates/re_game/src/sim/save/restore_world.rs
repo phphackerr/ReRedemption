@@ -188,9 +188,14 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             runtime.world_state.item_flags.insert(id, flags as i32);
             runtime.seed_item_flags(id, flags as i32);
         }
+        runtime.first_places.insert(id, obj.placed);
         runtime.restore_item_state(id, &obj.item);
         for item in obj.inventory.iter().flatten() {
-            runtime.restore_item_state(item.guid as i32, &item.state);
+            let item_guid = item.guid as i32;
+            runtime.restore_item_state(item_guid, &item.state);
+            if item.held {
+                runtime.put_item_in_hand(id, item_guid);
+            }
         }
         if let Some((clip, flags)) = &obj.pose {
             runtime.saved_poses.push((id, clip.clone()));
@@ -349,6 +354,7 @@ pub(super) fn update(
     plan: &re_scene::RenderScenePlan,
     writer: &mut nsw::WorldWriter,
     ids: &BTreeMap<u32, i32>,
+    origins: &origins::Origins,
 ) {
     writer.update(|obj| {
         let Some((layer, id)) =
@@ -427,7 +433,7 @@ pub(super) fn update(
         }
         if obj.inventory.is_some()
             && runtime.world_state.actors.contains_key(&id)
-            && let Ok(items) = party::inventory_updates(runtime, id)
+            && let Ok(items) = party::inventory_updates(runtime, id, origins)
         {
             obj.inventory = Some(items);
             obj.equipped = runtime.actor_equipped_guids(id);

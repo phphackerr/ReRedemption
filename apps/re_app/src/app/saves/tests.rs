@@ -783,5 +783,93 @@ fn items_keep_what_play_made_of_them(shell: &mut WindowShell) -> Result<()> {
     );
     assert!(runtime.world_state.thing(letter).unwrap().in_world);
     assert_eq!(runtime.thing_position(letter), Some(place));
+    what_is_in_hand_stays_there(shell, letter)
+}
+
+/// Saves and loads with a thing on the cursor, which is there again afterwards.
+#[cfg(all(test, target_os = "windows"))]
+fn what_is_in_hand_stays_there(shell: &mut WindowShell, letter: i32) -> Result<()> {
+    let held = |shell: &WindowShell| {
+        let world = &shell.script_runtime.as_ref()?.world_state;
+        world
+            .actor(shell.script_runtime.as_ref()?.current_player_guid())?
+            .held_item_guid
+    };
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let player = runtime.current_player_guid();
+    let effects = runtime.pickup_world_item_into_hand(letter, player);
+    shell.apply_window_script_effects("test", effects);
+    assert_eq!(held(shell), Some(letter));
+    shell.saves.confirm = true;
+    shell.save_slot(26)?;
+    assert_eq!(held(shell), Some(letter));
+    let save = read_slot(&directory(&shell.game_data, 26))?;
+    let leader = &save.campaign.party[save.campaign.active];
+    let item = leader.items.iter().find(|item| item.held);
+    let item = item.context("The letter is not in hand")?;
+    assert_eq!(item.guid as i32, letter);
+    assert!(item.state.first_place.is_some());
+    shell.saves = Default::default();
+    free_replaced_gpu_resources(shell)?;
+    shell.load_slot(26)?;
+    assert_eq!(held(shell), Some(letter));
+    let again = shell.snapshot_slot()?;
+    let leader = &again.campaign.party[again.campaign.active];
+    let again_held = leader.items.iter().find(|item| item.held);
+    assert_eq!(again_held.map(|item| item.guid as i32), Some(letter));
+    shell.saves.loaded = Some(again);
+    who_joins_remembers_their_scene(shell)
+}
+
+/// Takes along one who waits in the University by night, away from where they stood.
+#[cfg(all(test, target_os = "windows"))]
+fn who_joins_remembers_their_scene(shell: &mut WindowShell) -> Result<()> {
+    free_replaced_gpu_resources(shell)?;
+    shell.try_scene_request(
+        WindowLoadRequest::ChronicleScene {
+            chronicle: "prague.nsc".into(),
+            location: "University".into(),
+            scene: "UNIV_7_7.nsd".into(),
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let leader = runtime.current_player_guid();
+    let is_wilhem = |runtime: &GameRuntime, guid| {
+        let name = runtime.thing_template_name(guid);
+        name.is_some_and(|name| name.eq_ignore_ascii_case("wilhem"))
+    };
+    // They are not who the player came as, nor with them yet.
+    assert!(!is_wilhem(runtime, leader));
+    let mut things = runtime.world_state.things.keys().copied();
+    let waiting = things.find(|&guid| is_wilhem(runtime, guid));
+    let waiting = waiting.context("Nobody waits")?;
+    assert!(!runtime.world_state.party_player_guids.contains(&waiting));
+    let join = re_game::RuntimeWorldCommand::PlayerAddToParty {
+        player_guid: waiting,
+    };
+    runtime.world_state.apply_command(&join);
+    let mut place = runtime.thing_position(waiting).context("No place")?;
+    place[0] += 30.0;
+    let mut stands = runtime.render_positions.iter_mut();
+    let stands = stands.find(|((_, guid), _)| *guid as i32 == waiting);
+    *stands.context("No place")?.1 = place;
+    let save = shell.snapshot_slot()?;
+    let mut party = save.campaign.campaign().party.iter();
+    let joined = party.find(|member| member.template.text().eq_ignore_ascii_case("wilhem"));
+    let joined = joined.context("They did not join")?;
+    assert_eq!(joined.guid as i32, waiting);
+    assert_eq!(joined.position(), place);
+    assert_eq!(joined.frames.len(), 5);
+    let mut place = joined.previous_transform;
+    // The game writes the nothings of an unturned axis with either sign.
+    place.iter_mut().for_each(|v| *v += 0.0);
+    let (c, s) = (0.707107, 0.706836);
+    let turned = [c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0];
+    let off = std::iter::zip(&place, &turned).map(|(a, b)| (a - b).abs());
+    assert!(off.fold(0.0, f32::max) < 1e-6, "{place:?}");
+    assert_eq!(place[9..], [568.0, 128.0, 96.0]);
     Ok(())
 }

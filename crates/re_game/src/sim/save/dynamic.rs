@@ -1,4 +1,5 @@
 //! Keep saved object identities separate from session-local handles.
+use super::origins::{Origins, thing_matrix};
 use super::world::{description_key, pose};
 use super::*;
 use nsw::{ActorState, ObjectRecord, SceneLayer, WorldWriter};
@@ -10,13 +11,14 @@ pub(super) fn finish(
     ids: &mut BTreeMap<u32, i32>,
     next_script: &mut u32,
     make: MakeThing,
+    origins: &Origins,
 ) -> Result<Vec<u8>> {
     let mut world = nsw::parse_nsw(bytes, current)?;
     let inventory: BTreeSet<_> = runtime
         .world_state
         .actors
         .values()
-        .flat_map(|a| a.inventory.iter().copied())
+        .flat_map(|a| a.inventory.iter().copied().chain(a.held_item_guid))
         .collect();
     let removed: BTreeSet<_> = ids
         .iter()
@@ -84,10 +86,7 @@ pub(super) fn finish(
             .thing_template_name(id)
             .context("Missing dynamic template")?;
         let pos = runtime.thing_position(id).unwrap_or_default();
-        let mut matrix = re_scene::animation::thing_matrix_from_degrees(
-            runtime.thing_orientation(id).unwrap_or_default(),
-        );
-        matrix[9..].copy_from_slice(&pos);
+        let matrix = thing_matrix(pos, runtime.thing_orientation(id).unwrap_or_default());
         let sector = plan
             .level
             .as_ref()
@@ -114,7 +113,7 @@ pub(super) fn finish(
             index: 0,
             sector,
             matrix,
-            placed: matrix,
+            placed: origins.first_place(id).unwrap_or(matrix),
             path: runtime.thing_path(0, id),
             flags: t.flags,
             expires_at: t.expire_time_ms as u32,
@@ -141,7 +140,7 @@ pub(super) fn finish(
             equipped: runtime.actor_equipped_guids(id),
             override_weapon: runtime.actor_override_weapon_record(id),
             shape: runtime.actor_shape_record(id),
-            inventory: party::inventory_updates(runtime, id)?,
+            inventory: party::inventory_updates(runtime, id, origins)?,
             effects: runtime.saved_effects(id),
             experience: None,
             traits: runtime
@@ -157,7 +156,7 @@ pub(super) fn finish(
     }
     ids.retain(|guid, _| !removed.contains(guid));
     ids.extend(added);
-    restore_world::update(runtime, plan, &mut writer, ids);
+    restore_world::update(runtime, plan, &mut writer, ids, origins);
     writer.number_scripts(next_script);
     Ok(writer.finish(&timers, &captures))
 }

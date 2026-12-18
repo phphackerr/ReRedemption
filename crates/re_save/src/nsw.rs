@@ -96,6 +96,8 @@ pub struct WorldObject {
     pub position: [f32; 3],
     pub sector: u32,
     pub basis: [[f32; 3]; 3],
+    /// How the thing stood when it was first put in the world.
+    pub placed: [f32; 12],
     pub flags: i32,
     /// The game time at which the thing is taken from the world, or 0.
     pub expires_at: u32,
@@ -175,13 +177,7 @@ impl WorldObject {
                 .and_then(|actor| actor.unarmed.as_ref())
                 .map(|weapon| weapon.guid),
             equipped: thing.actor().map_or([0; 6], |actor| actor.equipped),
-            inventory: thing.actor().map(|actor| {
-                actor
-                    .inventory
-                    .iter()
-                    .filter_map(crate::nsg::ItemUpdate::from_thing)
-                    .collect()
-            }),
+            inventory: thing.actor().map(crate::nsg::ItemUpdate::carried),
             effects: thing.actor().map(crate::nsg::effect_states),
             traits: thing.actor().and_then(ActorTraits::read),
             player: match &thing.data {
@@ -227,6 +223,7 @@ impl WorldObject {
             position: thing.position(),
             sector: thing.sector as u32,
             basis: [[t[0], t[1], t[2]], [t[3], t[4], t[5]], [t[6], t[7], t[8]]],
+            placed: thing.previous_transform,
             flags: thing.flags as i32,
             expires_at: thing.field_90,
             render_flags: render_flags(&thing.render),
@@ -328,11 +325,9 @@ impl WorldObject {
                 if let Some(traits) = &self.traits {
                     traits.write(actor);
                 }
-                if let Some(items) = &self.inventory
-                    && let Ok(inventory) =
-                        crate::nsg::merge_inventory(actor.inventory.clone(), items, make)
-                {
-                    actor.inventory = inventory;
+                if let Some(items) = &self.inventory {
+                    // What cannot be written leaves the actor with what it was saved with.
+                    let _ = crate::nsg::merge_inventory(actor, items, make);
                 }
                 if let Some(effects) = &self.effects
                     && *effects != crate::nsg::effect_states(actor)
@@ -744,8 +739,7 @@ impl<'a> WorldWriter<'a> {
         });
         match &mut thing.data {
             ThingData::Actor(actor) | ThingData::Player(actor, _) => {
-                actor.inventory =
-                    crate::nsg::merge_inventory(Vec::new(), &obj.inventory, self.make)?;
+                crate::nsg::merge_inventory(actor, &obj.inventory, self.make)?;
                 actor.effects = crate::nsg::merge_effects(Vec::new(), &obj.effects);
                 if let Some(traits) = &obj.traits {
                     traits.write(actor);
@@ -988,8 +982,10 @@ mod tests {
             flags: Some(0x10),
             placement: Some([slot, 1, 0]),
             given: Vec::new(),
+            held: false,
             state: crate::nsg::ItemState {
                 thing_flags: Some(THING_PLACED),
+                first_place: Some(crate::thing::yaw_transform([5., 6., 7.], 90.).map(f32::to_bits)),
                 ..Default::default()
             },
         }
@@ -1020,6 +1016,7 @@ mod tests {
             thing_flags: Some(THING_PLACED),
             loaded: [None, Some(4)],
             attack_mode: Some(1),
+            first_place: Some([3; 12]),
         };
         let mut taser = carried(300, "taser", 3);
         taser.kind = KIND_WEAPON;
@@ -1104,6 +1101,27 @@ mod tests {
         );
         let wilhem = world.objects.iter().find(|o| o.guid == 276).unwrap();
         assert_eq!(wilhem.experience, Some((0, 1000)));
+
+        // What is in hand is kept apart from the rest, and comes back to it.
+        let in_hand = |held| crate::nsg::ItemUpdate {
+            held,
+            ..carried(300, "potion", 3)
+        };
+        for held in [true, false] {
+            update_nsw(&mut bytes, 0, |obj| {
+                if obj.guid == 274 {
+                    obj.inventory = Some(vec![carried(320, "coin", 3), in_hand(held)]);
+                }
+            })
+            .unwrap();
+            let world = parse_nsw(&bytes, 0).unwrap();
+            let ghoul = world.objects.iter().find(|o| o.guid == 274).unwrap();
+            let items = Some(vec![carried(320, "coin", 3), in_hand(held)]);
+            assert_eq!(ghoul.inventory, items);
+            let actor = world.world.things[0].actor().unwrap();
+            let guid = actor.held.as_ref().map(|item| item.guid);
+            assert_eq!(guid, held.then_some(300));
+        }
     }
 
     #[test]

@@ -1,12 +1,8 @@
 //! Assemble an initial world from the level, scene layers and running simulation.
+use super::origins::{Origins, scene_matrix, scene_sector, thing_matrix};
 use super::*;
 use crate::AssetClass;
 use re_save::nsw::{ActorState, ObjectRecord, SceneLayer, WorldWriter};
-
-/// The records of a scene's thing that say how it is turned, where it is and in which sector.
-const SCENE_ANGLES: u32 = 0x01;
-const SCENE_PLACE: u32 = 0x02;
-const SCENE_SECTOR: u32 = 0x03;
 
 /// The flag of a clip that has come to its end and stays there.
 const CLIP_STOPPED: u32 = 0x1000;
@@ -20,13 +16,31 @@ pub(super) fn save_world(
     ids: &mut BTreeMap<u32, i32>,
     next_script: &mut u32,
     make: MakeThing,
+    origins: &Origins,
 ) -> Result<Vec<u8>> {
     let bytes = if let Some(old) = previous {
         old.clone()
     } else {
-        build(runtime, provider, plan, location, next_script, make)?
+        build(
+            runtime,
+            provider,
+            plan,
+            location,
+            next_script,
+            make,
+            origins,
+        )?
     };
-    dynamic::finish(runtime, plan, location.0, &bytes, ids, next_script, make)
+    dynamic::finish(
+        runtime,
+        plan,
+        location.0,
+        &bytes,
+        ids,
+        next_script,
+        make,
+        origins,
+    )
 }
 
 /// The key of the text that describes a thing, as scripts last set it.
@@ -73,33 +87,6 @@ pub(super) fn pose(
     )
 }
 
-/// What the scene's last record of a kind says of a thing.
-fn scene_record(thing: &re_formats::NsdThing, kind: u32) -> Option<&[u8]> {
-    let mut records = thing.template_records.iter().rev();
-    let record = records.find(|record| record.record_type == kind)?;
-    Some(&record.payload)
-}
-
-/// How the scene places a thing.
-fn scene_matrix(thing: &re_formats::NsdThing) -> Option<[f32; 12]> {
-    let vector = |kind| {
-        let bytes = scene_record(thing, kind)?.first_chunk::<12>()?;
-        Some(std::array::from_fn::<_, 3, _>(|i| {
-            f32::from_le_bytes(std::array::from_fn(|byte| bytes[i * 4 + byte]))
-        }))
-    };
-    let angles = vector(SCENE_ANGLES).unwrap_or_default();
-    let mut matrix = re_scene::animation::thing_matrix_from_degrees(angles);
-    matrix[9..].copy_from_slice(&vector(SCENE_PLACE)?);
-    Some(matrix)
-}
-
-/// The sector the scene puts a thing in.
-fn scene_sector(thing: &re_formats::NsdThing) -> Option<u32> {
-    let bytes = scene_record(thing, SCENE_SECTOR)?.first_chunk()?;
-    Some(u32::from_le_bytes(*bytes))
-}
-
 fn build(
     runtime: &GameRuntime,
     provider: &crate::AssetProvider,
@@ -107,6 +94,7 @@ fn build(
     (current, location): (usize, &re_save::campaign::Location),
     next_script: &mut u32,
     make: MakeThing,
+    origins: &Origins,
 ) -> Result<Vec<u8>> {
     let level = plan.level.as_ref().context("Missing level for NSW")?;
     let blob = provider.open(
@@ -211,8 +199,7 @@ fn build(
                 .as_ref()
                 .and_then(|l| re_scene::containing_sector_index(&l.sector_topology, pos, start)),
         };
-        let mut matrix = re_scene::animation::thing_matrix_from_degrees(angles);
-        matrix[9..].copy_from_slice(&pos);
+        let matrix = thing_matrix(pos, angles);
 
         let look = party::look(runtime, guid);
         let model = look.model.as_deref().or(instance
@@ -268,7 +255,7 @@ fn build(
             equipped: runtime.actor_equipped_guids(guid),
             override_weapon: runtime.actor_override_weapon_record(guid),
             shape: runtime.actor_shape_record(guid),
-            inventory: party::inventory_updates(runtime, guid)?,
+            inventory: party::inventory_updates(runtime, guid, origins)?,
             effects: runtime.saved_effects(guid),
             experience: party::experience(runtime, guid),
             traits: runtime

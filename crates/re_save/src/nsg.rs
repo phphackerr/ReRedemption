@@ -5,7 +5,7 @@ use crate::io::{Result, SaveError, ensure};
 use crate::stream::Name;
 use crate::thing::{
     self, ACTOR_WEAPON_OVERRIDDEN, KIND_AMMO, KIND_ITEM, KIND_PLAYER, KIND_WEAPON, MakeThing,
-    Render, THING_PLACED, Thing, ThingData, transform_yaw, yaw_transform,
+    Render, THING_PLACED, Thing, ThingData, transform_yaw,
 };
 use crate::traits::{ActorTraits, PlayerTraits};
 
@@ -41,6 +41,8 @@ pub struct SavedItem {
     pub grid: [u32; 2],
     /// The guids of the effects the item gave its wearer: [`ItemUpdate::given`].
     pub given: Vec<u32>,
+    /// Whether the item is in hand, on the cursor, rather than put in the inventory.
+    pub held: bool,
     pub state: ItemState,
 }
 
@@ -54,12 +56,16 @@ pub struct ItemState {
     pub loaded: [Option<u32>; 2],
     /// The way to attack picked on a weapon.
     pub attack_mode: Option<u8>,
+    /// The bits of the matrix the item had when it was first put in a scene.
+    pub first_place: Option<[u32; 12]>,
 }
 
 impl ItemState {
     pub(crate) fn read(thing: &Thing) -> Self {
         let mut state = Self {
             thing_flags: Some(thing.flags),
+            first_place: (thing.flags & THING_PLACED != 0)
+                .then(|| thing.previous_transform.map(f32::to_bits)),
             ..Self::default()
         };
         if let Some(thing::ItemExtra::Weapon { attacks, selected }) =
@@ -74,6 +80,9 @@ impl ItemState {
     pub(crate) fn write(&self, thing: &mut Thing) {
         if let Some(flags) = self.thing_flags {
             thing.flags = flags;
+        }
+        if let Some(place) = self.first_place {
+            thing.previous_transform = place.map(f32::from_bits);
         }
         if let Some(thing::ItemExtra::Weapon { attacks, selected }) =
             thing.item_mut().map(|item| &mut item.extra)
@@ -206,6 +215,8 @@ pub struct ItemUpdate {
     /// For each effect the item's template gives, in order, the guid of the one it gave its
     /// wearer, or 0.
     pub given: Vec<u32>,
+    /// [`SavedItem::held`].
+    pub held: bool,
     pub state: ItemState,
 }
 
@@ -232,8 +243,13 @@ pub struct ActorUpdate {
     pub shape: Option<(String, u32)>,
     /// How the member looks in a shape of their own.
     pub look: thing::Look,
-    pub position: [f32; 3],
+    /// Where the member stands and which way they face, the turn in degrees on its own too.
+    pub transform: [f32; 12],
     pub yaw: f32,
+    /// How a member whose record is new stood when first put in a scene, and the frames that
+    /// scene gave them.
+    pub first_place: Option<[f32; 12]>,
+    pub frames: Vec<[u8; 24]>,
     pub sector: Option<u32>,
     pub health: u32,
     pub max_health: u32,
@@ -321,6 +337,7 @@ impl SavedItem {
             slot: item.slot,
             grid: item.grid,
             given: given_effects(item),
+            held: false,
             state: ItemState::read(thing),
         })
     }
@@ -497,6 +514,13 @@ impl SavedActor {
                 .inventory
                 .iter()
                 .filter_map(SavedItem::from_thing)
+                .chain(
+                    actor
+                        .held
+                        .as_ref()
+                        .and_then(SavedItem::from_thing)
+                        .map(|item| SavedItem { held: true, ..item }),
+                )
                 .collect(),
             unarmed: actor.unarmed.as_ref().and_then(SavedItem::from_thing),
             override_weapon: actor
@@ -744,6 +768,8 @@ impl NsgFile {
                 };
                 let mut member = (changes.make)(KIND_PLAYER, guid, &change.template);
                 member.flags |= THING_PLACED;
+                member.frames.clone_from(&change.frames);
+                member.previous_transform = change.first_place.unwrap_or(thing::AT_ORIGIN);
                 if let Some(unarmed) = member.actor_mut().and_then(|a| a.unarmed.as_mut()) {
                     unarmed.guid = punch;
                 }
@@ -825,29 +851,46 @@ impl ItemUpdate {
             flags: Some(item.flags),
             placement: Some([item.slot, item.grid[0], item.grid[1]]),
             given: given_effects(item),
+            held: false,
             state: ItemState::read(thing),
         })
     }
+
+    /// What an actor carries, the item in hand last.
+    pub(crate) fn carried(actor: &thing::Actor) -> Vec<Self> {
+        let held = actor.held.as_ref().and_then(Self::from_thing);
+        let held = held.map(|item| Self { held: true, ..item });
+        let inventory = actor.inventory.iter().filter_map(Self::from_thing);
+        inventory.chain(held).collect()
+    }
 }
 
-/// The records of a carried inventory as `items` lists it. A record saved before is kept by
-/// its guid, with what the game keeps of it that `items` does not say.
+/// Makes the records of what an actor carries what `items` lists. A record saved before is
+/// kept by its guid, with what the game keeps of it that `items` does not say.
 pub(crate) fn merge_inventory(
-    saved: Vec<Thing>,
+    actor: &mut thing::Actor,
     items: &[ItemUpdate],
     make: MakeThing,
-) -> Result<Vec<Thing>> {
-    let mut unused = saved;
+) -> Result<()> {
+    let mut unused = actor.inventory.clone();
+    unused.extend(actor.held.clone());
     let mut inventory = Vec::new();
+    let mut held = None;
     for item in items {
         let mut record = match unused.iter().position(|t| t.guid == item.guid) {
             Some(i) => unused.remove(i),
             None => new_item_record(item, item.guid, make)?,
         };
         update_item_record(&mut record, item)?;
-        inventory.push(record);
+        if item.held {
+            held = Some(record);
+        } else {
+            inventory.push(record);
+        }
     }
-    Ok(inventory)
+    actor.inventory = inventory;
+    actor.held = held;
+    Ok(())
 }
 
 /// The record of an item carried in an inventory, made afresh.
@@ -956,18 +999,17 @@ fn apply_actor(
     if let Some(sector) = change.sector {
         thing.sector = sector as i32;
     }
-    if thing.position() != change.position
-        || (transform_yaw(&thing.transform) - change.yaw).abs() > 1e-3
-    {
-        thing.transform = yaw_transform(change.position, change.yaw);
+    let turned = transform_yaw(&thing.transform) - change.yaw;
+    if thing.transform[9..] != change.transform[9..] || turned.abs() > 1e-3 {
+        thing.transform = change.transform;
     }
-    let mut unused = std::mem::take(
-        &mut thing
-            .actor_mut()
-            .ok_or(SaveError("Party member is not an actor"))?
-            .inventory,
-    );
+    let actor = thing
+        .actor_mut()
+        .ok_or(SaveError("Party member is not an actor"))?;
+    let mut unused = std::mem::take(&mut actor.inventory);
+    unused.extend(actor.held.take());
     let mut inventory = Vec::new();
+    let mut held = None;
     for item in &change.inventory {
         // An item saved before is the one with its guid; one saved by a version that gave
         // items guids of their own is found by template.
@@ -989,7 +1031,11 @@ fn apply_actor(
             new_item_record(item, guid, make)?
         };
         update_item_record(&mut record, item)?;
-        inventory.push(record);
+        if item.held {
+            held = Some(record);
+        } else {
+            inventory.push(record);
+        }
     }
     let mut effects = change.effects.clone();
     for effect in effects.iter_mut().filter(|effect| effect.guid == 0) {
@@ -1001,6 +1047,7 @@ fn apply_actor(
     }
     let actor = thing.actor_mut().expect("checked above");
     actor.inventory = inventory;
+    actor.held = held;
     actor.effects = merge_effects(std::mem::take(&mut actor.effects), &effects);
     actor.vitals[0] = change.health;
     actor.vitals[1] = change.max_health;
@@ -1155,8 +1202,10 @@ mod tests {
             shape: None,
             look: thing::Look::default(),
             template: template.into(),
-            position: [x, 2., 3.],
+            transform: thing::yaw_transform([x, 2., 3.], 90.),
             yaw: 90.,
+            first_place: None,
+            frames: Vec::new(),
             sector: Some(4),
             health: 50f32.to_bits(),
             max_health: 100f32.to_bits(),
@@ -1172,6 +1221,7 @@ mod tests {
                 flags: Some(0x200),
                 placement: Some([1, 2, 3]),
                 given: Vec::new(),
+                held: false,
                 state: ItemState::default(),
             }],
             effects: vec![EffectState {

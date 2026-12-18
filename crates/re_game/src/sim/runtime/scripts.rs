@@ -1680,6 +1680,12 @@ impl GameRuntime {
                 } => {
                     self.dynamic_things.insert(spawned_guid);
                     self.seed_thing_template_name(spawned_guid, template_name);
+                    // It first stands just as what made it does, wherever it goes next.
+                    if let Some(position) = self.thing_position(owner_guid) {
+                        let angles = self.thing_orientation(owner_guid).unwrap_or_default();
+                        let place = super::save::origins::thing_matrix(position, angles);
+                        self.first_places.insert(spawned_guid, place);
+                    }
                     // An actor comes with the weapon its template made for it.
                     if let Some((weapon_guid, weapon_template)) = self
                         .sessions

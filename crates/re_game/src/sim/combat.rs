@@ -1330,6 +1330,7 @@ pub fn load_script_runtime(
         initial_render_updates,
         saved_poses: Vec::new(),
         held_poses: BTreeMap::new(),
+        first_places: BTreeMap::new(),
         carried_looks: persistent_rpg_state.carried_looks(),
         initial_camera_events,
         render_positions,
@@ -1454,6 +1455,7 @@ pub fn load_script_runtime(
     for (&item_guid, state) in &persistent_rpg_state.item_states {
         runtime.restore_item_state(item_guid, state);
     }
+    runtime.restore_held_items(&persistent_rpg_state.held_items);
     for (&player_guid, progress) in &persistent_rpg_state.players {
         if runtime.world_state.players.contains_key(&player_guid) {
             // Their disciplines they have had since before the scene's scripts began.

@@ -1,4 +1,5 @@
 //! Transfer party and inventory state between the simulation and campaign.
+use super::origins::{Origins, thing_matrix};
 use super::*;
 use re_save::nsg::{ActorUpdate, ItemUpdate, MemberChange, SavedActor};
 
@@ -194,12 +195,17 @@ pub(super) fn look(runtime: &GameRuntime, guid: i32) -> re_save::thing::Look {
 }
 
 /// What the actor carries, as the campaign and world files keep it.
-pub(super) fn inventory_updates(runtime: &GameRuntime, actor_guid: i32) -> Result<Vec<ItemUpdate>> {
+pub(super) fn inventory_updates(
+    runtime: &GameRuntime,
+    actor_guid: i32,
+    origins: &Origins,
+) -> Result<Vec<ItemUpdate>> {
     let mut inventory = vec![];
     let Some(a) = runtime.world_state.actors.get(&actor_guid) else {
         return Ok(inventory);
     };
-    for &guid in a.inventory.iter().rev() {
+    for &guid in a.inventory.iter().rev().chain(&a.held_item_guid) {
+        let held = a.held_item_guid == Some(guid);
         let thing = runtime
             .world_state
             .things
@@ -230,15 +236,25 @@ pub(super) fn inventory_updates(runtime: &GameRuntime, actor_guid: i32) -> Resul
                     cell.grid_y.unwrap_or(0),
                 ]
             });
+        let mut state = runtime.item_state(guid);
+        if state
+            .thing_flags
+            .is_some_and(|flags| flags & re_save::thing::THING_PLACED != 0)
+        {
+            let place = origins.first_place(guid);
+            state.first_place = place.map(|place| place.map(f32::to_bits));
+        }
         inventory.push(ItemUpdate {
             guid: guid as u32,
             template: name,
             kind,
             charges: thing.item_charges,
             flags: runtime.world_state.item_flags.get(&guid).map(|v| *v as u32),
-            placement,
+            // What is in hand lies in no grid.
+            placement: if held { Some([0; 3]) } else { placement },
             given: runtime.item_effect_links(guid),
-            state: runtime.item_state(guid),
+            held,
+            state,
         });
     }
     Ok(inventory)
@@ -251,6 +267,7 @@ pub(super) fn capture(
     yaw: f32,
     sector: Option<u32>,
     sector_at: impl Fn([f32; 3]) -> Option<u32>,
+    origins: &Origins,
 ) -> Result<(usize, Vec<MemberChange>)> {
     let selected = runtime.current_player_guid();
     let mut members: Vec<(Option<&SavedActor>, i32)> = Vec::new();
@@ -295,10 +312,6 @@ pub(super) fn capture(
             changes.push(MemberChange::Left);
             continue;
         }
-        ensure!(
-            a.held_item_guid.is_none(),
-            "Place the held item before saving"
-        );
         let (pos, yaw, sector) = if id == selected {
             active = index;
             (pos, yaw, sector)
@@ -317,7 +330,7 @@ pub(super) fn capture(
             )
         };
 
-        let inventory = inventory_updates(runtime, id)?;
+        let inventory = inventory_updates(runtime, id, origins)?;
         let stat = |bits: &BTreeMap<i32, u32>, saved: Option<&[u32; 19]>, i: usize| {
             bits.get(&(i as i32))
                 .copied()
@@ -344,8 +357,14 @@ pub(super) fn capture(
                 || runtime.thing_template_name(id).unwrap_or_default(),
                 |r| r.name.clone(),
             ),
-            position: pos,
+            transform: thing_matrix(pos, [0., 0., yaw]),
             yaw,
+            first_place: origins.first_place(id),
+            frames: if record.is_none() {
+                origins.frames(id)
+            } else {
+                Vec::new()
+            },
             sector,
             health: a.health_bits,
             max_health: a.max_health_bits,

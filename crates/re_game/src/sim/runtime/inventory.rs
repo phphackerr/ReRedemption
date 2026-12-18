@@ -23,8 +23,8 @@ impl GameRuntime {
             .unwrap_or(0)
     }
 
-    /// The items an actor carries, in the order they were put in, each where it lies. An item
-    /// held on the cursor goes back in the backpack.
+    /// The items an actor carries, in the order they were put in, each where it lies, and the
+    /// one in hand, on the cursor, last.
     pub fn carried_items(&self, actor_guid: i32) -> Vec<CarriedItem> {
         let Some(actor) = self.world_state.actor(actor_guid) else {
             return Vec::new();
@@ -468,6 +468,14 @@ impl GameRuntime {
             return ScriptEffects::default();
         };
         let drop_position = [candidate[0], candidate[1], floor.z];
+        if self
+            .world_state
+            .thing(item_guid)
+            .is_some_and(|thing| thing.flags & crate::runtime_world::THING_FLAG_PLACED == 0)
+        {
+            let place = super::save::origins::thing_matrix(drop_position, [0.0; 3]);
+            self.first_places.insert(item_guid, place);
+        }
         let old_render_flags = self
             .world_state
             .thing(item_guid)
@@ -1559,6 +1567,10 @@ impl GameRuntime {
         };
         let loaded = |mode| self.weapon_attack_ammo_current.get(&(item_guid, mode));
         re_save::nsg::ItemState {
+            first_place: self
+                .first_places
+                .get(&item_guid)
+                .map(|place| place.map(f32::to_bits)),
             thing_flags: self
                 .world_state
                 .thing(item_guid)
@@ -1571,6 +1583,25 @@ impl GameRuntime {
         }
     }
 
+    /// Takes an item the actor carries in hand, as it was when the scene was left or the game
+    /// saved.
+    pub(crate) fn put_item_in_hand(&mut self, actor_guid: i32, item_guid: i32) {
+        let carries = |actor: &crate::RuntimeActorState| actor.inventory.contains(&item_guid);
+        if !self.world_state.actor(actor_guid).is_some_and(carries) {
+            return;
+        }
+        self.seed_remove_inventory_item(item_guid);
+        self.hold_item_from_inventory(actor_guid, item_guid, &mut ScriptEffects::default());
+    }
+
+    /// Takes in hand what each actor had there.
+    pub(crate) fn restore_held_items(&mut self, held_items: &BTreeMap<i32, i32>) {
+        for (&actor_guid, &item_guid) in held_items {
+            self.put_item_in_hand(actor_guid, item_guid);
+        }
+    }
+
+    /// Restores what play made of an item.
     pub(crate) fn restore_item_state(&mut self, item_guid: i32, state: &re_save::nsg::ItemState) {
         if self.world_state.thing(item_guid).is_none() {
             return;
@@ -1578,6 +1609,10 @@ impl GameRuntime {
         if let Some(flags) = state.thing_flags {
             self.world_state.seed_thing_flags(item_guid, flags as i32);
             self.seed_thing_flags(item_guid, flags as i32);
+        }
+        if let Some(place) = state.first_place {
+            self.first_places
+                .insert(item_guid, place.map(f32::from_bits));
         }
         for (mode, loaded) in (0..).zip(state.loaded) {
             if let Some(loaded) = loaded {

@@ -941,6 +941,9 @@ pub const ACTOR_WEAPON_OVERRIDDEN: u32 = 0x4;
 /// it again nor gives an actor the effects it starts with.
 pub const THING_PLACED: u32 = 0x1000_0000;
 
+/// How a thing that is put nowhere in particular is first placed.
+pub(crate) const AT_ORIGIN: [f32; 12] = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.];
+
 impl Thing {
     /// A thing made in play from a template: nowhere yet, drawn as the template says.
     pub fn new(kind: u32, guid: u32, template: &str) -> Self {
@@ -978,7 +981,7 @@ impl Thing {
             layer: LAYER_DYNAMIC,
             sector: -1,
             transform,
-            previous_transform: transform,
+            previous_transform: AT_ORIGIN,
             field_90: 0,
             flags: if actor { 0x1600_0000 } else { 0x1000_0000 },
             physics_flags: if actor { 12 } else { 0 },

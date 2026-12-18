@@ -42,7 +42,10 @@ pub(crate) fn persistent_player_rpg_state_overrides_new_scene_defaults_only_for_
 }
 
 /// A scene whose script gives player 7 each of `models` in turn, after `persistent`.
-fn scene_that_sets_player_models(persistent: &PersistentRpgState, models: &[&str]) -> GameRuntime {
+pub(crate) fn scene_that_sets_player_models(
+    persistent: &PersistentRpgState,
+    models: &[&str],
+) -> GameRuntime {
     let mut world = crate::RuntimeWorldState::default();
     world.seed_thing_kind(7, crate::RuntimeThingKind::Player);
     let mut script_runtime = crate::codex::host::test_script_runtime(Vec::new());
@@ -148,7 +151,7 @@ pub(crate) fn a_players_money_goes_with_them_instead_of_their_starting_cash() {
 }
 
 #[test]
-pub(crate) fn a_carried_item_keeps_its_cell_and_a_held_one_goes_to_the_backpack() {
+pub(crate) fn a_carried_item_keeps_its_cell_and_one_in_hand_has_none() {
     let mut runtime = scene_that_sets_player_models(&PersistentRpgState::default(), &[]);
     for item_guid in [30, 31] {
         runtime

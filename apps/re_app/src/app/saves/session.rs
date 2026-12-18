@@ -201,10 +201,11 @@ impl WindowShell {
             );
             for (item, record) in items.iter_mut().zip(&actor.items) {
                 item.guid = Some(record.guid);
-                item.slot_code = record.slot;
+                // What is in hand lies nowhere until it is taken there again.
+                item.slot_code = if record.held { 0 } else { record.slot };
                 item.item_flags = record.flags;
                 item.charges = record.charges;
-                item.grid_cell = Some(record.grid);
+                item.grid_cell = (!record.held).then_some(record.grid);
             }
             Ok(items)
         };
@@ -245,6 +246,15 @@ impl WindowShell {
             .iter()
             .flat_map(|member| &member.items)
             .map(|item| (item.guid as i32, item.state.clone()))
+            .collect();
+        progress.held_items = save
+            .campaign
+            .party
+            .iter()
+            .filter_map(|member| {
+                let held = member.items.iter().find(|item| item.held)?;
+                Some((member.guid as i32, held.guid as i32))
+            })
             .collect();
         progress.saved_template = Some(actor.name.clone());
         Ok(progress)

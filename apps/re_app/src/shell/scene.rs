@@ -577,7 +577,10 @@ pub(crate) fn load_window_plan_pipeline(
         for (item, record) in carried.iter_mut().zip(&items) {
             item.actor_guid = actor_guid;
             item.guid = Some(record.guid);
-            if let Some([slot, x, y]) = record.placement {
+            if record.held {
+                item.slot_code = 0;
+                item.grid_cell = None;
+            } else if let Some([slot, x, y]) = record.placement {
                 item.slot_code = slot;
                 item.grid_cell = Some([x, y]);
             }

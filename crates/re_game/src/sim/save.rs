@@ -8,6 +8,7 @@ use re_save::{
 };
 mod campaign;
 mod dynamic;
+pub(crate) mod origins;
 mod party;
 mod quests;
 mod restore_world;
@@ -273,10 +274,20 @@ impl SaveGame {
             "Missing current actor"
         );
 
-        let (active, party) = party::capture(&self.campaign, runtime, pos, yaw, sector, |pos| {
+        let origins = origins::Origins::new(runtime, provider, &self.campaign);
+        let sector_at = |pos| {
             let level = plan.level.as_ref()?;
             re_scene::containing_sector_index(&level.sector_topology, pos, None)
-        })?;
+        };
+        let (active, party) = party::capture(
+            &self.campaign,
+            runtime,
+            pos,
+            yaw,
+            sector,
+            sector_at,
+            &origins,
+        )?;
         // The save counts guids on from the game, so whatever it numbers is new to the game.
         let counter = runtime.thing_guid_counter();
         let mut base = self.campaign.clone();
@@ -317,6 +328,7 @@ impl SaveGame {
             &mut ids,
             &mut next_script,
             &make,
+            &origins,
         )?;
         campaign.reserve_script_ids(next_script);
         self.spawns.insert(current, ids);
@@ -392,6 +404,7 @@ mod tests {
             flags: None,
             placement: None,
             given: Vec::new(),
+            held: false,
             state: Default::default(),
         };
         let saved = SavedSceneGuids {

@@ -31,6 +31,8 @@ pub struct PersistentRpgState {
     pub saved_looks: BTreeMap<i32, PersistentPlayerLook>,
     /// What play made of the items the players carry, which they keep from scene to scene.
     pub item_states: BTreeMap<i32, re_save::nsg::ItemState>,
+    /// What each player has in hand, on the cursor.
+    pub held_items: BTreeMap<i32, i32>,
     /// The campaign's game time so far.
     pub game_time_ms: u32,
     pub(crate) quests: Vec<PersistentQuestRpgState>,
@@ -121,6 +123,10 @@ impl PersistentRpgState {
             .keys()
             .flat_map(|&player_guid| runtime.carried_items(player_guid))
             .map(|item| (item.guid as i32, runtime.item_state(item.guid as i32)))
+            .collect();
+        let players = runtime.world_state.players.keys();
+        self.held_items = players
+            .filter_map(|&guid| Some((guid, runtime.world_state.actor(guid)?.held_item_guid?)))
             .collect();
         for (&player_guid, player) in &runtime.world_state.players {
             let Some(actor) = runtime.world_state.actors.get(&player_guid) else {
@@ -597,6 +603,9 @@ pub struct GameRuntime {
     pub(crate) weapon_active_attack_modes: BTreeMap<i32, u32>,
     pub(crate) pivot_animations: BTreeMap<(usize, u32), ScriptPivotAnimation>,
     pub(crate) frame_animations: BTreeMap<(usize, u32), ScriptFrameAnimation>,
+    /// How things stood when they were first put in a scene, for those made or loaded since
+    /// this one began.
+    pub(crate) first_places: BTreeMap<i32, [f32; 12]>,
     /// Where the things that have moved between their frames stand on their way.
     pub(crate) paths: BTreeMap<i32, re_save::PathState>,
     pub(crate) actor_move_animations: BTreeMap<(usize, u32), ScriptActorWalk>,
@@ -2017,6 +2026,7 @@ impl GameRuntime {
             initial_render_updates: Vec::new(),
             saved_poses: Vec::new(),
             held_poses: BTreeMap::new(),
+            first_places: BTreeMap::new(),
             carried_looks: BTreeMap::new(),
             initial_camera_events: Vec::new(),
             render_positions: BTreeMap::new(),

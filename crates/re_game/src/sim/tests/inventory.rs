@@ -938,3 +938,70 @@ pub(crate) fn pickup_callback_dispatch_prefers_explicit_scene_owner() {
     assert_eq!(script_dispatch_session_indices(None, 3), vec![0, 1, 2]);
     assert_eq!(script_dispatch_session_indices(Some(4), 3), vec![0, 1, 2]);
 }
+
+#[test]
+pub(crate) fn an_item_in_hand_goes_along_to_the_next_scene_in_hand() {
+    let with_torch = |persistent: &PersistentRpgState| {
+        let mut runtime = scene_that_sets_player_models(persistent, &[]);
+        let host = runtime.sessions[0].session.script_runtime.host_mut();
+        let item = crate::RuntimeThingKind::Item;
+        // Made as whatever is carried into a scene is.
+        let name = host.seed_starting_inventory_item(
+            7,
+            50,
+            "torch",
+            item,
+            0,
+            0x400,
+            0,
+            Some(0),
+            [0; 2],
+            0,
+            0,
+            0,
+        );
+        let world = &mut runtime.world_state;
+        world.seed_starting_inventory_item(7, 50, name, item, 0, 0x400, 0, 0, 0, &[]);
+        runtime
+    };
+    let mut runtime = with_torch(&PersistentRpgState::default());
+    assert!(runtime.begin_current_player_inventory_drag(50).0);
+    let mut persistent = PersistentRpgState::default();
+    persistent.capture_from_runtime(&runtime);
+    assert_eq!(persistent.held_items, BTreeMap::from([(7, 50)]));
+
+    let mut runtime = with_torch(&persistent);
+    runtime.restore_held_items(&persistent.held_items);
+    let actor = runtime.world_state.actor(7).unwrap();
+    assert_eq!(actor.held_item_guid, Some(50));
+    assert!(actor.inventory.is_empty());
+    let host = runtime.sessions[0].session.script_runtime.host();
+    assert_eq!(host.actor_held_inventory_item(7), 50);
+    assert_eq!(host.item_inventory_placement(50), None);
+}
+
+#[test]
+pub(crate) fn an_item_is_first_placed_where_it_is_first_put_down() {
+    let collision = crate::WorldCollisionMesh::from_indexed_vertices(
+        &[
+            [-200.0, -200.0, 0.0],
+            [200.0, -200.0, 0.0],
+            [200.0, 200.0, 0.0],
+            [-200.0, 200.0, 0.0],
+        ],
+        &[0, 1, 2, 0, 2, 3],
+    );
+    let mut runtime = scene_that_sets_player_models(&PersistentRpgState::default(), &[]);
+    runtime
+        .world_state
+        .seed_thing_kind(50, crate::RuntimeThingKind::Item);
+    let put_down = |runtime: &mut GameRuntime, x: f32| {
+        runtime.hold_item_from_inventory(7, 50, &mut ScriptEffects::default());
+        let at = [x, 30.0, 0.0];
+        runtime.drop_current_player_held_inventory_item(at, at, &collision);
+        assert_eq!(runtime.thing_position(50), Some(at));
+    };
+    put_down(&mut runtime, 40.0);
+    put_down(&mut runtime, 80.0);
+    assert_eq!(runtime.first_places[&50][9..], [40.0, 30.0, 0.0]);
+}
