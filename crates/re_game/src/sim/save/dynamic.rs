@@ -136,6 +136,7 @@ pub(super) fn finish(
             override_weapon: runtime.actor_override_weapon_record(id),
             shape: runtime.actor_shape_record(id),
             inventory: party::inventory_updates(runtime, id)?,
+            effects: runtime.saved_effects(id),
             experience: None,
             traits: runtime
                 .world_state

@@ -31,6 +31,7 @@ impl SaveGame {
             .collect();
         Ok(PersistentRpgState {
             quests,
+            game_time_ms: self.campaign.elapsed_ms(),
             ..Default::default()
         })
     }

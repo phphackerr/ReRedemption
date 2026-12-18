@@ -112,221 +112,6 @@ impl GameRuntime {
         })
     }
 
-    /// The lasting effects on an actor, with the game time each has left, to go with the
-    /// actor to another scene or into a save. Effects that act once have done so already.
-    pub fn carried_effects(&self, actor_guid: i32) -> Vec<re_save::nsg::EffectState> {
-        let Some(actor) = self.world_state.actor(actor_guid) else {
-            return Vec::new();
-        };
-        let now_ms = self.game_time_ms_at(re_core::clock::now());
-        let effects = actor
-            .effects
-            .iter()
-            .filter(|effect| effect.flags & 0x0200_0000 == 0)
-            .filter_map(|effect| {
-                let name = self.resolve_optional_string_handle(effect.effect_name)?;
-                let metadata =
-                    self.actor_effect_application_metadata(&name, effect.payload, effect.duration);
-                if matches!(metadata.map(|m| m.0), Some(1 | 4 | 7 | 9)) {
-                    return None;
-                }
-                let remaining_ms = if effect.duration <= 0 {
-                    0
-                } else {
-                    match self.actor_effect_runtimes.get(&effect.effect_guid) {
-                        Some(runtime) if runtime.expiry_game_time_ms != 0 => {
-                            let left = runtime.expiry_game_time_ms.wrapping_sub(now_ms) as i32;
-                            u32::try_from(left).ok().filter(|&left| left > 0)?
-                        }
-                        _ => effect.duration as u32,
-                    }
-                };
-                let (level, value, int_param, float_param) = match effect.payload {
-                    crate::RuntimeActorEffectPayload::Level {
-                        level,
-                        weapon_guid,
-                        weapon_value_bits,
-                    } => (
-                        level,
-                        metadata.map_or(0, |m| m.2.to_bits()),
-                        weapon_guid,
-                        weapon_value_bits,
-                    ),
-                    crate::RuntimeActorEffectPayload::Value {
-                        value_bits,
-                        int_param,
-                        float_param_bits,
-                    } => (-1, value_bits, int_param, float_param_bits),
-                };
-                Some(re_save::nsg::EffectState {
-                    name,
-                    remaining_ms,
-                    ticks: metadata.is_some_and(|m| m.3 != 0),
-                    self_created: effect.creator_guid == actor_guid,
-                    flags: effect.flags as u32,
-                    level,
-                    value,
-                    int_param,
-                    float_param,
-                    script: None,
-                })
-                .map(|state| (effect.effect_guid, state))
-            })
-            .collect::<Vec<_>>();
-        // What each effect's script keeps, asked of a copy of its scene so the live one is
-        // left alone.
-        let mut copies = std::collections::BTreeMap::new();
-        effects
-            .into_iter()
-            .map(|(effect_guid, mut state)| {
-                if let Some(instance) = self.actor_effect_script_instances.get(&effect_guid) {
-                    state.script = self.sessions.get(instance.session_index).and_then(|s| {
-                        let session = copies
-                            .entry(instance.session_index)
-                            .or_insert_with(|| s.session.clone());
-                        let guid = session
-                            .scene_runtime
-                            .instances
-                            .get(instance.instance_index)?
-                            .script_handle;
-                        Some(re_save::nsg::EffectScript {
-                            class_name: instance.class_name.clone(),
-                            guid,
-                            data: session.save_script_data(instance.instance_index)?,
-                        })
-                    });
-                }
-                state
-            })
-            .collect()
-    }
-
-    /// Puts carried effects back on an actor. One the actor already has, from its template
-    /// say, is not given twice.
-    pub(crate) fn restore_carried_effects(
-        &mut self,
-        actor_guid: i32,
-        effects: &[re_save::nsg::EffectState],
-    ) {
-        for effect in effects {
-            let has = self.world_state.actor(actor_guid).is_some_and(|actor| {
-                actor.effects.iter().any(|e| {
-                    self.resolve_optional_string_handle(e.effect_name)
-                        .is_some_and(|name| name.eq_ignore_ascii_case(&effect.name))
-                })
-            });
-            if has || self.world_state.actor(actor_guid).is_none() {
-                continue;
-            }
-            let Some((first, rest)) = self.sessions.split_first_mut() else {
-                return;
-            };
-            let host = first.session.script_runtime.host_mut();
-            let handle = host.intern_host_string(effect.name.clone());
-            let effect_guid = host.allocate_actor_effect_guid(actor_guid);
-            for session in rest {
-                session
-                    .session
-                    .script_runtime
-                    .host_mut()
-                    .register_string(handle, effect.name.clone());
-            }
-            let payload = if effect.level < 0 {
-                crate::RuntimeActorEffectPayload::Value {
-                    value_bits: effect.value,
-                    int_param: effect.int_param,
-                    float_param_bits: effect.float_param,
-                }
-            } else {
-                crate::RuntimeActorEffectPayload::Level {
-                    level: effect.level,
-                    weapon_guid: effect.int_param,
-                    weapon_value_bits: effect.float_param,
-                }
-            };
-            if let Some(actor) = self.world_state.actor_mut(actor_guid) {
-                actor.effects.push(crate::RuntimeActorEffectState {
-                    effect_guid,
-                    effect_name: Some(handle),
-                    duration: i32::try_from(effect.remaining_ms).unwrap_or(i32::MAX),
-                    creator_guid: if effect.self_created { actor_guid } else { 0 },
-                    flags: effect.flags as i32,
-                    payload,
-                });
-            }
-            self.seed_actor_effect(actor_guid, effect_guid, Some(handle));
-            if effect.script.as_ref().is_some_and(|script| {
-                self.restore_actor_effect_script(actor_guid, effect_guid, &effect.name, script)
-            }) {
-                continue;
-            }
-            // With nothing kept to read, the effect's script starts again in this scene.
-            let mut started = ScriptEffects::default();
-            self.start_actor_effect_script(
-                actor_guid,
-                effect_guid,
-                &effect.name,
-                if effect.self_created { actor_guid } else { 0 },
-                i32::try_from(effect.remaining_ms).unwrap_or(i32::MAX),
-                &mut started,
-                0,
-            );
-            self.initial_render_updates.extend(started.render_updates);
-        }
-    }
-
-    /// Brings back the script of an effect an actor came into the scene with, handing it what
-    /// it kept, as a script read from a save is.
-    fn restore_actor_effect_script(
-        &mut self,
-        actor_guid: i32,
-        effect_guid: i32,
-        effect_name: &str,
-        script: &re_save::nsg::EffectScript,
-    ) -> bool {
-        let Some((session_index, class_name)) = self.effect_script_class_for_name(effect_name)
-        else {
-            return false;
-        };
-        let Some(session) = self.sessions.get_mut(session_index) else {
-            return false;
-        };
-        let session = &mut session.session;
-        let class_name = if session.script_runtime.has_class(&script.class_name) {
-            script.class_name.clone()
-        } else {
-            class_name
-        };
-        let Some(instance_index) = session
-            .instantiate_transient_script(&class_name, u32::try_from(actor_guid).unwrap_or(0))
-        else {
-            return false;
-        };
-        if !session.restore_script_data(instance_index, &script.data) {
-            session.deactivate_transient_script(instance_index);
-            return false;
-        }
-        let creator_guid = self
-            .world_state
-            .actor(actor_guid)
-            .and_then(|actor| actor.effects.iter().find(|e| e.effect_guid == effect_guid))
-            .map_or(0, |effect| effect.creator_guid);
-        self.actor_effect_script_instances.insert(
-            effect_guid,
-            ActorEffectScriptInstanceRef {
-                session_index,
-                instance_index,
-                class_name,
-                effect_name: Some(effect_name.to_owned()),
-                actor_guid,
-                creator_guid,
-            },
-        );
-        let (_, updates) = self.apply_new_world_commands_for_session(session_index);
-        self.initial_render_updates.extend(updates);
-        true
-    }
-
     pub(crate) fn effect_creator_is_actor_or_player(&self, creator_guid: i32) -> bool {
         if creator_guid == 0 {
             return false;
@@ -456,6 +241,10 @@ impl GameRuntime {
             if effect.flags & 0x0200_0000 != 0 {
                 self.discard_actor_effect_silently(effect.actor_guid, effect.effect_guid);
                 continue;
+            }
+            // An effect a script gave while the scene was starting begins only now.
+            if !self.actor_effect_runtimes.contains_key(&effect.effect_guid) {
+                self.begin_effect_given_at_start(&effect, &mut report.script_effects);
             }
             let effect_expired;
             let should_tick = {
@@ -680,23 +469,25 @@ impl GameRuntime {
                     ),
                 });
         }
+        let name = self.resolve_optional_string_handle(effect_name);
         for session in &mut self.sessions {
-            session
-                .session
-                .script_runtime
-                .host_mut()
-                .seed_actor_effect_with_flags_and_mode(
-                    actor_guid,
-                    effect_guid,
-                    effect_name,
-                    level,
-                    value_bits,
-                    int_param,
-                    float_param_bits,
-                    flags,
-                    by_value,
-                );
+            let host = session.session.script_runtime.host_mut();
+            if let (Some(handle), Some(name)) = (effect_name, &name) {
+                host.register_string(handle, name.clone());
+            }
+            host.seed_actor_effect_with_flags_and_mode(
+                actor_guid,
+                effect_guid,
+                effect_name,
+                level,
+                value_bits,
+                int_param,
+                float_param_bits,
+                flags,
+                by_value,
+            );
         }
+        self.keep_actor_stats(actor_guid);
         self.refresh_composed_actor_effect_state(actor_guid);
     }
 
@@ -731,6 +522,7 @@ impl GameRuntime {
                 .host_mut()
                 .seed_actor_effect_removed(actor_guid, effect_guid, effect_name);
         }
+        self.keep_actor_stats(actor_guid);
         self.refresh_composed_actor_effect_state(actor_guid);
     }
 
@@ -914,6 +706,7 @@ impl GameRuntime {
                     });
             }
             self.dispatch_actor_killed(actor_guid, killer_guid, effects, depth + 1);
+            self.end_effects_of_the_dead(actor_guid, effects, depth + 1);
         }
         for command in new_commands {
             match command {
@@ -926,6 +719,7 @@ impl GameRuntime {
                     self.region_triggers_inside.remove(&thing_guid);
                     self.region_trigger_sectors.remove(&thing_guid);
                     self.region_trigger_dirty_things.remove(&thing_guid);
+                    self.end_passing_effects(thing_guid, effects, depth + 1);
                     self.dispatch_thing_destroyed(thing_guid, 0, effects, depth + 1)
                 }
                 crate::RuntimeWorldCommand::ThingTrigger {

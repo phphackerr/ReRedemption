@@ -53,18 +53,18 @@ const DEFAULT_ACTOR_MAX_HEALTH: f32 = 100.0;
 const DEFAULT_PLAYER_NAME: &str = "Player";
 const ERROR_PLAYER_NAME: &str = "***ERR:PlayerName***";
 
-/// The guid the next thing made in the game takes. One counter serves every scene layer and
-/// every scene, as one serves the whole game, and a save keeps it.
+/// The guid the next thing, or the next effect, made in the game takes. One counter of each
+/// serves every scene layer and every scene, as one serves the whole game, and a save keeps it.
 #[derive(Debug, Clone)]
-pub struct ThingGuidCounter(std::sync::Arc<std::sync::atomic::AtomicU32>);
+pub struct GuidCounter(std::sync::Arc<std::sync::atomic::AtomicU32>);
 
-impl Default for ThingGuidCounter {
+impl Default for GuidCounter {
     fn default() -> Self {
         Self(std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1)))
     }
 }
 
-impl ThingGuidCounter {
+impl GuidCounter {
     /// Takes the next guid. The counter never gives 0.
     pub fn take(&self) -> u32 {
         use std::sync::atomic::Ordering;
@@ -290,8 +290,11 @@ pub struct RuntimeCodexHost {
     revive_location: Option<(i32, i32)>,
     next_sound_guid: i32,
     next_camera_effect_guid: i32,
-    next_actor_effect_guid: i32,
-    next_host_string_handle: u32,
+    /// The counter effects take their guids from.
+    effect_guids: GuidCounter,
+    /// The counter strings made by the host take their handles from, so a handle means the same
+    /// string in every scene layer that knows it.
+    string_handles: GuidCounter,
     ai_main_flags: i32,
     weather_effect: Option<u32>,
     music_name: Option<u32>,
@@ -300,7 +303,7 @@ pub struct RuntimeCodexHost {
     ambient_volume: i32,
     voice_duration_seconds_by_id: BTreeMap<String, u32>,
     next_quest_guid: i32,
-    thing_guids: ThingGuidCounter,
+    thing_guids: GuidCounter,
     pub(crate) calls: usize,
     pub(crate) real_calls: usize,
     pub(crate) fallback_calls: usize,

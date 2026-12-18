@@ -591,6 +591,7 @@ impl GameRuntime {
         self.cancel_actor_move_animation(actor_guid);
         self.mark_actor_corpse_target_window(actor_guid, re_core::clock::now());
         self.dispatch_actor_killed(actor_guid, killer_guid, effects, 0);
+        self.end_effects_of_the_dead(actor_guid, effects, 0);
         new_world_commands
     }
 

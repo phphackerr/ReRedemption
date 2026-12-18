@@ -34,7 +34,7 @@ impl SavedSceneGuids {
     /// list take new ones. `layer_offsets` gives where each scene layer's things begin.
     pub fn number(
         &self,
-        counter: &crate::codex::host::ThingGuidCounter,
+        counter: &crate::codex::host::GuidCounter,
         instances: &[re_scene::RenderSceneInstance],
         layer_offsets: &[usize],
     ) -> re_scene::templates::ThingGuids {
@@ -151,6 +151,11 @@ impl SaveGame {
         Ok(self.campaign.next_id()?)
     }
 
+    /// The guid the next effect given in the game takes, as the save left it.
+    pub fn next_effect_guid(&self) -> u32 {
+        self.campaign.next_effect_id()
+    }
+
     /// The guids of the things of `location` as it was saved, if it was.
     pub fn scene_guids(&self, location: &str) -> Option<SavedSceneGuids> {
         let index = self
@@ -194,6 +199,7 @@ impl SaveGame {
             && let Some(world) = self.worlds.get(&index)
         {
             restore_world::restore(runtime, world, index)?;
+            runtime.number_effects_from(self.campaign.next_effect_id());
         }
         Ok(())
     }
@@ -229,6 +235,7 @@ impl SaveGame {
         if let Some(world) = self.worlds.get(&self.campaign.current) {
             restore_world::restore(runtime, world, self.campaign.current)?;
         }
+        runtime.number_effects_from(self.campaign.next_effect_id());
         runtime.initial_camera_events.clear();
         Ok(())
     }
@@ -261,6 +268,8 @@ impl SaveGame {
         let counter = runtime.thing_guid_counter();
         let mut base = self.campaign.clone();
         base.reserve_ids(base.next_id()?.max(counter.map_or(0, |c| c.next())));
+        let effects = runtime.effect_guid_counter();
+        base.reserve_effect_ids(effects.map_or(0, |c| c.next()));
         let campaign = base.updated(CampaignUpdate {
             current,
             title: title.into(),
@@ -284,6 +293,9 @@ impl SaveGame {
         let next = campaign.next_id()?;
         if let Some(counter) = counter {
             counter.set(counter.next().max(next));
+        }
+        if let Some(effects) = effects {
+            effects.set(effects.next().max(campaign.next_effect_id()));
         }
         self.campaign = campaign;
         self.worlds.insert(current, bytes);
@@ -350,6 +362,7 @@ mod tests {
             charges: 0,
             flags: None,
             placement: None,
+            given: Vec::new(),
         };
         let saved = SavedSceneGuids {
             base: [(0, 272)].into(),
@@ -359,7 +372,7 @@ mod tests {
             base_items: BTreeMap::new(),
             location_items: [(0, vec![item(280)])].into(),
         };
-        let counter = crate::codex::host::ThingGuidCounter::default();
+        let counter = crate::codex::host::GuidCounter::default();
         let guids = saved.number(
             &counter,
             &[

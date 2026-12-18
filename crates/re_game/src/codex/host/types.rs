@@ -69,6 +69,7 @@ pub(crate) struct RuntimeActorEffectHostState {
     pub(crate) value_bits: u32,
     pub(crate) int_param: i32,
     pub(crate) float_param_bits: u32,
+    pub(crate) flags: i32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

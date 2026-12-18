@@ -187,6 +187,16 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
                     .seed_item_charges(id, charges);
             }
         }
+        // An actor saved before saves told of everything keeps what the scene gave it.
+        if let Some(effects) = &obj.effects
+            && (obj.traits.is_some() || !effects.is_empty())
+        {
+            runtime.restore_saved_effects(
+                id,
+                effects,
+                given_by(obj.inventory.as_deref().unwrap_or_default()),
+            );
+        }
         if let Some(state) = &obj.actor {
             if let Some(actor) = runtime.world_state.actor_mut(id) {
                 actor.flags = state.flags;
@@ -218,6 +228,7 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             if let Some(player) = &obj.player {
                 runtime.restore_player_traits(layer, id, player);
             }
+            runtime.give_missing_standing_effects(id);
         }
         party::restore_weapon_and_shape(
             runtime,
@@ -326,6 +337,7 @@ pub(super) fn update(
             obj.override_weapon = runtime.actor_override_weapon_record(id);
             obj.shape = runtime.actor_shape_record(id);
             obj.traits = Some(runtime.actor_traits(id));
+            obj.effects = Some(runtime.saved_effects(id));
         }
         if obj.experience.is_some() {
             obj.experience = party::experience(runtime, id);

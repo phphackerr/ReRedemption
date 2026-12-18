@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// On an effect an item gives while it is worn. It stays on an actor who dies.
+pub(crate) const EFFECT_FROM_WORN_ITEM: i32 = 1;
+
+/// The effects every actor of a kind has from the moment it is made.
+pub(crate) fn standing_effects(archetype: Option<u8>) -> &'static [&'static str] {
+    match archetype {
+        Some(0) => &["ef_decreasefrenzy"],
+        Some(2) => &["ef_increasemanaot", "ef_increasebloodot"],
+        _ => &[],
+    }
+}
+
 impl RuntimeCodexHost {
     pub(crate) fn recompute_actor_effective_stat(
         &mut self,
@@ -22,11 +34,14 @@ impl RuntimeCodexHost {
         }
         let mut current = (base + modifier).clamp(0.0, 10_000.0);
         if matches!(stat, 6 | 0x11) {
-            let max_value = f32::from_bits(self.actor_base_stat_bits(actor_guid, max_stat));
+            let max_value = f32::from_bits(self.actor_stat_bits(actor_guid, max_stat));
             if !max_value.is_finite() {
                 return None;
             }
             current = current.min(max_value.max(0.0));
+        }
+        if stat == 8 && matches!(self.actor_archetype(actor_guid), Some(2 | 3)) {
+            current = 0.0;
         }
         let bits = current.to_bits();
         self.actor_stats_by_guid.insert((actor_guid, stat), bits);
@@ -226,7 +241,10 @@ impl RuntimeCodexHost {
         }
     }
 
-    pub(crate) fn sync_actor_effect_hidden_flag(&mut self, effect_guid: i32, flags: i32) {
+    pub(crate) fn sync_actor_effect_flags(&mut self, effect_guid: i32, flags: i32) {
+        if let Some(effect) = self.actor_effects_by_guid.get_mut(&effect_guid) {
+            effect.flags = flags;
+        }
         if flags as u32 & 0x0200_0000 != 0 {
             self.actor_hidden_effect_guids.insert(effect_guid);
         } else {
@@ -475,6 +493,39 @@ impl RuntimeCodexHost {
         Some(effect_guid)
     }
 
+    /// Gives an actor the effects its kind always has.
+    pub(crate) fn give_standing_effects(&mut self, actor_guid: i32) {
+        for name in standing_effects(self.actor_archetype(actor_guid)) {
+            self.add_actor_effect_by_level(actor_guid, name, 0, 0);
+        }
+    }
+
+    /// The effects on an actor, in the order they were given.
+    pub(crate) fn actor_effect_guids(&self, actor_guid: i32) -> Vec<i32> {
+        self.actor_effect_guids_by_actor
+            .get(&actor_guid)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Ends every effect on an actor but those the items it wears give, as death and revival
+    /// do.
+    pub(crate) fn end_passing_effects(&mut self, actor_guid: i32) -> bool {
+        let passing: Vec<i32> = self
+            .actor_effect_guids(actor_guid)
+            .into_iter()
+            .filter(|guid| {
+                self.actor_effects_by_guid
+                    .get(guid)
+                    .is_some_and(|effect| effect.flags & EFFECT_FROM_WORN_ITEM == 0)
+            })
+            .collect();
+        for &effect_guid in &passing {
+            self.queue_remove_actor_effect_by_guid(actor_guid, effect_guid);
+        }
+        !passing.is_empty()
+    }
+
     pub(crate) fn add_actor_effect_by_value(
         &mut self,
         actor_guid: i32,
@@ -653,7 +704,7 @@ impl RuntimeCodexHost {
             int_param,
             float_param_bits,
         );
-        self.sync_actor_effect_hidden_flag(effect_guid, flags);
+        self.sync_actor_effect_flags(effect_guid, flags);
         if is_new {
             self.apply_actor_effect_add_side_effect(actor_guid, effect_name);
             self.mark_actor_effect_consumed_if_instant(effect_guid, effect_name);
@@ -816,9 +867,7 @@ impl RuntimeCodexHost {
         if actor_guid == 0 {
             return 0;
         }
-        let effect_guid = self.next_actor_effect_guid;
-        self.next_actor_effect_guid = self.next_actor_effect_guid.saturating_add(1).max(1);
-        effect_guid
+        i32::try_from(self.effect_guids.take()).unwrap_or(i32::MAX)
     }
 
     pub(crate) fn remember_actor_effect(
@@ -846,6 +895,7 @@ impl RuntimeCodexHost {
                 value_bits,
                 int_param,
                 float_param_bits,
+                flags: 0,
             },
         );
         let actor_effects = self
@@ -855,8 +905,10 @@ impl RuntimeCodexHost {
         if !actor_effects.contains(&effect_guid) {
             actor_effects.push(effect_guid);
         }
-        if self.next_actor_effect_guid <= effect_guid {
-            self.next_actor_effect_guid = effect_guid.saturating_add(1).max(1);
+        if let Ok(guid) = u32::try_from(effect_guid)
+            && self.effect_guids.next() <= guid
+        {
+            self.effect_guids.set(guid.saturating_add(1));
         }
         is_new
     }
@@ -1181,7 +1233,7 @@ impl RuntimeCodexHost {
             weapon_guid,
             weapon_value_bits,
         );
-        self.sync_actor_effect_hidden_flag(effect_guid, flags);
+        self.sync_actor_effect_flags(effect_guid, flags);
         self.apply_actor_effect_add_side_effect(actor_guid, effect_name);
         self.mark_actor_effect_consumed_if_instant(effect_guid, effect_name);
         self.refresh_actor_effect_derived_state(actor_guid, effect_name);
@@ -1248,7 +1300,7 @@ impl RuntimeCodexHost {
             int_param,
             float_param_bits,
         );
-        self.sync_actor_effect_hidden_flag(effect_guid, flags);
+        self.sync_actor_effect_flags(effect_guid, flags);
         self.apply_actor_effect_add_side_effect(actor_guid, effect_name);
         self.mark_actor_effect_consumed_if_instant(effect_guid, effect_name);
         self.refresh_actor_effect_derived_state(actor_guid, effect_name);

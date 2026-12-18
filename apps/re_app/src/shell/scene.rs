@@ -76,7 +76,8 @@ impl<'a> SceneGuidContext<'a> {
     /// scene takes new ones.
     fn number(
         &mut self,
-        counter: &re_game::ThingGuidCounter,
+        counter: &re_game::GuidCounter,
+        effects: &re_game::GuidCounter,
         loaded_path: &str,
         instances: &[re_scene::RenderSceneInstance],
         layer_offsets: &[usize],
@@ -90,6 +91,7 @@ impl<'a> SceneGuidContext<'a> {
             // The game goes on from the save: guids given since belong to a game left behind.
             self.remembered.clear();
             counter.set(save.next_thing_guid()?);
+            effects.set(save.next_effect_guid());
         }
         let saved = self
             .save
@@ -553,6 +555,7 @@ pub(crate) fn load_window_plan_pipeline(
     let mut thing_guids = match codex_runtime_template.as_ref() {
         Some(runtime) => scene_guids.number(
             runtime.host().thing_guids(),
+            runtime.host().effect_guids(),
             loaded_path,
             &plan.instances,
             &layer_offsets,

@@ -909,6 +909,7 @@ impl RuntimeCodexHost {
                 0,
                 0.0f32.to_bits(),
             );
+            self.sync_actor_effect_flags(effect_guid, mode);
             self.apply_actor_effect_add_side_effect(actor_guid, effect_name);
             self.mark_actor_effect_consumed_if_instant(effect_guid, effect_name);
             self.refresh_actor_effect_derived_state(actor_guid, effect_name);
@@ -935,6 +936,7 @@ impl RuntimeCodexHost {
                 0,
                 0.0f32.to_bits(),
             );
+            self.sync_actor_effect_flags(effect_guid, mode);
             self.apply_actor_effect_add_side_effect(actor_guid, effect_name);
             self.mark_actor_effect_consumed_if_instant(effect_guid, effect_name);
             self.refresh_actor_effect_derived_state(actor_guid, effect_name);
@@ -1005,6 +1007,40 @@ impl RuntimeCodexHost {
             self.item_effect_guid_by_node.remove(&key);
         }
         effect_guid
+    }
+
+    /// For each effect an item's template gives, in order, the guid of the one it gave its
+    /// wearer, or 0.
+    pub(crate) fn item_effect_links(&self, item_guid: i32) -> Vec<i32> {
+        let mut links = Vec::new();
+        for (&(_, node), &(_, effect_guid)) in self
+            .item_effect_guid_by_node
+            .range((item_guid, 0)..=(item_guid, usize::MAX))
+        {
+            links.resize(links.len().max(node + 1), 0);
+            links[node] = effect_guid;
+        }
+        links
+    }
+
+    /// Ties effects already on an actor to the item that gave them, so that they end when it
+    /// is taken off. A guid of an effect the actor does not have is passed over.
+    pub(crate) fn restore_item_effect_links(
+        &mut self,
+        actor_guid: i32,
+        item_guid: i32,
+        links: &[i32],
+    ) {
+        for (node, &effect_guid) in links.iter().enumerate() {
+            if self
+                .actor_effects_by_guid
+                .get(&effect_guid)
+                .is_some_and(|effect| effect.actor_guid == actor_guid)
+            {
+                self.item_effect_guid_by_node
+                    .insert((item_guid, node), (actor_guid, effect_guid));
+            }
+        }
     }
 
     pub(crate) fn remove_item_actor_effect_nodes(

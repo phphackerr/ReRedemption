@@ -1419,6 +1419,34 @@ impl GameRuntime {
                     new_health_bits,
                     ..
                 } => self.seed_actor_health_bits(actor_guid, new_health_bits),
+                crate::RuntimeWorldCommand::ActorSetStat {
+                    actor_guid,
+                    stat,
+                    new_stat_bits,
+                    ..
+                } => {
+                    for session in &mut self.sessions {
+                        session
+                            .session
+                            .script_runtime
+                            .host_mut()
+                            .seed_actor_stat_bits(actor_guid, stat, new_stat_bits);
+                    }
+                }
+                crate::RuntimeWorldCommand::ActorSetBaseStat {
+                    actor_guid,
+                    stat,
+                    new_stat_bits,
+                    ..
+                } => {
+                    for session in &mut self.sessions {
+                        session
+                            .session
+                            .script_runtime
+                            .host_mut()
+                            .seed_actor_base_stat_bits(actor_guid, stat, new_stat_bits);
+                    }
+                }
                 crate::RuntimeWorldCommand::ActorSetBaseSoak {
                     actor_guid,
                     soak_index,

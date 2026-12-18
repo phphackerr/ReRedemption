@@ -39,6 +39,8 @@ pub struct SavedItem {
     pub charges: i32,
     pub slot: u32,
     pub grid: [u32; 2],
+    /// The guids of the effects the item gave its wearer: [`ItemUpdate::given`].
+    pub given: Vec<u32>,
 }
 
 /// The script running for an effect, with what its save callback wrote.
@@ -50,16 +52,18 @@ pub struct EffectScript {
     pub data: Vec<u8>,
 }
 
-/// An effect on a party member, with its time counted from now.
+/// An effect on an actor. Its times are the campaign's game time, in milliseconds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EffectState {
+    /// The guid the effect goes by, or 0 to number it when it is saved.
+    pub guid: u32,
     pub name: String,
-    /// Milliseconds of game time left, or 0 for an effect that lasts until it is removed.
-    pub remaining_ms: u32,
-    /// Whether the effect acts again and again while it lasts.
-    pub ticks: bool,
-    /// Whether the member gave it to themselves.
-    pub self_created: bool,
+    /// When the effect ends, or 0 for one that lasts until it is removed.
+    pub ends_at: u32,
+    /// When an effect that acts again and again does so next, or 0 for any other.
+    pub acts_at: u32,
+    /// The guid of the actor, player or item that gave the effect, or 0.
+    pub creator: u32,
     pub flags: u32,
     /// The level of the effect, or -1 for one given by value.
     pub level: i32,
@@ -140,6 +144,9 @@ pub struct ItemUpdate {
     pub charges: i32,
     pub flags: Option<u32>,
     pub placement: Option<[u32; 3]>,
+    /// For each effect the item's template gives, in order, the guid of the one it gave its
+    /// wearer, or 0.
+    pub given: Vec<u32>,
 }
 
 pub struct ActorUpdate {
@@ -221,6 +228,8 @@ const EFFECT_NEXT_TICK: usize = 1;
 const EFFECT_GUID: usize = 3;
 const EFFECT_CREATOR: usize = 4;
 const EFFECT_FLAGS: usize = 5;
+/// Set on an effect once what it changes of the actor counts it.
+pub const EFFECT_COUNTED: u32 = 0x100_0000;
 /// Set on effects that act once when given.
 const EFFECT_INSTANT: u32 = 0x80_0000;
 /// Set in an actor's flags while it goes with the party.
@@ -247,25 +256,30 @@ impl SavedItem {
             charges: item.charges,
             slot: item.slot,
             grid: item.grid,
+            given: given_effects(item),
         })
     }
 }
 
+fn given_effects(item: &thing::Item) -> Vec<u32> {
+    item.modifiers
+        .iter()
+        .map(|effect| effect.values[3])
+        .collect()
+}
+
 impl EffectState {
-    fn from_record(effect: &thing::Effect, owner: u32, now: u32) -> Option<Self> {
+    pub(crate) fn from_record(effect: &thing::Effect) -> Option<Self> {
         let v = &effect.values;
         if v[EFFECT_FLAGS] & (EFFECT_INSTANT | EFFECT_DISCARDED) != 0 {
             return None;
         }
-        let remaining_ms = match v[EFFECT_EXPIRY] {
-            0 => 0,
-            end => end.checked_sub(now).filter(|&left| left > 0)?,
-        };
         Some(Self {
+            guid: v[EFFECT_GUID],
             name: effect.name.text(),
-            remaining_ms,
-            ticks: v[EFFECT_NEXT_TICK] != 0,
-            self_created: v[EFFECT_CREATOR] == owner && owner != 0,
+            ends_at: v[EFFECT_EXPIRY],
+            acts_at: v[EFFECT_NEXT_TICK],
+            creator: v[EFFECT_CREATOR],
             flags: v[EFFECT_FLAGS],
             level: v[6] as i32,
             value: v[7],
@@ -278,18 +292,21 @@ impl EffectState {
             }),
         })
     }
-    fn write(&self, values: &mut [u32; 10], owner: u32, now: u32) {
-        values[EFFECT_EXPIRY] = if self.remaining_ms == 0 {
-            0
-        } else {
-            now.wrapping_add(self.remaining_ms)
-        };
-        if !self.ticks {
-            values[EFFECT_NEXT_TICK] = 0;
-        } else if values[EFFECT_NEXT_TICK] == 0 {
-            values[EFFECT_NEXT_TICK] = now.wrapping_add(1);
+    /// A record of the effect, with nothing in it but the name and what is the same for all.
+    fn blank_record(&self) -> thing::Effect {
+        let mut values = [0; 10];
+        values[2] = 200f32.to_bits();
+        thing::Effect {
+            name: Name::new(&self.name),
+            values,
+            script: None,
         }
-        values[EFFECT_CREATOR] = if self.self_created { owner } else { 0 };
+    }
+    fn write(&self, values: &mut [u32; 10]) {
+        values[EFFECT_EXPIRY] = self.ends_at;
+        values[EFFECT_NEXT_TICK] = self.acts_at;
+        values[EFFECT_GUID] = self.guid;
+        values[EFFECT_CREATOR] = self.creator;
         values[EFFECT_FLAGS] = self.flags;
         values[6] = self.level as u32;
         values[7] = self.value;
@@ -326,8 +343,41 @@ impl EffectState {
     }
 }
 
+/// The records of an actor's effects as `states` lists them. An effect saved before keeps its
+/// record by its guid, with the guid of its script; the ones that ended are dropped.
+pub(crate) fn merge_effects(
+    mut saved: Vec<thing::Effect>,
+    states: &[EffectState],
+) -> Vec<thing::Effect> {
+    states
+        .iter()
+        .map(|state| {
+            let before = saved.iter().position(|effect| {
+                effect.values[EFFECT_GUID] == state.guid
+                    && effect.name.text().eq_ignore_ascii_case(&state.name)
+            });
+            let mut record = match before {
+                Some(i) => saved.remove(i),
+                None => state.blank_record(),
+            };
+            state.write(&mut record.values);
+            state.write_script(&mut record.script);
+            record
+        })
+        .collect()
+}
+
+/// What an actor's record says of its effects.
+pub(crate) fn effect_states(actor: &thing::Actor) -> Vec<EffectState> {
+    actor
+        .effects
+        .iter()
+        .filter_map(EffectState::from_record)
+        .collect()
+}
+
 impl SavedActor {
-    fn from_thing(thing: &Thing, now: u32) -> Result<Self> {
+    fn from_thing(thing: &Thing) -> Result<Self> {
         let ThingData::Player(actor, player) = &thing.data else {
             return Err(SaveError("Party member is not a player"));
         };
@@ -372,11 +422,7 @@ impl SavedActor {
                 .shape
                 .as_ref()
                 .map(|(name, flags)| (name.text(), *flags)),
-            effects: actor
-                .effects
-                .iter()
-                .filter_map(|e| EffectState::from_record(e, thing.guid, now))
-                .collect(),
+            effects: effect_states(actor),
         })
     }
 }
@@ -426,7 +472,7 @@ impl NsgFile {
         let party = data
             .party
             .iter()
-            .map(|t| SavedActor::from_thing(t, data.clock[ELAPSED_MS]))
+            .map(SavedActor::from_thing)
             .collect::<Result<Vec<_>>>()?;
         let active = party
             .iter()
@@ -536,6 +582,16 @@ impl NsgFile {
 
     pub fn reserve_ids(&mut self, next: u32) {
         self.data.guid_counters = [next; 2];
+    }
+
+    /// The guid the next effect takes.
+    pub fn next_effect_id(&self) -> u32 {
+        self.data.next_effect_id.max(1)
+    }
+
+    /// Keeps the guids of effects below `next` for those the game has numbered.
+    pub fn reserve_effect_ids(&mut self, next: u32) {
+        self.data.next_effect_id = self.data.next_effect_id.max(next);
     }
 
     fn take_guid(data: &mut Campaign) -> Result<u32> {
@@ -655,6 +711,7 @@ impl ItemUpdate {
             charges: item.charges,
             flags: Some(item.flags),
             placement: Some([item.slot, item.grid[0], item.grid[1]]),
+            given: given_effects(item),
         })
     }
 }
@@ -704,6 +761,9 @@ pub(crate) fn update_item_record(record: &mut Thing, item: &ItemUpdate) -> Resul
     if let Some([slot, x, y]) = item.placement {
         fields.slot = slot;
         fields.grid = [x, y];
+    }
+    for (effect, &guid) in fields.modifiers.iter_mut().zip(&item.given) {
+        effect.values[3] = guid;
     }
     Ok(())
 }
@@ -795,34 +855,17 @@ fn apply_actor(
         update_item_record(&mut record, item)?;
         inventory.push(record);
     }
-    let now = data.clock[ELAPSED_MS];
-    let owner = thing.guid;
+    let mut effects = change.effects.clone();
+    for effect in effects.iter_mut().filter(|effect| effect.guid == 0) {
+        effect.guid = data.next_effect_id;
+        data.next_effect_id = effect
+            .guid
+            .checked_add(1)
+            .ok_or(SaveError("Guid overflow"))?;
+    }
     let actor = thing.actor_mut().expect("checked above");
     actor.inventory = inventory;
-    // Effects already saved keep their guid and script; the ones that ended are dropped.
-    let mut saved = std::mem::take(&mut actor.effects);
-    let mut effects = Vec::new();
-    for state in &change.effects {
-        let mut record = match saved.iter().position(|e| e.name.text() == state.name) {
-            Some(i) => saved.remove(i),
-            None => {
-                let guid = data.next_effect_id;
-                data.next_effect_id = guid.checked_add(1).ok_or(SaveError("Guid overflow"))?;
-                let mut values = [0; 10];
-                values[2] = 200f32.to_bits();
-                values[EFFECT_GUID] = guid;
-                thing::Effect {
-                    name: Name::new(&state.name),
-                    values,
-                    script: None,
-                }
-            }
-        };
-        state.write(&mut record.values, owner, now);
-        state.write_script(&mut record.script);
-        effects.push(record);
-    }
-    actor.effects = effects;
+    actor.effects = merge_effects(std::mem::take(&mut actor.effects), &effects);
     actor.vitals[0] = change.health;
     actor.vitals[1] = change.max_health;
     actor.stats = change.stats;
@@ -992,12 +1035,14 @@ mod tests {
                 charges: 3,
                 flags: Some(0x200),
                 placement: Some([1, 2, 3]),
+                given: Vec::new(),
             }],
             effects: vec![EffectState {
+                guid: 40 + x as u32,
                 name: "ef_haste".into(),
-                remaining_ms: 5000,
-                ticks: false,
-                self_created: true,
+                ends_at: 5000,
+                acts_at: 0,
+                creator: 0,
                 flags: 0,
                 level: 2,
                 value: 1f32.to_bits(),
@@ -1086,8 +1131,8 @@ mod tests {
         assert!(joined.override_weapon.is_none() && joined.shape.is_none());
         assert_eq!(
             joined.effects,
-            member("", 0.).effects,
-            "effects keep their time left"
+            member("", 5.).effects,
+            "effects keep their guid and time"
         );
         let again = saved
             .updated(CampaignUpdate {

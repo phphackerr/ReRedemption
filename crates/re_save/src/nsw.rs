@@ -71,6 +71,8 @@ pub struct WorldObject {
     pub shape: Option<(String, u32)>,
     /// What an actor carries; editing it changes what the actor is saved with.
     pub inventory: Option<Vec<crate::nsg::ItemUpdate>>,
+    /// The effects on an actor; editing them changes what the actor is saved with.
+    pub effects: Option<Vec<crate::nsg::EffectState>>,
     /// What an actor is past its stats.
     pub traits: Option<ActorTraits>,
     /// What a player is besides an actor.
@@ -149,6 +151,7 @@ impl WorldObject {
                     .filter_map(crate::nsg::ItemUpdate::from_thing)
                     .collect()
             }),
+            effects: thing.actor().map(crate::nsg::effect_states),
             traits: thing.actor().and_then(ActorTraits::read),
             player: match &thing.data {
                 ThingData::Player(_, player) => Some(PlayerTraits::read(player)),
@@ -265,6 +268,12 @@ impl WorldObject {
                 {
                     actor.inventory = inventory;
                 }
+                if let Some(effects) = &self.effects
+                    && *effects != crate::nsg::effect_states(actor)
+                {
+                    actor.effects =
+                        crate::nsg::merge_effects(std::mem::take(&mut actor.effects), effects);
+                }
             }
             _ => {}
         }
@@ -357,6 +366,8 @@ pub struct ObjectRecord<'a> {
     pub shape: Option<(String, u32)>,
     /// What an actor carries.
     pub inventory: Vec<crate::nsg::ItemUpdate>,
+    /// The effects on an actor.
+    pub effects: Vec<crate::nsg::EffectState>,
     /// The experience a player has to spend and has been given in all.
     pub experience: Option<(i32, i32)>,
     /// What an actor is past its stats.
@@ -591,6 +602,7 @@ impl WorldWriter {
         match &mut thing.data {
             ThingData::Actor(actor) | ThingData::Player(actor, _) => {
                 actor.inventory = crate::nsg::merge_inventory(Vec::new(), &obj.inventory)?;
+                actor.effects = crate::nsg::merge_effects(Vec::new(), &obj.effects);
                 if let Some(traits) = &obj.traits {
                     traits.write(actor);
                 }
@@ -709,6 +721,7 @@ mod tests {
             override_weapon: None,
             shape: None,
             inventory: Vec::new(),
+            effects: Vec::new(),
             experience: None,
             traits: None,
             player: None,
@@ -793,6 +806,7 @@ mod tests {
             charges: 2,
             flags: Some(0x10),
             placement: Some([slot, 1, 0]),
+            given: Vec::new(),
         }
     }
 

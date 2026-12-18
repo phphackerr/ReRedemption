@@ -11,7 +11,6 @@ impl WindowShell {
             entrance: None,
         };
         self.try_scene_request(request, None, Some((&save, exits, progress)))?;
-        self.saves.since = Some(re_core::clock::now());
         self.saves.loaded = Some(save);
         Ok(())
     }
@@ -74,11 +73,8 @@ impl WindowShell {
         );
         let mut exits = self.sequence_exit_state.clone();
         exits.apply_script_runtime(runtime);
-        let now = re_core::clock::now();
-        let delta =
-            now.saturating_duration_since(self.saves.since.or(self.animation_start).unwrap_or(now));
         let before = save.campaign.elapsed_ms();
-        let ms = before.saturating_add(u32::try_from(delta.as_millis()).unwrap_or(u32::MAX));
+        let ms = runtime.current_game_time_ms(re_core::clock::now());
         save.campaign.set_elapsed_ms(ms);
         let secs = ms / 1000;
         let title = format!(
@@ -118,7 +114,6 @@ impl WindowShell {
         let save = self.snapshot_slot()?;
         let written = write_slot(&self.game_data, n, &save, self.saves.confirm);
         // The campaign is up to date whether or not the slot could take it.
-        self.saves.since = Some(re_core::clock::now());
         self.saves.loaded = Some(save);
         written
     }
@@ -148,7 +143,6 @@ impl WindowShell {
         if let Ok(progress) = self.slot_progress(&save) {
             self.persistent_rpg_state.saved_companions = progress.saved_companions;
         }
-        self.saves.since = Some(re_core::clock::now());
         self.saves.loaded = Some(save);
     }
 

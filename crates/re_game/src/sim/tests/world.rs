@@ -1145,6 +1145,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         conversation_weapon_redraws: Vec::new(),
         world_move_stop_pending: false,
         started_at: now,
+        time_before_scene_ms: 0,
         console_switches: Default::default(),
         dynamic_things: Default::default(),
         unresolved_scripts: Default::default(),

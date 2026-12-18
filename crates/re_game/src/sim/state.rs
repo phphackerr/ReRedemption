@@ -27,6 +27,8 @@ pub struct PersistentRpgState {
     pub saved_inventory: Option<Vec<re_scene::RenderSceneStartingItemPlan>>,
     pub saved_template: Option<String>,
     pub players: BTreeMap<i32, PersistentPlayerRpgState>,
+    /// The campaign's game time so far.
+    pub game_time_ms: u32,
     pub(crate) quests: Vec<PersistentQuestRpgState>,
 }
 
@@ -54,6 +56,9 @@ pub struct PersistentPlayerRpgState {
     pub gold: i32,
     /// Lasting effects, such as a discipline still running.
     pub effects: Vec<re_save::nsg::EffectState>,
+    /// The effects the player's items gave them, by item; see
+    /// [`re_save::nsg::ItemUpdate::given`].
+    pub item_effects: BTreeMap<i32, Vec<u32>>,
 }
 
 /// What scripts have made of a player's appearance. The player goes from scene to scene as
@@ -96,6 +101,7 @@ impl PersistentRpgState {
             }
         }
         self.quests = quests;
+        self.game_time_ms = runtime.current_game_time_ms(re_core::clock::now());
 
         let leader = runtime.current_player_guid();
         if runtime.world_state.players.contains_key(&leader) {
@@ -143,6 +149,12 @@ impl PersistentRpgState {
                     traits: Some(runtime.actor_traits(player_guid)),
                     gold: runtime.actor_gold(player_guid),
                     effects: runtime.carried_effects(player_guid),
+                    item_effects: actor
+                        .inventory
+                        .iter()
+                        .map(|&item| (item, runtime.item_effect_links(item)))
+                        .filter(|(_, links)| !links.is_empty())
+                        .collect(),
                 },
             );
         }
@@ -538,6 +550,8 @@ pub struct GameRuntime {
     pub(crate) conversation_weapon_redraws: Vec<i32>,
     pub(crate) world_move_stop_pending: bool,
     pub started_at: Instant,
+    /// The campaign's game time when the scene started.
+    pub(crate) time_before_scene_ms: u32,
     pub(crate) console_switches: BTreeSet<String>,
     pub(crate) dynamic_things: BTreeSet<i32>,
     pub(crate) unresolved_scripts: BTreeSet<u32>,
@@ -1978,6 +1992,7 @@ impl GameRuntime {
             conversation_weapon_redraws: Vec::new(),
             world_move_stop_pending: false,
             started_at: re_core::clock::now(),
+            time_before_scene_ms: 0,
             console_switches: Default::default(),
             dynamic_things: Default::default(),
             unresolved_scripts: Default::default(),

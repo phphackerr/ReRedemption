@@ -1095,6 +1095,29 @@ pub fn load_script_runtime(
                     .collect();
             }
         }
+        // The leader is made before the scene, then the layer's things in turn.
+        let leader = synthetic_player_guid
+            .into_iter()
+            .chain(
+                persistent_rpg_state
+                    .saved_companions
+                    .iter()
+                    .map(|companion| companion.guid as i32),
+            )
+            .filter(|_| sessions.is_empty());
+        let things = (0..plan.thing_count).map(|index| plan.thing_handle(index) as i32);
+        crate::sim::runtime::give_effects_before_scripts(
+            script_runtime.host_mut(),
+            &sessions,
+            &mut world_state,
+            persistent_rpg_state,
+            leader.chain(things.filter(|guid| {
+                matches!(
+                    effective_thing_types.get(guid),
+                    Some(&(THING_TYPE_ACTOR | THING_TYPE_PLAYER))
+                )
+            })),
+        );
         let scene_runtime = crate::CodexSceneRuntime::instantiate(plan, &mut script_runtime);
         let mut session = ScriptSession {
             scene_path: scene_path.clone(),
@@ -1312,6 +1335,7 @@ pub fn load_script_runtime(
         conversation_weapon_redraws: Vec::new(),
         world_move_stop_pending: false,
         started_at: re_core::clock::now(),
+        time_before_scene_ms: persistent_rpg_state.game_time_ms,
         console_switches: Default::default(),
         dynamic_things: Default::default(),
         unresolved_scripts: Default::default(),
@@ -1434,6 +1458,7 @@ pub fn load_script_runtime(
                 .instantiate_template_thing_script(class_name, thing_handle);
         }
     }
+    runtime.share_effects_given_at_start();
     for (&player_guid, progress) in &persistent_rpg_state.players {
         if runtime.world_state.players.contains_key(&player_guid) {
             if let Some(traits) = &progress.traits {
@@ -1442,7 +1467,10 @@ pub fn load_script_runtime(
             if let Some(name) = &progress.name {
                 runtime.seed_player_name(player_guid, name);
             }
-            runtime.restore_carried_effects(player_guid, &progress.effects);
+            runtime.resume_effects(player_guid, &progress.effects);
+            for (&item_guid, given) in &progress.item_effects {
+                runtime.restore_item_effect_links(player_guid, item_guid, given);
+            }
         }
     }
     tracing::info!(

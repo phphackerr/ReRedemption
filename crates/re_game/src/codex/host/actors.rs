@@ -65,7 +65,7 @@ impl RuntimeCodexHost {
         let mut new_base = (old_base + delta).clamp(0.0, 10_000.0);
         if matches!(stat, 6 | 0x11) {
             let max_stat = if stat == 6 { 16 } else { 18 };
-            let max_value = f32::from_bits(self.actor_base_stat_bits(actor_guid, max_stat));
+            let max_value = f32::from_bits(self.actor_stat_bits(actor_guid, max_stat));
             if !max_value.is_finite() {
                 return None;
             }
@@ -409,9 +409,10 @@ impl RuntimeCodexHost {
         let Some(stat) = int_arg(args, 1) else {
             return CodexNativeOutcome::Fault;
         };
-        let Some(new_bits) = float_bits_arg(args, 2) else {
+        let Some(asked_bits) = float_bits_arg(args, 2) else {
             return CodexNativeOutcome::Fault;
         };
+        let new_bits = self.allowed_stat_bits(actor_guid, stat, asked_bits, base);
         let old_bits = if base {
             self.actor_base_stat_bits(actor_guid, stat)
         } else {
@@ -440,6 +441,30 @@ impl RuntimeCodexHost {
             }
         }
         CodexNativeOutcome::Returned(CodexHostValue::FloatBits(old_bits))
+    }
+
+    /// The value a stat takes when it is set to one: blood and mana go no higher than there is
+    /// room for, and only those with a beast have frenzy.
+    fn allowed_stat_bits(&self, actor_guid: i32, stat: i32, bits: u32, base: bool) -> u32 {
+        let mut value = f32::from_bits(bits);
+        if !value.is_finite() {
+            return bits;
+        }
+        value = value.clamp(0.0, 10_000.0);
+        let max_stat = match stat {
+            6 => Some(16),
+            0x11 => Some(18),
+            _ => None,
+        };
+        if let Some(max) =
+            max_stat.and_then(|max_stat| self.actor_stat_bits_if_known(actor_guid, max_stat))
+        {
+            value = value.min(f32::from_bits(max).max(0.0));
+        }
+        if stat == 8 && !base && matches!(self.actor_archetype(actor_guid), Some(2 | 3)) {
+            value = 0.0;
+        }
+        value.to_bits()
     }
 
     pub(crate) fn actor_heal(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
@@ -482,25 +507,12 @@ impl RuntimeCodexHost {
         let Some(health_pct_bits) = float_bits_arg(args, 1) else {
             return CodexNativeOutcome::Fault;
         };
-        let Some(_blood_pct_bits) = float_bits_arg(args, 2) else {
+        let Some(blood_pct_bits) = float_bits_arg(args, 2) else {
             return CodexNativeOutcome::Fault;
         };
         if actor_guid == 0 {
             return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         }
-        let old_health_bits = self.actor_health_bits(actor_guid);
-        let health_pct = f32::from_bits(health_pct_bits).clamp(0.0, 100.0);
-        let max_health = actor_max_health_from_bits(self.actor_max_health_bits(actor_guid));
-        let new_health_bits = (max_health * health_pct / 100.0).to_bits();
-        self.actor_health_by_guid
-            .insert(actor_guid, new_health_bits);
-        self.world_commands
-            .push(RuntimeWorldCommand::ActorSetHealth {
-                actor_guid,
-                old_health_bits,
-                new_health_bits,
-            });
-
         let (old_flags, new_flags) =
             clear_flags_value(&mut self.actor_flags_by_guid, actor_guid, THING_AF_DEAD);
         if old_flags != new_flags {
@@ -514,7 +526,65 @@ impl RuntimeCodexHost {
                 });
         }
 
+        // What was on the actor ends, and it starts again with what its kind always has. A
+        // ghoul comes back with its frenzy falling as a vampire's does.
+        self.end_passing_effects(actor_guid);
+        if self.actor_archetype(actor_guid) == Some(1) {
+            self.add_actor_effect_by_level(actor_guid, "ef_decreasefrenzy", 0, 0);
+        } else {
+            self.give_standing_effects(actor_guid);
+        }
+
+        // The shares are of one: scripts that ask for 100 get all there is.
+        let health_share = f32::from_bits(health_pct_bits);
+        let blood_share = f32::from_bits(blood_pct_bits);
+        self.set_both_stats(actor_guid, 8, 0.0);
+        let old_health_bits = self.actor_health_bits(actor_guid);
+        let max_health = actor_max_health_from_bits(self.actor_max_health_bits(actor_guid));
+        let new_health_bits = (max_health * health_share).clamp(0.0, max_health).to_bits();
+        self.actor_health_by_guid
+            .insert(actor_guid, new_health_bits);
+        self.world_commands
+            .push(RuntimeWorldCommand::ActorSetHealth {
+                actor_guid,
+                old_health_bits,
+                new_health_bits,
+            });
+        for (stat, max_stat) in [(6, 16), (0x11, 18)] {
+            let max = f32::from_bits(self.actor_stat_bits(actor_guid, max_stat)).max(0.0);
+            self.set_both_stats(actor_guid, stat, (max * blood_share).clamp(0.0, max));
+        }
+        const LEAST_HUMANITY: f32 = 20.0;
+        if f32::from_bits(self.actor_stat_bits(actor_guid, 7)) < LEAST_HUMANITY {
+            self.set_both_stats(actor_guid, 7, LEAST_HUMANITY);
+        }
+
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
+    }
+
+    /// Sets a stat of an actor, if it has one, both its own and with what effects make of it.
+    fn set_both_stats(&mut self, actor_guid: i32, stat: i32, value: f32) {
+        let Some(old_stat_bits) = self.actor_stat_bits_if_known(actor_guid, stat) else {
+            return;
+        };
+        let old_base_bits = self.actor_base_stat_bits(actor_guid, stat);
+        let bits = value.to_bits();
+        self.actor_base_stats_by_guid
+            .insert((actor_guid, stat), bits);
+        self.actor_stats_by_guid.insert((actor_guid, stat), bits);
+        self.world_commands
+            .push(RuntimeWorldCommand::ActorSetBaseStat {
+                actor_guid,
+                stat,
+                old_stat_bits: old_base_bits,
+                new_stat_bits: bits,
+            });
+        self.world_commands.push(RuntimeWorldCommand::ActorSetStat {
+            actor_guid,
+            stat,
+            old_stat_bits,
+            new_stat_bits: bits,
+        });
     }
 
     pub(crate) fn actor_get_target(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {

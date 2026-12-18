@@ -167,6 +167,7 @@ fn build(
             override_weapon: runtime.actor_override_weapon_record(guid),
             shape: runtime.actor_shape_record(guid),
             inventory: party::inventory_updates(runtime, guid)?,
+            effects: runtime.saved_effects(guid),
             experience: party::experience(runtime, guid),
             traits: runtime
                 .world_state

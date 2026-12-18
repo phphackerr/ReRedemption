@@ -25,7 +25,6 @@ pub(crate) struct SaveMenu {
     confirm: bool,
     notice: String,
     pub(crate) loaded: Option<SaveGame>,
-    pub(super) since: Option<Instant>,
 }
 
 impl SaveMenu {

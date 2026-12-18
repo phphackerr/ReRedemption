@@ -201,6 +201,9 @@ impl GameRuntime {
                 .apply_actor_base_stat_delta(actor_guid, stat, delta)
                 .is_some();
         }
+        if applied {
+            self.keep_actor_stats(actor_guid);
+        }
         applied
     }
 

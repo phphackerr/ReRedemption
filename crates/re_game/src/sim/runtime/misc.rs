@@ -121,10 +121,11 @@ impl GameRuntime {
         )
     }
 
+    /// The campaign's game time, which goes on from scene to scene and from a save.
     pub fn game_time_ms_at(&self, now: Instant) -> u32 {
-        now.saturating_duration_since(self.started_at)
-            .as_millis()
-            .min(u32::MAX as u128) as u32
+        let here = now.saturating_duration_since(self.started_at).as_millis();
+        self.time_before_scene_ms
+            .saturating_add(u32::try_from(here).unwrap_or(u32::MAX))
     }
 
     pub fn current_game_time_ms(&self, now: Instant) -> u32 {
@@ -180,8 +181,9 @@ impl GameRuntime {
 
     pub fn instant_for_game_time_ms(&self, game_time_ms: i32) -> Option<Instant> {
         (game_time_ms != 0).then(|| {
+            let here = (game_time_ms as u32).saturating_sub(self.time_before_scene_ms);
             self.started_at
-                .checked_add(Duration::from_millis(u64::from(game_time_ms as u32)))
+                .checked_add(Duration::from_millis(u64::from(here)))
                 .unwrap_or(self.started_at)
         })
     }

@@ -2783,7 +2783,7 @@ pub(crate) fn an_actor_takes_the_guid_after_its_unarmed_weapon() {
         surface_values: Vec::new(),
     };
     let unarmed = vec![re_scene::templates::MadeFirst::UnarmedWeapon];
-    let counter = crate::ThingGuidCounter::default();
+    let counter = crate::GuidCounter::default();
     let guids = counter.number_scene(
         &[
             instance(0, Vec::new()),
@@ -2801,7 +2801,7 @@ pub(crate) fn an_actor_takes_the_guid_after_its_unarmed_weapon() {
     assert_eq!(guids.overlay(1), None);
     assert_eq!(counter.next(), 7);
     // A second layer's things come after the first layer's trails.
-    let counter = crate::ThingGuidCounter::default();
+    let counter = crate::GuidCounter::default();
     let guids = counter.number_scene(&[instance(2, Vec::new()), instance(3, Vec::new())], &[0, 3]);
     assert_eq!(
         (guids.guid(2), guids.overlay(2), guids.guid(3)),

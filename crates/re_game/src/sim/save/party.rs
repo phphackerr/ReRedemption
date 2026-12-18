@@ -67,7 +67,17 @@ pub(super) fn restore(member: &SavedActor, runtime: &mut GameRuntime, id: i32, g
         runtime.restore_actor_traits(id, traits);
         runtime.restore_player_traits(0, id, &member.player);
     }
-    runtime.restore_carried_effects(id, &member.effects);
+    // A member saved before saves told of everything keeps what the scene gave them.
+    if member.traits.is_some() || !member.effects.is_empty() {
+        runtime.restore_saved_effects(
+            id,
+            &member.effects,
+            member
+                .items
+                .iter()
+                .map(|item| (item.guid, item.given.as_slice())),
+        );
+    }
     restore_weapon_and_shape(
         runtime,
         0,
@@ -211,6 +221,7 @@ pub(super) fn inventory_updates(runtime: &GameRuntime, actor_guid: i32) -> Resul
             charges: thing.item_charges,
             flags: runtime.world_state.item_flags.get(&guid).map(|v| *v as u32),
             placement,
+            given: runtime.item_effect_links(guid),
         });
     }
     Ok(inventory)
@@ -326,7 +337,7 @@ pub(super) fn capture(
             xp: p.unspent_experience,
             total_xp: p.total_experience_awarded,
             inventory,
-            effects: runtime.carried_effects(id),
+            effects: runtime.saved_effects(id),
         }));
     }
     Ok((active, changes))

@@ -7,6 +7,7 @@ mod conversation;
 mod disciplines;
 mod effects;
 mod inventory;
+mod lasting_effects;
 mod misc;
 mod party;
 mod quests;
@@ -27,6 +28,7 @@ pub(crate) use disciplines::*;
 pub(crate) use effects::*;
 #[allow(unused_imports)]
 pub(crate) use inventory::*;
+pub(crate) use lasting_effects::*;
 pub use misc::*;
 #[allow(unused_imports)]
 pub(crate) use party::*;

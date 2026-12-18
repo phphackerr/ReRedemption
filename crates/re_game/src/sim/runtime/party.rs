@@ -4,7 +4,7 @@ use super::*;
 
 impl GameRuntime {
     /// The counter things made in the game take their guids from.
-    pub fn thing_guid_counter(&self) -> Option<&crate::codex::host::ThingGuidCounter> {
+    pub fn thing_guid_counter(&self) -> Option<&crate::codex::host::GuidCounter> {
         self.sessions
             .first()
             .map(|layer| layer.session.script_runtime.host().thing_guids())

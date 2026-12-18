@@ -247,13 +247,13 @@ impl WindowShell {
                 self.script_runtime = None;
                 self.current_request = None;
                 self.saves.loaded = None;
-                self.saves.since = Some(re_core::clock::now());
                 self.persistent_rpg_state = PersistentRpgState::default();
                 self.sequence_exit_state = SequenceExitState::default();
                 // A new game numbers its things from the first guid again.
                 self.thing_guid_tables.clear();
                 if let Some(runtime) = &self.codex_runtime_template {
                     runtime.host().thing_guids().set(1);
+                    runtime.host().effect_guids().set(1);
                 }
                 self.console_load_request(WindowLoadRequest::Chronicle {
                     chronicle: "prague.nsc".to_owned(),

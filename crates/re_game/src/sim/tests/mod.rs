@@ -12,6 +12,7 @@ mod conversation;
 mod disciplines;
 mod effects;
 mod inventory;
+mod lasting_effects;
 mod misc;
 mod party;
 mod quests;

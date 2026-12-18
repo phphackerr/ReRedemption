@@ -6,8 +6,12 @@ impl RuntimeCodexHost {
     pub(crate) fn detached_clone(&self) -> Self {
         let mut cloned = self.clone();
         cloned.game_random = self.game_random.detached_clone();
-        cloned.thing_guids = ThingGuidCounter::default();
+        cloned.thing_guids = GuidCounter::default();
         cloned.thing_guids.set(self.thing_guids.next());
+        cloned.effect_guids = GuidCounter::default();
+        cloned.effect_guids.set(self.effect_guids.next());
+        cloned.string_handles = GuidCounter::default();
+        cloned.string_handles.set(self.string_handles.next());
         cloned
     }
 
@@ -17,8 +21,11 @@ impl RuntimeCodexHost {
             next_quest_guid: 1,
             next_sound_guid: 1,
             next_camera_effect_guid: 1,
-            next_actor_effect_guid: 1,
-            next_host_string_handle: 2_000_000,
+            string_handles: {
+                let handles = GuidCounter::default();
+                handles.set(2_000_000);
+                handles
+            },
             ..Default::default()
         }
     }
@@ -28,8 +35,13 @@ impl RuntimeCodexHost {
     }
 
     /// The counter things made in the game take their guids from.
-    pub fn thing_guids(&self) -> &ThingGuidCounter {
+    pub fn thing_guids(&self) -> &GuidCounter {
         &self.thing_guids
+    }
+
+    /// The counter effects take their guids from.
+    pub fn effect_guids(&self) -> &GuidCounter {
+        &self.effect_guids
     }
 
     pub(crate) fn take_thing_guid(&self) -> i32 {

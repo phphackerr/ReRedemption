@@ -43,8 +43,7 @@ impl RuntimeCodexHost {
         {
             return handle;
         }
-        let handle = self.next_host_string_handle;
-        self.next_host_string_handle = self.next_host_string_handle.saturating_add(1).max(1);
+        let handle = self.string_handles.take();
         self.strings_by_handle.insert(handle, value);
         handle
     }
