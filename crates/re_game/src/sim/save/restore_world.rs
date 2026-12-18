@@ -192,8 +192,9 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
         for item in obj.inventory.iter().flatten() {
             runtime.restore_item_state(item.guid as i32, &item.state);
         }
-        if let Some((clip, _)) = &obj.pose {
+        if let Some((clip, flags)) = &obj.pose {
             runtime.saved_poses.push((id, clip.clone()));
+            runtime.held_poses.insert(id, (clip.clone(), *flags));
         }
         if let Some(charges) = obj.charges {
             if let Some(t) = runtime.world_state.things.get_mut(&id) {
@@ -316,7 +317,7 @@ fn restore_look(runtime: &mut GameRuntime, layer: usize, id: i32, look: &re_save
 }
 
 /// Whether a clip was played on the thing since the scene began.
-fn has_moved(runtime: &GameRuntime, id: i32) -> bool {
+pub(super) fn has_moved(runtime: &GameRuntime, id: i32) -> bool {
     runtime
         .world_state
         .things
@@ -328,6 +329,12 @@ fn has_moved(runtime: &GameRuntime, id: i32) -> bool {
 fn basis_angles([x, y, z]: &[[f32; 3]; 3]) -> Option<[f32; 3]> {
     let finite = [x, y, z].into_iter().flatten().all(|v| v.is_finite());
     (finite && x.iter().map(|v| v * v).sum::<f32>() > 0.5).then(|| {
+        // Upright or upside down there is nothing to tell its turn from its roll by: all of
+        // it goes to the roll.
+        if x[0].hypot(x[1]) < 1e-4 {
+            let pitch = -x[2].signum();
+            return [(pitch * y[0]).atan2(y[1]).to_degrees(), pitch * 90.0, 0.0];
+        }
         [
             y[2].atan2(z[2]),
             (-x[2]).clamp(-1., 1.).asin(),
@@ -451,4 +458,32 @@ pub(super) fn update(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thing_turned_any_way_is_put_back_the_same() {
+        for angles in [
+            [0.0, 0.0, 0.0],
+            [10.0, 20.0, 30.0],
+            [30.0, 90.0, 0.0],
+            [300.0, 90.0, 45.0],
+            [45.0, 270.0, 0.0],
+            [200.0, -90.0, 130.0],
+            [0.0, 180.0, 60.0],
+        ] {
+            let turn = |angles| {
+                let m = re_scene::animation::mat34_from_euler_degrees(angles);
+                [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]]
+            };
+            let basis = turn(angles);
+            let again = turn(basis_angles(&basis).unwrap());
+            for (a, b) in basis.iter().flatten().zip(again.iter().flatten()) {
+                assert!((a - b).abs() < 1e-3, "{angles:?}: {basis:?} {again:?}");
+            }
+        }
+    }
 }

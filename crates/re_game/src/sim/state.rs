@@ -562,6 +562,8 @@ pub struct GameRuntime {
     pub initial_render_updates: Vec<ScriptRenderUpdate>,
     /// The clips that things of a loaded game stay at the end of, still to be shown.
     pub saved_poses: Vec<(i32, String)>,
+    /// The clips those things stay at the end of until they move, and the flags of each.
+    pub(crate) held_poses: BTreeMap<i32, (String, u32)>,
     /// How each player looked when they came into the scene.
     pub(crate) carried_looks: BTreeMap<i32, PersistentPlayerLook>,
     /// What the scene's opening scripts did with the camera, in order.
@@ -2014,6 +2016,7 @@ impl GameRuntime {
             saved_spawns: Default::default(),
             initial_render_updates: Vec::new(),
             saved_poses: Vec::new(),
+            held_poses: BTreeMap::new(),
             carried_looks: BTreeMap::new(),
             initial_camera_events: Vec::new(),
             render_positions: BTreeMap::new(),

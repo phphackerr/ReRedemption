@@ -420,6 +420,8 @@ pub struct ObjectRecord<'a> {
     pub index: usize,
     pub sector: Option<u32>,
     pub matrix: [f32; 12],
+    /// How the thing stood when it was first put in the world.
+    pub placed: [f32; 12],
     /// Where a thing that goes between the frames of its scene is on its way.
     pub path: PathState,
     pub flags: i32,
@@ -648,7 +650,7 @@ impl<'a> WorldWriter<'a> {
             _ => -1,
         };
         thing.transform = obj.matrix;
-        thing.previous_transform = obj.matrix;
+        thing.previous_transform = obj.placed;
         thing.flags = obj.flags as u32 | THING_PLACED;
         if let (Movement::Fall(bytes), Some(flags)) = (&mut thing.movement, obj.fall_flags) {
             bytes[..4].copy_from_slice(&flags.to_le_bytes());
@@ -870,6 +872,7 @@ mod tests {
             index: 0,
             sector: Some(3),
             matrix: crate::thing::yaw_transform([1., 2., 3.], 0.),
+            placed: crate::thing::yaw_transform([1., 2., 4.], 0.),
             path: PathState::default(),
             flags: 0x1000_0000,
             expires_at: 0,

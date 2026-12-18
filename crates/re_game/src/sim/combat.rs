@@ -1329,6 +1329,7 @@ pub fn load_script_runtime(
         saved_spawns: Default::default(),
         initial_render_updates,
         saved_poses: Vec::new(),
+        held_poses: BTreeMap::new(),
         carried_looks: persistent_rpg_state.carried_looks(),
         initial_camera_events,
         render_positions,

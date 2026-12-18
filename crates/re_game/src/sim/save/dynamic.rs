@@ -114,6 +114,7 @@ pub(super) fn finish(
             index: 0,
             sector,
             matrix,
+            placed: matrix,
             path: runtime.thing_path(0, id),
             flags: t.flags,
             expires_at: t.expire_time_ms as u32,

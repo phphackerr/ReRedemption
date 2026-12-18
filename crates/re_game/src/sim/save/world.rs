@@ -3,7 +3,9 @@ use super::*;
 use crate::AssetClass;
 use re_save::nsw::{ActorState, ObjectRecord, SceneLayer, WorldWriter};
 
-/// The record of a scene's thing that names its sector.
+/// The records of a scene's thing that say how it is turned, where it is and in which sector.
+const SCENE_ANGLES: u32 = 0x01;
+const SCENE_PLACE: u32 = 0x02;
 const SCENE_SECTOR: u32 = 0x03;
 
 /// The flag of a clip that has come to its end and stays there.
@@ -48,6 +50,11 @@ pub(super) fn pose(
     id: i32,
 ) -> Option<Option<(String, u32)>> {
     let thing = runtime.world_state.things.get(&id)?;
+    if let Some(held) = runtime.held_poses.get(&id)
+        && !restore_world::has_moved(runtime, id)
+    {
+        return Some(Some(held.clone()));
+    }
     let instance = plan.instances.iter().find(|i| i.thing_guid == id as u32)?;
     let drawable = plan.drawables.get(instance.drawable_index? as usize)?;
     let motions = &drawable.motion_set.as_ref()?.motions;
@@ -71,6 +78,20 @@ fn scene_record(thing: &re_formats::NsdThing, kind: u32) -> Option<&[u8]> {
     let mut records = thing.template_records.iter().rev();
     let record = records.find(|record| record.record_type == kind)?;
     Some(&record.payload)
+}
+
+/// How the scene places a thing.
+fn scene_matrix(thing: &re_formats::NsdThing) -> Option<[f32; 12]> {
+    let vector = |kind| {
+        let bytes = scene_record(thing, kind)?.first_chunk::<12>()?;
+        Some(std::array::from_fn::<_, 3, _>(|i| {
+            f32::from_le_bytes(std::array::from_fn(|byte| bytes[i * 4 + byte]))
+        }))
+    };
+    let angles = vector(SCENE_ANGLES).unwrap_or_default();
+    let mut matrix = re_scene::animation::thing_matrix_from_degrees(angles);
+    matrix[9..].copy_from_slice(&vector(SCENE_PLACE)?);
+    Some(matrix)
 }
 
 /// The sector the scene puts a thing in.
@@ -223,6 +244,7 @@ fn build(
             index,
             sector,
             matrix,
+            placed: scene_matrix(source).unwrap_or(matrix),
             path: runtime.thing_path(layer, guid),
             flags: thing.flags,
             expires_at: thing.expire_time_ms as u32,

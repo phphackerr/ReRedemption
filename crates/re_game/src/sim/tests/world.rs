@@ -1154,6 +1154,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         saved_spawns: Default::default(),
         initial_render_updates: Vec::new(),
         saved_poses: Vec::new(),
+        held_poses: BTreeMap::new(),
         carried_looks: BTreeMap::new(),
         initial_camera_events: Vec::new(),
         render_positions: BTreeMap::from([(key, [0.0, 0.0, 0.0])]),
