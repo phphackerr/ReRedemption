@@ -1360,6 +1360,7 @@ pub fn load_script_runtime(
         weapon_active_attack_modes: BTreeMap::new(),
         pivot_animations: BTreeMap::new(),
         frame_animations: BTreeMap::new(),
+        paths: BTreeMap::new(),
         actor_move_animations: BTreeMap::new(),
         actor_nav_paths: BTreeMap::new(),
         actor_next_search_at: BTreeMap::new(),

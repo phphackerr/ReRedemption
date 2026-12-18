@@ -1,6 +1,7 @@
 //! A location's world as the game's state needs it: its things, and the timers and
 //! captures of their scripts.
 use crate::io::{Result, SaveError, ensure};
+use crate::path::PathState;
 use crate::stream::Name;
 use crate::thing::{
     KIND_ACTOR, KIND_AMMO, KIND_CONTAINER, KIND_DOOR, KIND_ITEM, KIND_PLAYER, KIND_TRIGGER,
@@ -71,6 +72,8 @@ pub struct WorldObject {
     /// The template of the shape an actor took, and the flags it took it with.
     pub shape: Option<(String, u32)>,
     pub look: Look,
+    /// Where a thing that goes between the frames of its scene is on its way.
+    pub path: Option<PathState>,
     /// The flags of an item.
     pub item_flags: Option<u32>,
     /// What play made of an item besides.
@@ -203,6 +206,10 @@ impl WorldObject {
                     .map(|(name, flags)| (name.text(), *flags))
             }),
             look: Look::read(thing),
+            path: match &thing.movement {
+                Movement::Path(bytes) => Some(PathState::read(bytes)),
+                _ => None,
+            },
             item_flags: thing.item().map(|item| item.flags),
             item: crate::nsg::ItemState {
                 thing_flags: None,
@@ -245,6 +252,9 @@ impl WorldObject {
         thing.sector = self.sector as i32;
         self.look.write(thing);
         self.item.write(thing);
+        if let (Movement::Path(bytes), Some(path)) = (&mut thing.movement, &self.path) {
+            path.write(bytes);
+        }
         for (i, &v) in self.basis.iter().flatten().enumerate() {
             if (thing.transform[i] - v).abs() > 1e-5 {
                 thing.transform[i] = v;
@@ -410,6 +420,8 @@ pub struct ObjectRecord<'a> {
     pub index: usize,
     pub sector: Option<u32>,
     pub matrix: [f32; 12],
+    /// Where a thing that goes between the frames of its scene is on its way.
+    pub path: PathState,
     pub flags: i32,
     /// The game time at which the thing is taken from the world, or 0.
     pub expires_at: u32,
@@ -641,6 +653,9 @@ impl<'a> WorldWriter<'a> {
         if let (Movement::Fall(bytes), Some(flags)) = (&mut thing.movement, obj.fall_flags) {
             bytes[..4].copy_from_slice(&flags.to_le_bytes());
         }
+        if let Movement::Path(bytes) = &mut thing.movement {
+            obj.path.write(bytes);
+        }
         thing.shape[..4].copy_from_slice(&obj.collision.to_le_bytes());
         thing.shape[4..8].copy_from_slice(&obj.radius.to_le_bytes());
         thing.shape[12..16].copy_from_slice(&obj.height.to_le_bytes());
@@ -855,6 +870,7 @@ mod tests {
             index: 0,
             sector: Some(3),
             matrix: crate::thing::yaw_transform([1., 2., 3.], 0.),
+            path: PathState::default(),
             flags: 0x1000_0000,
             expires_at: 0,
             fall_flags: None,

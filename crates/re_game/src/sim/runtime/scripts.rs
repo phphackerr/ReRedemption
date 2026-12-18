@@ -528,11 +528,11 @@ impl GameRuntime {
                 report.sequence_events.extend(effects.sequence_events);
             }
         }
-        report
-            .render_updates
-            .extend(self.advance_pivot_animations(now));
-        let (frame_updates, frame_arrivals) = self.advance_frame_animations(now);
+        let (pivot_updates, mut frame_arrivals) = self.advance_pivot_animations(now);
+        report.render_updates.extend(pivot_updates);
+        let (frame_updates, arrivals) = self.advance_frame_animations(now);
         report.render_updates.extend(frame_updates);
+        frame_arrivals.extend(arrivals);
         let actor_move_arrivals = if let Some(motion_updates) = self.consume_world_move_stop() {
             report.world_move_stopped = true;
             report.actor_motion_updates.extend(motion_updates);
@@ -2195,6 +2195,9 @@ impl GameRuntime {
                     let key = (session_index, thing_handle);
                     self.frame_animations.remove(&key);
                     self.pivot_animations.remove(&key);
+                }
+                if let Some(path) = self.paths.get_mut(&thing_guid) {
+                    path.stop();
                 }
                 self.cancel_actor_move_animation(thing_guid);
                 None

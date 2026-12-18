@@ -17,6 +17,7 @@ mod lasting_effects;
 mod loot;
 mod misc;
 mod party;
+mod paths;
 mod quests;
 mod scripts;
 mod world;

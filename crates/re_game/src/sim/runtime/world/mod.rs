@@ -5,6 +5,7 @@ use super::*;
 mod interaction;
 mod motion;
 mod movement;
+mod paths;
 mod things;
 mod visuals;
 

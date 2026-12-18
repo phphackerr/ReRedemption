@@ -277,6 +277,13 @@ impl RuntimeCodexHost {
         target.insert(thing_guid, velocity_bits);
     }
 
+    /// Tells the scripts which frame a loaded thing stands at and which it goes to.
+    pub(crate) fn seed_thing_frames(&mut self, thing_guid: i32, current: i32, goal: i32) {
+        self.thing_current_frames_by_guid
+            .insert(thing_guid, current);
+        self.thing_goal_frames_by_guid.insert(thing_guid, goal);
+    }
+
     pub(crate) fn set_thing_current_frame(&mut self, thing_guid: i32, frame_num: i32) {
         if thing_guid == 0 || frame_num < 0 {
             return;

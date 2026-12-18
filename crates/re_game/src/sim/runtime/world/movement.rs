@@ -1,5 +1,6 @@
 //! Movement, navigation and transforms.
 
+use super::paths::path_duration_ms;
 use super::*;
 
 impl GameRuntime {
@@ -1128,11 +1129,15 @@ impl GameRuntime {
         effects
     }
 
-    pub(crate) fn advance_pivot_animations(&mut self, now: Instant) -> Vec<ScriptRenderUpdate> {
+    pub(crate) fn advance_pivot_animations(
+        &mut self,
+        now: Instant,
+    ) -> (Vec<ScriptRenderUpdate>, Vec<ScriptFrameArrival>) {
         if self.pivot_animations.is_empty() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let mut updates = Vec::new();
+        let mut arrivals = Vec::new();
         let mut finished = Vec::new();
         for (key, animation) in &mut self.pivot_animations {
             let elapsed_ms = now.duration_since(animation.started_at).as_secs_f32() * 1000.0;
@@ -1180,15 +1185,25 @@ impl GameRuntime {
                     });
                 }
                 animation.last_progress = progress;
+                if let Some(path) = self.paths.get_mut(&(key.1 as i32)) {
+                    path.advance(progress);
+                }
             }
             if progress >= 1.0 {
                 finished.push(*key);
+                arrivals.push(ScriptFrameArrival {
+                    session_index: key.0,
+                    thing_handle: animation.thing_handle,
+                    frame_num: animation.frame_num,
+                });
             }
         }
         for key in finished {
-            self.pivot_animations.remove(&key);
+            if let Some(animation) = self.pivot_animations.remove(&key) {
+                self.end_thing_path(animation.thing_handle, animation.frame_num);
+            }
         }
-        updates
+        (updates, arrivals)
     }
 
     pub(crate) fn advance_frame_animations(
@@ -1212,19 +1227,23 @@ impl GameRuntime {
                     lerp_vec3(animation.from, animation.to, animation.last_progress)
                 });
                 let to = lerp_vec3(animation.from, animation.to, progress);
-                let rotation_degrees = [
-                    animation.rotation_degrees[0] * delta_progress,
-                    animation.rotation_degrees[1] * delta_progress,
-                    animation.rotation_degrees[2] * delta_progress,
-                ];
                 let moved = interaction_distance(from, to) > 0.001;
-                let rotated = rotation_degrees.iter().any(|value| value.abs() > 0.0001);
                 self.render_positions.insert(*key, to);
-                let orientation = [
-                    animation.from_orientation[0] + animation.rotation_degrees[0] * progress,
-                    animation.from_orientation[1] + animation.rotation_degrees[1] * progress,
-                    animation.from_orientation[2] + animation.rotation_degrees[2] * progress,
-                ];
+                let turned = |progress: f32| -> [f32; 3] {
+                    std::array::from_fn(|i| {
+                        animation.from_orientation[i] + animation.rotation_degrees[i] * progress
+                    })
+                };
+                let orientation = turned(progress);
+                let faced = self
+                    .render_orientations
+                    .get(key)
+                    .copied()
+                    .unwrap_or_else(|| turned(animation.last_progress));
+                let rotation_degrees = std::array::from_fn(|i| orientation[i] - faced[i]);
+                let rotated = rotation_degrees
+                    .iter()
+                    .any(|value: &f32| value.abs() > 0.0001);
                 self.render_orientations.insert(*key, orientation);
                 if let Some(thing_index) = animation.thing_index {
                     if moved && rotated {
@@ -1263,6 +1282,9 @@ impl GameRuntime {
                     }
                 }
                 animation.last_progress = progress;
+                if let Some(path) = self.paths.get_mut(&(key.1 as i32)) {
+                    path.advance(progress);
+                }
             }
             if progress >= 1.0 {
                 finished.push(*key);
@@ -1284,13 +1306,7 @@ impl GameRuntime {
                         animation.from_orientation[2] + animation.rotation_degrees[2],
                     ],
                 );
-                if let Ok(thing_guid) = i32::try_from(animation.thing_handle)
-                    && let Some(thing) = self.world_state.things.get_mut(&thing_guid)
-                {
-                    thing.current_frame = animation.frame_num;
-                    thing.goal_frame = animation.frame_num;
-                    thing.move_to_frame = None;
-                }
+                self.end_thing_path(animation.thing_handle, animation.frame_num);
             }
         }
         (updates, arrivals)
@@ -1593,43 +1609,24 @@ impl GameRuntime {
             .frame_aux_vectors
             .get(&thing_handle)
             .and_then(|orientations| orientations.get(frame_index).copied());
-        let from_orientation = self
-            .render_orientations
-            .get(&key)
-            .copied()
-            .or_else(|| {
-                session
-                    .frame_aux_vectors
-                    .get(&thing_handle)
-                    .and_then(|orientations| orientations.first().copied())
-            })
-            .unwrap_or([0.0; 3]);
-        let rotation_degrees = to_orientation
-            .map(|to_orientation| {
-                [
-                    angle_delta_degrees(from_orientation[0], to_orientation[0]),
-                    angle_delta_degrees(from_orientation[1], to_orientation[1]),
-                    angle_delta_degrees(from_orientation[2], to_orientation[2]),
-                ]
-            })
-            .unwrap_or([0.0; 3]);
-        let moved = interaction_distance(from, to) > 0.001;
-        let rotated = rotation_degrees.iter().any(|value| value.abs() > 0.0001);
-        if !moved && !rotated {
-            return None;
-        }
         let thing_index = render_thing_index_for_session(session, thing_handle);
         let distance = interaction_distance(from, to);
-        let angular_distance = rotation_degrees
-            .iter()
-            .map(|value| value.abs())
-            .fold(0.0f32, f32::max);
-        let travel_units = distance.max(angular_distance);
-        let duration_ms = if speed.is_finite() && speed.abs() > 0.001 {
-            (travel_units / speed.abs() * 1000.0).clamp(1.0, 60_000.0)
-        } else {
-            1.0
-        };
+        let path = self.path_mut(key);
+        let from_orientation = path.angles;
+        // The thing turns as far as the angles of the frame are from its own, however many
+        // turns that is.
+        let to_orientation = to_orientation.unwrap_or(from_orientation);
+        path.delta = std::array::from_fn(|i| to[i] - from[i]);
+        path.angle_delta = std::array::from_fn(|i| to_orientation[i] - from_orientation[i]);
+        // A thing that is already there does not turn either.
+        if distance == 0.0 {
+            return None;
+        }
+        path.from = from;
+        path.from_angles = from_orientation;
+        path.go(frame_num, speed / distance);
+        let rotation_degrees = path.angle_delta;
+        let duration_ms = path_duration_ms(path.rate);
         self.pivot_animations.remove(&key);
         self.frame_animations.insert(
             key,
@@ -1675,17 +1672,31 @@ impl GameRuntime {
             return None;
         }
         let thing_index = render_thing_index_for_session(session, thing_handle);
+        let key = (session_index, thing_handle);
+        let mut pivot_from = re_scene::animation::thing_matrix_from_degrees(
+            self.thing_orientation(thing_guid).unwrap_or_default(),
+        );
+        let place = self.thing_position(thing_guid).unwrap_or_default();
+        for (value, (place, pivot)) in pivot_from[9..].iter_mut().zip(place.iter().zip(pivot)) {
+            *value = place - pivot;
+        }
+        self.frame_animations.remove(&key);
+        let path = self.path_mut(key);
+        path.pivot_from = pivot_from;
+        path.pivot = pivot;
+        path.angle_delta = rotation_degrees;
+        path.turn(frame_num, 1.0 / duration_seconds.abs());
         let animation = ScriptPivotAnimation {
             thing_index,
             thing_handle,
+            frame_num,
             pivot,
             rotation_degrees,
             duration_ms,
             started_at: re_core::clock::now(),
             last_progress: 0.0,
         };
-        self.pivot_animations
-            .insert((session_index, thing_handle), animation);
+        self.pivot_animations.insert(key, animation);
         None
     }
 }

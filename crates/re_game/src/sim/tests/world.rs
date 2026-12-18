@@ -1182,6 +1182,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         weapon_active_attack_modes: BTreeMap::new(),
         pivot_animations: BTreeMap::new(),
         frame_animations: BTreeMap::new(),
+        paths: BTreeMap::new(),
         actor_nav_paths: BTreeMap::new(),
         actor_next_search_at: BTreeMap::new(),
         actor_next_frenzied_at: BTreeMap::new(),

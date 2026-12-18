@@ -4,6 +4,7 @@ pub mod campaign;
 mod io;
 pub mod nsg;
 pub mod nsw;
+mod path;
 mod stream;
 pub mod thing;
 pub mod traits;
@@ -13,6 +14,7 @@ pub use campaign::Campaign;
 pub use io::SaveError;
 pub use nsg::{NsgFile, parse_nsg};
 pub use nsw::{NswFile, parse_nsw};
+pub use path::PathState;
 pub use stream::Name;
 pub use world::World;
 

@@ -595,6 +595,8 @@ pub struct GameRuntime {
     pub(crate) weapon_active_attack_modes: BTreeMap<i32, u32>,
     pub(crate) pivot_animations: BTreeMap<(usize, u32), ScriptPivotAnimation>,
     pub(crate) frame_animations: BTreeMap<(usize, u32), ScriptFrameAnimation>,
+    /// Where the things that have moved between their frames stand on their way.
+    pub(crate) paths: BTreeMap<i32, re_save::PathState>,
     pub(crate) actor_move_animations: BTreeMap<(usize, u32), ScriptActorWalk>,
     pub actor_nav_paths: BTreeMap<i32, ActorNavPath>,
     pub actor_next_search_at: BTreeMap<i32, Instant>,
@@ -1828,6 +1830,7 @@ impl ScriptRenderUpdate {
 pub(crate) struct ScriptPivotAnimation {
     pub thing_index: Option<usize>,
     pub thing_handle: u32,
+    pub frame_num: i32,
     pub pivot: [f32; 3],
     pub rotation_degrees: [f32; 3],
     pub duration_ms: f32,
@@ -2039,6 +2042,7 @@ impl GameRuntime {
             weapon_active_attack_modes: BTreeMap::new(),
             pivot_animations: BTreeMap::new(),
             frame_animations: BTreeMap::new(),
+            paths: BTreeMap::new(),
             actor_move_animations: BTreeMap::new(),
             actor_nav_paths: BTreeMap::new(),
             actor_next_search_at: BTreeMap::new(),

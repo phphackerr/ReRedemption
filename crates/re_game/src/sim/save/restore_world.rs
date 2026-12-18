@@ -285,6 +285,9 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
                 runtime.initial_render_updates.push(update);
             }
         }
+        if let Some(path) = &obj.path {
+            runtime.restore_thing_path(layer, id, path);
+        }
     }
     scripts::restore(runtime, &world);
     Ok(())
@@ -401,6 +404,9 @@ pub(super) fn update(
                 thing_flags: None,
                 ..runtime.item_state(id)
             };
+        }
+        if obj.path.is_some() && runtime.paths.contains_key(&id) {
+            obj.path = Some(runtime.thing_path(layer, id));
         }
         let look = party::look(runtime, id);
         if look.model.is_some() {
