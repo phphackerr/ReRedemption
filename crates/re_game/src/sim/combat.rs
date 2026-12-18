@@ -1322,6 +1322,7 @@ pub fn load_script_runtime(
         render_positions,
         render_orientations,
         pending_move_near: BTreeMap::new(),
+        scene_treasure_classes: BTreeMap::new(),
         actor_weapon_templates: effective_actor_weapon_templates,
         actor_shape_shift_weapon_templates: BTreeMap::new(),
         thrown_weapon_items: BTreeMap::new(),

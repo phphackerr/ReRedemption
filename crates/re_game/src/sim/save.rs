@@ -356,6 +356,7 @@ mod tests {
             proximity_radius_bits: 0,
             container_flags: 0,
             container_health_bits: 0,
+            treasure_class: None,
             actor_health_bits: None,
             actor_max_health_bits: None,
             actor_walk_speed_bits: None,

@@ -699,6 +699,10 @@ impl WindowShell {
         if updates.is_empty() {
             return 0;
         }
+        // A thing made beside another goes to its spot before it is first drawn.
+        if let (Some(runtime), Some(player)) = (&mut self.script_runtime, &self.player) {
+            runtime.resolve_pending_move_near(Some(&player.collision));
+        }
         for update in updates {
             self.apply_particle_control_update(update);
             if let ScriptRenderUpdate::DynamicModelSpawn {

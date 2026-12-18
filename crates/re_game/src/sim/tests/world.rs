@@ -36,13 +36,14 @@ pub(crate) fn move_near_uses_owner_facing_and_falls_through_yaw_order() {
         ],
         &[0, 1, 2, 2, 1, 3],
     );
-    let candidate = runtime
+    let (candidate, facing) = runtime
         .move_near_candidate(20, 10, 10.0, 3, Some(&collision))
         .expect("move-near candidate");
     let expected = -(10.0 / 2.0f32.sqrt());
     assert!((candidate[0] - expected).abs() < 0.001);
     assert!((candidate[1] - expected).abs() < 0.001);
     assert!(candidate[2].abs() < 0.001);
+    assert_eq!(facing, [0.0, 0.0, 45.0]);
 }
 
 #[test]
@@ -65,13 +66,13 @@ pub(crate) fn move_near_falls_back_to_exact_target_transform_after_failed_probes
     let collision = crate::WorldCollisionMesh::from_indexed_vertices(&[], &[]);
     assert_eq!(
         runtime.move_near_candidate(20, 10, 12.0, 3, Some(&collision)),
-        Some([3.0, 4.0, 5.0])
+        Some(([3.0, 4.0, 5.0], [0.0; 3]))
     );
 
     runtime.world_state.things.get_mut(&10).unwrap().flags |= 0x8000;
     assert_eq!(
         runtime.move_near_candidate(20, 10, 12.0, 3, None),
-        Some([3.0, 4.0, 5.0])
+        Some(([3.0, 4.0, 5.0], [0.0; 3]))
     );
 }
 
@@ -1157,6 +1158,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         render_positions: BTreeMap::from([(key, [0.0, 0.0, 0.0])]),
         render_orientations: BTreeMap::new(),
         pending_move_near: BTreeMap::new(),
+        scene_treasure_classes: BTreeMap::new(),
         actor_render_bounds: BTreeMap::new(),
         thing_render_bounds: BTreeMap::new(),
         thing_proximity_radius_bits: BTreeMap::new(),

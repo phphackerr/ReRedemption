@@ -392,40 +392,47 @@ impl RuntimeCodexHost {
             .copied()
     }
 
+    /// What a thing of the template leaves when it dies or is opened: always the same where its
+    /// template says so, else a draw from a treasure class, its template's unless `class` is
+    /// given. An amount drawn with it is set as its charges.
+    pub(crate) fn roll_drop(
+        &mut self,
+        holder_template: &str,
+        class: Option<u32>,
+    ) -> Option<(String, ThingTemplateMetadata)> {
+        let holder = self.template_metadata(holder_template)?;
+        if let Some(name) = holder.drop_template_name() {
+            return Some((name.to_owned(), self.template_metadata(name)?));
+        }
+        let class = class.unwrap_or(holder.treasure_class);
+        let (name, row) = self
+            .treasure_catalog
+            .select_item(class, &mut self.treasure_random_state)?;
+        let mut drop = self.template_metadata(name)?;
+        if drop.item_flags & 0x20 == 0
+            && drop.item_flags & 0x81 != 0
+            && let Some(amount) = self
+                .treasure_catalog
+                .roll_amount(row, &mut self.treasure_random_state)
+        {
+            drop.item_charges = amount;
+        }
+        Some((name.to_owned(), drop))
+    }
+
     /// Roll one drop without spawning an item or adding it to the inventory.
     pub(crate) fn roll_actor_drop(
         &mut self,
         actor_name: &str,
     ) -> Option<(String, ThingTemplateMetadata)> {
-        let actor = self
-            .thing_template_defaults
-            .get(&actor_name.to_ascii_lowercase())?;
-        let end = actor
-            .drop_template
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(actor.drop_template.len());
-        let (name, row) = if end > 0 {
-            (std::str::from_utf8(&actor.drop_template[..end]).ok()?, None)
-        } else {
-            let (name, row) = self
-                .treasure_catalog
-                .select_item(actor.treasure_class, &mut self.treasure_random_state)?;
-            (name, Some(row))
-        };
-        let mut item = *self
-            .thing_template_defaults
-            .get(&name.to_ascii_lowercase())?;
-        if let Some(row) = row
-            && item.item_flags & 0x20 == 0
-            && item.item_flags & 0x81 != 0
-            && let Some(amount) = self
-                .treasure_catalog
-                .roll_amount(row, &mut self.treasure_random_state)
-        {
-            item.item_charges = amount;
-        }
-        matches!(item.thing_type, Some(1 | 5 | 6)).then(|| (name.to_owned(), item))
+        self.roll_drop(actor_name, None)
+            .filter(|(_, drop)| matches!(drop.thing_type, Some(1 | 5 | 6)))
+    }
+
+    pub(crate) fn template_metadata(&self, template_name: &str) -> Option<ThingTemplateMetadata> {
+        self.thing_template_defaults
+            .get(&template_name.trim().to_ascii_lowercase())
+            .copied()
     }
 
     pub fn thing_template_metadata(&self, thing_guid: i32) -> Option<ThingTemplateMetadata> {

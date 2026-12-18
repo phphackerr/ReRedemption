@@ -89,6 +89,14 @@ fn fixed_text(bytes: &[u8]) -> Option<&str> {
         .filter(|text| !text.is_empty())
 }
 
+fn template_name(bytes: &[u8]) -> Option<&str> {
+    let end = bytes.iter().position(|&byte| byte == 0)?;
+    std::str::from_utf8(&bytes[..end])
+        .ok()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
 impl ThingTemplateMetadata {
     pub fn script_class(&self) -> Option<&str> {
         let end = self
@@ -100,6 +108,16 @@ impl ThingTemplateMetadata {
             return None;
         }
         std::str::from_utf8(&self.script_class_name[..end]).ok()
+    }
+
+    /// The template of what one of these always leaves when it dies or is opened.
+    pub fn drop_template_name(&self) -> Option<&str> {
+        template_name(&self.drop_template)
+    }
+
+    /// The template of what takes the place of one of these when it goes.
+    pub fn remains_template_name(&self) -> Option<&str> {
+        template_name(&self.remains_template)
     }
 
     /// String-table key of the template's display name.

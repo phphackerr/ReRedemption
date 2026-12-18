@@ -22,6 +22,7 @@ pub(crate) fn spawned_template_metadata_seeds_kind_and_flags() {
             thing_type: Some(THING_TYPE_ITEM),
             thing_flags: Some(THING_FLAG_SECRET as u32),
             drop_template: [0; 32],
+            remains_template: [0; 32],
             actor_aura: 0,
             treasure_class: 0,
             actor_team: None,

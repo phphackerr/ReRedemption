@@ -31,8 +31,9 @@ pub(crate) const MOD_ACTOR_FLAGS: u32 = 0x72;
 const MOD_ACTOR_CLAN: u32 = 0x1a;
 const MOD_ACTOR_AURA: u32 = 0x1b;
 const MOD_PLAYER_HEAD_MODEL: u32 = 0x39;
-const MOD_TREASURE_CLASS: u32 = 0x5c;
+pub(crate) const MOD_TREASURE_CLASS: u32 = 0x5c;
 const MOD_DROP_TEMPLATE: u32 = 0x73;
+const MOD_REMAINS_TEMPLATE: u32 = 0x75;
 /// The experience the party gets for killing the actor.
 pub(crate) const MOD_ACTOR_EXPERIENCE: u32 = 0x35;
 
@@ -384,6 +385,8 @@ pub struct ThingTemplateMetadata {
     pub actor_head_model: [u8; 32],
     pub treasure_class: u32,
     pub drop_template: [u8; 32],
+    /// What a container of the template leaves in its place once opened.
+    pub remains_template: [u8; 32],
     pub thing_type: Option<u32>,
     pub thing_flags: Option<u32>,
     pub script_class_name: [u8; 32],
@@ -607,6 +610,7 @@ pub(crate) fn thing_template_metadata_from_templates(
         treasure_class: modifier_payload_u32_value(&flattened, MOD_TREASURE_CLASS)
             .unwrap_or_default(),
         drop_template: item_modifier_name(&flattened, MOD_DROP_TEMPLATE),
+        remains_template: item_modifier_name(&flattened, MOD_REMAINS_TEMPLATE),
         thing_type,
         thing_flags: render_refs.thing_flags,
         script_class_name: item_modifier_name(&flattened, MOD_TEMPLATE_SCRIPT_CLASS),
@@ -972,6 +976,7 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         proximity_radius_bits: metadata.proximity_radius_bits,
         container_flags: metadata.container_flags,
         container_health_bits: metadata.container_health_bits,
+        treasure_class: None,
         actor_health_bits: None,
         actor_max_health_bits: None,
         actor_walk_speed_bits: None,

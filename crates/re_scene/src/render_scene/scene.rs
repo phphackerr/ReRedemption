@@ -640,6 +640,13 @@ pub fn build_render_scene_plan_with_cache(
                 })
                 .filter(|bits| f32::from_bits(*bits).is_finite() && f32::from_bits(*bits) >= 0.0)
                 .unwrap_or(0),
+            treasure_class: thing
+                .template_records
+                .iter()
+                .rev()
+                .find(|record| record.record_type == MOD_TREASURE_CLASS)
+                .and_then(|record| record.payload.first_chunk::<4>())
+                .map(|bytes| u32::from_le_bytes(*bytes)),
             container_flags: if selected_thing_type == Some(8)
                 && selected_flattened_modifiers
                     .as_deref()

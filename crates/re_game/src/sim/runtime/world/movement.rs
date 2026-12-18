@@ -193,6 +193,7 @@ impl GameRuntime {
             .collect()
     }
 
+    /// Where a thing moved beside another lands, and the way it then faces.
     pub(crate) fn move_near_candidate(
         &self,
         thing_guid: i32,
@@ -200,11 +201,28 @@ impl GameRuntime {
         requested_distance: f32,
         flags: i32,
         collision: Option<&crate::WorldCollisionMesh>,
-    ) -> Option<[f32; 3]> {
+    ) -> Option<([f32; 3], [f32; 3])> {
         let target_position = self.thing_position(target_guid)?;
+        let target_orientation = self.thing_orientation(target_guid).unwrap_or([0.0; 3]);
         let thing = self.world_state.thing(thing_guid)?;
         let target = self.world_state.thing(target_guid)?;
-        let thing_radius = f32::from_bits(thing.collide_radius_bits).max(0.0);
+        // A thing made just now may not have its template's shape yet.
+        let shape = (thing.collide_radius_bits == 0)
+            .then(|| {
+                self.sessions.iter().find_map(|session| {
+                    session
+                        .session
+                        .script_runtime
+                        .host()
+                        .thing_template_metadata(thing_guid)
+                })
+            })
+            .flatten()
+            .map_or(
+                (thing.collide_radius_bits, thing.collide_height_bits),
+                |template| (template.collide_radius_bits, template.collide_height_bits),
+            );
+        let thing_radius = f32::from_bits(shape.0).max(0.0);
         let target_radius = f32::from_bits(target.collide_radius_bits).max(0.0);
         let distance = if requested_distance.is_finite() && requested_distance > 0.0 {
             requested_distance
@@ -217,7 +235,7 @@ impl GameRuntime {
         let forward = self
             .thing_planar_forward(target_guid)
             .unwrap_or(glam::Vec2::new(-1.0, 0.0));
-        let height = f32::from_bits(thing.collide_height_bits).max(1.0);
+        let height = f32::from_bits(shape.1).max(1.0);
         const YAW_OFFSETS: [f32; 8] = [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0];
 
         if target.flags & 0x8000 == 0 {
@@ -269,12 +287,13 @@ impl GameRuntime {
                         continue;
                     }
                 }
-                return Some(candidate);
+                let facing = [0.0, 0.0, target_orientation[2] + yaw_offset];
+                return Some((candidate, facing));
             }
         }
         // MoveNear falls back to the target's exact sector/matrix after all eight
         // probes (and immediately for thing flag 0x8000).
-        Some(target_position)
+        Some((target_position, target_orientation))
     }
 
     pub fn resolve_pending_move_near(
@@ -284,7 +303,7 @@ impl GameRuntime {
         let pending = std::mem::take(&mut self.pending_move_near);
         let mut moved = 0;
         for (thing_guid, request) in pending {
-            let Some(position) = self.move_near_candidate(
+            let Some((position, orientation)) = self.move_near_candidate(
                 thing_guid,
                 request.target_guid,
                 request.distance,
@@ -296,6 +315,9 @@ impl GameRuntime {
             if request.flags & 1 != 0 {
                 self.seed_thing_position(thing_guid, position);
                 moved += 1;
+            }
+            if request.flags & 2 != 0 {
+                self.seed_thing_orientation(thing_guid, orientation);
             }
         }
         moved

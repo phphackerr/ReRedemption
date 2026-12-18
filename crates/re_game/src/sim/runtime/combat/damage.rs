@@ -566,6 +566,10 @@ impl GameRuntime {
         self.lay_out_body(actor_guid, re_core::clock::now());
         self.dispatch_actor_killed(actor_guid, killer_guid, effects, 0);
         self.end_effects_of_the_dead(actor_guid, effects, 0);
+        // A script may have brought it back to life as it died.
+        if self.body_fade_times.contains_key(&actor_guid) {
+            self.leave_loot(actor_guid, effects, 0);
+        }
         new_world_commands
     }
 

@@ -707,6 +707,10 @@ impl GameRuntime {
             }
             self.dispatch_actor_killed(actor_guid, killer_guid, effects, depth + 1);
             self.end_effects_of_the_dead(actor_guid, effects, depth + 1);
+            // A script may have brought it back to life as it died.
+            if self.body_fade_times.contains_key(&actor_guid) {
+                self.leave_loot(actor_guid, effects, depth + 1);
+            }
         }
         for command in new_commands {
             match command {

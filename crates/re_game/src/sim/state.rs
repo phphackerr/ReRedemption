@@ -549,6 +549,8 @@ pub struct GameRuntime {
     pub render_positions: BTreeMap<(usize, u32), [f32; 3]>,
     pub(crate) render_orientations: BTreeMap<(usize, u32), [f32; 3]>,
     pub(crate) pending_move_near: BTreeMap<i32, PendingMoveNear>,
+    /// The treasure classes the scene gives its things in place of their templates'.
+    pub scene_treasure_classes: BTreeMap<i32, u32>,
     pub actor_render_bounds: BTreeMap<i32, TriggerBounds>,
     pub thing_render_bounds: BTreeMap<i32, TriggerBounds>,
     pub(crate) thing_proximity_radius_bits: BTreeMap<i32, u32>,
@@ -1992,6 +1994,7 @@ impl GameRuntime {
             render_positions: BTreeMap::new(),
             render_orientations: BTreeMap::new(),
             pending_move_near: BTreeMap::new(),
+            scene_treasure_classes: BTreeMap::new(),
             actor_render_bounds: BTreeMap::new(),
             thing_render_bounds: BTreeMap::new(),
             thing_proximity_radius_bits: BTreeMap::new(),

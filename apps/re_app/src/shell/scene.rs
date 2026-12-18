@@ -871,6 +871,17 @@ pub(crate) fn load_window_plan_pipeline(
         }
     };
     let scripts_ms = elapsed_ms(script_start);
+    let script_runtime = script_runtime.map(|mut runtime| {
+        runtime.scene_treasure_classes = plan
+            .instances
+            .iter()
+            .filter_map(|instance| {
+                let guid = i32::try_from(instance.thing_guid).ok()?;
+                Some((guid, instance.treasure_class?))
+            })
+            .collect();
+        runtime
+    });
     if let Some(script_runtime) = script_runtime.as_ref() {
         scene_renderer.set_random_stream(script_runtime.random_stream());
     }

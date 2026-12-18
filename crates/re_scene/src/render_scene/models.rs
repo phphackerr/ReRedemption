@@ -106,6 +106,8 @@ pub struct RenderSceneInstance {
     pub proximity_radius_bits: u32,
     pub container_flags: i32,
     pub container_health_bits: u32,
+    /// The treasure class the scene gives the thing in place of its template's.
+    pub treasure_class: Option<u32>,
     pub actor_health_bits: Option<u32>,
     pub actor_max_health_bits: Option<u32>,
     /// The actor's walking and running speeds, in units per second.
