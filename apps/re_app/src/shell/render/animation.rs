@@ -169,6 +169,12 @@ impl WindowShell {
         self.scene_upload = Some(upload);
         self.scene_bounds = bounds;
         self.scene_renderer = Some(scene_renderer);
+        // What the scene was drawn with is given back now: the next frame may be many such
+        // changes away, and the video memory would not last.
+        if let Some(renderer) = self.renderer.as_ref() {
+            renderer.queue().submit([]);
+            let _ = renderer.device().poll(wgpu::PollType::Poll);
+        }
         if let (Some(renderer), Some(scene_renderer), Some(plan)) = (
             self.renderer.as_ref(),
             self.scene_renderer.as_mut(),

@@ -389,21 +389,88 @@ impl WindowShell {
         owner_guid: i32,
         template_name_handle: Option<u32>,
     ) -> bool {
+        match self.add_runtime_model_thing(
+            source_session_index,
+            thing_guid,
+            owner_guid,
+            template_name_handle,
+        ) {
+            Some(true) => self.rebuild_scene_renderer_from_retained_plan(),
+            Some(false) => true,
+            None => false,
+        }
+    }
+
+    /// Adds the things `updates` make to the scene all at once. Each would take the whole
+    /// scene to the GPU again otherwise, and a save can bring dozens of them.
+    fn add_spawned_model_things(&mut self, updates: &[ScriptRenderUpdate]) {
+        let mut added = false;
+        for update in updates {
+            let (source_session_index, thing_guid, owner_guid, template_name) = match *update {
+                ScriptRenderUpdate::DynamicModelSpawn {
+                    source_session_index,
+                    thing_guid,
+                    template_name,
+                } => (source_session_index, thing_guid, 0, Some(template_name)),
+                ScriptRenderUpdate::ParticleThingSpawned {
+                    source_session_index,
+                    thing_guid,
+                    owner_guid,
+                    template_name,
+                } if self.template_is_drawn_as_model(source_session_index, template_name) => {
+                    (source_session_index, thing_guid, owner_guid, template_name)
+                }
+                _ => continue,
+            };
+            added |= self.add_runtime_model_thing(
+                source_session_index,
+                thing_guid,
+                owner_guid,
+                template_name,
+            ) == Some(true);
+        }
+        if added {
+            self.rebuild_scene_renderer_from_retained_plan();
+        }
+    }
+
+    /// Whether things of a template are drawn as models, not as particles or an explosion.
+    fn template_is_drawn_as_model(
+        &mut self,
+        source_session_index: usize,
+        template_name: Option<u32>,
+    ) -> bool {
+        let Some(name) = self.runtime_template_name(source_session_index, template_name) else {
+            return false;
+        };
+        let explodes = self
+            .render_build_cache
+            .thing_template_metadata(&self.provider, &name)
+            .ok()
+            .flatten()
+            .is_some_and(|metadata| metadata.thing_type == Some(THING_TYPE_EXPLOSION));
+        !explodes && self.runtime_particle_config_for_template(&name).is_none()
+    }
+
+    /// Adds a thing made in play to what is drawn. Says whether the scene has to be taken to
+    /// the GPU for it, or `None` when there is nothing to draw.
+    fn add_runtime_model_thing(
+        &mut self,
+        source_session_index: usize,
+        thing_guid: i32,
+        owner_guid: i32,
+        template_name_handle: Option<u32>,
+    ) -> Option<bool> {
         if self
             .script_runtime
             .as_ref()
             .is_some_and(|runtime| !runtime.thing_belongs_to_current_location(thing_guid))
         {
-            return false;
+            return None;
         }
-        let Some(template_name) =
-            self.runtime_template_name(source_session_index, template_name_handle)
-        else {
-            return false;
-        };
-        let Some(runtime) = self.script_runtime.as_ref() else {
-            return false;
-        };
+        let template_name =
+            self.runtime_template_name(source_session_index, template_name_handle)?;
+        let runtime = self.script_runtime.as_ref()?;
         let position = runtime
             .thing_position(thing_guid)
             .or_else(|| {
@@ -413,16 +480,14 @@ impl WindowShell {
             })
             .unwrap_or([0.0; 3]);
         let orientation = runtime.thing_orientation(thing_guid).unwrap_or([0.0; 3]);
-        let Some(plan) = self.scene_plan.as_mut() else {
-            return false;
-        };
+        let plan = self.scene_plan.as_mut()?;
         if plan
             .instances
             .iter()
             .any(|instance| i32::try_from(instance.thing_guid).ok() == Some(thing_guid))
         {
             self.removed_dynamic_model_guids.remove(&thing_guid);
-            return true;
+            return Some(false);
         }
         let next_thing_index = plan
             .instances
@@ -431,10 +496,8 @@ impl WindowShell {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        let Ok(thing_guid_u32) = u32::try_from(thing_guid) else {
-            return false;
-        };
-        let Ok(appended) = re_scene::append_template_instance_to_render_scene_plan_with_cache(
+        let thing_guid_u32 = u32::try_from(thing_guid).ok()?;
+        let appended = re_scene::append_template_instance_to_render_scene_plan_with_cache(
             &self.provider,
             plan,
             &mut self.render_build_cache,
@@ -443,21 +506,17 @@ impl WindowShell {
             &template_name,
             position,
             orientation,
-        ) else {
-            return false;
-        };
+        )
+        .ok()?;
         if !appended {
-            return false;
+            return None;
         }
         self.removed_dynamic_model_guids.remove(&thing_guid);
-        let rebuilt = self.rebuild_scene_renderer_from_retained_plan();
-        if rebuilt {
-            self.console.runtime.print(format!(
-                "dynamic_model_spawn thing={} owner={} template={} position=({:.1},{:.1},{:.1})",
-                thing_guid, owner_guid, template_name, position[0], position[1], position[2]
-            ));
-        }
-        rebuilt
+        self.console.runtime.print(format!(
+            "dynamic_model_spawn thing={} owner={} template={} position=({:.1},{:.1},{:.1})",
+            thing_guid, owner_guid, template_name, position[0], position[1], position[2]
+        ));
+        Some(true)
     }
 
     pub(crate) fn seed_runtime_thing_template_metadata(
@@ -708,6 +767,7 @@ impl WindowShell {
         if let (Some(runtime), Some(player)) = (&mut self.script_runtime, &self.player) {
             runtime.resolve_pending_move_near(Some(&player.collision));
         }
+        self.add_spawned_model_things(updates);
         for update in updates {
             self.apply_particle_control_update(update);
             if let ScriptRenderUpdate::DynamicModelSpawn {
