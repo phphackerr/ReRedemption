@@ -391,6 +391,17 @@ impl RuntimeWorldState {
         }
     }
 
+    /// Starts an actor as its template says.
+    pub(crate) fn seed_actor_start(&mut self, actor_guid: i32, start: &re_scene::ActorStart) {
+        self.seed_actor_health_profile_bits(actor_guid, start.health_bits, start.max_health_bits);
+        self.seed_actor_base_soak_bits(actor_guid, start.soak_bits);
+        for (stat, &bits) in (0..).zip(&start.stat_bits) {
+            self.seed_actor_base_stat_bits(actor_guid, stat, bits);
+        }
+        self.seed_actor_start_flags(actor_guid, start.flags);
+        self.seed_actor_experience(actor_guid, start.experience);
+    }
+
     /// The flags an actor starts the scene with.
     pub(crate) fn seed_actor_start_flags(&mut self, actor_guid: i32, flags: i32) {
         if let Some(actor) = self.actor_mut(actor_guid) {

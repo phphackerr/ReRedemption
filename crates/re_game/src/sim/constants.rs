@@ -7,9 +7,6 @@ pub(crate) const SCREEN_INTERACTION_RADIUS_PX: f32 = 42.0;
 /// The least health an actor lives with: below it, it is dead and takes no more damage.
 pub const ACTOR_LEAST_LIVING_HEALTH: f32 = 1.0;
 
-/// The experience an actor whose template names none is worth.
-pub const ACTOR_DEFAULT_EXPERIENCE: i32 = 100;
-
 pub(crate) const SCREEN_ITEM_RADIUS_PX: f32 = 36.0;
 
 pub(crate) const ACTOR_PICK_RAY_MAX_DISTANCE: f32 = 4096.0;

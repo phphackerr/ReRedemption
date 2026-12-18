@@ -266,3 +266,51 @@ fn death_ends_all_but_what_worn_items_give_and_revival_starts_again() {
         assert_eq!([stat(6), stat(17), stat(8), stat(7)], [50., 40., 0., 20.]);
     }
 }
+
+#[test]
+pub(crate) fn an_actor_made_in_play_starts_as_its_template_says() {
+    const HUNTER: &str = "hunter";
+    let mut runtime = scene(&PersistentRpgState::default());
+    let mut stat_bits = [20f32.to_bits(); 19];
+    stat_bits[0] = 35f32.to_bits();
+    let start = re_scene::ActorStart {
+        health_bits: 60f32.to_bits(),
+        max_health_bits: 70f32.to_bits(),
+        stat_bits,
+        soak_bits: [3f32.to_bits(); 10],
+        archetype: 2,
+        flags: 0x40,
+        experience: 45,
+    };
+    for session in &mut runtime.sessions {
+        let host = session.session.script_runtime.host_mut();
+        host.seed_thing_template_defaults(
+            HUNTER,
+            re_scene::ThingTemplateMetadata {
+                thing_type: Some(THING_TYPE_ACTOR),
+                actor_start: Some(start),
+                ..Default::default()
+            },
+        );
+    }
+    let made = runtime
+        .spawn_unowned_nex_thing(HUMAN, HUNTER, [1., 2., 3.], [0.; 3])
+        .projectile_guid
+        .expect("the actor is made");
+
+    let actor = runtime.world_state.actor(made).unwrap();
+    assert_eq!(actor.health_bits, start.health_bits);
+    assert_eq!(actor.max_health_bits, start.max_health_bits);
+    assert_eq!(actor.base_stat_bits[&0], 35f32.to_bits());
+    assert_eq!(actor.base_stat_bits[&18], 20f32.to_bits());
+    assert_eq!(actor.base_soak_bits, start.soak_bits);
+    assert_eq!((actor.flags, actor.experience), (0x40, 45));
+    // What every human has is on it from the start, and once.
+    assert_eq!(actor.effects.len(), 2);
+    for session in &runtime.sessions {
+        let host = session.session.script_runtime.host();
+        assert_eq!(host.actor_health_bits(made), start.health_bits);
+        assert_eq!(host.actor_archetype(made), Some(2));
+        assert_eq!(host.actor_effect_guids(made).len(), 2);
+    }
+}

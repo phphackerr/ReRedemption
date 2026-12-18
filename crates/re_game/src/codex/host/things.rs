@@ -464,6 +464,9 @@ impl RuntimeCodexHost {
         if let Some(game_type) = metadata.thing_type {
             self.register_thing_kind(thing_guid, runtime_thing_kind_from_type(game_type));
         }
+        if let Some(start) = &metadata.actor_start {
+            self.seed_actor_start(thing_guid, start);
+        }
         self.seed_thing_flags(thing_guid, metadata.thing_flags.unwrap_or(0) as i32);
         self.thing_move_type_by_guid
             .insert(thing_guid, metadata.move_type);
@@ -652,6 +655,16 @@ impl RuntimeCodexHost {
         ))
     }
 
+    /// Gives an actor made just now the effects its kind always has.
+    fn give_effects_to_made_actor(&mut self, spawned_guid: i32) {
+        if self
+            .thing_template_metadata(spawned_guid)
+            .is_some_and(|template| template.actor_start.is_some())
+        {
+            self.give_standing_effects(spawned_guid);
+        }
+    }
+
     pub(crate) fn spawn_thing_from_template(
         &mut self,
         owner_guid: i32,
@@ -677,6 +690,7 @@ impl RuntimeCodexHost {
         self.thing_template_names_by_guid
             .insert(spawned_guid, template_name);
         self.thing_owner_by_guid.insert(spawned_guid, owner_guid);
+        self.give_effects_to_made_actor(spawned_guid);
         Some(spawned_guid)
     }
 
@@ -702,6 +716,7 @@ impl RuntimeCodexHost {
         });
         self.thing_template_names_by_guid
             .insert(spawned_guid, template_name);
+        self.give_effects_to_made_actor(spawned_guid);
         Some(spawned_guid)
     }
 
@@ -1224,6 +1239,7 @@ impl RuntimeCodexHost {
         self.thing_template_names_by_guid
             .insert(spawned_guid, template_name);
         self.thing_owner_by_guid.insert(spawned_guid, owner_guid);
+        self.give_effects_to_made_actor(spawned_guid);
         CodexNativeOutcome::Returned(CodexHostValue::Int(spawned_guid))
     }
 

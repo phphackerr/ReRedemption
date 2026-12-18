@@ -21,11 +21,8 @@ pub fn build_actor_health_bits(
         .filter_map(|instance| {
             let actor_guid = i32::try_from(instance.thing_guid).ok()?;
             let default_health_bits = is_actor_instance(instance).then_some(100.0f32.to_bits());
-            let max_health_bits = instance
-                .actor_max_health_bits
-                .or(instance.actor_health_bits)
-                .or(default_health_bits)?;
-            let health_bits = instance.actor_health_bits.unwrap_or(max_health_bits);
+            let max_health_bits = instance.actor_max_health_bits.or(default_health_bits)?;
+            let health_bits = instance.actor_health_bits.or(default_health_bits)?;
             Some((
                 actor_guid,
                 ActorHealthProfile {
@@ -530,6 +527,8 @@ pub fn load_script_runtime(
     let mut startup_exit_changes: Vec<(String, i32, bool)> = Vec::new();
     // Kinds scripts give actors while the scene starts, in order: (actor, kind).
     let mut startup_actor_kinds: Vec<(i32, u8)> = Vec::new();
+    // The actors scripts make while the scene starts.
+    let mut startup_actors: Vec<(i32, re_scene::ActorStart)> = Vec::new();
     for layer in scene_layers {
         let ScriptSceneLayer {
             scene_path,
@@ -1111,6 +1110,10 @@ pub fn load_script_runtime(
                 .host_mut()
                 .apply_shared_exit_state(location, *exit_num, *closed);
         }
+        for (actor_guid, start) in &startup_actors {
+            let host = session.session.script_runtime.host_mut();
+            host.seed_actor_start(*actor_guid, start);
+        }
         // So are the kinds an earlier layer gave its actors.
         for &(actor_guid, kind) in &startup_actor_kinds {
             session
@@ -1216,6 +1219,22 @@ pub fn load_script_runtime(
                 &session.alternate_starts,
                 command,
             ));
+        }
+        for (actor_guid, start) in session
+            .session
+            .script_runtime
+            .host()
+            .actors_made_by(&effective_commands)
+        {
+            world_state.seed_actor_start(actor_guid, &start);
+            for earlier in &mut sessions {
+                earlier
+                    .session
+                    .script_runtime
+                    .host_mut()
+                    .seed_actor_start(actor_guid, &start);
+            }
+            startup_actors.push((actor_guid, start));
         }
         // A kind this layer's start gives an actor holds in the layers that began before it.
         for command in &effective_commands {

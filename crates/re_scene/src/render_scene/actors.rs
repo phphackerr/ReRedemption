@@ -44,8 +44,6 @@ pub(crate) const MOD_ACTOR_SOAK_START: u32 = 0x94;
 
 pub(crate) const MOD_ACTOR_ARCHETYPE: u32 = 0x8a;
 
-pub(crate) const ACTOR_BASE_STAT_TEMPLATE_COUNT: i32 = 19;
-
 pub(crate) const MOD_TEMPLATE_SCRIPT_CLASS: u32 = 0x0b;
 
 pub(crate) const MOD_ITEM_ICON_SIZE: u32 = 0x11;
@@ -356,8 +354,25 @@ pub struct ThingItemRequirementMetadata {
     pub minimum_value: Option<u32>,
 }
 
+/// How many stats an actor has.
+pub const ACTOR_STAT_COUNT: usize = 19;
+
+/// What an actor starts with, as its template gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActorStart {
+    pub health_bits: u32,
+    pub max_health_bits: u32,
+    pub stat_bits: [u32; ACTOR_STAT_COUNT],
+    pub soak_bits: [u32; 10],
+    pub archetype: u8,
+    pub flags: i32,
+    pub experience: i32,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ThingTemplateMetadata {
+    /// What an actor of the template starts with.
+    pub actor_start: Option<ActorStart>,
     pub actor_aura: u8,
     /// The team of an actor of the template, when it gives one.
     pub actor_team: Option<i32>,
@@ -576,6 +591,7 @@ pub(crate) fn thing_template_metadata_from_templates(
         .unwrap_or(0.0);
     let item_category = modifier_payload_u32_value(&flattened, MOD_ITEM_CATEGORY).unwrap_or(0);
     Ok(Some(ThingTemplateMetadata {
+        actor_start: actor_start(thing_type, &flattened),
         actor_aura: modifier_payload_u32_value(&flattened, MOD_ACTOR_AURA).unwrap_or_default()
             as u8,
         actor_team: modifier_payload_i32_value(&flattened, MOD_ACTOR_TEAM)
@@ -1394,6 +1410,42 @@ pub(crate) fn append_actor_ai_plan(
     });
 }
 
+/// The health, and the most of it, an actor has when its template does not say.
+const ACTOR_DEFAULT_HEALTH: f32 = 100.0;
+/// Every stat an actor has when its template does not say.
+const ACTOR_DEFAULT_STAT: f32 = 20.0;
+/// The experience for killing an actor whose template does not say.
+pub const ACTOR_DEFAULT_EXPERIENCE: i32 = 100;
+
+/// What an actor of the template starts with, for actors and players only.
+pub(crate) fn actor_start(
+    thing_type: Option<u32>,
+    modifiers: &[NotModifier],
+) -> Option<ActorStart> {
+    if !is_actor_render_thing_type(thing_type) {
+        return None;
+    }
+    let modifiers = Some(modifiers);
+    let health = |modifier| {
+        actor_stat_bits(thing_type, modifiers, modifier)
+            .unwrap_or_else(|| ACTOR_DEFAULT_HEALTH.to_bits())
+    };
+    let mut stat_bits = [ACTOR_DEFAULT_STAT.to_bits(); ACTOR_STAT_COUNT];
+    for (stat, bits) in actor_base_stat_bits(thing_type, modifiers) {
+        stat_bits[stat as usize] = bits;
+    }
+    Some(ActorStart {
+        health_bits: health(MOD_ACTOR_HEALTH),
+        max_health_bits: health(MOD_ACTOR_MAX_HEALTH),
+        stat_bits,
+        soak_bits: actor_soak_bits(thing_type, modifiers),
+        archetype: actor_archetype(thing_type, modifiers).unwrap_or(0),
+        flags: actor_start_flags(thing_type, modifiers).unwrap_or(0),
+        experience: actor_experience_value(thing_type, modifiers)
+            .unwrap_or(ACTOR_DEFAULT_EXPERIENCE),
+    })
+}
+
 pub(crate) fn actor_stat_bits(
     thing_type: Option<u32>,
     actor_modifiers: Option<&[NotModifier]>,
@@ -1475,8 +1527,9 @@ pub(crate) fn actor_archetype(
     if !is_actor_render_thing_type(thing_type) {
         return None;
     }
-    let value = modifier_payload_u32_value(actor_modifiers?, MOD_ACTOR_ARCHETYPE)?;
-    u8::try_from(value & 0xff).ok().filter(|value| *value <= 2)
+    // An actor is a vampire unless its template says otherwise.
+    let value = modifier_payload_u32_value(actor_modifiers?, MOD_ACTOR_ARCHETYPE).unwrap_or(0);
+    Some((value & 0xff) as u8)
 }
 
 /// The actor's `modifier` speed, for actors and players only.
@@ -1509,19 +1562,19 @@ pub(crate) fn actor_base_stat_bits(
     let Some(actor_modifiers) = actor_modifiers else {
         return Vec::new();
     };
-    (0..ACTOR_BASE_STAT_TEMPLATE_COUNT)
-        .filter_map(|stat| {
+    (0..ACTOR_STAT_COUNT as i32)
+        .map(|stat| {
             let modifier_type = match stat {
-                0..=10 => MOD_ACTOR_BASE_STAT_START + u32::try_from(stat).ok()?,
-                11..=15 => 0x8e + u32::try_from(stat - 11).ok()?,
+                0..=10 => MOD_ACTOR_BASE_STAT_START + stat as u32,
+                11..=15 => 0x8e + stat as u32 - 11,
                 16 => 0x93,
                 17 => 0x1f,
-                18 => 0x20,
-                _ => return None,
+                _ => 0x20,
             };
-            let bits = modifier_payload_u32_value(actor_modifiers, modifier_type)?;
-            let value = f32::from_bits(bits);
-            value.is_finite().then_some((stat, bits))
+            let bits = modifier_payload_u32_value(actor_modifiers, modifier_type)
+                .filter(|&bits| f32::from_bits(bits).is_finite())
+                .unwrap_or_else(|| ACTOR_DEFAULT_STAT.to_bits());
+            (stat, bits)
         })
         .collect()
 }
@@ -2630,9 +2683,9 @@ impl RenderSceneBuildCache {
             made_first.push(crate::templates::MadeFirst::UnarmedWeapon);
         }
         let mut health_bits = actor_stat_bits(thing_type, Some(&flattened), MOD_ACTOR_HEALTH)
-            .unwrap_or_else(|| 100.0f32.to_bits());
-        let mut max_health_bits =
-            actor_max_health_bits(thing_type, Some(&flattened)).unwrap_or(health_bits);
+            .unwrap_or_else(|| ACTOR_DEFAULT_HEALTH.to_bits());
+        let mut max_health_bits = actor_max_health_bits(thing_type, Some(&flattened))
+            .unwrap_or_else(|| ACTOR_DEFAULT_HEALTH.to_bits());
         let mut base_stat_bits = actor_base_stat_bits(thing_type, Some(&flattened));
         let mut soak_bits = actor_soak_bits(thing_type, Some(&flattened));
         apply_player_profile_stats(&profile, &mut base_stat_bits, &mut soak_bits);

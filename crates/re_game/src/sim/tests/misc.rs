@@ -18,6 +18,7 @@ pub(crate) fn spawned_template_metadata_seeds_kind_and_flags() {
     runtime.seed_thing_template_metadata(
         30,
         re_scene::ThingTemplateMetadata {
+            actor_start: None,
             thing_type: Some(THING_TYPE_ITEM),
             thing_flags: Some(THING_FLAG_SECRET as u32),
             drop_template: [0; 32],

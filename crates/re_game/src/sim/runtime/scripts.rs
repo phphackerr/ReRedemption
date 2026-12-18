@@ -1373,6 +1373,21 @@ impl GameRuntime {
         for master_guid in removed_pet_masters {
             self.destroy_pet_master(master_guid, destroy_now);
         }
+        // An actor made just now starts as its template says before anything else happens to it.
+        let made = self.sessions[session_index]
+            .session
+            .script_runtime
+            .host()
+            .actors_made_by(&new_commands);
+        for (actor_guid, start) in &made {
+            self.world_state.seed_actor_start(*actor_guid, start);
+            for (index, session) in self.sessions.iter_mut().enumerate() {
+                if index != session_index {
+                    let host = session.session.script_runtime.host_mut();
+                    host.seed_actor_start(*actor_guid, start);
+                }
+            }
+        }
         self.world_state.apply_commands(&new_commands);
         self.apply_script_session_world_command_side_effects(session_index, &new_commands);
         self.sync_actor_state_from_world_commands_from_session(session_index, &new_commands);

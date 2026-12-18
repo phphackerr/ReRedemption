@@ -119,6 +119,38 @@ impl RuntimeCodexHost {
         self.actor_archetypes_by_guid.get(&actor_guid).copied()
     }
 
+    /// Starts an actor as its template says.
+    pub(crate) fn seed_actor_start(&mut self, actor_guid: i32, start: &re_scene::ActorStart) {
+        self.seed_actor_health_profile_bits(actor_guid, start.health_bits, start.max_health_bits);
+        self.seed_actor_base_soak_bits(actor_guid, start.soak_bits);
+        for (stat, &bits) in (0..).zip(&start.stat_bits) {
+            self.seed_actor_base_stat_bits(actor_guid, stat, bits);
+        }
+        self.seed_actor_archetype(actor_guid, start.archetype);
+        self.seed_actor_flags(actor_guid, start.flags, false);
+    }
+
+    /// The actors the commands make, and what their templates start them with.
+    pub(crate) fn actors_made_by(
+        &self,
+        commands: &[RuntimeWorldCommand],
+    ) -> Vec<(i32, re_scene::ActorStart)> {
+        commands
+            .iter()
+            .filter_map(|command| match *command {
+                RuntimeWorldCommand::ThingSpawn {
+                    spawned_guid,
+                    template_name,
+                    ..
+                } => {
+                    let template = self.thing_template_defaults_for_handle(template_name)?;
+                    Some((spawned_guid, template.actor_start?))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn seed_actor_archetype(&mut self, actor_guid: i32, archetype: u8) {
         if actor_guid == 0 || archetype > 3 {
             return;

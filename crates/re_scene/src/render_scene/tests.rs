@@ -651,18 +651,34 @@ fn actor_health_stats_use_actor_modifiers() {
     );
     assert_eq!(
         actor_base_stat_bits(Some(THING_TYPE_ACTOR), Some(&modifiers)),
-        vec![
-            (0, 20.0f32.to_bits()),
-            (6, 80.0f32.to_bits()),
-            (16, 120.0f32.to_bits()),
-            (17, 30.0f32.to_bits()),
-            (18, 60.0f32.to_bits()),
-        ]
+        (0..ACTOR_STAT_COUNT as i32)
+            .map(|stat| match stat {
+                6 => 80.0f32,
+                16 => 120.0,
+                17 => 30.0,
+                18 => 60.0,
+                // As every stat a template does not name.
+                _ => 20.0,
+            })
+            .enumerate()
+            .map(|(stat, value)| (stat as i32, value.to_bits()))
+            .collect::<Vec<_>>()
     );
     assert_eq!(
         actor_archetype(Some(THING_TYPE_ACTOR), Some(&modifiers)),
         Some(2)
     );
+    let bare = actor_start(Some(THING_TYPE_ACTOR), &[]).unwrap();
+    assert_eq!(bare.health_bits, 100.0f32.to_bits());
+    assert_eq!(bare.max_health_bits, 100.0f32.to_bits());
+    assert_eq!(bare.archetype, 0);
+    assert_eq!(bare.experience, ACTOR_DEFAULT_EXPERIENCE);
+    let animal = [not_modifier_u32(MOD_ACTOR_ARCHETYPE, 3)];
+    assert_eq!(
+        actor_archetype(Some(THING_TYPE_ACTOR), Some(&animal)),
+        Some(3)
+    );
+    assert_eq!(actor_start(Some(THING_TYPE_WEAPON), &modifiers), None);
 }
 
 #[test]
