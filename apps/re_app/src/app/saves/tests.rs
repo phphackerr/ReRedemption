@@ -590,7 +590,40 @@ fn save_window_roundtrip() -> Result<()> {
     )?;
     shell.save_slot(27)?;
     assert_eq!(read_slot(&directory(fresh.path(), 27))?.worlds.len(), 2);
+    a_walk_shows_after_a_blow(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)
+}
+
+/// A walk on from a blow shows as a walk, and the player stands once the blow is over.
+#[cfg(all(test, target_os = "windows"))]
+fn a_walk_shows_after_a_blow(shell: &mut WindowShell) -> Result<()> {
+    let player = shell.player.as_ref().context("No player")?;
+    let render_guid = player.visual.context("No model")?.thing_guid;
+    let runtime = shell.script_runtime.as_ref().context("No runtime")?;
+    let player_guid = runtime.current_player_guid();
+    let shown = |shell: &WindowShell| {
+        let snapshots = shell.scene_renderer.as_ref()?.model_animation_snapshots();
+        let mut snapshots = snapshots.into_iter();
+        let body = snapshots.find(|snapshot| snapshot.thing_guid == render_guid)?;
+        Some(body.animation.name)
+    };
+    shell.combat.shown_actions.clear();
+    shell.update_player_visual_locomotion(false, false, 1.0);
+    let stand = shown(shell).context("No stand")?;
+    shell.update_player_visual_locomotion(true, false, 1.0);
+    let walk = shown(shell).context("No walk")?;
+    assert_ne!(walk, stand);
+    let blow = shell.resolve_actor_attack_motion_mode(player_guid, MOTION_SWORDSLASH);
+    assert!(shell.apply_actor_motion_animation(player_guid, &blow, 1.0));
+    assert_ne!(shown(shell).as_ref(), Some(&walk));
+    shell.update_player_visual_locomotion(true, false, 1.0);
+    assert_eq!(shown(shell).as_ref(), Some(&walk));
+    assert!(shell.apply_actor_motion_animation(player_guid, &blow, 1.0));
+    assert!(shell.restore_actor_default_animation(player_guid, 1.0));
+    assert_eq!(shown(shell).as_ref(), Some(&stand));
+    shell.update_player_visual_locomotion(true, false, 1.0);
+    assert_eq!(shown(shell).as_ref(), Some(&walk));
+    Ok(())
 }
 
 /// No frames are drawn here, and it is a frame that frees what the GPU no longer needs.

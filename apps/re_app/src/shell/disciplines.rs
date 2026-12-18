@@ -167,6 +167,7 @@ impl WindowShell {
             return false;
         };
         self.replace_shown_action(actor_guid);
+        self.forget_player_walk(actor_guid);
         let motion_clip_started = self.apply_render_thing_motion_animation(
             thing_guid,
             animation,

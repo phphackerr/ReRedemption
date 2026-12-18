@@ -36,6 +36,7 @@ impl WindowShell {
         };
         if motion {
             self.cancel_actor_idle(thing_guid, "scripted_motion");
+            self.forget_player_walk(thing_guid);
             if let Some(action) = self.combat.shown_actions.get_mut(&render_guid) {
                 action.pending_motion = Some((motion_set_mode, speed));
                 return true;

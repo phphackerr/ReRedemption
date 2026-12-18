@@ -950,6 +950,7 @@ impl WindowShell {
         let mut applied = 0usize;
         for update in updates {
             self.cancel_actor_idle(update.actor_guid, "motion_update");
+            self.forget_player_walk(update.actor_guid);
             self.sync_moving_foley(update.actor_guid, update.motion_mode);
             if self.combat.defer_motion_after_attack(
                 update.actor_guid,

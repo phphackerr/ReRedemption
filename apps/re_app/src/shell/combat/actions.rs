@@ -230,6 +230,7 @@ impl WindowShell {
         motion_resolution: &WindowMotionModeResolution,
         speed: f32,
     ) -> bool {
+        self.forget_player_walk(actor_guid);
         let Some(animation) = self.load_actor_motion_animation(actor_guid, motion_resolution)
         else {
             return false;
@@ -247,6 +248,23 @@ impl WindowShell {
             speed,
             motion_resolution.loops(),
         )
+    }
+
+    /// Something other than the player's own walking now shows on the actor: should that be
+    /// the player, the next walk or stand starts its clip anew.
+    pub(crate) fn forget_player_walk(&mut self, actor_guid: i32) {
+        let is_player = self
+            .script_runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.current_player_guid() == actor_guid);
+        if is_player
+            && let Some(visual) = self
+                .player
+                .as_mut()
+                .and_then(|player| player.visual.as_mut())
+        {
+            visual.motion_mode = 0;
+        }
     }
 
     /// The speed a clip plays at. One whose motion set entry is variable plays a little
@@ -577,6 +595,13 @@ impl WindowShell {
     }
 
     pub(crate) fn restore_actor_default_animation(&mut self, actor_guid: i32, speed: f32) -> bool {
+        let is_player = self
+            .script_runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.current_player_guid() == actor_guid);
+        if is_player && self.set_player_visual_motion_mode(MOTION_STAND, speed) {
+            return true;
+        }
         let Some(thing_guid) = self.render_motion_thing_guid_for_actor(actor_guid) else {
             return false;
         };
