@@ -178,8 +178,8 @@ impl WindowShell {
             && self.conversation_choices.is_none()
             && !self.script_camera_owned;
         if in_play {
+            // The game only stands still: a walk under way goes on once the menu closes.
             self.escape_menu = Some(WindowEscapeMenu::default());
-            self.game_control.move_target = None;
             self.desktop_input.keys.clear();
         }
     }

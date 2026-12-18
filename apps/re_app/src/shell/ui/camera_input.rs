@@ -76,15 +76,14 @@ impl WindowShell {
     }
 
     pub(crate) fn apply_keyboard_camera_motion(&mut self) {
-        if self.script_camera_owned {
-            return;
-        }
-        if self.console.active
+        if self.script_camera_owned
+            || self.console.active
             || self.advancement.is_some()
             || self.read_text.is_some()
             || self.buy_sell.is_some()
             || self.conversation_choices.is_some()
         {
+            self.settle_player_walk();
             return;
         }
         let has_active_camera_keys = self.has_active_camera_input();
@@ -100,7 +99,9 @@ impl WindowShell {
         if self.player.as_ref().is_some_and(|player| player.enabled) {
             // The player walks on the game clock and stands still while the game is paused.
             let dt = self.game_frame_dt;
-            if dt > 0.0 && has_active_camera_keys {
+            if !has_active_camera_keys {
+                self.settle_player_walk();
+            } else if dt > 0.0 {
                 self.apply_keyboard_player_motion(dt);
             }
             return;

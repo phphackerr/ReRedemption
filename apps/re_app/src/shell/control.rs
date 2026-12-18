@@ -2388,6 +2388,19 @@ impl WindowShell {
         self.update_player_visual_locomotion(false, false, 1.0);
     }
 
+    /// Stands a player who is no longer being walked, whatever it was that ended the walk. A
+    /// paused game leaves them in mid-step.
+    pub(crate) fn settle_player_walk(&mut self) {
+        let walks = self
+            .player
+            .as_ref()
+            .and_then(|player| player.visual.as_ref())
+            .is_some_and(|visual| Self::locomotion_motion_mode(visual.motion_mode));
+        if walks && self.game_frame_dt > 0.0 {
+            self.stop_player_walk();
+        }
+    }
+
     pub(crate) fn stop_player_action(&mut self) {
         self.halt_player_attack();
         let player_guid = self

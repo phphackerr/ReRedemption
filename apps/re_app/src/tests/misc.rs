@@ -1406,6 +1406,83 @@ pub(crate) fn the_players_walk_waits_under_an_action() {
     );
 }
 
+/// A player walking, under an action that keeps what their motion is to be.
+fn shell_with_walking_player() -> WindowShell {
+    let mut player = test_player_state();
+    player.visual = Some(WindowPlayerVisualState {
+        thing_index: 0,
+        thing_guid: 22,
+        position: [0.0; 3],
+        yaw_degrees: 0.0,
+        motion_mode: MOTION_WALK,
+        motion_speed: 1.0,
+    });
+    let mut world_state = re_game::RuntimeWorldState::default();
+    world_state.apply_command(&re_game::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 22 });
+    let mut shell = WindowShell {
+        player: Some(player),
+        camera: Some(re_scene::SceneDebugCamera::from_bounds(None)),
+        script_runtime: Some(GameRuntime::from_world_state(world_state)),
+        ..WindowShell::default()
+    };
+    shell.combat.shown_actions.insert(
+        22,
+        WindowShownAction {
+            thing_guid: 22,
+            ends_at: None,
+            started_at_ms: 0,
+            motion_snapshots: Vec::new(),
+            pending_motion: None,
+        },
+    );
+    shell
+}
+
+fn player_motion(shell: &WindowShell) -> Option<i32> {
+    let visual = shell.player.as_ref()?.visual?;
+    Some(visual.motion_mode)
+}
+
+#[test]
+pub(crate) fn the_menu_leaves_a_walk_to_go_on() {
+    let mut shell = shell_with_walking_player();
+    shell.current_request = Some(WindowLoadRequest::Scene("test.nsd".into()));
+    shell.game_control.move_target = Some([500.0, 0.0, 0.0]);
+    shell.toggle_escape_menu();
+    assert!(shell.escape_menu.is_some());
+    // No time passes under the menu.
+    shell.game_frame_dt = 0.0;
+    shell.apply_keyboard_camera_motion();
+    shell.toggle_escape_menu();
+    assert!(shell.escape_menu.is_none());
+    assert_eq!(shell.game_control.move_target, Some([500.0, 0.0, 0.0]));
+    assert_eq!(player_motion(&shell), Some(MOTION_WALK));
+}
+
+#[test]
+pub(crate) fn a_player_whose_walk_was_called_off_stands() {
+    for camera_taken in [false, true] {
+        let mut shell = shell_with_walking_player();
+        shell.script_camera_owned = camera_taken;
+        shell.game_frame_dt = 0.0;
+        shell.apply_keyboard_camera_motion();
+        assert_eq!(player_motion(&shell), Some(MOTION_WALK));
+        shell.game_frame_dt = 0.02;
+        shell.apply_keyboard_camera_motion();
+        assert_eq!(player_motion(&shell), Some(MOTION_STAND));
+    }
+}
+
+#[test]
+pub(crate) fn a_motion_a_script_gave_the_player_is_left_alone() {
+    let mut shell = shell_with_walking_player();
+    shell.play_scripted_motion_set_mode(22, MOTION_RUN, true, 1.0);
+    shell.game_frame_dt = 0.02;
+    shell.apply_keyboard_camera_motion();
+    let action = shell.combat.shown_actions.get(&22).expect("action");
+    assert_eq!(action.pending_motion, Some((MOTION_RUN, 1.0)));
+}
+
 #[test]
 pub(crate) fn a_player_who_opens_a_scene_in_an_action_stands_under_it() {
     let mut player = test_player_state();
