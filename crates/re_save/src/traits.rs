@@ -88,8 +88,8 @@ impl ActorTraits {
             walk_speed: actor.vitals[2],
             run_speed: actor.vitals[3],
             kill_experience: actor.vitals[6],
-            soaks: actor.skills,
-            base_soaks: actor.base_skills,
+            soaks: actor.soaks,
+            base_soaks: actor.base_soaks,
             disciplines: actor
                 .disciplines
                 .iter()
@@ -129,8 +129,8 @@ impl ActorTraits {
                 .map(|ch| u8::try_from(ch).unwrap_or(b'?'))
                 .collect();
         }
-        actor.skills = self.soaks;
-        actor.base_skills = self.base_soaks;
+        actor.soaks = self.soaks;
+        actor.base_soaks = self.base_soaks;
         let is = |record: &Discipline, state: &DisciplineState| {
             record.name.text().eq_ignore_ascii_case(&state.name)
         };
@@ -190,6 +190,7 @@ impl PlayerTraits {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stream::{Output, read_all};
     use crate::thing::{KIND_PLAYER, Thing, ThingData};
 
     #[test]
@@ -238,5 +239,33 @@ mod tests {
         traits.write(actor);
         assert_eq!(actor.disciplines.len(), 1);
         assert_eq!(ActorTraits::read(actor).unwrap().selected_discipline, None);
+    }
+
+    #[test]
+    fn what_an_actor_has_of_its_own_is_kept_before_what_effects_make_of_it() {
+        let mut thing = Thing::new(KIND_PLAYER, 5, "hero");
+        let word = |bytes: &[u8], value: u32| {
+            let value = value.to_le_bytes();
+            bytes.windows(4).position(|w| w == value).unwrap()
+        };
+        let actor = thing.actor_mut().unwrap();
+        (actor.base_stats[0], actor.stats[0]) = (0x1111_1111, 0x2222_2222);
+        (actor.base_soaks[0], actor.soaks[0]) = (0x3333_3333, 0x4444_4444);
+        // A record from before this was known holds them the other way round.
+        let bytes = |thing: &Thing| {
+            let mut out = Output::default();
+            thing.write(&mut out);
+            out.0
+        };
+        let old = bytes(&thing);
+        assert!(word(&old, 0x2222_2222) < word(&old, 0x1111_1111));
+        assert_eq!(read_all(&old, Thing::read).unwrap(), thing);
+
+        thing.actor_mut().unwrap().selected_discipline = Name::new(NO_DISCIPLINE);
+        let new = bytes(&thing);
+        assert!(word(&new, 0x1111_1111) < word(&new, 0x3333_3333));
+        assert!(word(&new, 0x3333_3333) < word(&new, 0x2222_2222));
+        assert!(word(&new, 0x2222_2222) < word(&new, 0x4444_4444));
+        assert_eq!(read_all(&new, Thing::read).unwrap(), thing);
     }
 }

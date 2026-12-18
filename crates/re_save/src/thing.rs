@@ -263,12 +263,14 @@ pub struct Actor {
     /// Health, maximum health, walking and running speed, two factors and the experience
     /// given for a kill.
     pub vitals: [u32; 7],
-    pub stats: [u32; 19],
-    /// How the actor soaks each kind of damage.
-    pub skills: [u32; 10],
+    /// The stats and soaks of the actor itself.
     pub base_stats: [u32; 19],
-    pub base_skills: [u32; 10],
-    pub field_3b8: u32,
+    pub base_soaks: [u32; 10],
+    /// The stats and soaks with what the effects on the actor add.
+    pub stats: [u32; 19],
+    pub soaks: [u32; 10],
+    /// The game's time at which a dead actor's body fades, or 0.
+    pub body_fades_at: u32,
     pub effects: Vec<Effect>,
     pub inventory: Vec<Thing>,
     pub held: Option<Thing>,
@@ -280,7 +282,8 @@ pub struct Actor {
     pub equipped: [u32; 6],
     pub disciplines: Vec<Discipline>,
     /// "..." when none is selected. The game never leaves it empty, so an empty one marks a
-    /// record that has nothing of its actor's template yet.
+    /// record that has nothing of its actor's template yet. Such a record keeps the current
+    /// stats and soaks before those of the actor itself.
     pub selected_discipline: Name,
     /// The template of the shape the actor took, and the flags it took it with.
     pub shape: Option<(Name, u32)>,
@@ -689,11 +692,11 @@ impl Actor {
         let field_1ff = input.u8()?;
         let field_200 = input.u8()?;
         let vitals = input.words()?;
-        let stats = input.words()?;
-        let skills = input.words()?;
-        let base_stats = input.words()?;
-        let base_skills = input.words()?;
-        let field_3b8 = input.u32()?;
+        let mut base_stats = input.words()?;
+        let mut base_soaks = input.words()?;
+        let mut stats = input.words()?;
+        let mut soaks = input.words()?;
+        let body_fades_at = input.u32()?;
         input.expect(38)?;
         input.expect(39)?;
         let effects = input.list(44, |input| {
@@ -717,6 +720,10 @@ impl Actor {
             })
         })?;
         let selected_discipline = input.name()?;
+        if selected_discipline.is_empty() {
+            std::mem::swap(&mut base_stats, &mut stats);
+            std::mem::swap(&mut base_soaks, &mut soaks);
+        }
         input.expect(41)?;
         let shape = if input.flag()? {
             Some((input.name()?, input.u32()?))
@@ -736,11 +743,11 @@ impl Actor {
             field_1ff,
             field_200,
             vitals,
-            stats,
-            skills,
             base_stats,
-            base_skills,
-            field_3b8,
+            base_soaks,
+            stats,
+            soaks,
+            body_fades_at,
             effects,
             inventory,
             held,
@@ -769,11 +776,18 @@ impl Actor {
         out.u8(self.field_1ff);
         out.u8(self.field_200);
         out.words(&self.vitals);
-        out.words(&self.stats);
-        out.words(&self.skills);
-        out.words(&self.base_stats);
-        out.words(&self.base_skills);
-        out.words(&[self.field_3b8, 38, 39]);
+        let base = (&self.base_stats, &self.base_soaks);
+        let current = (&self.stats, &self.soaks);
+        let blocks = if self.selected_discipline.is_empty() {
+            [current, base]
+        } else {
+            [base, current]
+        };
+        for (stats, soaks) in blocks {
+            out.words(stats);
+            out.words(soaks);
+        }
+        out.words(&[self.body_fades_at, 38, 39]);
         out.count(self.effects.len());
         for effect in &self.effects {
             out.name(&effect.name);
@@ -987,11 +1001,11 @@ impl Actor {
                 1f32.to_bits(),
                 0,
             ],
-            stats: [20f32.to_bits(); 19],
-            skills: [0; 10],
             base_stats: [20f32.to_bits(); 19],
-            base_skills: [0; 10],
-            field_3b8: 0,
+            base_soaks: [0; 10],
+            stats: [20f32.to_bits(); 19],
+            soaks: [0; 10],
+            body_fades_at: 0,
             effects: Vec::new(),
             inventory: Vec::new(),
             held: None,
