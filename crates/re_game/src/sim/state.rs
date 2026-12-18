@@ -540,6 +540,8 @@ pub struct GameRuntime {
     pub(crate) unresolved_scripts: BTreeSet<u32>,
     pub(crate) saved_spawns: BTreeMap<u32, i32>,
     pub initial_render_updates: Vec<ScriptRenderUpdate>,
+    /// The clips that things of a loaded game stay at the end of, still to be shown.
+    pub saved_poses: Vec<(i32, String)>,
     /// How each player looked when they came into the scene.
     pub(crate) carried_player_looks: BTreeMap<i32, PersistentPlayerLook>,
     /// What the scene's opening scripts did with the camera, in order.
@@ -1984,6 +1986,7 @@ impl GameRuntime {
             unresolved_scripts: Default::default(),
             saved_spawns: Default::default(),
             initial_render_updates: Vec::new(),
+            saved_poses: Vec::new(),
             carried_player_looks: BTreeMap::new(),
             initial_camera_events: Vec::new(),
             render_positions: BTreeMap::new(),

@@ -31,6 +31,10 @@ pub(super) fn make_thing(files: &[NotTemplateFile], kind: u32, guid: u32, templa
             bytes.copy_from_slice(&word.to_le_bytes());
         }
     }
+    if let ThingData::Trigger { treasure_class, .. } = &mut thing.data {
+        let given = modifiers.iter().rev().find(|m| m.modifier_type == 0x5c);
+        *treasure_class = given.map_or(0, |modifier| words(modifier)[0]);
+    }
     if let ThingData::Item(item) = &mut thing.data {
         // An item lies nowhere until it is put in an inventory.
         item.grid = [u32::MAX; 2];

@@ -1220,6 +1220,7 @@ fn template_thing(template_name: &str) -> re_formats::NsdThing {
         static_model: None,
         sector_links: Vec::new(),
         surface_values: Vec::new(),
+        surface_offset: 0,
     }
 }
 

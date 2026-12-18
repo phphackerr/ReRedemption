@@ -105,6 +105,9 @@ pub struct NsdThing {
     pub static_model: Option<NsdStaticModel>,
     pub sector_links: Vec<u32>,
     pub surface_values: Vec<u32>,
+    /// Where the surface values begin in the scene file, or 0 without any. Saved worlds name
+    /// them by it.
+    pub surface_offset: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -297,6 +300,11 @@ fn read_thing(cursor: &mut Reader<'_>) -> Result<NsdThing, NsdError> {
     let sector_link_count = checked_count(cursor.u32()?)?;
     let sector_links = cursor.u32_vec(sector_link_count)?;
     let surface_value_count = checked_count(cursor.u32()?)?;
+    let surface_offset = if surface_value_count == 0 {
+        0
+    } else {
+        cursor.offset
+    };
     let surface_values = cursor.u32_vec(surface_value_count)?;
 
     Ok(NsdThing {
@@ -308,6 +316,7 @@ fn read_thing(cursor: &mut Reader<'_>) -> Result<NsdThing, NsdError> {
         static_model,
         sector_links,
         surface_values,
+        surface_offset,
     })
 }
 

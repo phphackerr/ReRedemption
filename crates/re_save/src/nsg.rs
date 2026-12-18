@@ -5,7 +5,7 @@ use crate::io::{Result, SaveError, ensure};
 use crate::stream::Name;
 use crate::thing::{
     self, ACTOR_WEAPON_OVERRIDDEN, KIND_AMMO, KIND_ITEM, KIND_PLAYER, KIND_WEAPON, MakeThing,
-    THING_PLACED, Thing, ThingData, transform_yaw, yaw_transform,
+    Render, THING_PLACED, Thing, ThingData, transform_yaw, yaw_transform,
 };
 use crate::traits::{ActorTraits, PlayerTraits};
 
@@ -47,8 +47,6 @@ pub struct SavedItem {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EffectScript {
     pub class_name: String,
-    /// The script's guid, used only when the effect was not saved before.
-    pub guid: u32,
     pub data: Vec<u8>,
 }
 
@@ -287,7 +285,6 @@ impl EffectState {
             float_param: v[9],
             script: effect.script.as_ref().map(|script| EffectScript {
                 class_name: script.class_name.text(),
-                guid: script.guid,
                 data: script.data.clone(),
             }),
         })
@@ -333,11 +330,27 @@ impl EffectState {
             None => {
                 *saved = Some(thing::Script {
                     class_name: Name::new(&state.class_name),
-                    guid: state.guid,
+                    // Numbered with the rest of the new scripts: [`number_scripts`].
+                    guid: 0,
                     flags: 0,
                     variables: Vec::new(),
                     data: state.data.clone(),
                 })
+            }
+        }
+    }
+}
+
+/// Numbers the scripts of disciplines and effects that have no guid yet from `next`.
+pub(crate) fn number_scripts(things: &mut [Thing], next: &mut u32) {
+    let actors = things.iter_mut().filter_map(Thing::actor_mut);
+    for actor in actors {
+        let disciplines = actor.disciplines.iter_mut().map(|d| &mut d.values[4]);
+        let effects = actor.effects.iter_mut().filter_map(|e| e.script.as_mut());
+        for guid in disciplines.chain(effects.map(|script| &mut script.guid)) {
+            if *guid == 0 {
+                *guid = *next;
+                *next += 1;
             }
         }
     }
@@ -575,13 +588,21 @@ impl NsgFile {
     }
 
     pub fn next_id(&self) -> Result<u32> {
-        Ok(self.data.guid_counters[0]
-            .max(self.data.guid_counters[1])
-            .max(FIRST_FREE_GUID))
+        Ok(self.data.guid_counters[0].max(FIRST_FREE_GUID))
     }
 
     pub fn reserve_ids(&mut self, next: u32) {
-        self.data.guid_counters = [next; 2];
+        self.data.guid_counters[0] = next;
+    }
+
+    /// The guid the next script takes. Scripts are numbered apart from things.
+    pub fn next_script_id(&self) -> u32 {
+        self.data.guid_counters[1].max(1)
+    }
+
+    /// Keeps the guids of scripts below `next` for those the game has numbered.
+    pub fn reserve_script_ids(&mut self, next: u32) {
+        self.data.guid_counters[1] = self.data.guid_counters[1].max(next);
     }
 
     /// The guid the next effect takes.
@@ -595,11 +616,9 @@ impl NsgFile {
     }
 
     fn take_guid(data: &mut Campaign) -> Result<u32> {
-        let guid = data.guid_counters[0]
-            .max(data.guid_counters[1])
-            .max(FIRST_FREE_GUID);
+        let guid = data.guid_counters[0].max(FIRST_FREE_GUID);
         let next = guid.checked_add(1).ok_or(SaveError("Guid overflow"))?;
-        data.guid_counters = [next; 2];
+        data.guid_counters[0] = next;
         Ok(guid)
     }
 
@@ -658,6 +677,17 @@ impl NsgFile {
                 party[index].guid = change.guid;
             }
         }
+        // Whoever leads a new campaign is written before any template is read.
+        for member in party.iter_mut().filter(|m| m.render == Render::None) {
+            let made = (changes.make)(member.kind, member.guid, &member.template.text());
+            member.render = made.render;
+            if member.motion.is_none() {
+                member.motion = made.motion;
+            }
+            if member.description.is_empty() {
+                member.description = made.description;
+            }
+        }
         for (index, change) in changes.party.iter().enumerate() {
             if let MemberChange::Update(change) = change {
                 apply_actor(
@@ -700,6 +730,9 @@ impl NsgFile {
         if data.guid_counters[0] < end {
             data.guid_counters[0] = end;
         }
+        let mut next_script = data.guid_counters[1].max(1);
+        number_scripts(&mut data.party, &mut next_script);
+        data.guid_counters[1] = next_script;
         write_quests(&mut data, &changes.quests)?;
         Self::from_campaign(data)
     }
@@ -1067,7 +1100,6 @@ mod tests {
                 float_param: 0,
                 script: Some(EffectScript {
                     class_name: "EffectDiscCelerity".into(),
-                    guid: 77,
                     data: vec![5, 0, 0, 0],
                 }),
             }],
@@ -1202,7 +1234,6 @@ mod tests {
         assert_eq!(effect_guids, before, "a saved effect keeps its guid");
         let mut moved = member("wilhelm", 5.);
         let script = moved.effects[0].script.as_mut().unwrap();
-        script.guid = 78;
         script.data = [6u32, 4242].iter().flat_map(|w| w.to_le_bytes()).collect();
         moved.guid = 4242;
         let later = parse_nsg(
@@ -1232,7 +1263,13 @@ mod tests {
             later.party[1].guid, 4242,
             "the member takes the guid they go by"
         );
-        assert_eq!(script.guid, 77, "a saved script keeps its guid");
+        let script_guid = |file: &NsgFile| {
+            let actor = file.campaign().party[1].actor().unwrap();
+            actor.effects[0].script.as_ref().unwrap().guid
+        };
+        let given = script_guid(&updated);
+        assert!((1..updated.next_script_id()).contains(&given));
+        assert_eq!(script_guid(&later), given, "a saved script keeps its guid");
         let guids: std::collections::BTreeSet<_> = updated
             .campaign()
             .party

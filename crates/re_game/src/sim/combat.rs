@@ -1297,6 +1297,7 @@ pub fn load_script_runtime(
         unresolved_scripts: Default::default(),
         saved_spawns: Default::default(),
         initial_render_updates,
+        saved_poses: Vec::new(),
         carried_player_looks: persistent_rpg_state.carried_player_looks(),
         initial_camera_events,
         render_positions,

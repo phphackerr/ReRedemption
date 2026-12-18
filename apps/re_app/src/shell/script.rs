@@ -2170,6 +2170,44 @@ impl WindowShell {
         }
     }
 
+    /// Shows the things of a loaded game at the end of the clips they stayed in, such as a
+    /// chest left open.
+    fn show_saved_poses(&mut self) {
+        /// Fast enough for any clip to be at its end at once.
+        const POSE_SPEED: f32 = 1.0e6;
+        let poses = self
+            .script_runtime
+            .as_mut()
+            .map(|runtime| std::mem::take(&mut runtime.saved_poses))
+            .unwrap_or_default();
+        for (thing_guid, clip) in poses {
+            let Ok(render_guid) = u32::try_from(thing_guid) else {
+                continue;
+            };
+            let shown = self
+                .script_runtime
+                .as_ref()
+                .and_then(|runtime| runtime.world_state.thing(thing_guid))
+                .is_none_or(|thing| thing.action.is_some());
+            let Some(mode) = (!shown)
+                .then(|| {
+                    (0..=re_scene::LAST_MOTION_MODE).find(|&mode| {
+                        self.resolve_render_thing_motion_mode(render_guid, mode)
+                            .animation_name
+                            .eq_ignore_ascii_case(&clip)
+                    })
+                })
+                .flatten()
+            else {
+                continue;
+            };
+            if let Some(runtime) = &mut self.script_runtime {
+                runtime.play_actor_motion_set_mode(thing_guid, mode, false, POSE_SPEED);
+            }
+            self.play_scripted_motion_set_mode(thing_guid, mode, false, POSE_SPEED);
+        }
+    }
+
     pub(crate) fn sync_initial_script_render_state(&mut self) {
         if let Some(scene_renderer) = &mut self.scene_renderer {
             scene_renderer.clear_model_thing_hidden();
@@ -2180,6 +2218,7 @@ impl WindowShell {
             .map(|runtime| runtime.initial_render_updates.clone())
             .unwrap_or_default();
         self.apply_script_render_updates(&updates);
+        self.show_saved_poses();
 
         // Startup callbacks can rebuild an actor model/weapon before a later
         // ActorEnableWeapon(false) is replayed. Re-apply the authoritative

@@ -6,6 +6,7 @@ pub(super) fn capture(
     session: &mut crate::CodexSceneSession,
     id: u32,
     source: Option<&re_formats::NsdThing>,
+    next_script: &mut u32,
 ) -> Option<ScriptState> {
     let (n, inst) = session
         .scene_runtime
@@ -39,6 +40,7 @@ pub(super) fn capture(
     }
     let data = save_data(session, n).unwrap_or_default();
     Some(ScriptState {
+        guid: take(next_script),
         class_name,
         arguments,
         data,
@@ -47,6 +49,12 @@ pub(super) fn capture(
 
 fn save_data(session: &mut crate::CodexSceneSession, n: usize) -> Option<Vec<u8>> {
     session.save_script_data(n)
+}
+
+fn take(next: &mut u32) -> u32 {
+    let guid = *next;
+    *next += 1;
+    guid
 }
 
 struct Binding {
@@ -154,13 +162,16 @@ pub(super) fn restore(runtime: &mut GameRuntime, world: &nsw::NswFile) {
     }
 }
 
+/// Brings the scripts, timers and captures of a saved world up to what runs now. Gives the
+/// scripts of the things in `added`, by the guids of the things.
 pub(super) fn refresh(
     runtime: &GameRuntime,
     world: &mut nsw::NswFile,
     ids: &BTreeMap<u32, i32>,
     added: &BTreeMap<u32, i32>,
     removed: &BTreeSet<u32>,
-) {
+    next_script: &mut u32,
+) -> BTreeMap<u32, ScriptState> {
     let (mut targets, bindings) = bindings(runtime, world, ids);
     targets.extend(added);
     let mut sessions: Vec<_> = runtime.sessions.iter().map(|s| s.session.clone()).collect();
@@ -191,15 +202,22 @@ pub(super) fn refresh(
         owners.insert((layer, handle), guid);
         changed.insert(guid);
     }
+    let mut made = BTreeMap::new();
     for (&guid, &id) in added {
-        for (layer, session) in sessions.iter().enumerate() {
-            if let Some(inst) = session
+        for (layer, session) in sessions.iter_mut().enumerate() {
+            let Some(handle) = session
                 .scene_runtime
                 .instances
                 .iter()
                 .find(|i| i.binding.thing_handle == id as u32)
-            {
-                owners.insert((layer, inst.script_handle as i32), guid);
+                .map(|i| i.script_handle as i32)
+            else {
+                continue;
+            };
+            if let Some(script) = capture(session, id as u32, None, next_script) {
+                owners.insert((layer, handle), script.guid);
+                made.insert(guid, script);
+                break;
             }
         }
     }
@@ -234,4 +252,5 @@ pub(super) fn refresh(
             }
         }
     }
+    made
 }

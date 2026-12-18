@@ -1,4 +1,5 @@
 //! Keep saved object identities separate from session-local handles.
+use super::world::{description_key, pose};
 use super::*;
 use nsw::{ActorState, ObjectRecord, SceneLayer, WorldWriter};
 pub(super) fn finish(
@@ -7,6 +8,7 @@ pub(super) fn finish(
     current: usize,
     bytes: &[u8],
     ids: &mut BTreeMap<u32, i32>,
+    next_script: &mut u32,
     make: MakeThing,
 ) -> Result<Vec<u8>> {
     let mut world = nsw::parse_nsw(bytes, current)?;
@@ -61,7 +63,7 @@ pub(super) fn finish(
         kinds.insert(id, kind);
         added.insert(u32::try_from(id).context("Invalid dynamic guid")?, id);
     }
-    scripts::refresh(runtime, &mut world, ids, &added, &removed);
+    let mut made = scripts::refresh(runtime, &mut world, ids, &added, &removed, next_script);
     let timers = std::mem::take(&mut world.timers);
     let captures = std::mem::take(&mut world.captures);
     let mut writer = WorldWriter::resume(world, &removed, make)?;
@@ -71,7 +73,7 @@ pub(super) fn finish(
             .thing_template_name(id)
             .context("Missing dynamic template")?;
         let pos = runtime.thing_position(id).unwrap_or_default();
-        let mut matrix = re_scene::animation::mat34_from_euler_degrees(
+        let mut matrix = re_scene::animation::thing_matrix_from_degrees(
             runtime.thing_orientation(id).unwrap_or_default(),
         );
         matrix[9..].copy_from_slice(&pos);
@@ -80,13 +82,6 @@ pub(super) fn finish(
             .as_ref()
             .and_then(|l| re_scene::containing_sector_index(&l.sector_topology, pos, None));
         let instance = plan.instances.iter().find(|i| i.thing_guid == id as u32);
-        let motion = instance
-            .and_then(|i| i.drawable_index)
-            .and_then(|i| plan.drawables.get(i as usize))
-            .and_then(|d| d.motion_set.as_ref())
-            .and_then(|m| m.motions.first())
-            .map(|m| m.animation_name.as_str())
-            .filter(|s| !s.is_empty());
         let actor = runtime.world_state.actors.get(&id).map(|a| ActorState {
             flags: a.flags,
             flags2: a.flags2,
@@ -95,43 +90,35 @@ pub(super) fn finish(
                 a.base_stat_bits.get(&(n as i32)).copied().unwrap_or(0)
             }),
         });
-        let script = runtime.sessions.iter().find_map(|s| {
-            if s.session
-                .scene_runtime
-                .instances
-                .iter()
-                .any(|i| i.binding.thing_handle == id as u32)
-            {
-                scripts::capture(&mut s.session.clone(), id as u32, None)
-            } else {
-                None
-            }
-        });
         let model = runtime.resolve_optional_string_handle(t.model_name);
         let unarmed = runtime.actor_unarmed_weapon_record(id);
         writer.push(ObjectRecord {
             name: &name,
-            description: instance.and_then(|i| i.display_name_key.as_deref()),
+            description: description_key(runtime, id),
             kind: kinds[&id],
             guid,
             layer: SceneLayer::Dynamic,
-            scene_path: "",
+            scene_name: "",
             source: None,
             index: 0,
             sector,
             matrix,
             flags: t.flags,
             expires_at: t.expire_time_ms as u32,
-            physics_flags: t.physics_flags,
+            fall_flags: (t.physics_flags != 0).then_some(t.physics_flags),
             collision: t.collide_type,
             radius: t.collide_radius_bits,
             height: t.collide_height_bits,
             model: model
                 .as_deref()
                 .or_else(|| instance.and_then(|i| i.model_name.as_deref())),
-            motion,
             render_flags: t.render_flags,
-            script,
+            bounds: instance
+                .and_then(|i| i.drawable_index)
+                .and_then(|i| plan.drawables.get(i as usize))
+                .and_then(|drawable| drawable.model_bounds),
+            pose: pose(runtime, plan, id).flatten(),
+            script: made.remove(&guid),
             actor,
             unarmed: unarmed.as_ref().map(|(guid, name)| (*guid, name.as_str())),
             equipped: runtime.actor_equipped_guids(id),
@@ -154,5 +141,6 @@ pub(super) fn finish(
     ids.retain(|guid, _| !removed.contains(guid));
     ids.extend(added);
     restore_world::update(runtime, plan, &mut writer, ids);
+    writer.number_scripts(next_script);
     Ok(writer.finish(&timers, &captures))
 }

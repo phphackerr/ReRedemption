@@ -176,6 +176,16 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             runtime.initial_render_updates.push(update);
         }
 
+        for session in &mut runtime.sessions {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .seed_thing_description_id(id, &obj.description);
+        }
+        if let Some((clip, _)) = &obj.pose {
+            runtime.saved_poses.push((id, clip.clone()));
+        }
         if let Some(charges) = obj.charges {
             if let Some(t) = runtime.world_state.things.get_mut(&id) {
                 t.item_charges = charges;
@@ -254,19 +264,7 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             }
         }
 
-        let [x, y, z] = obj.basis;
-        if x.iter()
-            .chain(y.iter())
-            .chain(z.iter())
-            .all(|v| v.is_finite())
-            && x.iter().map(|v| v * v).sum::<f32>() > 0.5
-        {
-            let angles = [
-                y[2].atan2(z[2]),
-                (-x[2]).clamp(-1., 1.).asin(),
-                x[1].atan2(x[0]),
-            ]
-            .map(f32::to_degrees);
+        if let Some(angles) = basis_angles(&obj.basis) {
             runtime.seed_thing_orientation(id, angles);
             if let Some(update) = runtime.set_orientation_render_update(layer, id, angles) {
                 runtime.initial_render_updates.push(update);
@@ -281,6 +279,28 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
     }
     scripts::restore(runtime, &world);
     Ok(())
+}
+
+/// Whether a clip was played on the thing since the scene began.
+fn has_moved(runtime: &GameRuntime, id: i32) -> bool {
+    runtime
+        .world_state
+        .things
+        .get(&id)
+        .is_some_and(|thing| thing.action.is_some() || thing.motion.is_some())
+}
+
+/// The angles a saved thing is turned by.
+fn basis_angles([x, y, z]: &[[f32; 3]; 3]) -> Option<[f32; 3]> {
+    let finite = [x, y, z].into_iter().flatten().all(|v| v.is_finite());
+    (finite && x.iter().map(|v| v * v).sum::<f32>() > 0.5).then(|| {
+        [
+            y[2].atan2(z[2]),
+            (-x[2]).clamp(-1., 1.).asin(),
+            x[1].atan2(x[0]),
+        ]
+        .map(f32::to_degrees)
+    })
 }
 
 pub(super) fn update(
@@ -308,8 +328,11 @@ pub(super) fn update(
             }
             obj.position = pos;
         }
-        if let Some(&angles) = runtime.render_orientations.get(&(layer, id as u32)) {
-            let matrix = re_scene::animation::mat34_from_euler_degrees(angles);
+        // A thing that has not turned keeps its matrix to the last digit.
+        if let Some(&angles) = runtime.render_orientations.get(&(layer, id as u32))
+            && basis_angles(&obj.basis) != Some(angles)
+        {
+            let matrix = re_scene::animation::thing_matrix_from_degrees(angles);
             for (row, src) in obj.basis.iter_mut().zip(matrix.chunks_exact(3)) {
                 row.copy_from_slice(src);
             }
@@ -329,6 +352,20 @@ pub(super) fn update(
                 THING_RENDERFLAG_DONTRENDER
             };
             obj.render_flags = Some(thing.render_flags | hidden);
+        }
+        // A pose the thing was loaded in shows as an action. Where none plays, only something
+        // that can still move has left it.
+        match super::world::pose(runtime, plan, id) {
+            Some(Some((clip, flags)))
+                if !obj.pose.as_ref().is_some_and(|(saved, _)| *saved == clip) =>
+            {
+                obj.pose = Some((clip, flags));
+            }
+            Some(None) if has_moved(runtime, id) => obj.pose = None,
+            _ => {}
+        }
+        if let Some(key) = super::world::description_key(runtime, id) {
+            obj.description = key.to_owned();
         }
         if obj.inventory.is_some()
             && runtime.world_state.actors.contains_key(&id)

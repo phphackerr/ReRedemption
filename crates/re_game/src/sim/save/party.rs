@@ -231,6 +231,7 @@ pub(super) fn capture(
     pos: [f32; 3],
     yaw: f32,
     sector: Option<u32>,
+    sector_at: impl Fn([f32; 3]) -> Option<u32>,
 ) -> Result<(usize, Vec<MemberChange>)> {
     let selected = runtime.current_player_guid();
     let mut members: Vec<(Option<&SavedActor>, i32)> = Vec::new();
@@ -283,17 +284,17 @@ pub(super) fn capture(
             active = index;
             (pos, yaw, sector)
         } else {
+            let before = record.map(|r| r.position);
+            let pos = runtime.thing_position(id).or(before).unwrap_or_default();
             (
-                runtime
-                    .thing_position(id)
-                    .or(record.map(|r| r.position))
-                    .unwrap_or_default(),
+                pos,
                 runtime
                     .thing_orientation(id)
                     .map(|o| o[2])
                     .or(record.map(|r| r.yaw))
                     .unwrap_or_default(),
-                None,
+                // One who stayed put keeps the sector they were saved in.
+                (before != Some(pos)).then(|| sector_at(pos)).flatten(),
             )
         };
 

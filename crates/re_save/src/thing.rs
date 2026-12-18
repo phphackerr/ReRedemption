@@ -198,7 +198,7 @@ pub enum ThingData {
     Trigger {
         flags: u32,
         health: u32,
-        field_200: u32,
+        treasure_class: u32,
     },
 }
 
@@ -442,7 +442,7 @@ impl Thing {
                 ThingData::Trigger {
                     flags: input.u32()?,
                     health: input.u32()?,
-                    field_200: input.u32()?,
+                    treasure_class: input.u32()?,
                 }
             }
         };
@@ -564,8 +564,8 @@ impl Thing {
             ThingData::Trigger {
                 flags,
                 health,
-                field_200,
-            } => out.words(&[49, *flags, *health, *field_200]),
+                treasure_class,
+            } => out.words(&[49, *flags, *health, *treasure_class]),
         }
     }
 }
@@ -924,7 +924,7 @@ impl Thing {
             KIND_TRIGGER => ThingData::Trigger {
                 flags: 0,
                 health: 0,
-                field_200: 0,
+                treasure_class: 0,
             },
             _ => ThingData::Item(Item::new(kind)),
         };

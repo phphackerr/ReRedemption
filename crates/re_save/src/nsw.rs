@@ -4,7 +4,7 @@ use crate::io::{Result, SaveError, ensure};
 use crate::stream::Name;
 use crate::thing::{
     KIND_ACTOR, KIND_AMMO, KIND_CONTAINER, KIND_DOOR, KIND_ITEM, KIND_PLAYER, KIND_TRIGGER,
-    KIND_WEAPON, LAYER_BASE, LAYER_DYNAMIC, MakeThing, Render, Script, ScriptVariable,
+    KIND_WEAPON, LAYER_BASE, LAYER_DYNAMIC, MakeThing, Movement, Render, Script, ScriptVariable,
     THING_PLACED, Thing, ThingData,
 };
 use crate::traits::{ActorTraits, PlayerTraits};
@@ -92,6 +92,10 @@ pub struct WorldObject {
     /// The game time at which the thing is taken from the world, or 0.
     pub expires_at: u32,
     pub render_flags: Option<i32>,
+    /// The clip a thing stays at the end of, and the flags the clip plays with.
+    pub pose: Option<(String, u32)>,
+    /// The key of the text that describes the thing.
+    pub description: String,
     pub container: Option<(i32, u32)>,
     pub health: Option<(u32, u32)>,
 }
@@ -115,10 +119,26 @@ impl NswFile {
     }
 }
 
+/// The record of a scene's thing that names the class of what it leaves.
+const SCENE_TREASURE_CLASS: u32 = 0x5c;
+
+/// The kind of collision that goes by the corners of a thing's model.
+const COLLIDES_AS_BOX: i32 = 3;
+
 fn render_flags(render: &Render) -> Option<i32> {
     match render {
         Render::None => None,
         Render::Scene { flags, .. } | Render::Model { flags, .. } => Some(*flags as i32),
+    }
+}
+
+/// Writes the clip a thing stays at the end of. One it was saved in keeps its record.
+fn set_pose(record: &mut Option<(Name, u32)>, pose: Option<&(String, u32)>) {
+    match (record.as_mut(), pose) {
+        (Some((clip, saved)), Some((name, flags))) if clip.text().eq_ignore_ascii_case(name) => {
+            *saved = *flags;
+        }
+        _ => *record = pose.map(|(name, flags)| (Name::new(name), *flags)),
     }
 }
 
@@ -192,6 +212,14 @@ impl WorldObject {
             flags: thing.flags as i32,
             expires_at: thing.field_90,
             render_flags: render_flags(&thing.render),
+            pose: match &thing.render {
+                Render::Model {
+                    animation: Some((clip, flags)),
+                    ..
+                } => Some((clip.text(), *flags)),
+                _ => None,
+            },
+            description: thing.description.text(),
             container: match thing.data {
                 ThingData::Container { flags, health }
                 | ThingData::Trigger { flags, health, .. } => Some((flags as i32, health)),
@@ -220,6 +248,12 @@ impl WorldObject {
             (self.render_flags, &mut thing.render)
         {
             *flags = value as u32;
+        }
+        if let Render::Model { animation, .. } = &mut thing.render {
+            set_pose(animation, self.pose.as_ref());
+        }
+        if thing.description.text() != self.description {
+            thing.description = Name::new(&self.description);
         }
         if let Some(script) = &self.script
             && let Some(saved) = &mut thing.script
@@ -338,7 +372,9 @@ pub enum ScriptArgument {
     Text(String),
     Value { kind: u32, value: u32 },
 }
+/// A script new to the world.
 pub struct ScriptState {
+    pub guid: u32,
     pub class_name: String,
     pub arguments: Vec<ScriptArgument>,
     pub data: Vec<u8>,
@@ -350,7 +386,8 @@ pub struct ObjectRecord<'a> {
     pub kind: u32,
     pub guid: u32,
     pub layer: SceneLayer,
-    pub scene_path: &'a str,
+    /// The name of the scene file the thing is from.
+    pub scene_name: &'a str,
     pub source: Option<&'a NsdThing>,
     pub index: usize,
     pub sector: Option<u32>,
@@ -358,13 +395,17 @@ pub struct ObjectRecord<'a> {
     pub flags: i32,
     /// The game time at which the thing is taken from the world, or 0.
     pub expires_at: u32,
-    pub physics_flags: i32,
+    /// What a thing that falls has of its fall's flags, if not what its template gives.
+    pub fall_flags: Option<i32>,
     pub collision: i32,
     pub radius: u32,
     pub height: u32,
     pub model: Option<&'a str>,
-    pub motion: Option<&'a str>,
     pub render_flags: i32,
+    /// The corners of the thing's model.
+    pub bounds: Option<([f32; 3], [f32; 3])>,
+    /// [`WorldObject::pose`].
+    pub pose: Option<(String, u32)>,
     pub script: Option<ScriptState>,
     pub actor: Option<ActorState>,
     /// The guid and template of the weapon an actor fights with when it holds none.
@@ -399,12 +440,17 @@ pub struct WorldWriter<'a> {
     current: usize,
 }
 
-fn scene_header(scene: &NsdScene, path: &str) -> SceneHeader {
+/// Whether the scene called `name` is the one the level itself goes by.
+pub fn is_base_scene(nil: &NilWorld, name: &str) -> bool {
+    re_core::path::asset_stem(name).eq_ignore_ascii_case(re_core::path::asset_stem(&nil.name))
+}
+
+fn scene_header(scene: &NsdScene, name: &str) -> SceneHeader {
     let env = &scene.environment;
     SceneHeader {
         thing_count: scene.things.len() as u32,
         flags: [0; 2],
-        file_name: Name::new(path.rsplit(['/', '\\']).next().unwrap_or(path)),
+        file_name: Name::new(name),
         primary_scene: Name::new(&scene.primary_scene_name),
         lighting_scene: Name::new(&scene.lighting_scene_name),
         environment: [
@@ -467,13 +513,13 @@ impl<'a> WorldWriter<'a> {
     pub fn new(
         nil: &NilWorld,
         scenes: &[NsdScene],
-        paths: &[&str],
+        names: &[&str],
         current: usize,
         links: &[Vec<u32>],
         make: MakeThing<'a>,
     ) -> Result<Self> {
         ensure!(
-            links.len() == nil.sectors.len() && paths.len() == scenes.len(),
+            links.len() == nil.sectors.len() && names.len() == scenes.len(),
             "Invalid scene layout"
         );
         ensure!((1..=2).contains(&scenes.len()), "Invalid NSW scene count");
@@ -510,11 +556,13 @@ impl<'a> WorldWriter<'a> {
             .collect();
         let mut headers = scenes
             .iter()
-            .zip(paths)
-            .map(|(scene, path)| Some(scene_header(scene, path)));
+            .zip(names)
+            .map(|(scene, name)| Some(scene_header(scene, name)));
         let first = headers.next().flatten();
         let scenes = match headers.next() {
             Some(second) => [first, second],
+            // A location may have only the scene its level goes by.
+            None if is_base_scene(nil, names[0]) => [first, None],
             None => [None, first],
         };
         Ok(Self {
@@ -555,11 +603,17 @@ impl<'a> WorldWriter<'a> {
         }
         thing.location = self.current as i32;
         thing.layer = obj.layer.value();
-        thing.sector = obj.sector.map_or(-1, |s| s as i32);
+        // Doors and the regions of triggers lie in no sector.
+        thing.sector = match obj.sector {
+            Some(sector) if obj.kind != KIND_DOOR => sector as i32,
+            _ => -1,
+        };
         thing.transform = obj.matrix;
         thing.previous_transform = obj.matrix;
         thing.flags = obj.flags as u32 | THING_PLACED;
-        thing.physics_flags = obj.physics_flags as u32;
+        if let (Movement::Fall(bytes), Some(flags)) = (&mut thing.movement, obj.fall_flags) {
+            bytes[..4].copy_from_slice(&flags.to_le_bytes());
+        }
         thing.shape[..4].copy_from_slice(&obj.collision.to_le_bytes());
         thing.shape[4..8].copy_from_slice(&obj.radius.to_le_bytes());
         thing.shape[12..16].copy_from_slice(&obj.height.to_le_bytes());
@@ -567,30 +621,46 @@ impl<'a> WorldWriter<'a> {
             .source
             .map(|s| s.frames.iter().map(|f| f.raw_record).collect())
             .unwrap_or_default();
-        thing.motion = obj.motion.map(Name::new);
         thing.scene_index = obj.index as i32;
+        if let (COLLIDES_AS_BOX, Some((min, max))) = (obj.collision, obj.bounds) {
+            for (bytes, bound) in thing.shape[16..]
+                .chunks_exact_mut(4)
+                .zip(min.into_iter().chain(max))
+            {
+                bytes.copy_from_slice(&bound.to_le_bytes());
+            }
+        }
+        // The colours the scene gives the thing's surfaces: how many, and where in its file.
+        let skin = obj.source.map_or([0; 2], |s| {
+            [s.surface_values.len() as u32, s.surface_offset as u32]
+        });
         thing.render = if let Some(model) = obj.source.and_then(|s| s.static_model.as_ref()) {
             Render::Scene {
                 flags: obj.render_flags as u32,
-                scene: Name::new(obj.scene_path),
-                skin: 0,
-                skin_offset: 0,
+                scene: Name::new(obj.scene_name),
+                skin: skin[0],
+                skin_offset: skin[1],
                 model_offset: u32::try_from(model.source_offset)
                     .map_err(|_| SaveError("Model reference too large"))?,
             }
         } else if let Some(model) = obj.model {
             Render::Model {
                 flags: obj.render_flags as u32,
-                skin: None,
+                skin: obj
+                    .source
+                    .map(|_| (Name::new(obj.scene_name), skin[0], skin[1])),
                 model: Name::new(model),
-                animation: None,
+                animation: obj
+                    .pose
+                    .as_ref()
+                    .map(|(clip, flags)| (Name::new(clip), *flags)),
             }
         } else {
             Render::None
         };
         thing.script = obj.script.map(|script| Script {
             class_name: Name::new(&script.class_name),
-            guid: obj.guid,
+            guid: script.guid,
             flags: 0,
             variables: script
                 .arguments
@@ -620,6 +690,14 @@ impl<'a> WorldWriter<'a> {
         if let (ThingData::Player(_, player), Some(traits)) = (&mut thing.data, &obj.player) {
             traits.write(player);
         }
+        // A scene may say what its thing leaves in place of what the template does.
+        let treasure_class = obj.source.and_then(|source| {
+            let mut records = source.template_records.iter().rev();
+            let [a, b, c, d, ..] = records
+                .find(|record| record.record_type == SCENE_TREASURE_CLASS)?
+                .payload;
+            Some(u32::from_le_bytes([a, b, c, d]))
+        });
         match &mut thing.data {
             ThingData::Actor(actor) | ThingData::Player(actor, _) => {
                 actor.inventory =
@@ -627,6 +705,9 @@ impl<'a> WorldWriter<'a> {
                 actor.effects = crate::nsg::merge_effects(Vec::new(), &obj.effects);
                 if let Some(traits) = &obj.traits {
                     traits.write(actor);
+                }
+                if let Some(class) = treasure_class {
+                    actor.field_22c = class;
                 }
                 if let Some(state) = obj.actor {
                     actor.flags = state.flags as u32;
@@ -651,9 +732,20 @@ impl<'a> WorldWriter<'a> {
             ThingData::Item(item) => {
                 item.charges = obj.charges;
             }
-            ThingData::Container { flags, health } | ThingData::Trigger { flags, health, .. } => {
+            ThingData::Container { flags, health } => {
                 *flags = obj.container_flags as u32;
                 *health = obj.container_health;
+            }
+            ThingData::Trigger {
+                flags,
+                health,
+                treasure_class: class,
+            } => {
+                *flags = obj.container_flags as u32;
+                *health = obj.container_health;
+                if let Some(given) = treasure_class {
+                    *class = given;
+                }
             }
             _ => {}
         }
@@ -664,6 +756,11 @@ impl<'a> WorldWriter<'a> {
     /// Changes the things written so far through their fields.
     pub fn update(&mut self, edit: impl FnMut(&mut WorldObject)) {
         edit_things(&mut self.world.things, self.current, self.make, edit);
+    }
+
+    /// Numbers the scripts of disciplines and effects new to the world from `next`.
+    pub fn number_scripts(&mut self, next: &mut u32) {
+        crate::nsg::number_scripts(&mut self.world.things, next);
     }
 
     pub fn finish(mut self, timers: &[Timer], captures: &[Capture]) -> Vec<u8> {
@@ -722,20 +819,21 @@ mod tests {
             kind,
             guid,
             layer: SceneLayer::Dynamic,
-            scene_path: "",
+            scene_name: "",
             source: None,
             index: 0,
             sector: Some(3),
             matrix: crate::thing::yaw_transform([1., 2., 3.], 0.),
             flags: 0x1000_0000,
             expires_at: 0,
-            physics_flags: 0,
+            fall_flags: None,
             collision: 2,
             radius: 14f32.to_bits(),
             height: 6f32.to_bits(),
             model: Some("chest_model"),
-            motion: None,
             render_flags: 4,
+            bounds: None,
+            pose: None,
             script,
             actor: None,
             unarmed: None,
@@ -759,6 +857,7 @@ mod tests {
         let file = parse_nsw(&empty, 2).unwrap();
         let mut writer = WorldWriter::resume(file, &Default::default(), &Thing::new).unwrap();
         let script = ScriptState {
+            guid: 91,
             class_name: "Chest".into(),
             arguments: vec![
                 ScriptArgument::Text("key".into()),

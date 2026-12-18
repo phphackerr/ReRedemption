@@ -249,6 +249,7 @@ mod tests {
             has_static_model: false,
             static_model: None,
             surface_values: Vec::new(),
+            surface_offset: 0,
         };
 
         assert_eq!(first_thing_frame_position(&thing), Some([1.0, 2.0, 3.0]));

@@ -28,6 +28,9 @@ const CODEX_HURT_MOTION_SUFFIXES: [&str; 13] = [
     "rocket", "chainsaw", "chaingun",
 ];
 
+/// The highest motion mode with a name.
+pub const LAST_MOTION_MODE: i32 = 256;
+
 pub fn codex_motion_mode_name(motion_set_mode: i32) -> Option<Cow<'static, str>> {
     if let Some(mode_name) = codex_grouped_motion_mode_name(motion_set_mode) {
         return Some(mode_name);
@@ -184,6 +187,26 @@ fn normalized_motion_mode_key(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_matrices_have_the_sines_the_game_knows() {
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 2e-6, "{a} {b}");
+        // As its saves have them, cosines a step off and all.
+        assert_eq!(
+            thing_matrix_from_degrees([0., 0., 180.])[..5],
+            [-1., 0., 0., 0., -1.]
+        );
+        let tilted = thing_matrix_from_degrees([0., 30., 0.]);
+        near(tilted[0], 0.865834);
+        let turned = thing_matrix_from_degrees([0., 0., 135.]);
+        near(turned[0], -0.707107);
+        near(turned[1], 0.706836);
+        for degrees in 0..720 {
+            let (sin, cos) = table_sin_cos(degrees as f32 - 360.);
+            assert!((sin - (degrees as f32).to_radians().sin()).abs() < 5e-4);
+            assert!((cos - (degrees as f32).to_radians().cos()).abs() < 5e-4);
+        }
+    }
 
     fn rigid(angles: [f32; 3], translation: [f32; 3]) -> [f32; 12] {
         let mut m = mat34_from_euler_degrees(angles);
@@ -512,13 +535,46 @@ pub fn sample_model_animation_track(
     value
 }
 
+/// How many steps of a quarter turn the game knows the sines of.
+const SINE_STEPS: usize = 4096;
+
+/// The sine and cosine of an angle as the game takes them: between the two nearest of the
+/// sines it knows to six digits, with cosines one step off.
+fn table_sin_cos(degrees: f32) -> (f32, f32) {
+    static SINES: std::sync::LazyLock<Vec<f32>> = std::sync::LazyLock::new(|| {
+        let step = std::f64::consts::FRAC_PI_2 / SINE_STEPS as f64;
+        (0..SINE_STEPS)
+            .map(|n| ((n as f64 * step).sin() * 1e6).round() as f32 / 1e6)
+            .collect()
+    });
+    let turned = degrees.rem_euclid(360.) * (SINE_STEPS as f32 / 90.);
+    let step = (turned as usize).min(SINE_STEPS * 4 - 1);
+    let (quarter, step, between) = (step / SINE_STEPS, step % SINE_STEPS, turned - step as f32);
+    let last = SINE_STEPS - 1;
+    let (up, down) = if step == last {
+        (1., 0.)
+    } else {
+        let at = |from: usize, to: usize| SINES[from] + (SINES[to] - SINES[from]) * between;
+        (at(step, step + 1), at(last - step, last - step - 1))
+    };
+    match quarter {
+        0 => (up, down),
+        1 => (down, -up),
+        2 => (-up, -down),
+        _ => (-down, up),
+    }
+}
+
+/// The matrix of a thing turned by `angles`, to the last digit as the game has it.
+pub fn thing_matrix_from_degrees(angles: [f32; 3]) -> [f32; 12] {
+    mat34_from_sin_cos(angles.map(table_sin_cos))
+}
+
 pub fn mat34_from_euler_degrees(angles: [f32; 3]) -> [f32; 12] {
-    let sx = angles[0].to_radians().sin();
-    let cx = angles[0].to_radians().cos();
-    let sy = angles[1].to_radians().sin();
-    let cy = angles[1].to_radians().cos();
-    let sz = angles[2].to_radians().sin();
-    let cz = angles[2].to_radians().cos();
+    mat34_from_sin_cos(angles.map(|angle| angle.to_radians().sin_cos()))
+}
+
+fn mat34_from_sin_cos([(sx, cx), (sy, cy), (sz, cz)]: [(f32, f32); 3]) -> [f32; 12] {
     let sx_cz = sx * cz;
     let cx_sz = cx * sz;
     let cx_cz = cx * cz;

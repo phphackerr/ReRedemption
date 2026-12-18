@@ -66,7 +66,7 @@ impl SavedSceneGuids {
                 .rposition(|&offset| offset <= index)
                 .unwrap_or(0);
             let local = index - layer_offsets.get(layer).copied().unwrap_or(0);
-            let (saved, unarmed) = if layer == 0 && layer_offsets.len() > 1 {
+            let (saved, unarmed) = if layer == 0 && self.has_base(layer_offsets) {
                 (self.base.get(&local), self.base_unarmed.get(&local))
             } else {
                 (self.location.get(&local), self.location_unarmed.get(&local))
@@ -97,6 +97,12 @@ impl SavedSceneGuids {
         guids
     }
 
+    /// Whether the first of the scene's layers is the one its level goes by. A scene of one
+    /// layer may be either.
+    fn has_base(&self, layer_offsets: &[usize]) -> bool {
+        layer_offsets.len() > 1 || !self.base.is_empty()
+    }
+
     /// What each saved actor of the scene carried, by the index of the actor in the scene.
     /// `layer_offsets` gives where each scene layer's things begin.
     pub fn items(
@@ -105,14 +111,16 @@ impl SavedSceneGuids {
     ) -> impl Iterator<Item = (usize, &[re_save::nsg::ItemUpdate])> {
         let base = layer_offsets.first().copied().unwrap_or(0);
         let location = layer_offsets.last().copied().unwrap_or(0);
-        let layered = layer_offsets.len() > 1;
+        let has_base = self.has_base(layer_offsets);
+        let has_location = layer_offsets.len() > 1 || !has_base;
         self.base_items
             .iter()
-            .filter(move |_| layered)
+            .filter(move |_| has_base)
             .map(move |(&index, items)| (base + index, items.as_slice()))
             .chain(
                 self.location_items
                     .iter()
+                    .filter(move |_| has_location)
                     .map(move |(&index, items)| (location + index, items.as_slice())),
             )
     }
@@ -265,7 +273,10 @@ impl SaveGame {
             "Missing current actor"
         );
 
-        let (active, party) = party::capture(&self.campaign, runtime, pos, yaw, sector)?;
+        let (active, party) = party::capture(&self.campaign, runtime, pos, yaw, sector, |pos| {
+            let level = plan.level.as_ref()?;
+            re_scene::containing_sector_index(&level.sector_topology, pos, None)
+        })?;
         // The save counts guids on from the game, so whatever it numbers is new to the game.
         let counter = runtime.thing_guid_counter();
         let mut base = self.campaign.clone();
@@ -294,7 +305,20 @@ impl SaveGame {
         if old.is_some() {
             ids.extend(&runtime.saved_spawns);
         }
-        let bytes = world::save_world(runtime, current, old, provider, plan, &mut ids, &make)?;
+        let mut campaign = campaign;
+        let mut next_script = campaign.next_script_id();
+        let place = campaign.campaign().locations[current].clone();
+        let bytes = world::save_world(
+            runtime,
+            (current, &place),
+            old,
+            provider,
+            plan,
+            &mut ids,
+            &mut next_script,
+            &make,
+        )?;
+        campaign.reserve_script_ids(next_script);
         self.spawns.insert(current, ids);
         let next = campaign.next_id()?;
         if let Some(counter) = counter {

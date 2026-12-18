@@ -976,6 +976,7 @@ fn thing_position_falls_back_to_template_record_payload() {
         static_model: None,
         sector_links: Vec::new(),
         surface_values: Vec::new(),
+        surface_offset: 0,
     };
 
     assert_eq!(

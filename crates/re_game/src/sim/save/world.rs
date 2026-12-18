@@ -3,28 +3,82 @@ use super::*;
 use crate::AssetClass;
 use re_save::nsw::{ActorState, ObjectRecord, SceneLayer, WorldWriter};
 
+/// The record of a scene's thing that names its sector.
+const SCENE_SECTOR: u32 = 0x03;
+
+/// The flag of a clip that has come to its end and stays there.
+const CLIP_STOPPED: u32 = 0x1000;
+
 pub(super) fn save_world(
     runtime: &GameRuntime,
-    current: usize,
+    location: (usize, &re_save::campaign::Location),
     previous: Option<&Vec<u8>>,
     provider: &crate::AssetProvider,
     plan: &re_scene::RenderScenePlan,
     ids: &mut BTreeMap<u32, i32>,
+    next_script: &mut u32,
     make: MakeThing,
 ) -> Result<Vec<u8>> {
     let bytes = if let Some(old) = previous {
         old.clone()
     } else {
-        build(runtime, provider, plan, current, make)?
+        build(runtime, provider, plan, location, next_script, make)?
     };
-    dynamic::finish(runtime, plan, current, &bytes, ids, make)
+    dynamic::finish(runtime, plan, location.0, &bytes, ids, next_script, make)
+}
+
+/// The key of the text that describes a thing, as scripts last set it.
+pub(super) fn description_key(runtime: &GameRuntime, id: i32) -> Option<&str> {
+    runtime
+        .sessions
+        .iter()
+        .find_map(|s| s.session.script_runtime.host().thing_description_key(id))
+}
+
+/// The clip a thing stays at the end of, if it does, as far as its motion set is known.
+pub(super) fn pose(
+    runtime: &GameRuntime,
+    plan: &re_scene::RenderScenePlan,
+    id: i32,
+) -> Option<Option<(String, u32)>> {
+    let thing = runtime.world_state.things.get(&id)?;
+    let instance = plan.instances.iter().find(|i| i.thing_guid == id as u32)?;
+    let drawable = plan.drawables.get(instance.drawable_index? as usize)?;
+    let motions = &drawable.motion_set.as_ref()?.motions;
+    Some(
+        thing
+            .action
+            .or(thing.motion)
+            .and_then(|state| re_scene::codex_motion_mode_name(state.motion_set_mode))
+            .and_then(|mode| {
+                motions
+                    .iter()
+                    .find(|motion| re_scene::motion_mode_matches(&motion.mode, &mode))
+            })
+            .filter(|motion| motion.flags & re_formats::MOTION_END_PAUSE != 0)
+            .map(|motion| (motion.animation_name.clone(), motion.flags | CLIP_STOPPED)),
+    )
+}
+
+/// The sector the scene puts a thing in.
+fn scene_sector(thing: &re_formats::NsdThing) -> Option<u32> {
+    thing
+        .template_records
+        .iter()
+        .rev()
+        .find(|record| record.record_type == SCENE_SECTOR)
+        .map(|record| {
+            let [a, b, c, d, ..] = record.payload;
+            u32::from_le_bytes([a, b, c, d])
+        })
 }
 
 fn build(
     runtime: &GameRuntime,
     provider: &crate::AssetProvider,
     plan: &re_scene::RenderScenePlan,
-    current: usize,
+    (current, location): (usize, &re_save::campaign::Location),
+    next_script: &mut u32,
     make: MakeThing,
 ) -> Result<Vec<u8>> {
     let level = plan.level.as_ref().context("Missing level for NSW")?;
@@ -39,10 +93,20 @@ fn build(
         scenes.push(re_formats::parse_nsd(&blob.resolved_path, &blob.bytes)?);
     }
 
-    let paths: Vec<_> = runtime
+    // The base scene goes by the name of the level, the other as the location names it.
+    let level_name = location.level.text();
+    let base_name = format!("{}.NSD", re_core::path::asset_stem(&level_name));
+    let scene_name = location.scene.text();
+    let names: Vec<_> = runtime
         .sessions
         .iter()
-        .map(|s| s.scene_path.as_str())
+        .map(|s| {
+            let path = s.scene_path.rsplit(['/', '\\']).next().unwrap_or_default();
+            [base_name.as_str(), scene_name.as_str()]
+                .into_iter()
+                .find(|name| name.eq_ignore_ascii_case(path))
+                .unwrap_or(path)
+        })
         .collect();
     let mut links = vec![Vec::new(); nil.sectors.len()];
     for instance in &plan.instances {
@@ -61,7 +125,7 @@ fn build(
             }
         }
     }
-    let mut writer = WorldWriter::new(&nil, &scenes, &paths, current, &links, make)?;
+    let mut writer = WorldWriter::new(&nil, &scenes, &names, current, &links, make)?;
     let mut sessions: Vec<_> = runtime.sessions.iter().map(|s| s.session.clone()).collect();
 
     for (&guid, thing) in runtime.world_state.things.iter().rev() {
@@ -111,20 +175,17 @@ fn build(
             .or(instance.first_frame_position)
             .unwrap_or_default();
         let angles = runtime.thing_orientation(id as i32).unwrap_or_default();
-        let sector = plan
-            .level
-            .as_ref()
-            .and_then(|l| re_scene::containing_sector_index(&l.sector_topology, pos, None));
-        let mut matrix = re_scene::animation::mat34_from_euler_degrees(angles);
+        let start = scene_sector(source);
+        let sector = match start {
+            Some(_) if instance.first_frame_position == Some(pos) => start,
+            _ => plan
+                .level
+                .as_ref()
+                .and_then(|l| re_scene::containing_sector_index(&l.sector_topology, pos, start)),
+        };
+        let mut matrix = re_scene::animation::thing_matrix_from_degrees(angles);
         matrix[9..].copy_from_slice(&pos);
 
-        let motion = instance
-            .drawable_index
-            .and_then(|i| plan.drawables.get(i as usize))
-            .and_then(|d| d.motion_set.as_ref())
-            .and_then(|m| m.motions.first())
-            .map(|m| m.animation_name.as_str())
-            .filter(|s| !s.is_empty());
         let model = instance
             .model_name
             .as_deref()
@@ -137,32 +198,36 @@ fn build(
                 a.base_stat_bits.get(&(n as i32)).copied().unwrap_or(0)
             }),
         });
-        let script = scripts::capture(&mut sessions[layer], id, Some(source));
+        let script = scripts::capture(&mut sessions[layer], id, Some(source), next_script);
         let unarmed = runtime.actor_unarmed_weapon_record(guid);
         writer.push(ObjectRecord {
             name: &name,
-            description: instance.display_name_key.as_deref(),
+            description: description_key(runtime, guid).or(instance.display_name_key.as_deref()),
             kind,
             guid: id,
-            layer: if layer == 0 && runtime.sessions.len() > 1 {
+            layer: if layer == 0 && nsw::is_base_scene(&nil, names[0]) {
                 SceneLayer::Base
             } else {
                 SceneLayer::Location
             },
-            scene_path: paths[layer],
+            scene_name: names[layer],
             source: Some(source),
             index,
             sector,
             matrix,
             flags: thing.flags,
             expires_at: thing.expire_time_ms as u32,
-            physics_flags: thing.physics_flags,
+            fall_flags: (thing.physics_flags != 0).then_some(thing.physics_flags),
             collision: instance.collide_type,
             radius: instance.collide_radius_bits,
             height: instance.collide_height_bits,
             model,
-            motion,
             render_flags: thing.render_flags,
+            bounds: instance
+                .drawable_index
+                .and_then(|i| plan.drawables.get(i as usize))
+                .and_then(|drawable| drawable.model_bounds),
+            pose: pose(runtime, plan, guid).flatten(),
             script,
             actor,
             unarmed: unarmed.as_ref().map(|(guid, name)| (*guid, name.as_str())),

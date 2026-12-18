@@ -69,6 +69,12 @@ pub fn without_extension(path: &str) -> String {
     path[..dot.unwrap()].to_owned()
 }
 
+/// The name of the file at `path` without its folder and extension.
+pub fn asset_stem(path: &str) -> &str {
+    let file = path.trim().rsplit(['/', '\\']).next().unwrap_or_default();
+    file.rfind('.').map_or(file, |dot| &file[..dot])
+}
+
 pub fn has_extension(path: &str) -> bool {
     let slash = path.rfind(['\\', '/']);
     let dot = path.rfind('.');

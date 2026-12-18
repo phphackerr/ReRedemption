@@ -202,14 +202,8 @@ impl GameRuntime {
         let session = copies
             .entry(instance.session_index)
             .or_insert_with(|| live.clone());
-        let guid = session
-            .scene_runtime
-            .instances
-            .get(instance.instance_index)?
-            .script_handle;
         Some(re_save::nsg::EffectScript {
             class_name: instance.class_name.clone(),
-            guid,
             data: session.save_script_data(instance.instance_index)?,
         })
     }
