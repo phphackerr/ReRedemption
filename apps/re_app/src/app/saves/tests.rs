@@ -591,7 +591,38 @@ fn save_window_roundtrip() -> Result<()> {
     shell.save_slot(27)?;
     assert_eq!(read_slot(&directory(fresh.path(), 27))?.worlds.len(), 2);
     a_walk_shows_after_a_blow(&mut shell)?;
+    a_click_on_the_cross_opens_the_save_screen(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)
+}
+
+/// The cross in the convent by day leads to the save screen.
+#[cfg(all(test, target_os = "windows"))]
+fn a_click_on_the_cross_opens_the_save_screen(shell: &mut WindowShell) -> Result<()> {
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let cross = runtime
+        .interactables()
+        .find(|interactable| {
+            runtime
+                .thing_template_name(interactable.thing_handle as i32)
+                .is_some_and(|name| name.eq_ignore_ascii_case("savecross"))
+        })
+        .cloned()
+        .context("No cross to click on")?;
+    let report = runtime.activate_interactable(&cross);
+    assert_eq!(report.callback_name, "clicked");
+    shell.frontend_menu_skin = Some(re_ui::FrontendMenuSkinAssets {
+        pages: [(Page::Save, UiLayout::default())].into_iter().collect(),
+        materials: Default::default(),
+    });
+    let hit = InteractionHit {
+        interactable: cross,
+        distance: 0.0,
+    };
+    shell.apply_interaction_report(hit, report);
+    assert_eq!(shell.frontend_menu, Some(Page::Save));
+    shell.back_option(Page::Save);
+    assert_eq!(shell.frontend_menu, None);
+    Ok(())
 }
 
 /// A walk on from a blow shows as a walk, and the player stands once the blow is over.

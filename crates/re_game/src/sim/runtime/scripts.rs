@@ -2347,6 +2347,9 @@ impl GameRuntime {
                     crate::RuntimeWorldCommand::SequenceVault { client_guid } => {
                         Some(ScriptSequenceEvent::Vault { client_guid })
                     }
+                    crate::RuntimeWorldCommand::SequenceSaveGame => {
+                        Some(ScriptSequenceEvent::SaveGame)
+                    }
                     crate::RuntimeWorldCommand::SequenceActivateTeleporter {
                         teleporter_guid,
                         paired_guid,

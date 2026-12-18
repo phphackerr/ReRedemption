@@ -675,19 +675,22 @@ impl WindowShell {
             window.request_redraw();
         }
     }
+    fn close_frontend(&mut self) {
+        self.frontend_menu = None;
+        self.frontend_menu_pressed_button = None;
+        self.options.pressed = None;
+        self.options.drag = None;
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
     pub(super) fn back_option(&mut self, page: Page) {
         match page {
             Main => {}
             // The pause menu stays alive underneath its dialogs to keep the game clock paused.
-            Page::Save | Page::Load | OptionsPage if self.escape_menu.is_some() => {
-                self.frontend_menu = None;
-                self.frontend_menu_pressed_button = None;
-                self.options.pressed = None;
-                self.options.drag = None;
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
-            }
+            Page::Load | OptionsPage if self.escape_menu.is_some() => self.close_frontend(),
+            // A game is only saved in play: from the pause menu or at a haven's cross.
+            Page::Save => self.close_frontend(),
             Page::Load => self.open_frontend(SinglePlayer),
             SinglePlayer | OptionsPage | Credits => self.open_frontend(Main),
             _ => self.close_option(page, page == Sound),
@@ -777,6 +780,30 @@ mod tests {
                 assert_eq!(shell.frontend_menu, None);
                 assert!(shell.escape_menu.is_some());
             }
+        }
+    }
+
+    #[test]
+    fn a_havens_cross_opens_the_save_screen_and_play_goes_on_after_it() {
+        for escape in [false, true] {
+            let mut shell = WindowShell::default();
+            shell.frontend_menu_skin = Some(re_ui::FrontendMenuSkinAssets {
+                pages: [(Page::Save, UiLayout::default())].into_iter().collect(),
+                materials: Default::default(),
+            });
+            shell.apply_script_sequence_events(&[ScriptSequenceEvent::SaveGame]);
+            assert_eq!(shell.frontend_menu, Some(Page::Save));
+            assert!(shell.escape_menu.is_none());
+            shell.sync_game_pause();
+            assert!(shell.pausing_screen_open, "the game stands still meanwhile");
+            if escape {
+                shell.back_option(Page::Save);
+            } else {
+                shell.option_button(Page::Save, "spsavecancelbutton");
+            }
+            assert_eq!(shell.frontend_menu, None);
+            shell.sync_game_pause();
+            assert!(!shell.pausing_screen_open);
         }
     }
 

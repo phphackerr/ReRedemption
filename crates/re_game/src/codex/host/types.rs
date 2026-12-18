@@ -998,6 +998,8 @@ pub enum RuntimeWorldCommand {
     SequenceVault {
         client_guid: i32,
     },
+    /// Opens the screen a game is saved from.
+    SequenceSaveGame,
     SequenceCreateTeleporter {
         creator_guid: i32,
         in_guid: i32,

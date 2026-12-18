@@ -13,11 +13,12 @@ impl WindowShell {
         }
     }
 
-    /// The game stands still while the escape menu, a book or note, the map or the
-    /// advancement screen is open, and while the player has paused it. Closing one of those
+    /// The game stands still while the escape menu, the save screen, a book or note, the map or
+    /// the advancement screen is open, and while the player has paused it. Closing one of those
     /// screens also ends a pause the player asked for.
     pub(crate) fn sync_game_pause(&mut self) {
         let screen_open = self.escape_menu.is_some()
+            || self.frontend_menu == Some(WindowFrontendMenu::Save)
             || self.read_text.is_some()
             || self.map.is_some()
             || self.advancement.is_some();

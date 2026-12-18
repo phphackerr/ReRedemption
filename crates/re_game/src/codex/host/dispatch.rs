@@ -355,6 +355,7 @@ impl RuntimeCodexHost {
             }
             ("CodexSequence", "Advance", "(I)V") => Some(self.sequence_advance(call.args)),
             ("CodexSequence", "Vault", "(I)V") => Some(self.sequence_vault(call.args)),
+            ("CodexSequence", "SaveGame", "()V") => Some(self.sequence_save_game(call.args)),
             ("CodexCamera", "SetupCutscene", "(III)V") => {
                 Some(self.camera_setup_cutscene(call.args))
             }

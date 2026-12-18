@@ -1393,6 +1393,9 @@ pub(crate) fn print_scene_plan(args: &Args, scene_path: &str) -> Result<()> {
                 re_game::RuntimeWorldCommand::SequenceVault { client_guid } => {
                     println!("codex_scene_world_sequence_vault client={}", client_guid)
                 }
+                re_game::RuntimeWorldCommand::SequenceSaveGame => {
+                    println!("codex_scene_world_sequence_save_game")
+                }
                 re_game::RuntimeWorldCommand::MessageRemoveBySystemId { system_id } => {
                     println!("codex_scene_world_message_remove_system id={}", system_id)
                 }

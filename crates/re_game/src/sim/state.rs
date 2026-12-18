@@ -1598,6 +1598,8 @@ pub enum ScriptSequenceEvent {
     Vault {
         client_guid: i32,
     },
+    /// The screen a game is saved from opens.
+    SaveGame,
 }
 
 #[derive(Debug, Clone, Default)]

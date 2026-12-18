@@ -1004,7 +1004,8 @@ impl WindowShell {
                 ScriptSequenceEvent::ChangeChronicle { .. }
                 | ScriptSequenceEvent::TakeExit { .. }
                 | ScriptSequenceEvent::Jump { .. }
-                | ScriptSequenceEvent::Advance { .. } => {}
+                | ScriptSequenceEvent::Advance { .. }
+                | ScriptSequenceEvent::SaveGame => {}
             }
         }
     }
@@ -1192,6 +1193,11 @@ impl WindowShell {
             }
             if let ScriptSequenceEvent::Vault { .. } = event {
                 self.open_vault();
+            }
+            if let ScriptSequenceEvent::SaveGame = event {
+                self.open_frontend(WindowFrontendMenu::Save);
+                self.desktop_input.keys.clear();
+                self.desktop_input.pointer.looking = false;
             }
             if let ScriptSequenceEvent::ConversationUiOpen = event {
                 self.conversation_ui_open = true;
@@ -1726,7 +1732,9 @@ impl WindowShell {
                 location,
                 entrance_num,
             } => self.window_request_for_script_jump(location.as_deref(), *entrance_num),
-            ScriptSequenceEvent::Advance { .. } | ScriptSequenceEvent::Vault { .. } => Ok(None),
+            ScriptSequenceEvent::Advance { .. }
+            | ScriptSequenceEvent::Vault { .. }
+            | ScriptSequenceEvent::SaveGame => Ok(None),
             ScriptSequenceEvent::TeleporterActivate {
                 destination_guid,
                 destination_location,

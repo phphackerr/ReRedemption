@@ -1655,8 +1655,9 @@ impl RuntimeWorldState {
             RuntimeWorldCommand::SequenceAdvance { player_guid } => {
                 self.sequence.current_player_guid = (player_guid != 0).then_some(player_guid);
             }
-            // The vault screen is the shell's; the world is not changed by opening it.
-            RuntimeWorldCommand::SequenceVault { .. } => {}
+            // The vault and save screens are the shell's; the world is not changed by opening
+            // them.
+            RuntimeWorldCommand::SequenceVault { .. } | RuntimeWorldCommand::SequenceSaveGame => {}
             RuntimeWorldCommand::MessageRemoveBySystemId { system_id } => {
                 self.removed_messages.push(system_id);
             }

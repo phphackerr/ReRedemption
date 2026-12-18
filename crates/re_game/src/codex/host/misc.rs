@@ -689,6 +689,15 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Void)
     }
 
+    pub(crate) fn sequence_save_game(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
+        if !args.is_empty() {
+            return CodexNativeOutcome::Fault;
+        }
+        self.world_commands
+            .push(RuntimeWorldCommand::SequenceSaveGame);
+        CodexNativeOutcome::Returned(CodexHostValue::Void)
+    }
+
     pub(crate) fn preload_model(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;
