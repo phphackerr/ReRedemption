@@ -8,8 +8,6 @@ pub(crate) struct ScreenEffectUniform {
     pub(crate) color: [f32; 4],
 }
 
-pub(crate) const RL_DIRECT_MATERIAL_SLIDE_SCALE: f32 = 0.50;
-
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub(crate) struct SceneGlobalsUniform {
@@ -234,7 +232,7 @@ pub(crate) fn create_draw_bind_groups(
             DrawBindGroupSet {
                 bind_groups,
                 params_buffer,
-                slide_uv_per_second: slide_uv_per_second(item),
+                slide_uv_per_second: slide_uv_per_second(item.slide_uv_bits),
                 model_light_scale: material_params.model_light_scale,
                 page_flip_ms: item.page_flip_ms,
                 glow_ramp_style: item.glow_ramp_style,
@@ -360,12 +358,7 @@ pub(crate) fn create_shell_material_bind_groups(
             slide_uv_per_second: material
                 .passes
                 .first()
-                .map(|pass| {
-                    [
-                        f32::from_bits(pass.slide_uv_bits[0]) * RL_DIRECT_MATERIAL_SLIDE_SCALE,
-                        f32::from_bits(pass.slide_uv_bits[1]) * RL_DIRECT_MATERIAL_SLIDE_SCALE,
-                    ]
-                })
+                .map(|pass| slide_uv_per_second(pass.slide_uv_bits))
                 .unwrap_or([0.0; 2]),
             model_light_scale: 1.0,
             page_flip_ms: material.page_flip_ms,
@@ -450,14 +443,11 @@ pub(crate) fn create_shell_alpha_bind_groups(
     groups
 }
 
-pub(crate) fn slide_uv_per_second(item: &SceneDrawItem) -> [f32; 2] {
-    let du = f32::from_bits(item.slide_uv_bits[0]) * RL_DIRECT_MATERIAL_SLIDE_SCALE;
-    let dv = f32::from_bits(item.slide_uv_bits[1]) * RL_DIRECT_MATERIAL_SLIDE_SCALE;
-    if pipeline_uses_world_uv_basis(item.pipeline) {
-        [dv, -du]
-    } else {
-        [du, dv]
-    }
+/// How far a material's slide moves its texture each second, on levels and models alike. A
+/// material counts v from the picture's bottom row, the uploaded vertices from its top.
+pub(crate) fn slide_uv_per_second(slide_uv_bits: [u32; 2]) -> [f32; 2] {
+    let [du, dv] = slide_uv_bits.map(f32::from_bits);
+    [du, -dv]
 }
 
 pub(crate) fn texture_view_for_resource_index(

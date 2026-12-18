@@ -452,23 +452,3 @@ pub(crate) fn model_vertex_buffer_layout() -> wgpu::VertexBufferLayout<'static> 
         attributes: &ATTRIBUTES,
     }
 }
-
-pub(crate) fn pipeline_uses_world_uv_basis(pipeline: RenderPipelineKind) -> bool {
-    matches!(
-        pipeline,
-        RenderPipelineKind::World
-            | RenderPipelineKind::WorldFullyLit
-            | RenderPipelineKind::WorldAdditive
-            | RenderPipelineKind::WorldFullyLitAdditive
-            | RenderPipelineKind::WorldSubtractive
-            | RenderPipelineKind::WorldFullyLitSubtractive
-            | RenderPipelineKind::WorldModulate
-            | RenderPipelineKind::WorldFullyLitModulate
-            | RenderPipelineKind::WorldModPlusDest
-            | RenderPipelineKind::WorldFullyLitModPlusDest
-            | RenderPipelineKind::WorldSaturateDecal
-            | RenderPipelineKind::WorldFullyLitSaturateDecal
-            | RenderPipelineKind::WorldLightmapModulate
-            | RenderPipelineKind::WorldLightmapAdditive
-    )
-}

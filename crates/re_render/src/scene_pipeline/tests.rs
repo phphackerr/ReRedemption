@@ -5,7 +5,7 @@ use crate::{
 };
 
 #[test]
-fn shell_full_add_material_uses_additive_fullbright_mode_and_slide_scale() {
+fn shell_full_add_material_uses_additive_fullbright_mode_and_slides() {
     let material = crate::MaterialBindContract {
         scope: crate::MaterialBindScope::Shell,
         material_index: 0,
@@ -39,13 +39,9 @@ fn shell_full_add_material_uses_additive_fullbright_mode_and_slide_scale() {
         shell_material_render_mode(&material),
         (ShellPipelineKind::Additive, true)
     );
-    let slide = material.passes[0].slide_uv_bits.map(f32::from_bits);
     assert_eq!(
-        [
-            slide[0] * RL_DIRECT_MATERIAL_SLIDE_SCALE,
-            slide[1] * RL_DIRECT_MATERIAL_SLIDE_SCALE,
-        ],
-        [0.05, 0.05]
+        slide_uv_per_second(material.passes[0].slide_uv_bits),
+        [0.1, -0.1]
     );
 }
 
@@ -384,29 +380,14 @@ fn page_flip_frame_index_wraps_by_milliseconds() {
 }
 
 #[test]
-fn world_slide_uv_uses_level_surface_basis() {
-    let item = draw_item(
-        RenderPipelineKind::WorldModPlusDest,
-        [0.0f32.to_bits(), (-0.2f32).to_bits()],
-    );
-
-    let slide = slide_uv_per_second(&item);
-
-    assert!((slide[0] - -0.1).abs() < 0.0001);
-    assert!(slide[1].abs() < 0.0001);
-}
-
-#[test]
-fn model_slide_uv_keeps_material_basis() {
-    let item = draw_item(
-        RenderPipelineKind::ModelAdditive,
-        [0.2f32.to_bits(), 0.1f32.to_bits()],
-    );
-
-    let slide = slide_uv_per_second(&item);
-
-    assert!((slide[0] - 0.1).abs() < 0.0001);
-    assert!((slide[1] - 0.05).abs() < 0.0001);
+fn a_slide_moves_the_texture_along_its_own_axes_at_full_speed() {
+    // A shaft of light slides across its width alone, which hardly shows; moved along its
+    // length it would flow.
+    let shaft = slide_uv_per_second([0.2f32.to_bits(), 0.0f32.to_bits()]);
+    assert_eq!(shaft, [0.2, 0.0]);
+    // Uploaded vertices count v from the other end of the picture.
+    let water = slide_uv_per_second([0.02f32.to_bits(), (-0.3f32).to_bits()]);
+    assert_eq!(water, [0.02, 0.3]);
 }
 
 #[test]
@@ -601,36 +582,5 @@ fn assert_matrix_near(actual: [[f32; 4]; 4], expected: [[f32; 4]; 4]) {
                 expected[column][row]
             );
         }
-    }
-}
-
-fn draw_item(pipeline: RenderPipelineKind, slide_uv_bits: [u32; 2]) -> SceneDrawItem {
-    SceneDrawItem {
-        pipeline,
-        draw_index: 0,
-        batch_index: 0,
-        first_index: 0,
-        index_count: 0,
-        base_vertex: 0,
-        material_bind_index: None,
-        material_pass_slot: None,
-        material_pass_index: 0,
-        bitmap_texture_index: None,
-        page_flip_texture_indices: Vec::new(),
-        page_flip_ms: 0,
-        glow_ramp_style: 0,
-        flicker_style: 0,
-        slide_uv_bits,
-        lightmap_texture_index: None,
-        lightmap_value: None,
-        lightmap_binding_slot: None,
-        fully_lit: false,
-        add_blend: false,
-        sub_blend: false,
-        modulate: false,
-        mod_plus_dest: false,
-        saturate_decal: false,
-        alpha_test: false,
-        masked: false,
     }
 }
