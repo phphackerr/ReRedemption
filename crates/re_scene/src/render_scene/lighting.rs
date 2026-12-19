@@ -263,13 +263,18 @@ pub(crate) fn build_sky_drawable(
     ))
 }
 
-pub(crate) fn model_ambient_fallback(level: &RenderLevelPlan, sector_links: &[u32]) -> [f32; 3] {
+/// The ambient light of a thing: the brighter of the level's own and that of the sector it
+/// stands in.
+pub(crate) fn model_ambient_fallback(
+    level: &RenderLevelPlan,
+    sector_index: Option<u32>,
+) -> [f32; 3] {
     let mut game_ambient = level.ambient_color;
-    for sector_index in sector_links {
-        if let Some(sector_ambient) = level.sector_ambient_colors.get(*sector_index as usize) {
-            for component in 0..3 {
-                game_ambient[component] = game_ambient[component].max(sector_ambient[component]);
-            }
+    if let Some(sector_ambient) =
+        sector_index.and_then(|index| level.sector_ambient_colors.get(index as usize))
+    {
+        for component in 0..3 {
+            game_ambient[component] = game_ambient[component].max(sector_ambient[component]);
         }
     }
     std::array::from_fn(|component| {
@@ -291,7 +296,8 @@ pub(crate) fn model_lighting_for_thing(
     // not a shader multiplier. Keep this build-plan path cheap; re_render
     // replaces moving-model ambient with precomputed sector lightmap lighting
     // at upload/runtime.
-    let mut ambient_rgb = model_ambient_fallback(level, sector_links);
+    let sector_index = thing_sector_index(&level.sector_topology, sector_links, position);
+    let mut ambient_rgb = model_ambient_fallback(level, sector_index);
     if matches!(thing_type, Some(1 | 5 | 6)) {
         let minimum = ACTOR_MIN_MODEL_LIGHT / 255.0;
         for component in &mut ambient_rgb {
@@ -308,7 +314,7 @@ pub(crate) fn model_lighting_for_thing(
             .clamp(0.0, 4.0),
         global_light_style_id: global.style_id,
         local_lights: Vec::new(),
-        sector_index: thing_sector_index(&level.sector_topology, sector_links, position),
+        sector_index,
     }
 }
 

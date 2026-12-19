@@ -2231,3 +2231,27 @@ fn shadow_caster_without_sector_links_is_placed_by_position() {
     assert_eq!(bases[0].collide_radius, 14.0);
     assert_eq!(bases[0].collide_height, 72.0);
 }
+
+#[test]
+fn a_thing_without_sector_links_takes_the_ambient_of_the_sector_around_it() {
+    let floor = |distance: f32| crate::RenderLevelSectorTopologyPlan {
+        flags: 0,
+        containment_planes: vec![crate::RenderLevelPlanePlan {
+            normal: [1.0, 0.0, 0.0],
+            distance,
+        }],
+        portals: Vec::new(),
+    };
+    let mut level = test_level_floor();
+    level.ambient_color = [0.0; 3];
+    level.sector_ambient_colors = vec![[0.0; 3], [25_500.0; 3]];
+    level.sector_topology = vec![floor(1000.0), floor(0.0)];
+    let lighting = crate::render_scene::model_lighting_for_thing(
+        Some(&level),
+        Some(0),
+        &[],
+        Some([10.0, 0.0, 0.0]),
+    );
+    assert_eq!(lighting.sector_index, Some(1));
+    assert!((lighting.ambient_rgb[0] - 25_500.0 * MODEL_AMBIENT_SCALE / 255.0).abs() < 0.0001);
+}
