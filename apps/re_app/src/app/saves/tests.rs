@@ -383,14 +383,13 @@ fn save_window_roundtrip() -> Result<()> {
         };
         let first_layout = layout(save);
         shell.game_data = temp.path().to_owned();
-        shell.saves.confirm = true;
-        shell.save_slot((n % 29) + 1)?;
+        shell.save_slot((n % 29) + 1, None)?;
 
         // Check reconstruction independently of in-place world updates.
         let loaded = shell.saves.loaded.as_mut().unwrap();
         let current = loaded.campaign.current;
         let first = loaded.worlds.remove(&current).unwrap();
-        let rebuilt = shell.snapshot_slot()?;
+        let rebuilt = shell.snapshot_slot(None)?;
         for bytes in [&first, &rebuilt.worlds[&current]] {
             if let Some(data) = &probe {
                 let world = parse_nsw(bytes, current)?;
@@ -506,7 +505,7 @@ fn save_window_roundtrip() -> Result<()> {
         .get_mut(&item)
         .unwrap()
         .item_charges = 17;
-    shell.save_slot(28)?;
+    shell.save_slot(28, None)?;
     let dynamic = |save: &SaveGame| -> Result<Vec<_>> {
         Ok(re_save::nsw::parse_nsw(&save.worlds[&2], 2)?
             .objects
@@ -521,7 +520,7 @@ fn save_window_roundtrip() -> Result<()> {
             .iter()
             .any(|(_, name, charges)| name == "vitaered" && *charges == Some(17))
     );
-    assert_eq!(dynamic(&shell.snapshot_slot()?)?, first);
+    assert_eq!(dynamic(&shell.snapshot_slot(None)?)?, first);
     assert!(directory(fresh.path(), 28).join("location_2.nsw").is_file());
     shell.saves = Default::default();
     free_replaced_gpu_resources(&shell)?;
@@ -556,13 +555,13 @@ fn save_window_roundtrip() -> Result<()> {
             .any(|(&id, t)| t.item_charges == 17
                 && runtime.thing_template_name(id).as_deref() == Some("vitaered"))
     );
-    assert_eq!(dynamic(&shell.snapshot_slot()?)?, first);
+    assert_eq!(dynamic(&shell.snapshot_slot(None)?)?, first);
     shell
         .script_runtime
         .as_mut()
         .unwrap()
         .mark_thing_removed(rats[0]);
-    let removed = shell.snapshot_slot()?;
+    let removed = shell.snapshot_slot(None)?;
     assert!(
         !re_save::nsw::parse_nsw(&removed.worlds[&2], 2)?
             .objects
@@ -592,7 +591,7 @@ fn save_window_roundtrip() -> Result<()> {
         None,
         None,
     )?;
-    shell.save_slot(27)?;
+    shell.save_slot(27, None)?;
     assert_eq!(read_slot(&directory(fresh.path(), 27))?.worlds.len(), 2);
     a_walk_shows_after_a_blow(&mut shell)?;
     a_click_on_the_cross_opens_the_save_screen(&mut shell)?;
@@ -601,8 +600,98 @@ fn save_window_roundtrip() -> Result<()> {
     the_barkeep_puts_a_potion_on_the_bar(&mut shell)?;
     the_smith_buys_and_sells(&mut shell)?;
     keys_open_panes_that_leave_the_world_its_clicks(&mut shell)?;
+    boxes_ask_before_anything_is_lost(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)?;
     quitting_a_game_leads_to_the_main_menu(&mut shell)
+}
+
+/// A game is saved under the name typed for it, over another only when that is wanted, and by
+/// itself where scenes begin; money is thrown away in a bag.
+#[cfg(all(test, target_os = "windows"))]
+fn boxes_ask_before_anything_is_lost(shell: &mut WindowShell) -> Result<()> {
+    use WindowFrontendMenu::Save;
+    let key = |shell: &mut WindowShell, code| shell.press_dialog_key(Some(code), None);
+    let purpose = |shell: &WindowShell| shell.dialog.as_ref().map(WindowDialog::purpose);
+    let name = |shell: &WindowShell, n| storage::title(&shell.game_data, n);
+    let erase = |shell: &mut WindowShell| {
+        while !shell.dialog.as_ref().unwrap().line().is_empty() {
+            key(shell, KeyCode::Backspace);
+        }
+    };
+
+    shell.escape_menu = Some(WindowEscapeMenu::default());
+    shell.frontend_menu = Some(Save);
+    shell.ask_save_name(7);
+    assert!(shell.dialog.as_ref().unwrap().line().ends_with(')'));
+    erase(shell);
+    key(shell, KeyCode::Enter);
+    assert_eq!(purpose(shell), Some(DialogPurpose::Notice));
+    key(shell, KeyCode::Enter);
+    assert!(shell.dialog.is_none() && !shell.slot_in_use(7));
+
+    shell.ask_save_name(7);
+    erase(shell);
+    shell.press_dialog_key(None, Some("First"));
+    key(shell, KeyCode::Enter);
+    assert_eq!(name(shell, 7).as_deref(), Some("First"));
+    assert!(shell.frontend_menu.is_none() && shell.escape_menu.is_none());
+    let said = shell.localized_rollover_string("SPLOADSAVE_GAMESAVED");
+    assert_eq!(shell.status_message_lines().last().unwrap().text, said);
+
+    // The used slot asks first; saying no leaves it as it was.
+    shell.frontend_menu = Some(Save);
+    shell.saves.rows = vec![Slot {
+        number: 7,
+        label: String::new(),
+        occupied: true,
+    }];
+    shell.saves.selected = 0;
+    shell.activate_slot(Save);
+    assert_eq!(purpose(shell), Some(DialogPurpose::OverwriteSave(7)));
+    key(shell, KeyCode::Escape);
+    assert!(shell.dialog.is_none() && shell.frontend_menu == Some(Save));
+    shell.activate_slot(Save);
+    key(shell, KeyCode::Enter);
+    assert_eq!(purpose(shell), Some(DialogPurpose::NameSave(7)));
+    shell.press_dialog_key(None, Some("!"));
+    key(shell, KeyCode::Enter);
+    assert!(name(shell, 7).unwrap().ends_with(")!"));
+
+    // A new game would replace the autosave.
+    shell.autosave();
+    assert!(!shell.slot_in_use(0));
+    shell.autosaves = true;
+    let start = Instant::now();
+    shell.autosave();
+    println!("autosave took {:?}", start.elapsed());
+    shell.autosaves = false;
+    assert!(name(shell, 0).unwrap().ends_with(')'));
+    shell.ask_for_new_game();
+    assert_eq!(purpose(shell), Some(DialogPurpose::NewGame));
+    key(shell, KeyCode::Escape);
+    assert!(shell.dialog.is_none() && shell.script_runtime.is_some());
+    shell.frontend_menu = None;
+
+    let gold = |shell: &WindowShell| shell.script_runtime.as_ref().unwrap().current_player_gold();
+    let bags = |shell: &WindowShell| {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        let things = runtime.world_state.things.keys();
+        things
+            .filter(|&&guid| {
+                runtime
+                    .thing_template_name(guid)
+                    .is_some_and(|name| name.eq_ignore_ascii_case("GoldBag"))
+            })
+            .count()
+    };
+    shell.run_game_command("cash", &["100".into()])?;
+    for (typed, left, dropped) in [("500", 100, 0), ("30", 70, 1)] {
+        shell.ask_gold_to_drop();
+        shell.press_dialog_key(None, Some(typed));
+        key(shell, KeyCode::Enter);
+        assert_eq!((gold(shell), bags(shell)), (left, dropped));
+    }
+    Ok(())
 }
 
 /// The panes have their keys, one to a side, and a click beside a pane reaches the world.
@@ -902,8 +991,7 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
     assert_eq!(shell.combat.active_explosions.len(), 1);
     assert!(!loot.is_empty());
 
-    shell.saves.confirm = true;
-    shell.save_slot(26)?;
+    shell.save_slot(26, None)?;
     shell.saves = Default::default();
     free_replaced_gpu_resources(shell)?;
     shell.load_slot(26)?;
@@ -960,10 +1048,9 @@ fn items_keep_what_play_made_of_them(shell: &mut WindowShell) -> Result<()> {
     runtime.world_state.things.get_mut(&spark).unwrap().flags |= 1;
     let place = runtime.thing_position(letter).context("No place")?;
 
-    shell.saves.confirm = true;
-    shell.save_slot(26)?;
+    shell.save_slot(26, None)?;
     // Saving again finds the letter where it was saved.
-    let again = shell.snapshot_slot()?;
+    let again = shell.snapshot_slot(None)?;
     shell.saves = Default::default();
     free_replaced_gpu_resources(shell)?;
     shell.load_slot(26)?;
@@ -1001,8 +1088,7 @@ fn what_is_in_hand_stays_there(shell: &mut WindowShell, letter: i32) -> Result<(
     let effects = runtime.pickup_world_item_into_hand(letter, player);
     shell.apply_window_script_effects("test", effects);
     assert_eq!(held(shell), Some(letter));
-    shell.saves.confirm = true;
-    shell.save_slot(26)?;
+    shell.save_slot(26, None)?;
     assert_eq!(held(shell), Some(letter));
     let save = read_slot(&directory(&shell.game_data, 26))?;
     let leader = &save.campaign.party[save.campaign.active];
@@ -1014,7 +1100,7 @@ fn what_is_in_hand_stays_there(shell: &mut WindowShell, letter: i32) -> Result<(
     free_replaced_gpu_resources(shell)?;
     shell.load_slot(26)?;
     assert_eq!(held(shell), Some(letter));
-    let again = shell.snapshot_slot()?;
+    let again = shell.snapshot_slot(None)?;
     let leader = &again.campaign.party[again.campaign.active];
     let again_held = leader.items.iter().find(|item| item.held);
     assert_eq!(again_held.map(|item| item.guid as i32), Some(letter));
@@ -1057,7 +1143,7 @@ fn who_joins_remembers_their_scene(shell: &mut WindowShell) -> Result<()> {
     let mut stands = runtime.render_positions.iter_mut();
     let stands = stands.find(|((_, guid), _)| *guid as i32 == waiting);
     *stands.context("No place")?.1 = place;
-    let save = shell.snapshot_slot()?;
+    let save = shell.snapshot_slot(None)?;
     let mut party = save.campaign.campaign().party.iter();
     let joined = party.find(|member| member.template.text().eq_ignore_ascii_case("wilhem"));
     let joined = joined.context("They did not join")?;
@@ -1099,7 +1185,7 @@ fn scripts_remember_what_has_happened(shell: &mut WindowShell) -> Result<()> {
     enter(shell, "ConventDay")?;
     enter(shell, "OldTownDay")?;
     assert!(shell.camera_path.is_none());
-    let saved = shell.snapshot_slot()?;
+    let saved = shell.snapshot_slot(None)?;
     let remembered = saved.exits()?.chronicle_flags;
     assert!(remembered.get(CITY_SHOWN));
 
@@ -1116,7 +1202,7 @@ fn scripts_remember_what_has_happened(shell: &mut WindowShell) -> Result<()> {
     flags.set(CITY_SHOWN, false);
     enter(shell, "OldTownDay")?;
     assert!(shell.camera_path.is_some());
-    let again = shell.snapshot_slot()?;
+    let again = shell.snapshot_slot(None)?;
     let world = re_save::nsw::parse_nsw(&again.worlds[&city], city)?;
     let script = world
         .objects
@@ -1199,7 +1285,7 @@ fn the_first_quest_is_there_in_the_morning(shell: &mut WindowShell) -> Result<()
     };
     let mines = |done| vec![("q_silvermines_s".to_owned(), done)];
     assert_eq!(quests(shell), mines(false));
-    let saved = shell.snapshot_slot()?;
+    let saved = shell.snapshot_slot(None)?;
     let kept = &saved.campaign.campaign().quests;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].name.text(), "p1_silvermines");

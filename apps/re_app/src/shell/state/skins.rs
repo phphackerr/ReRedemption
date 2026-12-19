@@ -340,6 +340,46 @@ fn load_ui_material(
     })
 }
 
+/// The layouts and pictures of the panels that lie over the rest of the UI.
+pub(crate) struct WindowPanelSkin {
+    pub(crate) message: re_ui::DialogBoxLayout,
+    pub(crate) input: re_ui::DialogBoxLayout,
+    /// By material name.
+    pub(crate) pictures: BTreeMap<String, re_ui::RolloverTextureAsset>,
+}
+
+impl Default for WindowPanelSkin {
+    fn default() -> Self {
+        Self {
+            message: re_ui::DialogBoxLayout::message(),
+            input: re_ui::DialogBoxLayout::input(),
+            pictures: BTreeMap::new(),
+        }
+    }
+}
+
+pub(crate) fn load_window_panel_skin(provider: &re_assets::AssetProvider) -> WindowPanelSkin {
+    let layout_of = |path: &str| {
+        let file = provider
+            .open(path, re_assets::AssetClass::UiLookup)
+            .map(|file| re_formats::parse_nui(&file.bytes));
+        file.map(|file| re_ui::UiLayout::from_nui(&file))
+            .unwrap_or_default()
+    };
+    let mut skin = WindowPanelSkin::default();
+    skin.message = skin.message.read(&layout_of(r"ui\messageBox.nui"), "mb");
+    skin.input = skin.input.read(&layout_of(r"ui\inputBox.nui"), "ib");
+    skin.pictures = skin
+        .message
+        .materials()
+        .chain(skin.input.materials())
+        .map(String::as_str)
+        .chain([GOLD_BUTTON_PRESSED])
+        .filter_map(|name| Some((name.to_owned(), load_ui_material(provider, name)?)))
+        .collect();
+    skin
+}
+
 /// The shop's pane from `ui\buySellPane.nui`, with its art.
 pub(crate) fn load_window_buy_sell_skin(
     provider: &re_assets::AssetProvider,

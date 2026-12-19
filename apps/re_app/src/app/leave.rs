@@ -56,6 +56,7 @@ impl WindowShell {
         self.drifted_actor_models.clear();
 
         self.escape_menu = None;
+        self.dialog = None;
         self.read_text = None;
         self.buy_sell = None;
         self.advancement = None;

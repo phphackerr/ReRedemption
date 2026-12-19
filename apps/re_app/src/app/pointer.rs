@@ -66,6 +66,7 @@ impl WindowShell {
         self.drag_read_text_slider();
         self.drag_buy_sell_slider();
         self.drag_message_log_slider();
+        self.drag_dialog_slider();
     }
 
     pub(crate) fn on_mouse_wheel(&mut self, delta: MouseScrollDelta) {

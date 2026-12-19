@@ -28,7 +28,7 @@ struct ItemRolloverFacts {
 
 impl WindowShell {
     pub(crate) fn menu_blocks_rollover(&self) -> bool {
-        self.escape_menu.is_some() || self.frontend_menu.is_some()
+        self.escape_menu.is_some() || self.frontend_menu.is_some() || self.dialog.is_some()
     }
 
     pub(crate) fn rollover_description(&mut self) -> Option<WindowRolloverDescription> {

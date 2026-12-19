@@ -3,6 +3,7 @@ use crate::*;
 mod clicks;
 pub(crate) mod credits;
 pub(crate) mod cursor;
+mod dialogs;
 mod frame;
 mod hotkeys;
 mod keyboard;
@@ -36,6 +37,7 @@ impl ApplicationHandler for WindowShell {
             .expect("winit window creation failed");
         window.set_ime_allowed(false);
         self.make_cursors(event_loop, window.inner_size().height);
+        self.autosaves = true;
         let window = Arc::new(window);
         let config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
         let renderer =
@@ -192,6 +194,11 @@ impl ApplicationHandler for WindowShell {
             renderer.queue(),
             self.buy_sell_skin.as_ref(),
         );
+        console_overlay.set_panel_textures(
+            renderer.device(),
+            renderer.queue(),
+            &self.panel_skin.pictures,
+        );
         console_overlay.set_read_text_skin(
             renderer.device(),
             renderer.queue(),
@@ -331,6 +338,9 @@ impl ApplicationHandler for WindowShell {
                 _ => return,
             }
         }
+        if self.dialog.is_some() && !self.console.active && self.on_dialog_event(&event) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::KeyboardInput { event, .. } => self.on_keyboard_input(event_loop, event),
@@ -440,6 +450,12 @@ impl ApplicationHandler for WindowShell {
         event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
         if self.poll_stdin_console_commands(event_loop) {
             return;
+        }
+        if self.dialog_takes_text()
+            && let Some(window) = &self.window
+        {
+            // The mark after the typed line blinks.
+            window.request_redraw();
         }
         if self.frontend_menu == Some(WindowFrontendMenu::Credits) {
             if self.credits.finished() {

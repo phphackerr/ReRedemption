@@ -1,6 +1,7 @@
 //! Inventory, equipment, belt and held items.
 
 use super::*;
+use anyhow::Context;
 
 /// The cells an item's icon covers, the same the item takes in an inventory grid (an unknown
 /// size covers one cell).
@@ -21,6 +22,54 @@ impl GameRuntime {
             .map(|session| session.session.script_runtime.host().actor_gold(actor_guid))
             .find(|gold| *gold != 0)
             .unwrap_or(0)
+    }
+
+    pub(crate) fn set_current_player_gold(&mut self, gold: i32) -> anyhow::Result<()> {
+        let player = self.current_player_guid();
+        let actor = self.world_state.actors.get_mut(&player);
+        actor.context("No actor")?.gold = gold;
+        for session in &mut self.sessions {
+            let host = session.session.script_runtime.host_mut();
+            host.seed_actor_gold(player, gold);
+        }
+        Ok(())
+    }
+
+    /// Puts a bag with `amount` of money at the current player's feet.
+    pub(crate) fn drop_gold_bag(&mut self, amount: i32) -> anyhow::Result<(i32, ScriptEffects)> {
+        let player = self.current_player_guid();
+        let place = self
+            .thing_position(player)
+            .context("Missing player position")?;
+        let report = self.spawn_unowned_nex_thing(player, "GoldBag", place, [0.; 3]);
+        let bag = report.projectile_guid.context("Cannot spawn GoldBag")?;
+        let thing = self.world_state.things.get_mut(&bag);
+        thing.context("Missing GoldBag")?.item_charges = amount;
+        for session in &mut self.sessions {
+            let host = session.session.script_runtime.host_mut();
+            host.seed_item_charges(bag, amount);
+        }
+        let effects = ScriptEffects {
+            render_updates: report.render_updates,
+            new_world_commands: report.new_world_commands,
+            ..ScriptEffects::default()
+        };
+        Ok((bag, effects))
+    }
+
+    /// The current player throws away `amount` of their money in a bag. `None` when they have
+    /// less or it is nothing.
+    pub fn drop_current_player_gold(
+        &mut self,
+        amount: i32,
+    ) -> anyhow::Result<Option<ScriptEffects>> {
+        let gold = self.current_player_gold();
+        if amount <= 0 || amount > gold {
+            return Ok(None);
+        }
+        let (_, effects) = self.drop_gold_bag(amount)?;
+        self.set_current_player_gold(gold - amount)?;
+        Ok(Some(effects))
     }
 
     /// The items an actor carries, in the order they were put in, each where it lies, and the

@@ -56,38 +56,14 @@ impl GameRuntime {
         let output = match cmd {
             "dropcash" => {
                 let amount = integer(0, 1000)?;
-                let pos = self.thing_position(id).context("Missing player position")?;
-                let report = self.spawn_unowned_nex_thing(id, "GoldBag", pos, [0.; 3]);
-                let bag = report.projectile_guid.context("Cannot spawn GoldBag")?;
-                self.world_state
-                    .things
-                    .get_mut(&bag)
-                    .context("Missing GoldBag")?
-                    .item_charges = amount;
-                for s in &mut self.sessions {
-                    s.session
-                        .script_runtime
-                        .host_mut()
-                        .seed_item_charges(bag, amount);
-                }
-                effects.render_updates = report.render_updates;
-                effects.new_world_commands = report.new_world_commands;
+                let (bag, dropped) = self.drop_gold_bag(amount)?;
+                effects = dropped;
                 format!("dropcash {amount} {bag}")
             }
             "cash" if args.is_empty() => format!("Current Cash: {}", self.current_player_gold()),
             "cash" => {
                 let gold = number(0)?;
-                self.world_state
-                    .actors
-                    .get_mut(&id)
-                    .context("No actor")?
-                    .gold = gold;
-                for s in &mut self.sessions {
-                    s.session
-                        .script_runtime
-                        .host_mut()
-                        .seed_actor_gold(id, gold);
-                }
+                self.set_current_player_gold(gold)?;
                 format!("cash {gold}")
             }
             "xp" => {

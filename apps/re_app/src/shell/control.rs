@@ -478,6 +478,7 @@ impl WindowShell {
             .map(GameRuntime::console_switches)
             .unwrap_or_default();
         self.collect_static_scene_preload_results();
+        let restored = save.is_some();
         if save.is_none() {
             self.run_end_scene_callbacks(exit_num.unwrap_or(-1));
             self.remember_departure(&request);
@@ -703,9 +704,12 @@ impl WindowShell {
                 }
                 self.sync_and_apply_player_visual_to_controller();
                 self.seed_default_player_motion_if_unscripted();
-                self.run_initial_script_events();
                 self.current_request = Some(resolved_request);
                 self.scene_path = Some(loaded.scene_path.clone());
+                if !restored {
+                    self.autosave();
+                }
+                self.run_initial_script_events();
                 self.start_scene_title();
                 self.scene_just_loaded = true;
                 self.schedule_neighbor_static_preloads();

@@ -324,6 +324,13 @@ impl WindowShell {
             self.release_escape_menu_button();
             return;
         }
+        if std::mem::take(&mut self.gold_button_pressed) {
+            self.consume_ui_foley_rng("buttonrelease");
+            if self.gold_button_under_cursor() {
+                self.ask_gold_to_drop();
+            }
+            return;
+        }
         if self.message_log_grip.take().is_some()
             || self.release_read_text()
             || self.release_buy_sell(self.cursor_on_canvas())
@@ -346,12 +353,7 @@ impl WindowShell {
                         self.open_frontend(WindowFrontendMenu::SinglePlayer);
                     }
                     "mmquitbutton" => event_loop.exit(),
-                    "spnewbutton" => {
-                        if let Some(audio) = &mut self.audio {
-                            audio.stop_music();
-                        }
-                        self.start_intro();
-                    }
+                    "spnewbutton" => self.ask_for_new_game(),
                     "spmainmenubutton" => self.open_frontend(WindowFrontendMenu::Main),
                     _ => self.option_button(menu, &name),
                 }

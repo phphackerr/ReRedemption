@@ -22,7 +22,6 @@ pub(crate) struct SaveMenu {
     pub(super) visible: usize,
     pub(super) height: f32,
     selected: usize,
-    confirm: bool,
     notice: String,
     pub(crate) loaded: Option<SaveGame>,
 }
@@ -38,7 +37,6 @@ impl SaveMenu {
         self.rows.clear();
         self.first = 0;
         self.selected = 0;
-        self.confirm = false;
         self.notice.clear();
         let list = layout.elements.iter().find(|e| e.kind == "textlistbox");
         self.height = 14.
@@ -91,7 +89,6 @@ impl SaveMenu {
         if n >= self.rows.len() {
             return false;
         }
-        self.confirm = false;
         self.notice.clear();
         let changed = n != self.selected;
         self.selected = n;
@@ -129,41 +126,88 @@ impl SaveMenu {
     }
 }
 
+/// How long the name of a saved game can be.
+const SAVE_NAME_LIMIT: usize = 0x78;
+
 impl WindowShell {
     pub(super) fn activate_slot(&mut self, page: Page) {
         let Some(row) = self.saves.rows.get(self.saves.selected) else {
             return;
         };
         let n = row.number;
-        if page == Page::Save && row.occupied && !self.saves.confirm {
-            self.saves.confirm = true;
-            self.saves.notice = self
-                .localized_strings
-                .get("ui_sploadsave_overwritesave")
-                .cloned()
-                .unwrap_or_else(|| "Press Save again to overwrite".into());
+        if page == Page::Save {
+            if row.occupied {
+                let text = self.localized_rollover_string("UI_SPLOADSAVE_OVERWRITESAVE");
+                self.show_message_box("UI_WARNING", text, DialogPurpose::OverwriteSave(n));
+            } else {
+                self.ask_save_name(n);
+            }
             return;
         }
-        let result = if page == Page::Save {
-            self.save_slot(n)
-        } else {
-            self.load_slot(n)
-        };
-        self.saves.confirm = false;
-        match result {
+        match self.load_slot(n) {
             Ok(()) => {
-                self.frontend_menu = None;
-                self.frontend_menu_pressed_button = None;
-                self.options.drag = None;
-                if page == Page::Load {
-                    self.escape_menu = None;
-                }
+                self.close_save_page();
+                self.escape_menu = None;
             }
-            Err(e) => {
-                self.saves.notice = format!("SP{n} - {e}");
-                self.console.runtime.print_error(format!("SP{n} {e:#}"));
-                eprintln!("SP{n} {e:#}");
+            Err(e) => self.report_slot_error(n, &e),
+        }
+    }
+
+    fn close_save_page(&mut self) {
+        self.frontend_menu = None;
+        self.frontend_menu_pressed_button = None;
+        self.options.drag = None;
+    }
+
+    fn report_slot_error(&mut self, n: u8, error: &anyhow::Error) {
+        self.saves.notice = format!("SP{n} - {error}");
+        self.console.runtime.print_error(format!("SP{n} {error:#}"));
+        eprintln!("SP{n} {error:#}");
+    }
+
+    /// Whether the slot holds a game.
+    pub(super) fn slot_in_use(&self, n: u8) -> bool {
+        directory(&self.game_data, n).exists()
+    }
+
+    /// Asks for the name of the game to be saved in slot `n`, offering the place and the time
+    /// played.
+    pub(crate) fn ask_save_name(&mut self, n: u8) {
+        let name = self.save_title();
+        let typed = TypedLine {
+            digits_only: false,
+            limit: SAVE_NAME_LIMIT,
+        };
+        let purpose = DialogPurpose::NameSave(n);
+        self.show_input_box("UI_SPLOADSAVE_ENTERNAME", &name, typed, purpose);
+    }
+
+    /// Saves the game in slot `n` as `name` and goes back to playing it.
+    pub(crate) fn save_under_name(&mut self, n: u8, name: &str) {
+        if name.is_empty() {
+            let text = self.localized_rollover_string("UI_NET_PLEASEENTERNAME");
+            self.show_message_box("UI_GENERAL_ERROR", text, DialogPurpose::Notice);
+            return;
+        }
+        match self.save_slot(n, Some(name)) {
+            Ok(()) => {
+                let said = self.localized_rollover_string("SPLOADSAVE_GAMESAVED");
+                self.push_status_message(&said, GAME_MESSAGE_COLOR);
+                self.close_save_page();
+                self.escape_menu = None;
             }
+            Err(e) => self.report_slot_error(n, &e),
+        }
+    }
+
+    /// Saves the game as it is when a scene has been entered and nothing in it has happened
+    /// yet.
+    pub(crate) fn autosave(&mut self) {
+        if !self.autosaves || self.script_runtime.is_none() {
+            return;
+        }
+        if let Err(error) = self.save_slot(0, None) {
+            tracing::warn!("no autosave: {error:#}");
         }
     }
 }

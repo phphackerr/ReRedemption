@@ -12,6 +12,9 @@ pub(crate) fn localized_ui_string(strings: &BTreeMap<String, String>, key: &str)
 /// The colour the game's own lines have in the status bar's message box.
 pub(crate) const STATUS_MESSAGE_COLOR: u32 = 0xffff_ffff;
 
+/// The message box's own colour, worn by lines that come without one.
+pub(crate) const GAME_MESSAGE_COLOR: u32 = 0xfff0_f0f0;
+
 impl WindowShell {
     /// Adds a line to the status bar's message box in `argb`.
     pub(crate) fn push_status_message(&mut self, text: &str, argb: u32) {
@@ -1016,8 +1019,17 @@ impl WindowShell {
                     }),
                     pressed_button: menu.pressed_button,
                 }),
+            panels: self.panel_frames(),
             ui_scale: self.console_ui_scale(width, height),
         }
+    }
+
+    /// The panels over the rest of the UI, the last on top.
+    fn panel_frames(&self) -> Vec<re_ui::UiPanelFrame> {
+        self.gold_button_frame()
+            .into_iter()
+            .chain(self.dialog_frame())
+            .collect()
     }
 
     pub(crate) fn toggle_window_console(&mut self) {
@@ -1039,7 +1051,7 @@ impl WindowShell {
 
     pub(crate) fn sync_console_text_input(&self) {
         if let Some(window) = &self.window {
-            window.set_ime_allowed(self.console.active);
+            window.set_ime_allowed(self.console.active || self.dialog_takes_text());
             if self.console.active {
                 if let Some((width, height)) = self.surface_size() {
                     let [x, y, w, h] = self.console_input_rect(width, height);
@@ -1053,7 +1065,7 @@ impl WindowShell {
 
         #[cfg(target_os = "android")]
         if let Some(android_app) = &self.android_app {
-            if self.console.active {
+            if self.console.active || self.dialog_takes_text() {
                 android_app.show_soft_input(true);
             } else {
                 android_app.hide_soft_input(false);

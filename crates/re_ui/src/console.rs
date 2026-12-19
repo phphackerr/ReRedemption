@@ -61,6 +61,8 @@ pub struct ConsoleOverlayFrame {
     pub frontend_menu: Option<FrontendMenuOverlayFrame>,
     pub scene_title: Option<SceneTitleOverlayFrame>,
     pub escape_menu: Option<EscapeMenuOverlayFrame>,
+    /// Panels over everything else, the last on top.
+    pub panels: Vec<UiPanelFrame>,
     pub ui_scale: Option<f32>,
 }
 

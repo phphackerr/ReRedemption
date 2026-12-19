@@ -8,6 +8,7 @@ mod cutscene_camera;
 mod dialogs;
 mod disciplines;
 mod frame;
+mod message_box;
 mod message_log;
 mod player_camera;
 mod read_text;
@@ -28,6 +29,7 @@ pub(crate) use cutscene_camera::*;
 pub(crate) use dialogs::*;
 pub(crate) use disciplines::*;
 pub(crate) use frame::*;
+pub(crate) use message_box::*;
 #[allow(unused_imports)]
 pub(crate) use player_camera::*;
 #[allow(unused_imports)]

@@ -342,6 +342,11 @@ impl WindowShell {
                 }
                 return true;
             }
+            if !self.current_player_holds_item() && self.gold_button_under_cursor() {
+                self.gold_button_pressed = true;
+                self.consume_ui_foley_rng("buttondepress");
+                return true;
+            }
             if let Some(cursor) = self.desktop_input.pointer.last_cursor
                 && self.current_player_holds_item()
                 && let Some((slot_code, grid_x, grid_y)) =

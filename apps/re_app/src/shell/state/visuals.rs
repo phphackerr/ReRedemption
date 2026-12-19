@@ -44,6 +44,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     let quest_skin = load_window_quest_skin(&provider);
     let inventory_skin = load_window_inventory_skin(&provider);
     let status_bar_skin = load_window_status_bar_skin(&provider);
+    let panel_skin = load_window_panel_skin(&provider);
     let message_log = re_ui::MessageLog::new(
         status_bar_skin
             .as_ref()
@@ -85,6 +86,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         status_bar_font,
         message_log,
         message_log_grip: None,
+        panel_skin,
         player_camera,
         player_camera_auto_slew,
         repeat_attack,
@@ -130,6 +132,13 @@ pub(crate) struct WindowShell {
     /// The status bar message box's font and messages.
     pub(crate) status_bar_font: Option<re_ui::RolloverBitmapFont>,
     pub(crate) message_log: re_ui::MessageLog,
+    /// The box that waits for the player's answer, and the pictures of it and other panels.
+    pub(crate) dialog: Option<WindowDialog>,
+    pub(crate) panel_skin: WindowPanelSkin,
+    /// The game saves itself as each scene is entered.
+    pub(crate) autosaves: bool,
+    /// The button on the inventory pane that throws money away is held down.
+    pub(crate) gold_button_pressed: bool,
     /// Where on the message box's slider the mouse holds it, up from its foot.
     pub(crate) message_log_grip: Option<f32>,
     pub(crate) scene_title: Option<WindowSceneTitle>,

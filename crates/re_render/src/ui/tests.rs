@@ -30,6 +30,7 @@ fn inactive_overlay_builds_no_vertices() {
         frontend_menu: None,
         scene_title: None,
         escape_menu: None,
+        panels: Vec::new(),
         ui_scale: None,
     };
 
@@ -66,6 +67,7 @@ fn active_overlay_builds_background_and_prompt_vertices() {
         frontend_menu: None,
         scene_title: None,
         escape_menu: None,
+        panels: Vec::new(),
         ui_scale: None,
     };
 

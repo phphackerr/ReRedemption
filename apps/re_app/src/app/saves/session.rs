@@ -17,11 +17,35 @@ impl WindowShell {
 }
 
 impl WindowShell {
-    /// The game as it is now. The campaign in memory is brought up to date rather than copied;
+    /// The name a saved game gets unless the player changes it: where they are and how long
+    /// they have played.
+    pub(super) fn save_title(&self) -> String {
+        let place = self
+            .scene_path
+            .as_deref()
+            .and_then(scene_title_key)
+            .and_then(|key| self.localized_strings.get(&key.to_ascii_lowercase()))
+            .filter(|title| !title.starts_with("<>"))
+            .cloned()
+            .or_else(|| {
+                let (_, location) = self.current_chronicle_context()?;
+                Some(location.to_owned())
+            })
+            .unwrap_or_else(|| "<unknown scene>".into());
+        let now = re_core::clock::now();
+        let played = self
+            .script_runtime
+            .as_ref()
+            .map_or(0, |runtime| runtime.current_game_time_ms(now) / 1000);
+        let (hours, minutes, seconds) = (played / 3600, played / 60 % 60, played % 60);
+        format!("{place} ({hours:02}:{minutes:02}:{seconds:02})")
+    }
+
+    /// The game as it is now, called `title`. The campaign in memory is brought up to date rather than copied;
     /// if that fails it is left as it was.
-    pub(super) fn snapshot_slot(&mut self) -> Result<SaveGame> {
+    pub(super) fn snapshot_slot(&mut self, title: Option<&str>) -> Result<SaveGame> {
         let mut kept = self.saves.loaded.take();
-        let result = self.snapshot_into(&mut kept);
+        let result = self.snapshot_into(&mut kept, title);
         if result.is_err() {
             self.saves.loaded = kept;
         }
@@ -29,7 +53,7 @@ impl WindowShell {
     }
 
     /// Updates the campaign in `kept`, taking it out; on failure it stays there as it was.
-    fn snapshot_into(&self, kept: &mut Option<SaveGame>) -> Result<SaveGame> {
+    fn snapshot_into(&self, kept: &mut Option<SaveGame>, title: Option<&str>) -> Result<SaveGame> {
         let (chronicle, location) = match self.current_request.as_ref() {
             Some(
                 WindowLoadRequest::Chronicle {
@@ -60,13 +84,7 @@ impl WindowShell {
                 .context("Missing player template")?;
             SaveGame::new_game(&info, &name)?
         };
-        let title = self
-            .scene_path
-            .as_deref()
-            .and_then(scene_title_key)
-            .and_then(|k| self.localized_strings.get(&k.to_ascii_lowercase()))
-            .filter(|t| !t.starts_with("<>"))
-            .unwrap_or(location);
+        let title = title.map_or_else(|| self.save_title(), str::to_owned);
         let yaw = player.visual.map_or(
             player.controller.yaw_radians.to_degrees() + PLAYER_VISUAL_YAW_OFFSET_DEGREES,
             |v| v.yaw_degrees,
@@ -76,13 +94,6 @@ impl WindowShell {
         let before = save.campaign.elapsed_ms();
         let ms = runtime.current_game_time_ms(re_core::clock::now());
         save.campaign.set_elapsed_ms(ms);
-        let secs = ms / 1000;
-        let title = format!(
-            "{title} ({:02}:{:02}:{:02})",
-            secs / 3600,
-            secs / 60 % 60,
-            secs % 60
-        );
         let result = self
             .scene_plan
             .as_ref()
@@ -110,9 +121,10 @@ impl WindowShell {
         Ok(save)
     }
 
-    pub(super) fn save_slot(&mut self, n: u8) -> Result<()> {
-        let save = self.snapshot_slot()?;
-        let written = write_slot(&self.game_data, n, &save, self.saves.confirm);
+    /// Saves the game in slot `n` in place of what is there.
+    pub(super) fn save_slot(&mut self, n: u8, title: Option<&str>) -> Result<()> {
+        let save = self.snapshot_slot(title)?;
+        let written = write_slot(&self.game_data, n, &save, true);
         // The campaign is up to date whether or not the slot could take it.
         self.saves.loaded = Some(save);
         written
@@ -130,7 +142,7 @@ impl WindowShell {
         if self.current_request.is_none() {
             return;
         }
-        let save = match self.snapshot_slot() {
+        let save = match self.snapshot_slot(None) {
             Ok(save) => save,
             Err(error) => {
                 tracing::warn!("location state not kept: {error:#}");

@@ -219,7 +219,7 @@ pub(crate) fn lay_out_text_box(
     (lines, max_scroll)
 }
 
-fn line_width(text: &str, font: &RolloverBitmapFont) -> i32 {
+pub(crate) fn line_width(text: &str, font: &RolloverBitmapFont) -> i32 {
     text.chars()
         .map(|ch| font.glyphs[usize::from(u32::from(ch).try_into().unwrap_or(b'?'))].advance)
         .sum()

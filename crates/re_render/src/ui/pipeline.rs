@@ -35,6 +35,7 @@ pub struct UiOverlayPipeline {
     pub(crate) conversation_vertex_count: u32,
     pub(crate) buy_sell: BuySellPass,
     pub(crate) read_text: ReadTextPass,
+    pub(crate) panels: PanelsPass,
     pub(crate) quest_skin_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) quest_skin_vertex_capacity: usize,
     pub(crate) quest_skin_vertex_count: u32,
@@ -308,6 +309,7 @@ impl UiOverlayPipeline {
             conversation_vertex_count: 0,
             buy_sell: BuySellPass::default(),
             read_text: ReadTextPass::default(),
+            panels: PanelsPass::default(),
             quest_skin_vertex_buffer: None,
             quest_skin_vertex_capacity: 0,
             quest_skin_vertex_count: 0,
@@ -863,6 +865,14 @@ impl UiOverlayPipeline {
             frame.read_text.as_ref(),
             &mut vertices,
         );
+        self.update_panels(
+            device,
+            queue,
+            width.max(1) as f32,
+            height.max(1) as f32,
+            &frame.panels,
+            &mut vertices,
+        );
         self.vertex_count = vertices.len() as u32;
         if vertices.is_empty() {
             return;
@@ -883,7 +893,7 @@ impl UiOverlayPipeline {
     }
 
     /// Draws a run of the UI's glyph and shape vertices.
-    fn draw_glyph_vertices<'a>(
+    pub(crate) fn draw_glyph_vertices<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
         range: std::ops::Range<u32>,
@@ -935,6 +945,7 @@ impl UiOverlayPipeline {
             && self.map_vertex_count == 0
             && self.escape_menu_vertex_count == 0
             && self.read_text.art_pieces == 0
+            && !self.panels.drawn()
             && !self.buy_sell.drawn()
         {
             return;
@@ -1337,10 +1348,12 @@ impl UiOverlayPipeline {
         self.draw_escape_menu(&mut pass);
         // A book or letter lies over everything, so its art goes between the rest of the UI's
         // text and its own.
-        let read_text_start = self.read_text.text_start.unwrap_or(self.vertex_count);
+        let panels_start = self.panels.text_start().unwrap_or(self.vertex_count);
+        let read_text_start = self.read_text.text_start.unwrap_or(panels_start);
         self.draw_glyph_vertices(&mut pass, 0..read_text_start);
         self.draw_read_text_art(&mut pass);
-        self.draw_glyph_vertices(&mut pass, read_text_start..self.vertex_count);
+        self.draw_glyph_vertices(&mut pass, read_text_start..panels_start);
+        self.draw_panels(&mut pass);
         // The held item is the pointer: it goes over everything.
         if let Some(name) = self.inventory_held_icon.as_ref()
             && self.inventory_skin_vertex_count >= 6
