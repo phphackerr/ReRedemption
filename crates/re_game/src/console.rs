@@ -54,6 +54,8 @@ pub struct ConsoleRuntime {
     history: Vec<String>,
     output: Vec<ConsoleOutputLine>,
     max_output_lines: usize,
+    /// How many lines have ever been printed.
+    printed_lines: usize,
     debug_messages_enabled: bool,
     error_messages_enabled: bool,
 }
@@ -285,6 +287,7 @@ impl ConsoleRuntime {
             history: Vec::new(),
             output: Vec::new(),
             max_output_lines,
+            printed_lines: 0,
             debug_messages_enabled: true,
             error_messages_enabled: true,
         }
@@ -296,6 +299,16 @@ impl ConsoleRuntime {
 
     pub fn output(&self) -> &[ConsoleOutputLine] {
         &self.output
+    }
+
+    pub fn printed_lines(&self) -> usize {
+        self.printed_lines
+    }
+
+    /// The lines still kept of those printed since `seen` of them were.
+    pub fn output_since(&self, seen: usize) -> &[ConsoleOutputLine] {
+        let new = self.printed_lines.saturating_sub(seen);
+        &self.output[self.output.len().saturating_sub(new)..]
     }
 
     pub fn clear(&mut self) {
@@ -377,6 +390,7 @@ impl ConsoleRuntime {
             return;
         }
         self.output.push(ConsoleOutputLine { kind, text });
+        self.printed_lines += 1;
         if self.output.len() > self.max_output_lines {
             let overflow = self.output.len() - self.max_output_lines;
             self.output.drain(0..overflow);
@@ -499,6 +513,13 @@ mod tests {
         assert_eq!(console.output().len(), 2);
         assert_eq!(console.output()[0].text, "two");
         assert_eq!(console.output()[1].text, "three");
+        // Whoever has seen them all still sees those printed later.
+        assert!(console.output_since(console.printed_lines()).is_empty());
+        let seen = console.printed_lines();
+        console.print("four");
+        assert_eq!(console.output_since(seen).len(), 1);
+        assert_eq!(console.output_since(seen)[0].text, "four");
+        assert_eq!(console.output_since(0).len(), 2);
     }
 }
 

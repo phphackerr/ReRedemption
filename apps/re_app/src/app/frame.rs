@@ -2,6 +2,9 @@
 
 use crate::*;
 
+/// A frame that takes this long is felt as a stall and is logged.
+const SLOW_FRAME_MS: f32 = 40.0;
+
 impl WindowShell {
     pub(crate) fn on_resized(&mut self, size: PhysicalSize<u32>) {
         if let Some(renderer) = &mut self.renderer {
@@ -604,6 +607,9 @@ impl WindowShell {
             particle_draw_items: particle_stats.as_ref().map_or(0, |stats| stats.draw_items),
             status: result.as_ref().ok().copied(),
         };
+        if diagnostics.frame_ms >= SLOW_FRAME_MS {
+            println!("slow_frame {}", format_frame_diagnostics(diagnostics));
+        }
         if let Some(line) = self.perf.record(diagnostics) {
             println!("{line}");
             self.console.runtime.print(line);

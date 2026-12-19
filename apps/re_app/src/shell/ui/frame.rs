@@ -292,14 +292,11 @@ impl WindowShell {
     }
 
     pub(crate) fn emit_pending_console_output(&mut self) {
-        let output = self.console.runtime.output();
-        if self.console.emitted_output_lines > output.len() {
-            self.console.emitted_output_lines = 0;
-        }
-        for line in &output[self.console.emitted_output_lines..] {
+        let console = &self.console.runtime;
+        for line in console.output_since(self.console.emitted_output_lines) {
             println!("console_output kind={:?} text={}", line.kind, line.text);
         }
-        self.console.emitted_output_lines = output.len();
+        self.console.emitted_output_lines = console.printed_lines();
         self.update_window_title();
     }
 
