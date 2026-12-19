@@ -2273,38 +2273,24 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Object(handle))
     }
 
-    pub(crate) fn sequence_set_location_flags(
+    pub(crate) fn share_location_flags(&mut self, flags: &LocationFlags) {
+        self.location_flags = flags.clone();
+    }
+
+    /// The location's flags after `set` and `clear` are done to them, -1 for an unknown place.
+    pub(crate) fn sequence_location_flags(
         &mut self,
         args: &[CodexHostValue],
+        change: impl FnOnce(u32) -> (u32, u32),
     ) -> CodexNativeOutcome {
-        if args.len() != 2 {
-            return CodexNativeOutcome::Fault;
-        }
         let Some(location) = nullable_handle_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        let Some(changed_flags) = int_arg(args, 1) else {
-            return CodexNativeOutcome::Fault;
-        };
-        let old_flags = self
-            .location_flags_by_handle
-            .get(&location)
-            .copied()
-            .unwrap_or(0);
-        let new_flags = old_flags | changed_flags;
-        if new_flags == 0 {
-            self.location_flags_by_handle.remove(&location);
-        } else {
-            self.location_flags_by_handle.insert(location, new_flags);
-        }
-        self.world_commands
-            .push(RuntimeWorldCommand::SequenceSetLocationFlags {
-                location,
-                old_flags,
-                new_flags,
-                changed_flags,
-            });
-        CodexNativeOutcome::Returned(CodexHostValue::Int(old_flags))
+        let (set, clear) = change(int_arg(args, 1).unwrap_or(0) as u32);
+        let flags = location
+            .and_then(|handle| self.string_value(handle))
+            .and_then(|name| self.location_flags.change(name, set, clear));
+        CodexNativeOutcome::Returned(CodexHostValue::Int(flags.map_or(-1, |flags| flags as i32)))
     }
 
     pub(crate) fn message_remove_by_system_id(

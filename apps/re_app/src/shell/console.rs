@@ -105,6 +105,11 @@ pub(crate) fn build_window_script_sequence_context(
         .enumerate()
         .map(|(index, location)| (index as i32, location.name.clone()))
         .collect::<Vec<_>>();
+    let location_flags = chronicle
+        .locations
+        .iter()
+        .map(|location| (location.name.clone(), location.flags))
+        .collect();
     let mut defaults = BTreeMap::<(String, i32), bool>::new();
     for exit in &chronicle.exits {
         let closed = exit.flags & re_scene::CHRONICLE_EXIT_FLAG_CLOSED != 0;
@@ -135,6 +140,7 @@ pub(crate) fn build_window_script_sequence_context(
         player_template: chronicle.player_template.clone(),
         current_location_index,
         location_names,
+        location_flags,
         exit_defaults,
     }))
 }

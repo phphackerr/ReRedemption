@@ -11,7 +11,6 @@ pub struct RuntimeSequenceState {
     pub changed_exits: BTreeMap<(Option<u32>, i32), (Option<u32>, i32)>,
     pub open_exits: BTreeSet<(Option<u32>, i32)>,
     pub closed_exits: BTreeSet<(Option<u32>, i32)>,
-    pub location_flags: BTreeMap<Option<u32>, i32>,
     pub(crate) last_jump: Option<RuntimeSequenceJumpState>,
     pub(crate) last_take_exit: Option<RuntimeSequenceTakeExitState>,
     pub(crate) setup_advance: Option<RuntimeSequenceSetupAdvanceState>,

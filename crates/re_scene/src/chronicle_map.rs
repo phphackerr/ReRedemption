@@ -95,11 +95,13 @@ pub fn chronicle_map_hover_key<'a>(
     }
 }
 
+/// The map of the current location. `location_flags` gives what play has made of a location's
+/// flags, `None` while they are as the chronicle has them.
 pub fn build_chronicle_map_plan(
     provider: &AssetProvider,
     chronicle: &ChronicleInfo,
     current_location_name: &str,
-    effective_location_flags: &BTreeMap<String, u32>,
+    location_flags: impl Fn(&str) -> Option<u32>,
 ) -> Result<Option<ChronicleMapPlan>, DataError> {
     let Some(current_location) = chronicle
         .locations
@@ -159,20 +161,17 @@ pub fn build_chronicle_map_plan(
         .and_then(|element| element.attributes.get("depressed"))
         .cloned();
 
-    let mut locations_by_map_name = BTreeMap::<String, (&str, u32)>::new();
+    let mut locations_by_map_name = BTreeMap::<String, u32>::new();
     for location in &chronicle.locations {
         if location.map_location_name.is_empty() || location.map_location_name == "-" {
             continue;
         }
-        let flags = location.flags
-            | effective_location_flags
-                .get(&location.name.to_ascii_lowercase())
-                .copied()
-                .unwrap_or(0);
-        locations_by_map_name.insert(
-            location.map_location_name.to_ascii_lowercase(),
-            (location.map_location_name.as_str(), flags),
-        );
+        let flags = location_flags(&location.name).unwrap_or(location.flags);
+        // Several locations can share a place on the map: the first one shown speaks for it.
+        if flags & crate::CHRONICLE_LOCATION_FLAG_MAP_VISIBLE != 0 {
+            let name = location.map_location_name.to_ascii_lowercase();
+            locations_by_map_name.entry(name).or_insert(flags);
+        }
     }
 
     let markers = layout
@@ -181,7 +180,7 @@ pub fn build_chronicle_map_plan(
         .filter(|element| element.kind == "imagearray")
         .filter_map(|element| {
             let name = element.name?;
-            let (_, flags) = locations_by_map_name.get(&name.to_ascii_lowercase())?;
+            let flags = locations_by_map_name.get(&name.to_ascii_lowercase())?;
             let style =
                 chronicle_map_indicator_style(*flags, &name, &current_location.map_location_name)?;
             Some(ChronicleMapMarker {
@@ -276,11 +275,17 @@ mod tests {
                     flags: 0,
                     ..crate::ChronicleLocation::default()
                 },
+                crate::ChronicleLocation {
+                    name: "CurrentAtNight".to_owned(),
+                    map_nui_name: "mapTest.nui".to_owned(),
+                    map_location_name: "mapCurrent".to_owned(),
+                    ..crate::ChronicleLocation::default()
+                },
             ],
             ..ChronicleInfo::default()
         };
 
-        let plan = build_chronicle_map_plan(&provider, &chronicle, "Current", &BTreeMap::new())
+        let plan = build_chronicle_map_plan(&provider, &chronicle, "Current", |_| None)
             .expect("map plan")
             .expect("available map");
 
@@ -337,16 +342,18 @@ mod tests {
             crate::CHRONICLE_LOCATION_FLAG_MAP_VISIBLE | crate::CHRONICLE_LOCATION_FLAG_ABYSS,
         )]);
 
-        let plan = build_chronicle_map_plan(&provider, &chronicle, "Current", &flags)
-            .expect("map plan")
-            .expect("available map");
+        let plan = build_chronicle_map_plan(&provider, &chronicle, "Current", |name| {
+            flags.get(&name.to_ascii_lowercase()).copied()
+        })
+        .expect("map plan")
+        .expect("available map");
         assert_eq!(plan.markers.len(), 1);
         assert_eq!(plan.markers[0].style, ChronicleMapIndicatorStyle::Abyss);
         std::fs::remove_dir_all(root).expect("remove test root");
     }
 
     #[test]
-    fn runtime_location_flags_extend_authored_flags_instead_of_replacing_them() {
+    fn runtime_location_flags_decide_how_a_place_is_marked() {
         let root = test_root("chronicle_map_flag_merge");
         let ui = root.join("ui");
         std::fs::create_dir_all(&ui).expect("ui dir");
@@ -376,11 +383,16 @@ mod tests {
             ],
             ..ChronicleInfo::default()
         };
-        let flags = BTreeMap::from([("haven".to_owned(), crate::CHRONICLE_LOCATION_FLAG_HAVEN)]);
+        let flags = BTreeMap::from([(
+            "haven".to_owned(),
+            crate::CHRONICLE_LOCATION_FLAG_MAP_VISIBLE | crate::CHRONICLE_LOCATION_FLAG_HAVEN,
+        )]);
 
-        let plan = build_chronicle_map_plan(&provider, &chronicle, "Current", &flags)
-            .expect("map plan")
-            .expect("available map");
+        let plan = build_chronicle_map_plan(&provider, &chronicle, "Current", |name| {
+            flags.get(&name.to_ascii_lowercase()).copied()
+        })
+        .expect("map plan")
+        .expect("available map");
         assert_eq!(plan.markers.len(), 1);
         assert_eq!(plan.markers[0].style, ChronicleMapIndicatorStyle::Haven);
         std::fs::remove_dir_all(root).expect("remove test root");
@@ -401,7 +413,7 @@ mod tests {
         };
 
         assert_eq!(
-            build_chronicle_map_plan(&provider, &chronicle, "Current", &BTreeMap::new())
+            build_chronicle_map_plan(&provider, &chronicle, "Current", |_| None)
                 .expect("missing map is nonfatal"),
             None
         );

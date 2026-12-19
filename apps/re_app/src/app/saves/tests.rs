@@ -1235,6 +1235,24 @@ fn scripts_remember_what_has_happened(shell: &mut WindowShell) -> Result<()> {
 /// The talk at the end of the first night gives the first quest. The player is told of it, and
 /// it is there to read the morning after and in saves, until it is done.
 #[cfg(all(test, target_os = "windows"))]
+fn the_map_shows_where_the_party_is(shell: &mut WindowShell, place: &str) -> Result<()> {
+    assert!(shell.open_chronicle_map());
+    let map = shell.map.take().context("No map")?;
+    let current = re_scene::ChronicleMapIndicatorStyle::Current;
+    let here = map.plan.markers.iter().filter(|m| m.style == current);
+    let here: Vec<_> = here.map(|marker| marker.name.as_str()).collect();
+    assert_eq!(here, [place]);
+    let saved = shell.snapshot_slot(None)?;
+    let place = &saved.campaign.locations[saved.campaign.current];
+    let visible = re_scene::CHRONICLE_LOCATION_FLAG_MAP_VISIBLE;
+    assert_ne!(place.flags & visible, 0);
+    assert_eq!(
+        saved.exits()?.location_flags.get(&place.name),
+        Some(place.flags)
+    );
+    Ok(())
+}
+
 fn the_first_quest_is_there_in_the_morning(shell: &mut WindowShell) -> Result<()> {
     let enter = |shell: &mut WindowShell, location: &str| {
         free_replaced_gpu_resources(shell)?;
@@ -1267,6 +1285,7 @@ fn the_first_quest_is_there_in_the_morning(shell: &mut WindowShell) -> Result<()
         }
     }
     assert!(spoken);
+    the_map_shows_where_the_party_is(shell, "mapConvent")?;
     assert!(shell.quest_flash_started_at.is_some());
     assert!(
         shell
@@ -1278,6 +1297,7 @@ fn the_first_quest_is_there_in_the_morning(shell: &mut WindowShell) -> Result<()
     );
 
     enter(shell, "ConventDay")?;
+    the_map_shows_where_the_party_is(shell, "mapConvent")?;
     let quests = |shell: &WindowShell| -> Vec<(String, bool)> {
         let runtime = shell.script_runtime.as_ref().unwrap();
         let rows = runtime.quest_journal_rows().into_iter();

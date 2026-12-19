@@ -1,8 +1,11 @@
 //! The flags scripts set to remember, for the whole chronicle, what has happened.
+use std::collections::BTreeMap;
 use std::sync::{
-    Arc,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicU32, Ordering},
 };
+
+use super::sequence_location_key;
 
 const WORDS: usize = 32;
 
@@ -52,9 +55,50 @@ impl ChronicleFlags {
     }
 }
 
+/// The flags of a chronicle's locations by name, as every script and the map see them. A clone
+/// is the same set.
+#[derive(Debug, Clone, Default)]
+pub struct LocationFlags(Arc<Mutex<BTreeMap<String, u32>>>);
+
+impl LocationFlags {
+    /// Says what flags the chronicle gives a location. What play has made of them stays.
+    pub fn learn(&self, location: &str, flags: u32) {
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        known
+            .entry(sequence_location_key(location))
+            .or_insert(flags);
+    }
+
+    /// The flags of a location; `None` when the chronicle has no such place.
+    pub fn get(&self, location: &str) -> Option<u32> {
+        let known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        known.get(&sequence_location_key(location)).copied()
+    }
+
+    /// Sets some flags of a location and clears others, and gives what it has then.
+    pub fn change(&self, location: &str, set: u32, clear: u32) -> Option<u32> {
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let flags = known.get_mut(&sequence_location_key(location))?;
+        *flags = (*flags | set) & !clear;
+        Some(*flags)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_flags_outlive_what_the_chronicle_says() {
+        let flags = LocationFlags::default();
+        flags.learn("Haven", 0x10);
+        let other = flags.clone();
+        assert_eq!(other.change("haven", 8, 0), Some(0x18));
+        flags.learn("Haven", 0x10);
+        assert_eq!(flags.get("HAVEN"), Some(0x18));
+        assert_eq!(flags.change("Haven", 0, 0x10), Some(8));
+        assert_eq!(flags.change("Nowhere", 8, 0), None);
+    }
 
     #[test]
     fn a_flag_is_a_bit_shared_by_every_clone() {

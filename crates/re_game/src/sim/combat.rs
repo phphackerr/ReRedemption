@@ -1512,12 +1512,16 @@ pub(crate) fn configure_codex_sequence_host(
         for (location_num, location_name) in &sequence_context.location_names {
             host.set_sequence_location_name(*location_num, location_name);
         }
+        for (location, flags) in &sequence_context.location_flags {
+            sequence_exit_state.location_flags.learn(location, *flags);
+        }
         for exit in &sequence_context.exit_defaults {
             host.seed_sequence_exit_default(&exit.location, exit.exit_num, exit.closed);
         }
     }
     sequence_exit_state.seed_codex_host(host);
     host.share_chronicle_flags(&sequence_exit_state.chronicle_flags);
+    host.share_location_flags(&sequence_exit_state.location_flags);
 }
 
 pub(crate) fn build_interactables_from_plan(

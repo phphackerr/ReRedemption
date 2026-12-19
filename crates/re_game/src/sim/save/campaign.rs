@@ -67,6 +67,7 @@ impl SaveGame {
         };
         for location in &self.campaign.locations {
             let key = asset_stem_key(&location.name);
+            state.location_flags.learn(&location.name, location.flags);
             if !location.scene.is_empty() {
                 state
                     .changed_scenes
@@ -96,6 +97,7 @@ impl SaveGame {
             if let Some(scene) = exits.changed_scene(&l.name) {
                 l.scene = scene.to_owned();
             }
+            l.flags = exits.location_flags.get(&l.name).unwrap_or(l.flags);
             for (index, exit) in l.exits.iter_mut().enumerate() {
                 let n = index as i32;
                 if exits.is_closed(&l.name, n) {

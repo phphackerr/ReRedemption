@@ -324,8 +324,14 @@ impl RuntimeCodexHost {
             ("CodexSequence", "GetLocationName", "(I)Ljava/lang/String;") => {
                 Some(self.sequence_get_location_name(call.args))
             }
+            ("CodexSequence", "GetLocationFlags", "(Ljava/lang/String;)I") => {
+                Some(self.sequence_location_flags(call.args, |_| (0, 0)))
+            }
             ("CodexSequence", "SetLocationFlags", "(Ljava/lang/String;I)I") => {
-                Some(self.sequence_set_location_flags(call.args))
+                Some(self.sequence_location_flags(call.args, |flags| (flags, 0)))
+            }
+            ("CodexSequence", "ClearLocationFlags", "(Ljava/lang/String;I)I") => {
+                Some(self.sequence_location_flags(call.args, |flags| (0, flags)))
             }
             ("CodexSequence", "Jump", "(Ljava/lang/String;I)V") => {
                 Some(self.sequence_jump(call.args))

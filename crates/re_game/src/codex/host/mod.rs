@@ -34,7 +34,7 @@ mod types;
 
 pub(crate) use args::*;
 pub(crate) use catalog::*;
-pub use flags::ChronicleFlags;
+pub use flags::{ChronicleFlags, LocationFlags};
 pub use types::*;
 
 const CODEX_GAME_NATIVE_METHOD_COUNT: usize = 447;
@@ -239,7 +239,7 @@ pub struct RuntimeCodexHost {
     open_exits: BTreeSet<(Option<u32>, i32)>,
     closed_exits: BTreeSet<(Option<u32>, i32)>,
     changed_exits: BTreeMap<(Option<u32>, i32), (Option<u32>, i32)>,
-    location_flags_by_handle: BTreeMap<Option<u32>, i32>,
+    location_flags: LocationFlags,
     saved_booleans: VecDeque<bool>,
     pub(crate) free_casting: bool,
     pub(crate) restore_stream: Option<re_save::nsw::ScriptInput>,

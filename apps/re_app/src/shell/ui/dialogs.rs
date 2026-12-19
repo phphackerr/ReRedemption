@@ -7,29 +7,6 @@ pub(crate) fn quest_flash_phase_visible(elapsed_ms: u128) -> bool {
 }
 
 impl WindowShell {
-    pub(crate) fn effective_chronicle_map_location_flags(
-        &self,
-        current_location: &str,
-    ) -> BTreeMap<String, u32> {
-        let mut flags_by_location = BTreeMap::new();
-        let Some(runtime) = self.script_runtime.as_ref() else {
-            return flags_by_location;
-        };
-        for (location, flags) in &runtime.world_state.sequence.location_flags {
-            let location_name = match location {
-                Some(handle) => runtime.resolve_optional_string_handle(Some(*handle)),
-                None => Some(current_location.to_owned()),
-            };
-            let Some(location_name) = location_name else {
-                continue;
-            };
-            *flags_by_location
-                .entry(location_name.to_ascii_lowercase())
-                .or_insert(0) |= *flags as u32;
-        }
-        flags_by_location
-    }
-
     pub(crate) fn open_chronicle_map(&mut self) -> bool {
         let Some((chronicle_name, current_location)) = self.current_chronicle_context() else {
             return false;
@@ -43,12 +20,12 @@ impl WindowShell {
                 return false;
             }
         };
-        let effective_flags = self.effective_chronicle_map_location_flags(&current_location);
+        let known = &self.sequence_exit_state.location_flags;
         let plan = match re_scene::build_chronicle_map_plan(
             &self.provider,
             &chronicle,
             &current_location,
-            &effective_flags,
+            |location| known.get(location),
         ) {
             Ok(Some(plan)) => plan,
             Ok(None) => {

@@ -963,12 +963,6 @@ pub enum RuntimeWorldCommand {
         location: Option<u32>,
         entrance_num: i32,
     },
-    SequenceSetLocationFlags {
-        location: Option<u32>,
-        old_flags: i32,
-        new_flags: i32,
-        changed_flags: i32,
-    },
     SequenceTakeExit {
         exit_num: i32,
         actor_guid: i32,

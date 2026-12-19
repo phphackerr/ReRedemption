@@ -16,6 +16,7 @@ pub struct SequenceExitState {
     pub closed_exits: BTreeSet<(String, i32)>,
     pub teleporter_endpoints: BTreeMap<i32, PersistentTeleporterEndpoint>,
     pub chronicle_flags: crate::ChronicleFlags,
+    pub location_flags: crate::LocationFlags,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -242,6 +243,8 @@ pub struct ScriptSequenceContext {
     pub player_template: Option<String>,
     pub current_location_index: i32,
     pub location_names: Vec<(i32, String)>,
+    /// The flags the chronicle gives its locations, by name.
+    pub location_flags: Vec<(String, u32)>,
     pub exit_defaults: Vec<ScriptSequenceExitDefault>,
 }
 

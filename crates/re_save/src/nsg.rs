@@ -26,6 +26,7 @@ pub struct Location {
 #[derive(Clone, Debug)]
 pub struct SavedLocation {
     pub name: String,
+    pub flags: u32,
     pub scene: String,
     pub exits: Vec<Exit>,
 }
@@ -601,6 +602,7 @@ impl NsgFile {
                     name: re_core::decode_game_text(
                         l.name.split(|&b| b == 0).next().unwrap_or_default(),
                     ),
+                    flags: l.flags,
                     scene: l.scene.text(),
                     exits: l.exits.clone(),
                 })
@@ -756,6 +758,7 @@ impl NsgFile {
         data.chronicle_flags = changes.chronicle_flags;
         for (saved, new) in data.locations.iter_mut().zip(&changes.locations) {
             set_name(&mut saved.scene, &new.scene);
+            saved.flags = new.flags;
             saved.exits = new.exits.clone();
         }
         let mut party = std::mem::take(&mut data.party);

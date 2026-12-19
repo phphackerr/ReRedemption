@@ -1336,18 +1336,6 @@ pub(crate) fn print_scene_plan(args: &Args, scene_path: &str) -> Result<()> {
                     describe_runtime_string(host, location),
                     entrance_num
                 ),
-                re_game::RuntimeWorldCommand::SequenceSetLocationFlags {
-                    location,
-                    old_flags,
-                    new_flags,
-                    changed_flags,
-                } => println!(
-                    "codex_scene_world_sequence_set_location_flags location={} old={} new={} changed={}",
-                    describe_runtime_string(host, location),
-                    old_flags,
-                    new_flags,
-                    changed_flags
-                ),
                 re_game::RuntimeWorldCommand::SequenceTakeExit {
                     exit_num,
                     actor_guid,

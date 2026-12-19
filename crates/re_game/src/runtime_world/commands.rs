@@ -1623,17 +1623,6 @@ impl RuntimeWorldState {
                     entrance_num,
                 });
             }
-            RuntimeWorldCommand::SequenceSetLocationFlags {
-                location,
-                new_flags,
-                ..
-            } => {
-                if new_flags == 0 {
-                    self.sequence.location_flags.remove(&location);
-                } else {
-                    self.sequence.location_flags.insert(location, new_flags);
-                }
-            }
             RuntimeWorldCommand::SequenceTakeExit {
                 exit_num,
                 actor_guid,

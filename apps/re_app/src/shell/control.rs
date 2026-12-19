@@ -494,6 +494,7 @@ impl WindowShell {
                 && asset_stem_key(left) != asset_stem_key(entered)
             {
                 self.sequence_exit_state.chronicle_flags = Default::default();
+                self.sequence_exit_state.location_flags = Default::default();
             }
         }
         let previous_scene_path = self.scene_path.clone();
@@ -707,6 +708,12 @@ impl WindowShell {
                 self.seed_default_player_motion_if_unscripted();
                 self.current_request = Some(resolved_request);
                 self.scene_path = Some(loaded.scene_path.clone());
+                // Where the party has been stays on the map.
+                if let Some((_, location)) = self.current_chronicle_context() {
+                    let visible = re_scene::CHRONICLE_LOCATION_FLAG_MAP_VISIBLE;
+                    let known = &self.sequence_exit_state.location_flags;
+                    known.change(&location, visible, 0);
+                }
                 if !restored {
                     self.autosave();
                 }
