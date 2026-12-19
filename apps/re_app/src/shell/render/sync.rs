@@ -985,6 +985,17 @@ impl WindowShell {
             if let ScriptRenderUpdate::ActorActionStopped { actor_guid } = *update {
                 self.cancel_actor_discipline_cast(actor_guid, "action_stopped");
                 let _ = self.end_shown_action(actor_guid, "actor_action_stopped");
+                self.stop_feeding_of(actor_guid, false);
+            }
+            if let ScriptRenderUpdate::ActorFeed {
+                actor_guid,
+                target_guid,
+            } = *update
+            {
+                self.order_feed(actor_guid, target_guid);
+            }
+            if let ScriptRenderUpdate::ActorStopFeeding { actor_guid } = *update {
+                self.stop_feeding_of(actor_guid, false);
             }
             if let ScriptRenderUpdate::ModelMotionStopped { thing_guid } = *update {
                 let _ = self.show_rest_pose_unless_acting(thing_guid);
@@ -993,6 +1004,7 @@ impl WindowShell {
                 // A cast plays as the actor's action, so it goes with it.
                 self.cancel_actor_discipline_cast(thing_guid, "action_stopped");
                 let _ = self.end_shown_action(thing_guid, "thing_action_stopped");
+                self.stop_feeding_of(thing_guid, false);
             }
             if let ScriptRenderUpdate::ActorCast {
                 source_session_index,
@@ -1121,6 +1133,8 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleDetached { .. }
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
+                | ScriptRenderUpdate::ActorFeed { .. }
+                | ScriptRenderUpdate::ActorStopFeeding { .. }
                 | ScriptRenderUpdate::ModelActionStopped { .. }
                 | ScriptRenderUpdate::ModelMotionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }
@@ -1166,6 +1180,8 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleDetached { .. }
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
+                | ScriptRenderUpdate::ActorFeed { .. }
+                | ScriptRenderUpdate::ActorStopFeeding { .. }
                 | ScriptRenderUpdate::ModelActionStopped { .. }
                 | ScriptRenderUpdate::ModelMotionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }

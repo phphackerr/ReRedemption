@@ -538,7 +538,7 @@ impl GameRuntime {
 
     /// Marks an actor whose health is gone as dead and tells the scripts. Returns how many
     /// changes to the world that took.
-    fn lay_actor_dead(
+    pub(crate) fn lay_actor_dead(
         &mut self,
         actor_guid: i32,
         old_flags: i32,
@@ -565,6 +565,7 @@ impl GameRuntime {
         self.cancel_actor_move_animation(actor_guid);
         self.lay_out_body(actor_guid, re_core::clock::now());
         self.dispatch_actor_killed(actor_guid, killer_guid, effects, 0);
+        self.take_humanity_for_killing(actor_guid, killer_guid);
         self.end_effects_of_the_dead(actor_guid, effects, 0);
         // A script may have brought it back to life as it died.
         if self.body_fade_times.contains_key(&actor_guid) {

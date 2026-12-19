@@ -407,6 +407,9 @@ impl WindowShell {
     }
 
     pub(crate) fn play_actor_death_motion(&mut self, actor_guid: i32) -> bool {
+        if self.death_ends_feeding(actor_guid) {
+            return true;
+        }
         self.cancel_actor_idle(actor_guid, "reaction");
         self.combat
             .pending_motion_restores
@@ -419,6 +422,7 @@ impl WindowShell {
     /// Makes an actor flinch from a wound. The flinch breaks off the blow or the cast the
     /// actor was about, and until it is over the actor neither strikes nor walks.
     pub(crate) fn play_actor_flinch(&mut self, actor_guid: i32, now: Instant) {
+        self.stop_feeding_of(actor_guid, true);
         let weapon_class = self
             .script_runtime
             .as_ref()
@@ -518,7 +522,7 @@ impl WindowShell {
     }
 
     /// Plays a clip on an actor at once. Returns whether it started and how long it lasts.
-    fn play_actor_reaction_clip(
+    pub(crate) fn play_actor_reaction_clip(
         &mut self,
         actor_guid: i32,
         motion_mode: i32,

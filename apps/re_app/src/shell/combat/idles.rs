@@ -172,6 +172,7 @@ impl WindowShell {
             .world_state
             .actor(actor_guid)
             .is_none_or(|actor| actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 != 0)
+            || runtime.actor_in_feeding(actor_guid)
         {
             return false;
         }

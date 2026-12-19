@@ -12,6 +12,7 @@ mod combat;
 mod conversation;
 mod disciplines;
 mod effects;
+mod feeding;
 mod inventory;
 mod lasting_effects;
 mod loot;

@@ -340,12 +340,22 @@ fn load_ui_material(
     })
 }
 
+/// The bar that shows how much blood is left in the one drunk from: pictures and their places,
+/// from the corner of the bar.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedBarSkin {
+    pub(crate) art: Vec<(String, [f32; 4])>,
+    /// The full measure of blood, cut short as it runs out.
+    pub(crate) fill: Option<(String, [f32; 4])>,
+}
+
 /// The layouts and pictures of the panels that lie over the rest of the UI.
 pub(crate) struct WindowPanelSkin {
     pub(crate) message: re_ui::DialogBoxLayout,
     pub(crate) input: re_ui::DialogBoxLayout,
     /// What is on show while a scene loads.
     pub(crate) loading: re_ui::UiPanelFrame,
+    pub(crate) feed_bar: FeedBarSkin,
     /// By material name.
     pub(crate) pictures: BTreeMap<String, re_ui::RolloverTextureAsset>,
 }
@@ -356,6 +366,7 @@ impl Default for WindowPanelSkin {
             message: re_ui::DialogBoxLayout::message(),
             input: re_ui::DialogBoxLayout::input(),
             loading: re_ui::UiPanelFrame::default(),
+            feed_bar: FeedBarSkin::default(),
             pictures: BTreeMap::new(),
         }
     }
@@ -374,7 +385,21 @@ pub(crate) fn load_window_panel_skin(provider: &re_assets::AssetProvider) -> Win
     skin.input = skin.input.read(&layout_of(r"ui\inputBox.nui"), "ib");
     let loading = layout_of(r"ui\LoadScreen.nui").quads.into_iter();
     skin.loading.art = loading.map(|quad| (quad.material, quad.rect)).collect();
-    let loading = skin.loading.art.iter().map(|(material, _)| material);
+    let feed_bar = layout_of(r"ui\feedBar.nui");
+    skin.feed_bar = FeedBarSkin {
+        art: (feed_bar.quads.into_iter())
+            .map(|quad| (quad.material, quad.rect))
+            .collect(),
+        fill: feed_bar
+            .elements
+            .iter()
+            .find(|element| element.name.eq_ignore_ascii_case("feedProgress"))
+            .and_then(|bar| Some((bar.attributes.get("fillbitmap")?.clone(), bar.rect))),
+    };
+    let loading = (skin.loading.art.iter())
+        .chain(&skin.feed_bar.art)
+        .chain(&skin.feed_bar.fill)
+        .map(|(material, _)| material);
     skin.pictures = skin
         .message
         .materials()

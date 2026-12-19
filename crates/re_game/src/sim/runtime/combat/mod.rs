@@ -4,12 +4,14 @@ use super::*;
 
 mod attacks;
 mod damage;
+mod feeding;
 mod projectiles;
 mod staking;
 mod weapons;
 
 pub(crate) use attacks::*;
 pub(crate) use damage::*;
+pub use feeding::*;
 #[allow(unused_imports)]
 pub(crate) use projectiles::*;
 #[allow(unused_imports)]

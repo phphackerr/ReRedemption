@@ -404,6 +404,7 @@ impl WindowControlState {
             .or(self.pending_pickup_item)
             .or(self.pending_unstake.map(|pending| pending.target_guid))
             .or(self.pending_attack_target)
+            .or(self.pending_feed_target)
             .or(self
                 .pending_discipline_approach
                 .map(|pending| pending.target_guid))
@@ -418,6 +419,7 @@ impl WindowControlState {
             || self.pending_unstake.is_some()
             || self.pending_attack_target.is_some()
             || self.pending_discipline_approach.is_some()
+            || self.pending_feed_target.is_some()
     }
 
     pub(crate) fn clear_for_actor_death(&mut self, actor_guid: i32, current_player_guid: i32) {

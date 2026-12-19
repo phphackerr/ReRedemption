@@ -268,7 +268,7 @@ pub(crate) fn afraid_panic_alert_propagates_threat_by_search_style_and_base_mode
     runtime.render_positions.insert((0, 9), [750.0, 0.0, 0.0]);
     runtime.render_positions.insert((0, 10), [1600.0, 0.0, 0.0]);
 
-    let effects = runtime.apply_ai_panic_alert_event(5);
+    let effects = runtime.apply_ai_panic_alert_event(5, NPC_AFRAID_ALERT_RADIUS);
 
     assert_eq!(effects.new_world_commands, 4);
     let search_reactor = runtime.world_state.actor(8).expect("search reactor");

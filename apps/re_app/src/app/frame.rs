@@ -466,6 +466,11 @@ impl WindowShell {
             self.apply_script_advance_report(report);
         }
         self.advance_actor_discipline_casts();
+        self.advance_feeding(if world_move_stopped {
+            0.0
+        } else {
+            simulation_dt
+        });
         self.advance_majesty_state();
         self.advance_actor_combat_targets();
         self.advance_pending_combat_attacks();

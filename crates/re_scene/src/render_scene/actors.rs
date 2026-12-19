@@ -272,6 +272,7 @@ pub struct RenderSceneActorAiPlan {
     pub discipline_heal_rate_ms: i32,
     pub item_heal_rate_ms: i32,
     pub item_blood_rate_ms: i32,
+    pub feed_duration_ms: i32,
     pub discipline_damage_rate_ms: i32,
     pub discipline_damage_percent_bits: u32,
     pub disciplines: Vec<(String, u32)>,
@@ -1404,6 +1405,7 @@ pub(crate) fn append_actor_ai_plan(
         discipline_heal_rate_ms: ai_class.discipline_heal_rate_ms,
         item_heal_rate_ms: ai_class.item_heal_rate_ms,
         item_blood_rate_ms: ai_class.item_blood_rate_ms,
+        feed_duration_ms: ai_class.feed_duration_ms,
         discipline_damage_rate_ms: ai_class.discipline_damage_rate_ms,
         discipline_damage_percent_bits: ai_class.discipline_damage_percent.to_bits(),
         disciplines: ai_class

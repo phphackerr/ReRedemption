@@ -877,6 +877,9 @@ impl RuntimeWorldState {
                     thing.action = None;
                 }
             }
+            // Whoever shows the world makes the actor drink, and tells it how that goes.
+            RuntimeWorldCommand::ActorFeed { .. }
+            | RuntimeWorldCommand::ActorStopFeeding { .. } => {}
             RuntimeWorldCommand::ActorEnableWeapon { actor_guid, enable } => {
                 if let Some(actor) = self.actor_mut(actor_guid) {
                     actor.weapon_enabled = Some(enable);

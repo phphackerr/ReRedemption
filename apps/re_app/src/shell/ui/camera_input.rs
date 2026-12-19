@@ -147,9 +147,15 @@ impl WindowShell {
         };
         let local_right = (axes.right - touch_right).clamp(-1.0, 1.0);
         let local_forward = (axes.forward + touch_forward).clamp(-1.0, 1.0);
-        // A player flinching from a wound stands until it is over.
-        let flinching = self.player_flinches(re_core::clock::now());
-        let manual_move = !flinching && (local_right.abs() > 0.001 || local_forward.abs() > 0.001);
+        // A player flinching from a wound stands until it is over, and so does one drinking
+        // from someone, whom a step makes let go.
+        let wants_to_move = local_right.abs() > 0.001 || local_forward.abs() > 0.001;
+        let standing = if wants_to_move {
+            self.order_ends_player_feeding()
+        } else {
+            self.player_feeds()
+        } || self.player_flinches(re_core::clock::now());
+        let manual_move = !standing && wants_to_move;
         if manual_move || self.game_control.move_target.is_some() {
             let action_permission = self
                 .script_runtime
@@ -180,6 +186,7 @@ impl WindowShell {
                     self.game_control.pending_pickup_item = None;
                     self.game_control.pending_drop_item = None;
                     self.game_control.pending_unstake = None;
+                    self.game_control.pending_feed_target = None;
                     self.game_control.pending_attack_target = None;
                     self.game_control.pending_discipline_approach = None;
                     return;
@@ -237,6 +244,7 @@ impl WindowShell {
                     self.game_control.pending_pickup_item = None;
                     self.game_control.pending_drop_item = None;
                     self.game_control.pending_unstake = None;
+                    self.game_control.pending_feed_target = None;
                     self.game_control.pending_attack_target = None;
                     self.game_control.pending_discipline_approach = None;
                     (
@@ -262,7 +270,7 @@ impl WindowShell {
                             self.game_control.move_detour = None;
                         }
                     }
-                    let mut held = flinching
+                    let mut held = standing
                         || matches!(
                             self.game_control.move_hold,
                             Some((spot, until)) if spot == target && now < until
@@ -366,7 +374,8 @@ impl WindowShell {
                             && self.game_control.pending_drop_item.is_none()
                             && self.game_control.pending_unstake.is_none()
                             && self.game_control.pending_attack_target.is_none()
-                            && self.game_control.pending_discipline_approach.is_none();
+                            && self.game_control.pending_discipline_approach.is_none()
+                            && self.game_control.pending_feed_target.is_none();
                         // The spot beside the way is walked onto, whatever the walk is for.
                         let stepping_aside = self
                             .game_control
@@ -596,6 +605,7 @@ impl WindowShell {
                     self.game_control.pending_pickup_item = None;
                     self.game_control.pending_drop_item = None;
                     self.game_control.pending_unstake = None;
+                    self.game_control.pending_feed_target = None;
                     self.game_control.pending_attack_target = None;
                     self.game_control.pending_discipline_approach = None;
                 }

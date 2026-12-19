@@ -748,6 +748,16 @@ pub(crate) fn print_scene_plan(args: &Args, scene_path: &str) -> Result<()> {
                 re_game::RuntimeWorldCommand::ActorStopAction { actor_guid } => {
                     println!("codex_scene_world_actor_stop_action actor={}", actor_guid)
                 }
+                re_game::RuntimeWorldCommand::ActorFeed {
+                    actor_guid,
+                    target_guid,
+                } => println!(
+                    "codex_scene_world_actor_feed actor={} target={}",
+                    actor_guid, target_guid
+                ),
+                re_game::RuntimeWorldCommand::ActorStopFeeding { actor_guid } => {
+                    println!("codex_scene_world_actor_stop_feeding actor={}", actor_guid)
+                }
                 re_game::RuntimeWorldCommand::ActorEnableWeapon { actor_guid, enable } => {
                     println!(
                         "codex_scene_world_actor_enable_weapon actor={} enable={}",

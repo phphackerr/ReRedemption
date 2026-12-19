@@ -1095,6 +1095,7 @@ pub(crate) fn build_window_actor_ai_profiles(
                     discipline_heal_rate_ms: ai.discipline_heal_rate_ms,
                     item_heal_rate_ms: ai.item_heal_rate_ms,
                     item_blood_rate_ms: ai.item_blood_rate_ms,
+                    feed_duration_ms: ai.feed_duration_ms,
                     disciplines: ai.disciplines.clone(),
                 },
             ))

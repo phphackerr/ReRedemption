@@ -69,6 +69,9 @@ pub(crate) const NPC_DAMAGE_ALERT_RADIUS: f32 = 2000.0;
 
 pub(crate) const NPC_AFRAID_ALERT_RADIUS: f32 = 1500.0;
 
+/// How far off others notice someone being drunk from.
+pub(crate) const FEED_ALERT_RADIUS: f32 = 2000.0;
+
 /// How often a frightened actor decides what to do.
 pub(crate) const AFRAID_DECISION_INTERVAL: Duration = Duration::from_millis(400);
 
@@ -81,10 +84,38 @@ pub(crate) const THING_AF_INVULTOPHYSICAL: i32 = 0x0000_0002;
 
 pub(crate) const THING_AF_AIPAUSED: i32 = 0x0000_0004;
 
+/// The actor is not to be drunk from.
+pub const THING_AF_NOFEED: i32 = 0x0000_0008;
+
 /// The actor does not bleed, so losing blood does not kill it.
 pub(crate) const THING_AF_NOBLEED: i32 = 0x0000_0010;
 
+/// The actor drinks twice as fast as others.
+pub(crate) const THING_AF_FASTDRINKER: i32 = 0x0000_0800;
+
+/// Killing the actor costs its killer humanity.
+pub(crate) const THING_AF_HUMANITYLOSS: i32 = 0x0000_4000;
+
+/// The actor's humanity changes with what it does.
+pub(crate) const THING_AF_HUMANITYTRACK: i32 = 0x0000_8000;
+
+/// The actor is a ghost that nothing holds.
+pub(crate) const THING_AF_ETHEREAL: i32 = 0x0002_0000;
+
+pub(crate) const ACTOR_STAT_WITS: i32 = 5;
+
 pub(crate) const ACTOR_STAT_BLOOD: i32 = 6;
+
+pub const ACTOR_STAT_HUMANITY: i32 = 7;
+
+/// How much of the blood it drinks an actor can use.
+pub(crate) const ACTOR_STAT_BLOOD_RATING: i32 = 15;
+
+pub(crate) const ACTOR_STAT_MAX_BLOOD: i32 = 16;
+
+pub(crate) const ACTOR_KIND_VAMPIRE: u8 = 0;
+
+pub(crate) const ACTOR_KIND_GHOUL: u8 = 1;
 
 /// The kind of actor a mortal human is.
 pub(crate) const ACTOR_KIND_HUMAN: u8 = 2;
@@ -254,6 +285,8 @@ pub(crate) const EFFECT_TYPE_ATTACKSPEED: u32 = 0x12;
 pub(crate) const EFFECT_TYPE_WANTED: u32 = 22;
 
 pub const EFFECT_TYPE_TEAMFRIENDLY: u32 = 35;
+
+pub(crate) const EFFECT_TYPE_FEEDPROT: u32 = 34;
 
 pub(crate) const WANTED_DURATION: Duration = Duration::from_millis(120_000);
 

@@ -2,8 +2,8 @@
 
 use super::*;
 
-const HUMAN: i32 = 22;
-const VAMPIRE: i32 = 23;
+pub(super) const HUMAN: i32 = 22;
+pub(super) const VAMPIRE: i32 = 23;
 const ARMOR: [i32; 2] = [40, 41];
 
 const DEFINITIONS: &[u8] = b"\
@@ -16,7 +16,7 @@ ef_dread none 0 none 3 0 5 0x100 0 0 0 5 5 5 5 5 5
 ";
 
 /// A scene of two layers with a human and a vampire in it, as it is before play.
-fn scene(progress: &PersistentRpgState) -> GameRuntime {
+pub(super) fn scene(progress: &PersistentRpgState) -> GameRuntime {
     let mut world = crate::RuntimeWorldState::default();
     let mut first = crate::codex::host::test_script_runtime(Vec::new());
     first

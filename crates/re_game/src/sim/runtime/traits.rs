@@ -56,7 +56,7 @@ impl GameRuntime {
         traits
     }
 
-    pub(crate) fn player_name(&self, player_guid: i32) -> Option<String> {
+    pub fn player_name(&self, player_guid: i32) -> Option<String> {
         self.sessions
             .iter()
             .find_map(|session| {

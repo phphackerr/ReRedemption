@@ -2,6 +2,7 @@ use crate::*;
 
 mod actions;
 mod attacks;
+mod feeding;
 mod foley;
 mod idles;
 mod motion_channels;
@@ -12,6 +13,7 @@ mod weapons;
 pub(crate) use actions::*;
 #[allow(unused_imports)]
 pub(crate) use attacks::*;
+pub(crate) use feeding::*;
 pub(crate) use foley::*;
 pub(crate) use motion_channels::*;
 pub(crate) use projectiles::*;

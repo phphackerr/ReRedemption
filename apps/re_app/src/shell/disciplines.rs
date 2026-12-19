@@ -147,19 +147,36 @@ impl WindowShell {
         let motion_resolution = self.resolve_actor_motion_mode(actor_guid, motion_mode);
         let Some(animation) = self.load_actor_motion_animation(actor_guid, &motion_resolution)
         else {
-            if let Some(runtime) = self.script_runtime.as_mut() {
-                runtime.release_discipline_script_instance(
-                    source_session_index,
-                    actor_guid,
-                    discipline_name,
-                    source_item_guid,
-                );
-            }
+            // With no clip to wait for the discipline works at once.
             self.console.runtime.print(format!(
                 "discipline_cast_start actor={} target={} level={} flags=0x{:x} motion={} animation=missing recast_ms={}",
                 actor_guid, target_guid, level, flags, motion_mode, recast_time_ms
             ));
-            return false;
+            self.active_discipline_casts.insert(
+                actor_guid,
+                WindowActiveDisciplineCast {
+                    expires_at: now,
+                    motion_mode,
+                    source_session_index,
+                    source_item_guid,
+                    target_guid,
+                    target_position_bits,
+                    discipline_name,
+                    level,
+                    flags,
+                    max_distance_bits,
+                },
+            );
+            if recast_time_ms > 0 {
+                self.discipline_cooldowns.insert(
+                    (actor_guid, discipline_name),
+                    now + Duration::from_millis(recast_time_ms as u64),
+                );
+            } else {
+                self.discipline_cooldowns
+                    .remove(&(actor_guid, discipline_name));
+            }
+            return true;
         };
         let duration = clip_play_duration(&animation, COMBAT_MOTION_SPEED).unwrap_or_default();
         let duration_ms = duration.as_secs_f32() * 1000.0;

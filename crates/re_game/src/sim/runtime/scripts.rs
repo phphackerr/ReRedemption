@@ -2267,6 +2267,16 @@ impl GameRuntime {
                 self.cancel_actor_move_animation(actor_guid);
                 Some(ScriptRenderUpdate::ActorActionStopped { actor_guid })
             }
+            crate::RuntimeWorldCommand::ActorFeed {
+                actor_guid,
+                target_guid,
+            } => Some(ScriptRenderUpdate::ActorFeed {
+                actor_guid,
+                target_guid,
+            }),
+            crate::RuntimeWorldCommand::ActorStopFeeding { actor_guid } => {
+                Some(ScriptRenderUpdate::ActorStopFeeding { actor_guid })
+            }
             crate::RuntimeWorldCommand::ThingSetAlpha {
                 thing_guid,
                 alpha_bits,

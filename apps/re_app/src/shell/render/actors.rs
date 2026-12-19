@@ -1056,6 +1056,8 @@ impl WindowShell {
                 | ScriptRenderUpdate::ParticleDetached { .. }
                 | ScriptRenderUpdate::ParticleThingRemoved { .. }
                 | ScriptRenderUpdate::ActorActionStopped { .. }
+                | ScriptRenderUpdate::ActorFeed { .. }
+                | ScriptRenderUpdate::ActorStopFeeding { .. }
                 | ScriptRenderUpdate::ModelActionStopped { .. }
                 | ScriptRenderUpdate::ModelMotionStopped { .. }
                 | ScriptRenderUpdate::ActorCast { .. }

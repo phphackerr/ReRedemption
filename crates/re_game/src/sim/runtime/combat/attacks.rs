@@ -972,7 +972,10 @@ impl GameRuntime {
         let Some(actor) = self.world_state.actor(actor_guid) else {
             return ActorActionPermission::Allowed;
         };
-        if actor.restrained {
+        if actor.restrained
+            || self.feed_bites.contains_key(&actor_guid)
+            || self.feed_chasers.contains(&actor_guid)
+        {
             return ActorActionPermission::Blocked;
         }
         let health = f32::from_bits(actor.health_bits);

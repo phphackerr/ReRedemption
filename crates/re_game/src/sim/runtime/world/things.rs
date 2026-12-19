@@ -186,12 +186,7 @@ impl GameRuntime {
             .unwrap_or(0)
     }
 
-    pub(crate) fn apply_actor_base_stat_delta(
-        &mut self,
-        actor_guid: i32,
-        stat: i32,
-        delta: f32,
-    ) -> bool {
+    pub fn apply_actor_base_stat_delta(&mut self, actor_guid: i32, stat: i32, delta: f32) -> bool {
         let mut applied = false;
         for session in &mut self.sessions {
             applied |= session
@@ -265,6 +260,8 @@ impl GameRuntime {
             return ActorActionPermission::Allowed;
         };
         if actor.restrained
+            || self.feed_bites.contains_key(&actor_guid)
+            || self.feed_chasers.contains(&actor_guid)
             || actor.stopped_action
             || actor.send_to_pos.is_some()
             || actor.flags & THING_AF_STAKED != 0

@@ -28,6 +28,11 @@ pub(crate) struct WindowCombatState {
     /// The shot a weapon attack is launching right now. Its fire event reaches the script
     /// projectile handler too, which must leave the flight to the attack.
     pub(crate) launching_projectile_guid: Option<i32>,
+    /// Those on their way to drink from someone, and those drinking.
+    pub(crate) feed_chases: BTreeMap<i32, WindowFeedChase>,
+    pub(crate) feedings: BTreeMap<i32, WindowFeeding>,
+    /// What the feed bar sounds like right now.
+    pub(crate) feed_bar_sound: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy)]

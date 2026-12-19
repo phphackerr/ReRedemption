@@ -631,6 +631,8 @@ impl RuntimeCodexHost {
             ("CodexActor", "ActorStill", "()Z") => Some(self.actor_still(call.args)),
             ("CodexActor", "SendActorToPos", "([FF)Z") => Some(self.actor_send_to_pos(call.args)),
             ("CodexActor", "StopActorAction", "()V") => Some(self.actor_stop_action(call.args)),
+            ("CodexActor", "Feed", "(I)Z") => Some(self.actor_feed(call.args)),
+            ("CodexActor", "StopFeeding", "()V") => Some(self.actor_stop_feeding(call.args)),
             ("CodexActor", "StopActorMotion", "()V") => Some(self.thing_stop_motion(call.args)),
             ("CodexActor", "PlayActorMotionSetMode", "(IZF)I") => {
                 Some(self.thing_play_motion_set_mode(call.args))

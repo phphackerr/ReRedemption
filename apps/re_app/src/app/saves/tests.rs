@@ -602,6 +602,7 @@ fn save_window_roundtrip() -> Result<()> {
     keys_open_panes_that_leave_the_world_its_clicks(&mut shell)?;
     boxes_ask_before_anything_is_lost(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)?;
+    blood_is_drunk_from_the_neck(&mut shell)?;
     quitting_a_game_leads_to_the_main_menu(&mut shell)
 }
 
@@ -807,6 +808,121 @@ fn quitting_a_game_leads_to_the_main_menu(shell: &mut WindowShell) -> Result<()>
     let runtime = shell.script_runtime.as_ref().context("No runtime")?;
     assert!(runtime.quest_journal_rows().is_empty());
     assert_eq!(runtime.current_player_guid(), 5);
+    Ok(())
+}
+
+/// The player walks up to someone, drinks and lets go, or drinks them dry.
+#[cfg(all(test, target_os = "windows"))]
+fn blood_is_drunk_from_the_neck(shell: &mut WindowShell) -> Result<()> {
+    free_replaced_gpu_resources(shell)?;
+    shell.try_scene_request(
+        WindowLoadRequest::Chronicle {
+            chronicle: "prague.nsc".into(),
+            location: Some("Inn4StagsDay".into()),
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    let mut time = Instant::now();
+    let mut pass = |shell: &mut WindowShell, seconds: f32| {
+        for _ in 0..(seconds * 20.0) as usize {
+            time += Duration::from_millis(50);
+            re_core::clock::tick(time);
+            shell.advance_feeding(0.05);
+            shell.advance_pending_motion_restores();
+        }
+    };
+    let runtime = shell.script_runtime.as_ref().context("No runtime")?;
+    let player = runtime.current_player_guid();
+    let candidates = runtime.world_state.actors.keys().copied();
+    let candidates = candidates
+        .filter(|&guid| guid != player)
+        .collect::<Vec<_>>();
+    let mut victims = candidates.into_iter().filter(|&guid| {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        let clip = shell.resolve_actor_motion_mode(guid, 120).animation_name;
+        clip != "none" && runtime.feed_refusal(player, guid, true) != Some(FeedRefusal::Barred)
+    });
+    let (first, second) = (victims.next(), victims.next());
+    drop(victims);
+    let (first, second) = first.zip(second).context("No one to drink from")?;
+    let blood = |shell: &WindowShell, guid: i32| {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        runtime.actor_current_stat_value(guid, 6)
+    };
+    let shown = |shell: &WindowShell, guid: i32| {
+        let thing = shell.render_motion_thing_guid_for_actor(guid)?;
+        let snapshots = shell.scene_renderer.as_ref()?.model_animation_snapshots();
+        let mut snapshots = snapshots.into_iter();
+        let body = snapshots.find(|snapshot| snapshot.thing_guid == thing)?;
+        Some(body.animation.name)
+    };
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    runtime.apply_actor_base_stat_delta(player, 6, -1000.0);
+    for (victim, left) in [(first, 60.0), (second, 5.0)] {
+        let at = shell
+            .player
+            .as_ref()
+            .context("No player")?
+            .controller
+            .position;
+        let runtime = shell.script_runtime.as_mut().unwrap();
+        let change = left - runtime.actor_current_stat_value(victim, 6);
+        runtime.apply_actor_base_stat_delta(victim, 6, change);
+        let beside = [at[0] + 50.0, at[1], at[2]];
+        let updates = runtime.stand_actor_at(victim, beside, glam::Vec2::X);
+        shell.apply_script_render_updates(&updates);
+        shell.order_feed(player, victim);
+        assert_eq!(shell.game_control.pending_feed_target, Some(victim));
+    }
+    // The second order took the place of the first.
+    pass(shell, 0.1);
+    assert!(shell.player_feeds());
+    shell.panel_skin = load_window_panel_skin(&shell.provider);
+    let bar = shell.feed_bar_frame().context("No bar")?;
+    assert_eq!(bar.art.len(), 3);
+    for (picture, _) in &bar.art {
+        assert!(shell.panel_skin.pictures.contains_key(picture), "{picture}");
+    }
+    for left in [0.1, 0.4, 0.9] {
+        let sound = feed_bar_sound(left);
+        assert!(
+            shell
+                .provider
+                .open(sound, re_assets::AssetClass::Sound)
+                .is_ok()
+        );
+    }
+    let bitten = shown(shell, second).context("No clip")?;
+    pass(shell, 0.5);
+    // Nothing is drunk yet, and the player cannot let go yet either.
+    assert_eq!(blood(shell, second), 5.0);
+    assert!(shell.order_ends_player_feeding() && shell.player_feeds());
+    pass(shell, 0.7);
+    assert_eq!(blood(shell, second), 2.0);
+    pass(shell, 1.0);
+    let dead = |shell: &WindowShell, guid: i32| {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        runtime.world_state.actors[&guid].flags & THING_AF_DEAD != 0
+    };
+    assert!(!shell.player_feeds() && dead(shell, second));
+    assert!(shell.feed_bar_frame().is_none());
+    assert_ne!(shown(shell, second).context("No clip")?, bitten);
+
+    pass(shell, 10.0);
+    let before = blood(shell, player);
+    shell.order_feed(player, first);
+    pass(shell, 5.2);
+    assert!(shell.player_feeds());
+    assert_eq!(blood(shell, first), 45.0);
+    assert!(blood(shell, player) > before);
+    let drained = shown(shell, first).context("No clip")?;
+    assert!(shell.order_ends_player_feeding() && !shell.player_feeds());
+    assert!(!dead(shell, first));
+    assert_ne!(shown(shell, first).context("No clip")?, drained);
+    pass(shell, 10.0);
+    assert!(!shell.player_attack_busy());
     Ok(())
 }
 

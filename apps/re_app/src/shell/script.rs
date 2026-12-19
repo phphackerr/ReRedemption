@@ -1624,6 +1624,7 @@ impl WindowShell {
             script_runtime.clear_actor_ai_state(actor_guid);
         }
         self.cancel_actor_discipline_cast(actor_guid, "actor_combat_cleared");
+        self.drop_feed_chase(actor_guid);
         self.combat
             .pending_attacks
             .retain(|_, attack| !attack.source.involves_actor(actor_guid));

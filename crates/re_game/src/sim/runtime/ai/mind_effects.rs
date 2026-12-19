@@ -1315,7 +1315,7 @@ impl GameRuntime {
             .get(&actor_guid)
             .is_none_or(|next| now >= *next);
         if alert_due {
-            let _ = self.apply_ai_panic_alert_event(actor_guid);
+            let _ = self.apply_ai_panic_alert_event(actor_guid, NPC_AFRAID_ALERT_RADIUS);
             self.actor_next_afraid_alert_at
                 .insert(actor_guid, now + Duration::from_millis(1000));
         }
@@ -1591,7 +1591,11 @@ impl GameRuntime {
         true
     }
 
-    pub(crate) fn apply_ai_panic_alert_event(&mut self, sender_guid: i32) -> ScriptEffects {
+    pub(crate) fn apply_ai_panic_alert_event(
+        &mut self,
+        sender_guid: i32,
+        radius: f32,
+    ) -> ScriptEffects {
         let mut effects = ScriptEffects::default();
         let Some(sender) = self.world_state.actor(sender_guid).cloned() else {
             return effects;
@@ -1651,7 +1655,7 @@ impl GameRuntime {
             let Some(position) = self.actor_position(actor_guid) else {
                 continue;
             };
-            if interaction_distance(sender_position, position) > NPC_AFRAID_ALERT_RADIUS {
+            if interaction_distance(sender_position, position) > radius {
                 continue;
             }
             let Some(actor) = self.world_state.actor(actor_guid).cloned() else {

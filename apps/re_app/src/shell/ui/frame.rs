@@ -1028,6 +1028,7 @@ impl WindowShell {
     fn panel_frames(&self) -> Vec<re_ui::UiPanelFrame> {
         self.gold_button_frame()
             .into_iter()
+            .chain(self.feed_bar_frame())
             .chain(self.dialog_frame())
             .collect()
     }

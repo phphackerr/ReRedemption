@@ -31,6 +31,7 @@ pub(crate) fn test_actor_ai_profile() -> ActorAiProfile {
         discipline_heal_rate_ms: 2000,
         item_heal_rate_ms: 2000,
         item_blood_rate_ms: 2000,
+        feed_duration_ms: 5000,
         disciplines: Vec::new(),
     }
 }

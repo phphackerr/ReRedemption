@@ -1464,6 +1464,10 @@ impl WindowShell {
         if actor_guid == 0 {
             return;
         }
+        if self.player_feeds() {
+            self.order_ends_player_feeding();
+            return;
+        }
         let Some((discipline_flags, discipline_max_distance)) =
             script_runtime.selected_discipline_targeting(actor_guid)
         else {
@@ -1596,6 +1600,9 @@ impl WindowShell {
         {
             self.game_control = WindowControlState::default();
             self.stop_player_action();
+            return;
+        }
+        if self.order_ends_player_feeding() {
             return;
         }
         let Some(cursor) = self.desktop_input.pointer.last_cursor else {
@@ -1765,6 +1772,7 @@ impl WindowShell {
         self.game_control.pending_pickup_item = None;
         self.game_control.pending_drop_item = None;
         self.game_control.pending_unstake = None;
+        self.game_control.pending_feed_target = None;
         self.game_control.pending_attack_target = None;
         self.game_control.pending_discipline_approach = None;
         if let (Some(particle_runtime), Some(hit)) = (&mut self.particle_runtime, floor_click_hit) {
@@ -1807,6 +1815,7 @@ impl WindowShell {
                     self.game_control.pending_pickup_item = None;
                     self.game_control.pending_drop_item = None;
                     self.game_control.pending_unstake = None;
+                    self.game_control.pending_feed_target = None;
                     self.game_control.pending_attack_target = None;
                     self.game_control.pending_discipline_approach = None;
                 } else {
@@ -1837,6 +1846,7 @@ impl WindowShell {
                     self.game_control.pending_pickup_item = None;
                     self.game_control.pending_drop_item = None;
                     self.game_control.pending_unstake = None;
+                    self.game_control.pending_feed_target = None;
                     self.game_control.pending_attack_target = None;
                     self.game_control.pending_discipline_approach = None;
                 }
@@ -1861,6 +1871,7 @@ impl WindowShell {
                     self.game_control.pending_pickup_item = Some(target.item_guid);
                     self.game_control.pending_drop_item = None;
                     self.game_control.pending_unstake = None;
+                    self.game_control.pending_feed_target = None;
                     self.game_control.pending_attack_target = None;
                     self.game_control.pending_discipline_approach = None;
                 }
@@ -1894,6 +1905,7 @@ impl WindowShell {
                 if distance_to_player <= approach_radius {
                     self.game_control.move_target = None;
                     self.game_control.pending_unstake = None;
+                    self.game_control.pending_feed_target = None;
                     let effects = self
                         .script_runtime
                         .as_mut()
@@ -1969,6 +1981,7 @@ impl WindowShell {
         self.game_control.pending_pickup_item = None;
         self.game_control.pending_drop_item = None;
         self.game_control.pending_unstake = None;
+        self.game_control.pending_feed_target = None;
         self.game_control.pending_attack_target = (!stationary).then_some(target.actor_guid);
         self.game_control.pending_discipline_approach = None;
         let attack_effects = if commanded {

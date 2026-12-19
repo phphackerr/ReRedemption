@@ -120,6 +120,8 @@ pub(crate) struct WindowControlState {
     pub(crate) pending_unstake: Option<WindowPendingUnstake>,
     pub(crate) pending_attack_target: Option<i32>,
     pub(crate) pending_discipline_approach: Option<WindowPendingDisciplineApproach>,
+    /// The one the player walks up to for a drink.
+    pub(crate) pending_feed_target: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

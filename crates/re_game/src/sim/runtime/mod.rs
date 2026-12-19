@@ -21,7 +21,8 @@ mod world;
 pub use advancement::*;
 #[allow(unused_imports)]
 pub(crate) use ai::*;
-pub(crate) use combat::*;
+#[allow(unused_imports)]
+pub use combat::*;
 #[allow(unused_imports)]
 pub(crate) use conversation::*;
 #[allow(unused_imports)]

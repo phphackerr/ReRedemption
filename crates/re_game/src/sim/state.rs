@@ -575,6 +575,13 @@ pub struct GameRuntime {
     pub(crate) actor_staked_at: BTreeMap<i32, Instant>,
     pub actor_action_recovery_deadlines: BTreeMap<i32, Instant>,
     pub(crate) actor_effect_action_disabled: BTreeSet<i32>,
+    /// Who drinks from whom, by the one who drinks.
+    pub(crate) feed_bites: BTreeMap<i32, FeedBite>,
+    /// Those no one steers who walk up to a victim to drink from it.
+    pub(crate) feed_chasers: BTreeSet<i32>,
+    pub(crate) feed_chase_locomotion: BTreeSet<i32>,
+    /// The vampires that lost some of their humanity and have yet to hear of it.
+    pub(crate) humanity_losses: Vec<i32>,
     pub(crate) actor_awakened: BTreeSet<i32>,
     pub interest_points: Vec<re_scene::RenderSceneInterestPointPlan>,
     pub weapon_combat_stats: BTreeMap<String, re_scene::WeaponTemplateCombatStats>,
@@ -1126,6 +1133,8 @@ pub struct ActorAiProfile {
     pub discipline_heal_rate_ms: i32,
     pub item_heal_rate_ms: i32,
     pub item_blood_rate_ms: i32,
+    /// How long at most the actor drinks from one victim beyond the shortest while.
+    pub feed_duration_ms: i32,
     pub disciplines: Vec<(String, u32)>,
 }
 
@@ -1723,6 +1732,14 @@ pub enum ScriptRenderUpdate {
     ActorActionStopped {
         actor_guid: i32,
     },
+    /// An actor is told to drink from another.
+    ActorFeed {
+        actor_guid: i32,
+        target_guid: i32,
+    },
+    ActorStopFeeding {
+        actor_guid: i32,
+    },
     /// A script took the action off a thing's model, so its motion shows again.
     ModelActionStopped {
         thing_guid: i32,
@@ -1806,6 +1823,8 @@ impl ScriptRenderUpdate {
             | Self::ParticleDetached { .. }
             | Self::ParticleThingRemoved { .. }
             | Self::ActorActionStopped { .. }
+            | Self::ActorFeed { .. }
+            | Self::ActorStopFeeding { .. }
             | Self::ModelActionStopped { .. }
             | Self::ModelMotionStopped { .. }
             | Self::ActorCast { .. }
@@ -2029,6 +2048,10 @@ impl GameRuntime {
             actor_staked_at: BTreeMap::new(),
             actor_action_recovery_deadlines: BTreeMap::new(),
             actor_effect_action_disabled: BTreeSet::new(),
+            feed_bites: BTreeMap::new(),
+            feed_chasers: BTreeSet::new(),
+            feed_chase_locomotion: BTreeSet::new(),
+            humanity_losses: Vec::new(),
             actor_awakened: BTreeSet::new(),
             interest_points: Vec::new(),
             weapon_combat_stats: BTreeMap::new(),

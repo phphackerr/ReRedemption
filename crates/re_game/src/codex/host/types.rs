@@ -642,6 +642,13 @@ pub enum RuntimeWorldCommand {
     ActorStopAction {
         actor_guid: i32,
     },
+    ActorFeed {
+        actor_guid: i32,
+        target_guid: i32,
+    },
+    ActorStopFeeding {
+        actor_guid: i32,
+    },
     ActorEnableWeapon {
         actor_guid: i32,
         enable: bool,

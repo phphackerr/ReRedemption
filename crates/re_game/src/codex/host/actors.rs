@@ -968,6 +968,35 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Void)
     }
 
+    pub(crate) fn actor_feed(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
+        let [_, CodexHostValue::Int(target_guid)] = *args else {
+            return CodexNativeOutcome::Fault;
+        };
+        let actor_guid = receiver_guid(args).unwrap_or(0);
+        let ordered = self.is_actor_or_player_guid(actor_guid)
+            && self.is_actor_or_player_guid(target_guid)
+            && actor_guid != target_guid;
+        if ordered {
+            self.world_commands.push(RuntimeWorldCommand::ActorFeed {
+                actor_guid,
+                target_guid,
+            });
+        }
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(ordered))
+    }
+
+    pub(crate) fn actor_stop_feeding(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
+        if args.len() != 1 {
+            return CodexNativeOutcome::Fault;
+        }
+        let actor_guid = receiver_guid(args).unwrap_or(0);
+        if self.is_actor_or_player_guid(actor_guid) {
+            self.world_commands
+                .push(RuntimeWorldCommand::ActorStopFeeding { actor_guid });
+        }
+        CodexNativeOutcome::Returned(CodexHostValue::Void)
+    }
+
     pub(crate) fn actor_stop_action_bool(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;

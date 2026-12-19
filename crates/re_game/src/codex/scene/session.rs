@@ -425,6 +425,26 @@ impl CodexSceneSession {
         })
     }
 
+    /// The scripts watching an actor hear how its drinking from another goes.
+    pub(crate) fn actorfeed(
+        &mut self,
+        actor_handle: u32,
+        target_guid: i32,
+        status: i32,
+    ) -> Vec<(usize, CodexScriptInvocation)> {
+        let Ok(actor_guid) = i32::try_from(actor_handle) else {
+            return Vec::new();
+        };
+        self.invoke_thing_capture_callback(actor_handle, "actorfeed", |capture_id| {
+            vec![
+                CodexHostValue::Int(actor_guid),
+                CodexHostValue::Int(target_guid),
+                CodexHostValue::Int(status),
+                CodexHostValue::Int(capture_id),
+            ]
+        })
+    }
+
     pub(crate) fn entered(
         &mut self,
         thing_handle: u32,
