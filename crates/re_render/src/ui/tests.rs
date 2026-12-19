@@ -209,6 +209,34 @@ fn rollover_large_background_uses_authored_desc_large_sp_crop() {
 }
 
 #[test]
+fn a_long_description_takes_several_lines_in_the_middle_of_its_box() {
+    let font = RolloverBitmapFont {
+        nominal_height: 10,
+        bitmap_width: 1,
+        bitmap_height: 1,
+        glyphs: [RolloverBitmapGlyph {
+            advance: 20,
+            ..RolloverBitmapGlyph::default()
+        }; 256],
+        bitmap: vec![128],
+    };
+    let lines = |entries: &[&str]| {
+        let entries = entries.iter().map(|&entry| entry.to_owned());
+        rollover_large_lines(&entries.collect::<Vec<_>>(), &font)
+    };
+    let line = |text: &str, top| (text.to_owned(), top);
+    assert_eq!(lines(&["Leave Prague"]), [line("Leave Prague", 39)]);
+    assert_eq!(
+        lines(&["Leave Prague by the gate", "", "Kill"]),
+        [
+            line("Leave Prague by", 27),
+            line("the gate", 37),
+            line("Kill", 51)
+        ]
+    );
+}
+
+#[test]
 fn rollover_font_uses_coverage_as_glyph_opacity() {
     let mut glyphs = [RolloverBitmapGlyph::default(); 256];
     glyphs[b'A' as usize] = RolloverBitmapGlyph {

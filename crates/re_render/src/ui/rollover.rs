@@ -338,6 +338,35 @@ pub(crate) fn push_rollover_overlay_vertices(
     }
 }
 
+/// The lines `entries` take in the large description box, each with how far its top is below
+/// the top of the box. Entries are word wrapped, and together they sit in the middle of it.
+pub(crate) fn rollover_large_lines(
+    entries: &[String],
+    font: &RolloverBitmapFont,
+) -> Vec<(String, i32)> {
+    const BOX: [i32; 2] = [320, 88];
+    const SPACING: i32 = 2;
+    let line_height = font.nominal_height as i32;
+    let entries = entries
+        .iter()
+        .map(|entry| re_ui::message_log_wrap(entry, BOX[0], font))
+        .collect::<Vec<_>>();
+    let line_count = entries.iter().map(Vec::len).sum::<usize>() as i32;
+    let total = line_count * line_height + (entries.len() as i32 - 1).max(0) * SPACING;
+    let mut top = (BOX[1] - total) / 2;
+    let mut lines = Vec::new();
+    for entry in entries {
+        for text in entry {
+            if top + line_height > 0 && top < BOX[1] {
+                lines.push((text, top));
+            }
+            top += line_height;
+        }
+        top += SPACING;
+    }
+    lines
+}
+
 pub(crate) fn push_rollover_large_overlay_vertices(
     vertices: &mut Vec<ConsoleOverlayVertex>,
     width: f32,
@@ -354,19 +383,15 @@ pub(crate) fn push_rollover_large_overlay_vertices(
     let (sx, sy) = (scale, scale);
     if let Some(font) = font {
         let line_h = font.nominal_height as f32 * sy;
-        let spacing = 2.0 * sy;
-        let count = frame.lines.len().min(8) as f32;
-        let total_h = count * line_h + (count - 1.0).max(0.0) * spacing;
-        let mut line_y = y + (box_h - total_h).max(0.0);
-        for text in frame.lines.iter().take(8) {
+        for (text, line_y) in rollover_large_lines(&frame.lines, font) {
             let line = RolloverOverlayFrame {
-                text: text.clone(),
+                text,
                 color: [1.0, 1.0, 1.0, 1.0],
             };
+            let line_y = y + line_y as f32 * sy;
             push_rollover_text(
                 vertices, width, height, x, line_y, box_w, line_h, &line, font, sx, sy,
             );
-            line_y += line_h + spacing;
         }
     } else {
         let font_scale = sx.min(sy).max(1.0);
