@@ -1260,6 +1260,15 @@ pub struct ScriptEffects {
     pub sequence_events: Vec<ScriptSequenceEvent>,
 }
 
+impl ScriptEffects {
+    /// Adds what came after.
+    pub(crate) fn extend(&mut self, later: Self) {
+        self.new_world_commands += later.new_world_commands;
+        self.render_updates.extend(later.render_updates);
+        self.sequence_events.extend(later.sequence_events);
+    }
+}
+
 pub fn resolved_read_text(
     catalog: &BTreeMap<String, re_formats::ChronicleText>,
     name: &str,

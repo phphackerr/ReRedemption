@@ -68,8 +68,12 @@ impl GameRuntime {
             .get(key.session_index)?
             .interactables
             .iter()
-            .find(|interactable| interactable.thing_handle == key.thing_handle)
+            .find(|interactable| {
+                interactable.thing_handle == key.thing_handle
+                    && interactable.callbacks.contains("clicked")
+            })
             .cloned()
+            .or_else(|| self.usable_thing(thing_guid))
     }
 
     pub fn has_active_actor_targets(&self) -> bool {
@@ -373,6 +377,12 @@ impl GameRuntime {
         }
         if let Some(target) = self.teleporter_target_for_guid(thing_guid, player_position) {
             return Some(ClickTarget::Teleporter(target));
+        }
+        if let Some(interactable) = self.usable_thing(thing_guid) {
+            return Some(ClickTarget::Interactable(InteractionHit {
+                distance: interaction_distance(player_position, interactable.position),
+                interactable,
+            }));
         }
         if let Some(actor) = self.world_state.actor(thing_guid) {
             let target = self.combat_target_for_actor(actor, player_position)?;
@@ -1097,37 +1107,27 @@ impl GameRuntime {
                 sequence_events: effects.sequence_events,
             };
         }
-        let session_index = interactable.session_index;
-        let callback_name = if interactable.callbacks.contains("clicked") {
-            "clicked"
-        } else {
-            "entered"
-        };
-        let invocations = {
-            let Some(session) = self.sessions.get_mut(session_index) else {
-                return InteractionReport {
-                    callback_name: callback_name.to_owned(),
-                    invocations: 0,
-                    new_world_commands: 0,
-                    render_updates: Vec::new(),
-                    sequence_events: Vec::new(),
-                };
+        let clicked = interactable.callbacks.contains("clicked");
+        let player_guid = self.current_player_guid();
+        let mut effects = ScriptEffects::default();
+        let mut invocations = 0;
+        // A script of any scene layer may have taken hold of the thing.
+        for session_index in 0..self.sessions.len() {
+            let session = &mut self.sessions[session_index].session;
+            let heard = if clicked {
+                session.clicked(interactable.thing_handle, player_guid)
+            } else if session_index == interactable.session_index {
+                session.entered(interactable.thing_handle, player_guid)
+            } else {
+                continue;
             };
-            let player_guid = session.session.script_runtime.host().current_player_guid();
-            let triggerer_guid = if player_guid != 0 { player_guid } else { 0 };
-            match callback_name {
-                "clicked" => session
-                    .session
-                    .clicked(interactable.thing_handle, triggerer_guid)
-                    .len(),
-                "entered" => session
-                    .session
-                    .entered(interactable.thing_handle, triggerer_guid)
-                    .len(),
-                _ => 0,
+            if heard.is_empty() {
+                continue;
             }
-        };
-        let effects = self.collect_post_callback_effects(session_index);
+            invocations += heard.len();
+            effects.extend(self.collect_post_callback_effects(session_index));
+        }
+        let callback_name = if clicked { "clicked" } else { "entered" };
         InteractionReport {
             callback_name: callback_name.to_owned(),
             invocations,

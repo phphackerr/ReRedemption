@@ -175,8 +175,24 @@ impl GameRuntime {
         {
             return None;
         }
+        self.thing_to_click(container_guid, BTreeSet::new())
+    }
+
+    /// Anything else a player uses by clicking on it: a prop, or an actor to talk to. Its own
+    /// scripts and any that took hold of it hear of the click; without one the player only
+    /// walks up to it.
+    pub(crate) fn usable_thing(&self, thing_guid: i32) -> Option<Interactable> {
+        let game_type = *self.thing_game_types.get(&thing_guid)?;
+        let usable = !self.is_container(thing_guid)
+            && self.world_state.thing(thing_guid)?.in_world
+            && self.rollover_default_action(self.current_player_guid(), thing_guid, game_type)
+                == Some(RolloverAction::Use);
+        usable.then(|| self.thing_to_click(thing_guid, ["clicked".to_owned()].into()))?
+    }
+
+    fn thing_to_click(&self, thing_guid: i32, callbacks: BTreeSet<String>) -> Option<Interactable> {
         let (session_index, thing_index) = self
-            .thing_render_position(container_guid)
+            .thing_render_position(thing_guid)
             .map_or((0, 0), |(session_index, _, thing_index, _)| {
                 (session_index, thing_index)
             });
@@ -187,11 +203,11 @@ impl GameRuntime {
                 .get(session_index)
                 .map(|session| session.scene_path.clone())
                 .unwrap_or_default(),
-            thing_handle: u32::try_from(container_guid).ok()?,
+            thing_handle: u32::try_from(thing_guid).ok()?,
             thing_index,
             class_names: Vec::new(),
-            callbacks: BTreeSet::new(),
-            position: self.thing_position(container_guid)?,
+            callbacks,
+            position: self.thing_position(thing_guid)?,
             trigger_bounds: None,
             region_volume: None,
         })

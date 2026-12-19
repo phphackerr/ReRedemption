@@ -991,5 +991,23 @@ fn scripts_remember_what_has_happened(shell: &mut WindowShell) -> Result<()> {
         .find(|script| script.class_name == "OTDY_4_1")
         .context("No script of the city")?;
     assert!(world.timers.iter().any(|timer| timer.script == script.guid));
+
+    // A knight by the gate talks, though the script that answers belongs to the scene.
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let talker = runtime.thing_game_types.keys().find_map(|&guid| {
+        let name = runtime.thing_template_name(guid)?;
+        match runtime.click_target_for_thing(guid, [0.0; 3])? {
+            ClickTarget::Interactable(hit) if name.eq_ignore_ascii_case("convknight") => {
+                Some(hit.interactable)
+            }
+            _ => None,
+        }
+    });
+    let report = runtime.activate_interactable(&talker.context("No knight to talk to")?);
+    assert!(report.sequence_events.iter().any(|event| matches!(
+        event,
+        ScriptSequenceEvent::ConversationExecute { conversation_name: Some(name), .. }
+            if name == "4_1_Knights"
+    )));
     Ok(())
 }
