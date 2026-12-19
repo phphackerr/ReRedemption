@@ -277,7 +277,7 @@ impl SceneRenderPipeline {
                 continue;
             };
             let set = &self.draw_bind_groups[*index];
-            queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+            set.params.write(queue, &uniform);
         }
         for material in self.shell_material_bind_groups.values() {
             if !material.draw.has_animation() {
@@ -298,11 +298,7 @@ impl SceneRenderPipeline {
                 lightblob_color_scale: [glow_scale, glow_scale, glow_scale, 1.0],
                 ..default_material_params_uniform()
             };
-            queue.write_buffer(
-                &material.draw.params_buffer,
-                0,
-                bytemuck::bytes_of(&uniform),
-            );
+            material.draw.params.write(queue, &uniform);
         }
         let material_animation_ms = elapsed_ms(material_animation_start);
 

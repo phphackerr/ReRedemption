@@ -142,7 +142,8 @@ pub(crate) fn fit_bounds_matrix(bounds: SceneBounds, width: u32, height: u32) ->
 }
 
 /// The shaders, layouts and pipelines the scene is drawn with. They do not depend on the scene,
-/// so a renderer rebuilt for a changed scene takes them over instead of compiling them again.
+/// so all scenes share them: compiling them takes a while, and holds up drawing meanwhile even
+/// when another thread does it.
 #[derive(Clone, Debug)]
 pub(crate) struct ScenePipelineSet {
     pub(crate) globals_bind_group_layout: wgpu::BindGroupLayout,
@@ -186,20 +187,50 @@ pub(crate) struct ScenePipelineSet {
 }
 
 impl ScenePipelineSet {
+    /// The pipelines for drawing on `device` in `surface_format`, compiled when first asked for.
+    pub(crate) fn shared(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
+        type Compiled = Vec<(wgpu::Device, wgpu::TextureFormat, ScenePipelineSet)>;
+        static COMPILED: std::sync::Mutex<Compiled> = std::sync::Mutex::new(Vec::new());
+        let mut compiled = COMPILED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A new device, as after the window was lost, leaves nothing of the old one in use.
+        compiled.retain(|(of, _, _)| of == device);
+        if let Some((_, _, set)) = compiled
+            .iter()
+            .find(|(_, format, _)| *format == surface_format)
+        {
+            return set.clone();
+        }
+        let set = Self::create(device, surface_format);
+        compiled.push((device.clone(), surface_format, set.clone()));
+        set
+    }
+
     pub(crate) fn create(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
         let globals_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("ReRedemption scene globals layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                    // All materials are sampled alike. A sampler costs each group it is bound
+                    // in some memory, so it is not bound with the materials.
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
             });
 
         let material_bind_group_layout =
@@ -224,12 +255,6 @@ impl ScenePipelineSet {
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                         count: None,
                     },
                     wgpu::BindGroupLayoutEntry {
@@ -750,12 +775,11 @@ impl SceneRenderPipeline {
         resources: GpuSceneStaticResources,
         bounds: Option<SceneBounds>,
     ) -> Self {
-        let pipeline_set = ScenePipelineSet::create(device, surface_format);
+        let pipeline_set = ScenePipelineSet::shared(device, surface_format);
         Self::with_pipeline_set(device, queue, pipeline_set, resources, bounds)
     }
 
-    /// A renderer for a changed scene that keeps this one's shaders and pipelines, so it is
-    /// ready without compiling them again.
+    /// A renderer for a changed scene, drawn with the same shaders and pipelines.
     pub fn rebuilt_with_resources(
         &self,
         device: &wgpu::Device,
@@ -848,13 +872,32 @@ impl SceneRenderPipeline {
             screen_flash_pipeline,
             screen_fade_pipeline,
         } = pipeline_set.clone();
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ReRedemption linear sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: if visual.trilinear_filtering {
+                wgpu::MipmapFilterMode::Linear
+            } else {
+                wgpu::MipmapFilterMode::Nearest
+            },
+            ..wgpu::SamplerDescriptor::default()
+        });
         let globals_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ReRedemption scene globals bind group"),
             layout: &globals_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals_buffer.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: globals_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
         });
         let screen_flash_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ReRedemption screen flash uniform"),
@@ -897,19 +940,6 @@ impl SceneRenderPipeline {
                 resource: outside_view_buffer.as_entire_binding(),
             }],
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("ReRedemption linear sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: if visual.trilinear_filtering {
-                wgpu::MipmapFilterMode::Linear
-            } else {
-                wgpu::MipmapFilterMode::Nearest
-            },
-            ..wgpu::SamplerDescriptor::default()
-        });
         let (fallback_texture, fallback_view) = create_fallback_texture(device, queue);
         let (
             draw_bind_groups,
@@ -919,7 +949,6 @@ impl SceneRenderPipeline {
         ) = create_draw_bind_groups(
             device,
             &material_bind_group_layout,
-            &sampler,
             &fallback_view,
             &resources,
             &draw_plan,
@@ -927,7 +956,6 @@ impl SceneRenderPipeline {
         let shell_material_bind_groups = create_shell_material_bind_groups(
             device,
             &material_bind_group_layout,
-            &sampler,
             &fallback_view,
             &resources,
         );
@@ -936,7 +964,6 @@ impl SceneRenderPipeline {
         let world_shadowblob_bind_groups = create_world_shadowblob_bind_groups(
             device,
             &material_bind_group_layout,
-            &sampler,
             &fallback_view,
             &resources,
         );
@@ -950,14 +977,12 @@ impl SceneRenderPipeline {
         let silhouette_shadow_receiver_bind_groups = create_silhouette_shadow_receiver_bind_groups(
             device,
             &material_bind_group_layout,
-            &sampler,
             &fallback_view,
             &resources,
         );
         let world_lightblob_bind_groups = create_world_lightblob_bind_groups(
             device,
             &material_bind_group_layout,
-            &sampler,
             &fallback_view,
             &resources,
         );
@@ -1228,7 +1253,7 @@ impl SceneRenderPipeline {
             }
             if let Some(uniform) = self.material_params_uniform_for_draw_bind_group(index) {
                 let set = &self.draw_bind_groups[index];
-                queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+                set.params.write(queue, &uniform);
                 changed = changed.saturating_add(1);
             }
         }
@@ -1273,7 +1298,7 @@ impl SceneRenderPipeline {
             }
             if let Some(uniform) = self.material_params_uniform_for_draw_bind_group(index) {
                 let set = &self.draw_bind_groups[index];
-                queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+                set.params.write(queue, &uniform);
                 changed = changed.saturating_add(1);
             }
         }
@@ -1318,7 +1343,7 @@ impl SceneRenderPipeline {
             }
             if let Some(uniform) = self.material_params_uniform_for_draw_bind_group(index) {
                 let set = &self.draw_bind_groups[index];
-                queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+                set.params.write(queue, &uniform);
                 changed = changed.saturating_add(1);
             }
         }

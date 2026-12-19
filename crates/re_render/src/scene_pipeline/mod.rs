@@ -22,6 +22,7 @@ mod pipelines;
 mod shaders;
 mod shadows;
 mod sky;
+mod uniforms;
 
 pub use animation::*;
 pub(crate) use buffers::*;
@@ -35,6 +36,7 @@ pub(crate) use shaders::*;
 pub(crate) use shadows::*;
 pub use sky::GammaRamp;
 pub(crate) use sky::*;
+pub(crate) use uniforms::*;
 
 impl PortalScreenRect {
     pub(crate) const FULL: Self = Self {

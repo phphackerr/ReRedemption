@@ -1435,7 +1435,11 @@ async fn request_default_device(
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            memory_hints: wgpu::MemoryHints::Performance,
+            // Memory is taken in small blocks: taking a large one stops every thread that draws
+            // or loads for a tenth of a second and more.
+            memory_hints: wgpu::MemoryHints::Manual {
+                suballocated_device_memory_block_size: 8 << 20..16 << 20,
+            },
             trace: wgpu::Trace::Off,
         })
         .await

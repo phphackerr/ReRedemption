@@ -59,7 +59,7 @@ pub(crate) fn default_material_params_uniform() -> MaterialParamsUniform {
 #[derive(Debug)]
 pub(crate) struct DrawBindGroupSet {
     pub(crate) bind_groups: Vec<wgpu::BindGroup>,
-    pub(crate) params_buffer: wgpu::Buffer,
+    pub(crate) params: UniformSlot,
     pub(crate) slide_uv_per_second: [f32; 2],
     pub(crate) model_light_scale: f32,
     pub(crate) page_flip_ms: u32,
@@ -74,7 +74,7 @@ pub(crate) struct DrawBindGroupSet {
 #[derive(Debug)]
 pub(crate) struct ShellAlphaBindGroupSet {
     pub(crate) bind_group: wgpu::BindGroup,
-    pub(crate) buffer: wgpu::Buffer,
+    pub(crate) params: UniformSlot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,7 +145,6 @@ pub(crate) fn create_fallback_texture(
 pub(crate) fn create_draw_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
     draw_plan: &SceneDrawPassPlan,
@@ -153,27 +152,30 @@ pub(crate) fn create_draw_bind_groups(
     let mut fallback_bind_groups = 0usize;
     let mut fallback_base_textures = 0usize;
     let mut fallback_lightmap_textures = 0usize;
+    let params = UniformSlot::many(
+        device,
+        "ReRedemption draw material params",
+        &draw_plan
+            .items
+            .iter()
+            .map(|item| MaterialParamsUniform {
+                model_light_scale: model_light_scale_for_draw_item(item),
+                ..default_material_params_uniform()
+            })
+            .collect::<Vec<_>>(),
+    );
     let groups = draw_plan
         .items
         .iter()
+        .zip(params)
         .enumerate()
-        .map(|(index, item)| {
+        .map(|(index, (item, params))| {
             let lightmap_view = item.lightmap_texture_index.and_then(|texture_index| {
                 texture_view_for_resource_index(resources, texture_index)
             });
             if lightmap_view.is_none() {
                 fallback_lightmap_textures += 1;
             }
-            let material_params = MaterialParamsUniform {
-                base_uv_offset: [0.0, 0.0],
-                model_light_scale: model_light_scale_for_draw_item(item),
-                ..default_material_params_uniform()
-            };
-            let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&format!("ReRedemption draw material params {index}")),
-                contents: bytemuck::bytes_of(&material_params),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
             let frame_texture_indices = if pipeline_samples_lightmap(item.pipeline) {
                 item.lightmap_texture_index.into_iter().collect::<Vec<_>>()
             } else if item.page_flip_texture_indices.is_empty() {
@@ -218,12 +220,8 @@ pub(crate) fn create_draw_bind_groups(
                                 ),
                             },
                             wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: wgpu::BindingResource::Sampler(sampler),
-                            },
-                            wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: params_buffer.as_entire_binding(),
+                                resource: params.binding(),
                             },
                         ],
                     })
@@ -231,9 +229,9 @@ pub(crate) fn create_draw_bind_groups(
                 .collect();
             DrawBindGroupSet {
                 bind_groups,
-                params_buffer,
+                params,
                 slide_uv_per_second: slide_uv_per_second(item.slide_uv_bits),
-                model_light_scale: material_params.model_light_scale,
+                model_light_scale: model_light_scale_for_draw_item(item),
                 page_flip_ms: item.page_flip_ms,
                 glow_ramp_style: item.glow_ramp_style,
                 flicker_style: item.flicker_style,
@@ -263,11 +261,10 @@ pub(crate) fn create_draw_bind_groups(
 pub(crate) fn create_shell_material_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
 ) -> BTreeMap<String, ShellMaterialBindGroupSet> {
-    let mut groups = BTreeMap::new();
+    let mut materials = BTreeMap::new();
     for material in resources
         .blueprint
         .material_binds
@@ -279,22 +276,17 @@ pub(crate) fn create_shell_material_bind_groups(
             )
         })
     {
-        let material_key = material.name.to_ascii_lowercase();
-        if groups.contains_key(&material_key) {
-            continue;
-        }
-        let material_params = MaterialParamsUniform {
-            model_light_scale: 1.0,
-            ..default_material_params_uniform()
-        };
-        let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(&format!(
-                "ReRedemption shell material params {}",
-                material.name
-            )),
-            contents: bytemuck::bytes_of(&material_params),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        materials
+            .entry(material.name.to_ascii_lowercase())
+            .or_insert(material);
+    }
+    let params = UniformSlot::many(
+        device,
+        "ReRedemption shell material params",
+        &vec![default_material_params_uniform(); materials.len()],
+    );
+    let mut groups = BTreeMap::new();
+    for ((material_key, material), params) in materials.into_iter().zip(params) {
         let texture_indices = if (material.page_flip_ms != 0 || material.flicker_style != 0)
             && material.num_frames >= 2
         {
@@ -341,12 +333,8 @@ pub(crate) fn create_shell_material_bind_groups(
                             resource: wgpu::BindingResource::TextureView(fallback_view),
                         },
                         wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::Sampler(sampler),
-                        },
-                        wgpu::BindGroupEntry {
                             binding: 3,
-                            resource: params_buffer.as_entire_binding(),
+                            resource: params.binding(),
                         },
                     ],
                 })
@@ -354,7 +342,7 @@ pub(crate) fn create_shell_material_bind_groups(
             .collect();
         let draw = DrawBindGroupSet {
             bind_groups,
-            params_buffer,
+            params,
             slide_uv_per_second: material
                 .passes
                 .first()
@@ -415,18 +403,18 @@ pub(crate) fn create_shell_alpha_bind_groups(
     resources: &GpuSceneStaticResources,
 ) -> BTreeMap<u32, ShellAlphaBindGroupSet> {
     let mut groups = BTreeMap::new();
-    for thing_guid in resources
+    let thing_guids = resources
         .model_drawables
         .iter()
         .map(|drawable| drawable.thing_guid)
         .filter(|guid| *guid != 0)
-        .collect::<BTreeSet<_>>()
-    {
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(&format!("ReRedemption shell alpha {}", thing_guid)),
-            contents: bytemuck::bytes_of(&ShellParamsUniform::default()),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        .collect::<BTreeSet<_>>();
+    let params = UniformSlot::many(
+        device,
+        "ReRedemption shell alpha",
+        &vec![ShellParamsUniform::default(); thing_guids.len()],
+    );
+    for (thing_guid, params) in thing_guids.into_iter().zip(params) {
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(&format!(
                 "ReRedemption shell alpha bind group {}",
@@ -435,10 +423,10 @@ pub(crate) fn create_shell_alpha_bind_groups(
             layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: buffer.as_entire_binding(),
+                resource: params.binding(),
             }],
         });
-        groups.insert(thing_guid, ShellAlphaBindGroupSet { bind_group, buffer });
+        groups.insert(thing_guid, ShellAlphaBindGroupSet { bind_group, params });
     }
     groups
 }
@@ -625,14 +613,13 @@ impl SceneRenderPipeline {
             .get(&thing_guid)
             .copied()
             .unwrap_or(1.0);
-        queue.write_buffer(
-            &alpha.buffer,
-            0,
-            bytemuck::bytes_of(&ShellParamsUniform {
+        alpha.params.write(
+            queue,
+            &ShellParamsUniform {
                 alpha: shell.intensity * model_effective_alpha(script_alpha, viewer_visibility),
                 fully_lit: f32::from(material.fully_lit),
                 _pad: [0.0; 2],
-            }),
+            },
         );
         true
     }

@@ -324,12 +324,6 @@ pub fn material_bind_group_layout_contract() -> BindGroupLayoutContract {
                 visibility: wgpu::ShaderStages::FRAGMENT,
             },
             BindGroupEntryContract {
-                binding: 2,
-                name: "linear_sampler",
-                resource: BindResourceKind::Sampler,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-            },
-            BindGroupEntryContract {
                 binding: 3,
                 name: "material_params",
                 resource: BindResourceKind::UniformBuffer,

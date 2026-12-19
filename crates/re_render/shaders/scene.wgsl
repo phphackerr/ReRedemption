@@ -41,14 +41,14 @@ struct ShellParams {
 @group(0) @binding(0)
 var<uniform> globals: Globals;
 
+@group(0) @binding(1)
+var linear_sampler: sampler;
+
 @group(1) @binding(0)
 var base_texture: texture_2d<f32>;
 
 @group(1) @binding(1)
 var lightmap_texture: texture_2d<f32>;
-
-@group(1) @binding(2)
-var linear_sampler: sampler;
 
 @group(1) @binding(3)
 var<uniform> material: MaterialParams;

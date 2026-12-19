@@ -7,7 +7,7 @@ pub(crate) const WORLD_DYNALIGHT_BLOB_THRESHOLD: f32 = 50.0;
 #[derive(Debug)]
 pub(crate) struct WorldLightblobBindGroupSet {
     pub(crate) bind_group: wgpu::BindGroup,
-    pub(crate) params_buffer: wgpu::Buffer,
+    pub(crate) params: UniformSlot,
 }
 
 pub(crate) fn shadow_multiply_blend_state() -> wgpu::BlendState {
@@ -28,49 +28,53 @@ pub(crate) fn shadow_multiply_blend_state() -> wgpu::BlendState {
 pub(crate) fn create_world_lightblob_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
 ) -> Vec<WorldLightblobBindGroupSet> {
     let lightblob_view = lightblob_texture_view(resources).unwrap_or(fallback_view);
+    let params = resources
+        .blueprint
+        .world_lightblobs
+        .iter()
+        .map(|lightblob| MaterialParamsUniform {
+            lightblob_light_index: lightblob.light_index as f32,
+            lightblob_center_radius: [
+                lightblob.center[0],
+                lightblob.center[1],
+                lightblob.center[2],
+                lightblob.plane_distance,
+            ],
+            lightblob_u_axis: [
+                lightblob.u_axis[0],
+                lightblob.u_axis[1],
+                lightblob.u_axis[2],
+                0.0,
+            ],
+            lightblob_v_axis: [
+                lightblob.v_axis[0],
+                lightblob.v_axis[1],
+                lightblob.v_axis[2],
+                0.0,
+            ],
+            ..default_material_params_uniform()
+        })
+        .collect::<Vec<_>>();
     resources
         .blueprint
         .world_lightblobs
         .iter()
+        .zip(UniformSlot::many(
+            device,
+            "ReRedemption world lightblob params",
+            &params,
+        ))
         .enumerate()
-        .map(|(index, lightblob)| {
+        .map(|(index, (lightblob, params))| {
             let surface_view = lightblob
                 .base_texture_name
                 .as_deref()
                 .and_then(|name| bitmap_texture_view_by_name(resources, name))
                 .unwrap_or(fallback_view);
-            let params = MaterialParamsUniform {
-                lightblob_light_index: lightblob.light_index as f32,
-                lightblob_center_radius: [
-                    lightblob.center[0],
-                    lightblob.center[1],
-                    lightblob.center[2],
-                    lightblob.plane_distance,
-                ],
-                lightblob_u_axis: [
-                    lightblob.u_axis[0],
-                    lightblob.u_axis[1],
-                    lightblob.u_axis[2],
-                    0.0,
-                ],
-                lightblob_v_axis: [
-                    lightblob.v_axis[0],
-                    lightblob.v_axis[1],
-                    lightblob.v_axis[2],
-                    0.0,
-                ],
-                ..default_material_params_uniform()
-            };
-            let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&format!("ReRedemption world lightblob params {index}")),
-                contents: bytemuck::bytes_of(&params),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(&format!("ReRedemption world lightblob bind group {index}")),
                 layout,
@@ -84,19 +88,12 @@ pub(crate) fn create_world_lightblob_bind_groups(
                         resource: wgpu::BindingResource::TextureView(surface_view),
                     },
                     wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                    wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: params_buffer.as_entire_binding(),
+                        resource: params.binding(),
                     },
                 ],
             });
-            WorldLightblobBindGroupSet {
-                bind_group,
-                params_buffer,
-            }
+            WorldLightblobBindGroupSet { bind_group, params }
         })
         .collect()
 }
@@ -104,25 +101,25 @@ pub(crate) fn create_world_lightblob_bind_groups(
 pub(crate) fn create_world_shadowblob_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
 ) -> Vec<WorldLightblobBindGroupSet> {
     let shadowblob_view = shadowblob_texture_view(resources).unwrap_or(fallback_view);
     let slot_count = world_shadowblob_slot_count(&resources.blueprint);
-    (0..slot_count)
+    let params = (0..slot_count)
         .map(|index| {
-            let params = resources
+            resources
                 .blueprint
                 .world_shadowblobs
                 .get(index)
                 .map(world_shadowblob_params_uniform)
-                .unwrap_or_else(default_material_params_uniform);
-            let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&format!("ReRedemption world shadowblob params {index}")),
-                contents: bytemuck::bytes_of(&params),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
+                .unwrap_or_else(default_material_params_uniform)
+        })
+        .collect::<Vec<_>>();
+    UniformSlot::many(device, "ReRedemption world shadowblob params", &params)
+        .into_iter()
+        .enumerate()
+        .map(|(index, params)| {
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(&format!("ReRedemption world shadowblob bind group {index}")),
                 layout,
@@ -136,19 +133,12 @@ pub(crate) fn create_world_shadowblob_bind_groups(
                         resource: wgpu::BindingResource::TextureView(fallback_view),
                     },
                     wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                    wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: params_buffer.as_entire_binding(),
+                        resource: params.binding(),
                     },
                 ],
             });
-            WorldLightblobBindGroupSet {
-                bind_group,
-                params_buffer,
-            }
+            WorldLightblobBindGroupSet { bind_group, params }
         })
         .collect()
 }
@@ -226,26 +216,23 @@ pub(crate) fn silhouette_shadow_params_uniform(
 pub(crate) fn create_silhouette_shadow_receiver_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
 ) -> Vec<WorldLightblobBindGroupSet> {
-    resources
+    let params = resources
         .silhouette_shadows
         .iter()
+        .map(silhouette_shadow_params_uniform)
+        .collect::<Vec<_>>();
+    UniformSlot::many(device, "ReRedemption full shadow mask params", &params)
+        .into_iter()
         .enumerate()
-        .map(|(index, shadow)| {
+        .map(|(index, params)| {
             let shadow_view = resources
                 .silhouette_shadow_masks
                 .get(index)
                 .map(|mask| &mask.view)
                 .unwrap_or(fallback_view);
-            let params = silhouette_shadow_params_uniform(shadow);
-            let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&format!("ReRedemption full shadow mask params {index}")),
-                contents: bytemuck::bytes_of(&params),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(&format!("ReRedemption full shadow mask bind group {index}")),
                 layout,
@@ -259,19 +246,12 @@ pub(crate) fn create_silhouette_shadow_receiver_bind_groups(
                         resource: wgpu::BindingResource::TextureView(fallback_view),
                     },
                     wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                    wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: params_buffer.as_entire_binding(),
+                        resource: params.binding(),
                     },
                 ],
             });
-            WorldLightblobBindGroupSet {
-                bind_group,
-                params_buffer,
-            }
+            WorldLightblobBindGroupSet { bind_group, params }
         })
         .collect()
 }
@@ -314,7 +294,7 @@ impl SceneRenderPipeline {
             {
                 continue;
             }
-            queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+            set.params.write(queue, &uniform);
             if let Some(cached) = self.world_shadowblob_uniform_cache.get_mut(index) {
                 *cached = Some(uniform);
             }
@@ -341,7 +321,7 @@ impl SceneRenderPipeline {
                 continue;
             };
             let uniform = silhouette_shadow_params_uniform(shadow);
-            queue.write_buffer(&set.params_buffer, 0, bytemuck::bytes_of(&uniform));
+            set.params.write(queue, &uniform);
         }
     }
 
