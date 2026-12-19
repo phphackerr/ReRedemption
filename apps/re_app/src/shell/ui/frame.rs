@@ -9,6 +9,9 @@ pub(crate) fn localized_ui_string(strings: &BTreeMap<String, String>, key: &str)
         .unwrap_or_else(|| key.to_owned())
 }
 
+/// The colour the game's own lines have in the status bar's message box.
+pub(crate) const STATUS_MESSAGE_COLOR: u32 = 0xffff_ffff;
+
 impl WindowShell {
     /// Adds a line to the status bar's message box in `argb`.
     pub(crate) fn push_status_message(&mut self, text: &str, argb: u32) {

@@ -3,6 +3,7 @@ use crate::*;
 mod clicks;
 pub(crate) mod credits;
 mod frame;
+mod hotkeys;
 mod keyboard;
 mod leave;
 mod mouse;

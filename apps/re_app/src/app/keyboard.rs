@@ -197,18 +197,8 @@ impl WindowShell {
             if self.escape_menu.is_some() {
                 return;
             }
-            if code == KeyCode::Pause && event.state == ElementState::Pressed && !event.repeat {
-                self.pause_requested = !self.pause_requested;
-                self.console
-                    .runtime
-                    .print(format!("game_pause paused={}", self.pause_requested));
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
-                return;
-            }
-            if code == KeyCode::KeyH && event.state == ElementState::Pressed && !event.repeat {
-                self.select_current_player_healing_discipline();
+            if event.state == ElementState::Pressed && !event.repeat && self.press_play_hotkey(code)
+            {
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
@@ -231,13 +221,17 @@ impl WindowShell {
                 && !event.repeat
                 && let Some(slot) = discipline_slot_for_key(code)
             {
+                self.consume_ui_foley_rng("disciplineselect");
                 self.select_current_player_discipline_slot(slot);
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
                 return;
             }
-            if code == KeyCode::KeyF && event.state == ElementState::Pressed {
+            if code == KeyCode::KeyF
+                && event.state == ElementState::Pressed
+                && self.control_scheme == re_input::ControlScheme::Free
+            {
                 self.activate_nearest_interaction(DEFAULT_INTERACTION_RADIUS);
                 if let Some(window) = &self.window {
                     window.request_redraw();
@@ -255,6 +249,7 @@ impl WindowShell {
                     .as_ref()
                     .is_some_and(WindowPlayerState::can_accept_control)
             {
+                self.consume_ui_foley_rng("buttondepress");
                 self.game_control.reset();
                 if !self.player_attack_busy() {
                     self.stop_player_action();

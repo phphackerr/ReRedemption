@@ -174,6 +174,8 @@ pub(crate) struct WindowShell {
     pub(crate) buy_sell: Option<WindowBuySellState>,
     pub(crate) buy_sell_skin: Option<re_ui::BuySellSkinAssets>,
     pub(crate) advancement: Option<WindowAdvancementState>,
+    /// The status bar is put away by its key.
+    pub(crate) status_bar_hidden: bool,
     pub(crate) quest_open: bool,
     pub(crate) inventory_open: bool,
     /// The vault screen is open beside the inventory; its OK button is held down.

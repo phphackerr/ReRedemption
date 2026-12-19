@@ -54,7 +54,8 @@ impl WindowShell {
     /// The bar is up during play; a script holding the camera (a camera path or a scripted
     /// shot) hides it until it releases the camera.
     pub(crate) fn status_bar_shown(&self) -> bool {
-        self.frontend_menu.is_none()
+        !self.status_bar_hidden
+            && self.frontend_menu.is_none()
             && self.advancement.is_none()
             && self.map.is_none()
             && !self.script_camera_owned

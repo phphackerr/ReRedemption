@@ -1,5 +1,6 @@
 //! Left-click handling for each UI pane.
 
+use super::hotkeys::StatusBarPane;
 use crate::*;
 
 impl WindowShell {
@@ -104,6 +105,7 @@ impl WindowShell {
                 self.status_bar_layout().map_button_rect(width, height),
             )
         {
+            self.consume_ui_foley_rng("buttondepress");
             self.map_button_pressed = true;
             if let Some(window) = &self.window {
                 window.request_redraw();
@@ -121,6 +123,7 @@ impl WindowShell {
                 self.status_bar_layout().regroup_button_rect(width, height),
             )
         {
+            self.consume_ui_foley_rng("buttondepress");
             self.regroup_button_pressed = true;
             if let Some(window) = &self.window {
                 window.request_redraw();
@@ -139,6 +142,7 @@ impl WindowShell {
                 [cursor.x as f32, cursor.y as f32],
             )
         {
+            self.consume_ui_foley_rng("buttondepress");
             let current_only = status_party_current_only_modifier(&self.desktop_input.keys);
             self.activate_party_mode(mode, current_only);
             if let Some(window) = &self.window {
@@ -158,21 +162,7 @@ impl WindowShell {
                     .discipline_button_rect(width, height),
             )
         {
-            self.discipline_open = !self.discipline_open;
-            if self.discipline_open {
-                self.inventory_open = false;
-                if let Some(runtime) = self.script_runtime.as_ref() {
-                    let (group_index, tab_offset) =
-                        runtime.current_player_discipline_pane_navigation();
-                    self.discipline_pane.group_index = group_index;
-                    self.discipline_pane.tab_offset = tab_offset;
-                }
-                self.tell_of_new_disciplines();
-            }
-            if !self.discipline_open {
-                self.discipline_pane.pressed_control = None;
-                self.discipline_pane.drag_discipline_name = None;
-            }
+            self.press_pane_button(StatusBarPane::Disciplines);
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
@@ -190,10 +180,7 @@ impl WindowShell {
                     .character_button_rect(width, height),
             )
         {
-            self.character_open = !self.character_open;
-            if self.character_open {
-                self.quest_open = false;
-            }
+            self.press_pane_button(StatusBarPane::Character);
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
@@ -211,12 +198,7 @@ impl WindowShell {
                     .inventory_button_rect(width, height),
             )
         {
-            self.inventory_open = !self.inventory_open;
-            if self.inventory_open {
-                self.discipline_open = false;
-                self.discipline_pane.pressed_control = None;
-                self.discipline_pane.drag_discipline_name = None;
-            }
+            self.press_pane_button(StatusBarPane::Inventory);
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
@@ -233,12 +215,7 @@ impl WindowShell {
                 self.status_bar_layout().quest_button_rect(width, height),
             )
         {
-            self.quest_open = !self.quest_open;
-            if self.quest_open {
-                self.character_open = false;
-                self.quest_flash_started_at = None;
-                self.quest_flash_visible = false;
-            }
+            self.press_pane_button(StatusBarPane::Quests);
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
@@ -258,6 +235,7 @@ impl WindowShell {
                 party_guids.len(),
                 [cursor.x as f32, cursor.y as f32],
             ) {
+                self.consume_ui_foley_rng("buttondepress");
                 if let Some(&player_guid) = party_guids.get(slot) {
                     self.activate_party_active_toggle(player_guid);
                 }

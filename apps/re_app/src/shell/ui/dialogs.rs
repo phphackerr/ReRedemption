@@ -52,9 +52,8 @@ impl WindowShell {
         ) {
             Ok(Some(plan)) => plan,
             Ok(None) => {
-                self.console
-                    .runtime
-                    .print(self.localized_rollover_string("UI_MAP_NOMAPAVAILABLE"));
+                let text = self.localized_rollover_string("UI_MAP_NOMAPAVAILABLE");
+                self.push_status_message(&text, STATUS_MESSAGE_COLOR);
                 return false;
             }
             Err(error) => {

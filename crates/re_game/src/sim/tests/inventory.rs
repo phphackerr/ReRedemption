@@ -270,7 +270,7 @@ pub(crate) fn weapon_wear_and_unwear_emit_actor_weapon_variant_update() {
 }
 
 #[test]
-pub(crate) fn status_hotspot_switches_current_player_only_without_held_item() {
+pub(crate) fn any_other_party_member_can_be_chosen() {
     let mut world_state = crate::RuntimeWorldState::default();
     for player_guid in [5, 6] {
         world_state.seed_actor_health_profile_bits(
@@ -296,8 +296,14 @@ pub(crate) fn status_hotspot_switches_current_player_only_without_held_item() {
             actor_guid: 6,
             item_guid: 30,
         });
-    assert!(runtime.switch_status_bar_player(5).is_none());
-    assert_eq!(runtime.current_player_guid(), 6);
+    // What a member holds in the hand stays with that member.
+    runtime.render_positions.insert((0, 5), [0.0; 3]);
+    assert!(runtime.switch_status_bar_player(5).is_some());
+    assert_eq!(runtime.current_player_guid(), 5);
+    assert_eq!(
+        runtime.world_state.actor(6).unwrap().held_item_guid,
+        Some(30)
+    );
     assert!(runtime.switch_status_bar_player(99).is_none());
 }
 

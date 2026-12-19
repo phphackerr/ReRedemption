@@ -60,6 +60,18 @@ pub(crate) fn party_command_foley_mode_name(mode: u32) -> Option<&'static str> {
     }
 }
 
+/// What a party member says when told alone how to fight.
+pub(crate) fn party_mode_answer_foley_name(mode: i32) -> Option<&'static str> {
+    match mode {
+        0 => Some("vox_attackmodeok"),
+        1 => Some("vox_neutralok"),
+        2 => Some("vox_defendmodeok"),
+        _ => None,
+    }
+}
+
+pub(crate) const CHOSEN_PLAYER_FOLEY_MODE: &str = "vox_newplayer";
+
 pub(crate) fn buy_sell_insufficient_gold_ui_foley_mode(chronicle_info_flags: i32) -> &'static str {
     ui_foley_mode_name(if chronicle_info_flags & 1 != 0 { 8 } else { 7 }).unwrap()
 }

@@ -413,6 +413,7 @@ impl WindowShell {
                 window.request_redraw();
             }
             return;
+            self.consume_ui_foley_rng("buttonrelease");
         }
         if self.regroup_button_pressed {
             self.regroup_button_pressed = false;
@@ -433,6 +434,7 @@ impl WindowShell {
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
+            self.consume_ui_foley_rng("buttonrelease");
             return;
         }
         if self.advancement.is_some() {

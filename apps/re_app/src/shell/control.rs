@@ -1,7 +1,8 @@
 use crate::*;
 
 impl WindowShell {
-    pub(crate) fn select_current_player_healing_discipline(&mut self) -> bool {
+    /// Selects the first of the player's disciplines named in `names`, with its sound.
+    pub(crate) fn select_current_player_named_discipline(&mut self, names: &[&str]) -> bool {
         let Some(script_runtime) = &mut self.script_runtime else {
             return false;
         };
@@ -9,12 +10,12 @@ impl WindowShell {
         if actor_guid == 0 {
             return false;
         }
-        let selected =
-            script_runtime.select_actor_named_discipline(actor_guid, &["BloodHealing", "Heal"]);
+        let selected = script_runtime.select_actor_named_discipline(actor_guid, names);
         if selected {
+            self.consume_ui_foley_rng("disciplineselect");
             self.console.runtime.print(format!(
-                "discipline_select actor={} shortcut=H name=BloodHealing|Heal",
-                actor_guid
+                "discipline_select actor={actor_guid} name={}",
+                names.join("|")
             ));
         }
         selected
@@ -2495,6 +2496,16 @@ impl WindowShell {
             && let Some(foley_mode) = foley_mode
         {
             let _ = self.consume_thing_foley_rng(current_player_guid, foley_mode);
+        }
+        // Told alone, a member answers half the time.
+        if current_only
+            && self
+                .script_runtime
+                .as_mut()
+                .is_some_and(|runtime| runtime.next_random_i15() < 0x4000)
+            && let Some(answer) = party_mode_answer_foley_name(mode)
+        {
+            let _ = self.consume_thing_foley_rng(current_player_guid, answer);
         }
         self.script_runtime.as_mut().is_some_and(|runtime| {
             if current_only {

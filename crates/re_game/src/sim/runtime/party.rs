@@ -589,17 +589,6 @@ impl GameRuntime {
         {
             return None;
         }
-        let current_player_guid = self.current_player_guid();
-        if self
-            .world_state
-            .actor(current_player_guid)
-            .and_then(|actor| actor.held_item_guid)
-            .is_some()
-        {
-            // Status hotspot left-click enters a separate held-object path when the
-            // current player holds an object; it does not switch players.
-            return None;
-        }
         let actor = self.world_state.actor(player_guid)?;
         let health = f32::from_bits(actor.health_bits);
         let max_health = f32::from_bits(actor.max_health_bits);

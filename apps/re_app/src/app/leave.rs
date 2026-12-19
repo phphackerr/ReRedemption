@@ -60,6 +60,7 @@ impl WindowShell {
         self.buy_sell = None;
         self.advancement = None;
         self.map = None;
+        self.status_bar_hidden = false;
         self.quest_open = false;
         self.quest_flash_started_at = None;
         self.inventory_open = false;
