@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(target_os = "windows")]
+use crate::app::cursor::CursorLook;
 use std::fs;
 #[test]
 fn slot_numbers_and_scroll() {
@@ -1218,6 +1220,14 @@ fn the_smith_buys_and_sells(shell: &mut WindowShell) -> Result<()> {
         panic!("the smith does not talk");
     };
     let report = runtime.activate_interactable(&hit.interactable);
+    // The cursor tells that there is someone to talk to, and that something went wrong.
+    shell.model_rollover_target = Some(smith);
+    assert_eq!(shell.cursor_look(false), CursorLook::Talk);
+    assert_eq!(shell.cursor_look(true), CursorLook::Blank);
+    shell.model_rollover_target = None;
+    assert_eq!(shell.cursor_look(false), CursorLook::Plain);
+    shell.refuse_order();
+    assert_eq!(shell.cursor_look(true), CursorLook::Refused);
     shell.apply_interaction_report(hit, report);
     let runtime = shell.script_runtime.as_mut().unwrap();
     let effects = runtime

@@ -2,6 +2,7 @@ use crate::*;
 
 mod clicks;
 pub(crate) mod credits;
+pub(crate) mod cursor;
 mod frame;
 mod hotkeys;
 mod keyboard;
@@ -34,9 +35,7 @@ impl ApplicationHandler for WindowShell {
             .create_window(attrs)
             .expect("winit window creation failed");
         window.set_ime_allowed(false);
-        self.blank_cursor = winit::window::CustomCursor::from_rgba(vec![0; 4], 1, 1, 0, 0)
-            .ok()
-            .map(|source| event_loop.create_custom_cursor(source));
+        self.make_cursors(event_loop, window.inner_size().height);
         let window = Arc::new(window);
         let config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
         let renderer =
@@ -422,7 +421,10 @@ impl ApplicationHandler for WindowShell {
             }
             WindowEvent::Touch(touch) => self.on_touch(touch),
             WindowEvent::Ime(event) => self.on_ime(event_loop, event),
-            WindowEvent::Resized(size) => self.on_resized(size),
+            WindowEvent::Resized(size) => {
+                self.make_cursors(event_loop, size.height);
+                self.on_resized(size);
+            }
             WindowEvent::RedrawRequested => self.on_redraw_requested(event_loop),
             _ => {}
         }

@@ -1563,6 +1563,7 @@ impl WindowShell {
             DisciplinePointerRoute::UnsupportedTarget => None,
         };
         let Some(effects) = effects else {
+            self.refuse_order();
             return;
         };
         // With Space held a discipline is cast from where the player stands: a target out
@@ -1627,6 +1628,7 @@ impl WindowShell {
         }
 
         let Some(click_position) = floor_click_position else {
+            self.refuse_order();
             return;
         };
         let surface_size = self.surface_size();
@@ -1687,6 +1689,7 @@ impl WindowShell {
             .zip(self.player.as_ref())
             .is_some_and(|(hit, player)| player.collision.can_walk_on(hit.triangle_index))
         {
+            self.refuse_order();
             return;
         }
         // Ctrl gathers the party where the player is going.
@@ -1712,6 +1715,7 @@ impl WindowShell {
         if let Some(runtime) = self.script_runtime.as_ref()
             && runtime.walk_destination_taken(runtime.current_player_guid(), click_position)
         {
+            self.refuse_order();
             return;
         }
         // The player is sent no nearer the walls round the clicked floor than its own width.
@@ -1740,6 +1744,7 @@ impl WindowShell {
                 ) == re_game::WalkRoute::Closed
             })
         {
+            self.refuse_order();
             return;
         }
         self.game_control.move_target = Some(click_position);
@@ -2349,6 +2354,9 @@ impl WindowShell {
                         true,
                     ) == re_game::WalkRoute::Closed
             });
+        if closed {
+            self.refuse_order();
+        }
         !closed && self.start_held_inventory_drop(hit.position)
     }
 
@@ -2615,6 +2623,7 @@ impl WindowShell {
                 .as_mut()
                 .and_then(|runtime| runtime.transfer_status_bar_held_item(player_guid));
             let Some(item_guid) = transferred_item_guid else {
+                self.refuse_order();
                 return false;
             };
             if let Some(foley_mode) = thing_foley_mode_name(0x14) {
@@ -2631,6 +2640,7 @@ impl WindowShell {
             runtime.cast_selected_status_bar_head_target(actor_guid, player_guid)
         });
         let Some(effects) = effects else {
+            self.refuse_order();
             return false;
         };
         self.apply_window_script_effects("discipline_status_head", effects);

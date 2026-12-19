@@ -902,15 +902,16 @@ impl WindowShell {
         } else {
             None
         };
-        let held_inventory_item = (self.frontend_menu.is_none() && self.map.is_none())
-            .then(|| {
-                let cursor = self.desktop_input.pointer.last_cursor?;
-                held_inventory_overlay_item(
-                    self.script_runtime.as_ref()?,
-                    [cursor.x.round() as i32, cursor.y.round() as i32],
-                )
-            })
-            .flatten();
+        let held_inventory_item =
+            (self.frontend_menu.is_none() && self.map.is_none() && !self.order_refused_lately())
+                .then(|| {
+                    let cursor = self.desktop_input.pointer.last_cursor?;
+                    held_inventory_overlay_item(
+                        self.script_runtime.as_ref()?,
+                        [cursor.x.round() as i32, cursor.y.round() as i32],
+                    )
+                })
+                .flatten();
         let map = self.map.as_ref().map(|state| {
             let hover_text = state
                 .hovered

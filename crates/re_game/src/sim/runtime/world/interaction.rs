@@ -53,6 +53,43 @@ pub fn rollover_highlight_rgb(action: Option<RolloverAction>, game_type: u32) ->
 }
 
 impl GameRuntime {
+    /// What the cursor over `target_guid` says; `None` over a friend, who changes nothing.
+    pub fn pointer_meaning(&self, target_guid: i32) -> Option<PointerMeaning> {
+        match self.thing_game_types.get(&target_guid).copied() {
+            Some(THING_TYPE_ACTOR | THING_TYPE_PLAYER) => {
+                let target = self.world_state.actor(target_guid)?;
+                if target.flags & THING_AF_TALKTO != 0 {
+                    Some(PointerMeaning::Talk)
+                } else if target.flags & THING_AF_PICKUP != 0 {
+                    Some(PointerMeaning::PickUp)
+                } else {
+                    let player_guid = self.current_player_guid();
+                    (!self.actors_allied(player_guid, target_guid))
+                        .then_some(PointerMeaning::Attack)
+                }
+            }
+            Some(THING_TYPE_ITEM | THING_TYPE_WEAPON | THING_TYPE_ARMOR) => {
+                Some(PointerMeaning::PickUp)
+            }
+            _ => Some(PointerMeaning::Nothing),
+        }
+    }
+
+    /// Whether `target_guid` is the player or on the player's side.
+    fn actors_allied(&self, player_guid: i32, target_guid: i32) -> bool {
+        let team = |guid| {
+            self.actor_ai_profiles
+                .get(&guid)
+                .and_then(|profile| profile.team)
+        };
+        let target_team_override = self
+            .actor_additive_effect_type_value(target_guid, EFFECT_TYPE_TEAMFRIENDLY, 0)
+            .filter(|value| value.is_finite() && *value == (*value as i32) as f32)
+            .map(|value| value as i32);
+        player_guid == target_guid
+            || actor_teams_allied(team(player_guid), team(target_guid), target_team_override)
+    }
+
     pub fn interactables(&self) -> impl Iterator<Item = &Interactable> {
         self.sessions
             .iter()
@@ -128,26 +165,7 @@ impl GameRuntime {
                 if target.flags & (THING_AF_TALKTO | THING_AF_NEUTRAL) != 0 {
                     return None;
                 }
-                let player_team = self
-                    .actor_ai_profiles
-                    .get(&player_guid)
-                    .and_then(|profile| profile.team);
-                let target_team = self
-                    .actor_ai_profiles
-                    .get(&target_guid)
-                    .and_then(|profile| profile.team);
-                let target_team_override = self
-                    .actor_additive_effect_type_value(target_guid, EFFECT_TYPE_TEAMFRIENDLY, 0)
-                    .and_then(|value| {
-                        if !value.is_finite() {
-                            return None;
-                        }
-                        let team = value as i32;
-                        (value == team as f32).then_some(team)
-                    });
-                let allied = player_guid == target_guid
-                    || actor_teams_allied(player_team, target_team, target_team_override);
-                if !allied {
+                if !self.actors_allied(player_guid, target_guid) {
                     Some(RolloverAction::Attack)
                 } else if target.flags & THING_AF_STAKED != 0 {
                     Some(RolloverAction::StakedAlly)

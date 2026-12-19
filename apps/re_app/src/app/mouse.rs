@@ -510,12 +510,8 @@ impl WindowShell {
                 .is_some_and(|cursor| {
                     self.point_over_status_bar([cursor.x as f32, cursor.y as f32])
                 });
-            if let Some(slot) = belt_cell
-                && let Some(script_runtime) = &mut self.script_runtime
-            {
-                let effects =
-                    script_runtime.place_current_player_held_inventory_item(0x200, slot, 0);
-                self.apply_window_script_effects("quick_use_drag", effects);
+            if let Some(slot) = belt_cell {
+                self.place_held_item("quick_use_drag", (0x200, slot, 0));
             } else if moved && !over_status_bar {
                 // Dragged off the bar into the world: put down there.
                 self.put_held_item_in_world();
@@ -570,11 +566,8 @@ impl WindowShell {
                     grid_x.checked_sub(drag_offset.0),
                     grid_y.checked_sub(drag_offset.1),
                 )
-                && let Some(script_runtime) = &mut self.script_runtime
             {
-                let effects = script_runtime
-                    .place_current_player_held_inventory_item(slot_code, grid_x, grid_y);
-                self.apply_window_script_effects("inventory_drag", effects);
+                self.place_held_item("inventory_drag", (slot_code, grid_x, grid_y));
             }
             let over_vault = self
                 .desktop_input

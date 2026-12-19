@@ -135,8 +135,7 @@ impl WindowShell {
             .and_then(|actor| actor.held_item_guid)
             .is_some();
         if holding {
-            let effects = runtime.place_current_player_held_inventory_item(0x200, slot, 0);
-            self.apply_window_script_effects("quick_use_held_drop", effects);
+            self.place_held_item("quick_use_held_drop", (0x200, slot, 0));
             return;
         }
         let Some((item_guid, cell_offset)) = belt_item else {

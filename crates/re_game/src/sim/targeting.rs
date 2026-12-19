@@ -1109,3 +1109,12 @@ pub fn player_visual_yaw_degrees_from_forward(forward: [f32; 3]) -> f32 {
 pub fn player_controller_yaw_to_visual_yaw_degrees(yaw_radians: f32) -> f32 {
     yaw_radians.to_degrees() + PLAYER_VISUAL_YAW_OFFSET_DEGREES
 }
+
+/// What pointing at a thing says about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointerMeaning {
+    Nothing,
+    Attack,
+    PickUp,
+    Talk,
+}

@@ -341,11 +341,7 @@ impl WindowShell {
                 && let Some((slot_code, grid_x, grid_y)) =
                     self.held_item_drop_cell([cursor.x as f32, cursor.y as f32])
             {
-                if let Some(script_runtime) = &mut self.script_runtime {
-                    let effects = script_runtime
-                        .place_current_player_held_inventory_item(slot_code, grid_x, grid_y);
-                    self.apply_window_script_effects("inventory_held_drop", effects);
-                }
+                self.place_held_item("inventory_held_drop", (slot_code, grid_x, grid_y));
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }

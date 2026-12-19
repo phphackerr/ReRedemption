@@ -382,7 +382,7 @@ impl WindowShell {
             .into_iter()
             .find(|item| item.item_guid == item_guid);
         let (Some(price), Some(item)) = (price, item) else {
-            let _ = self.consume_ui_foley_rng("negative");
+            self.refuse_order();
             return;
         };
         if let Some(shop) = &mut self.buy_sell {

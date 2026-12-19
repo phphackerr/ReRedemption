@@ -452,16 +452,8 @@ impl WindowShell {
                         .as_ref()
                         .is_some_and(|pane| pane.drag_cursor.is_some())
             });
-            // While the UI draws its own pointer the system one turns see-through: a hidden
-            // pointer in a window that confines it is pinned to the window's centre.
-            let blank = custom_cursor_visible && self.blank_cursor.is_some();
-            if blank != self.cursor_blanked {
-                match (blank, &self.blank_cursor) {
-                    (true, Some(cursor)) => window.set_cursor(cursor.clone()),
-                    _ => window.set_cursor(winit::window::CursorIcon::Default),
-                }
-                self.cursor_blanked = blank;
-            }
+            let look = self.cursor_look(custom_cursor_visible);
+            let blank = self.wear_cursor(&window, look);
             // The mouse cursor is hidden while a script holds the camera, unless a
             // conversation waits for an answer to be picked.
             window.set_cursor_visible(
