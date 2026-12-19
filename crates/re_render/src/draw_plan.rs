@@ -1,7 +1,4 @@
-use crate::{
-    DrawResourceDesc, DrawResourceKind, MaterialBindContract, SceneResourceBlueprint,
-    TextureSemantic,
-};
+use crate::{DrawResourceKind, MaterialBindContract, SceneResourceBlueprint, TextureSemantic};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderPipelineKind {
@@ -100,12 +97,6 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
         let material = draw
             .material_bind_index
             .and_then(|index| blueprint.material_binds.get(index));
-        if scene_has_sky
-            && draw.kind == DrawResourceKind::World
-            && material.is_some_and(|material| is_world_sky_mask_draw(material, draw))
-        {
-            continue;
-        }
         if scene_has_sky
             && draw.kind == DrawResourceKind::Sky
             && material.is_some_and(is_sky_mask_material)
@@ -315,22 +306,6 @@ fn blend_sort_rank(item: &SceneDrawItem) -> u8 {
     } else {
         2
     }
-}
-
-fn is_world_sky_mask_draw(material: &MaterialBindContract, draw: &DrawResourceDesc) -> bool {
-    if material.scope != crate::MaterialBindScope::World {
-        return false;
-    }
-    let Some(name) = material.name.rsplit(['\\', '/']).next() else {
-        return false;
-    };
-    if name.eq_ignore_ascii_case("black") {
-        return true;
-    }
-    if !draw.lightmap_texture_indices.is_empty() {
-        return false;
-    }
-    name.eq_ignore_ascii_case("SWfloor1_2_NY")
 }
 
 fn is_sky_mask_material(material: &MaterialBindContract) -> bool {
@@ -780,7 +755,7 @@ mod tests {
     }
 
     #[test]
-    fn draw_pass_plan_skips_black_world_sky_masks_when_scene_has_sky() {
+    fn black_world_surfaces_are_drawn_under_a_sky() {
         let blueprint = SceneResourceBlueprint {
             scene_name: "scene".to_owned(),
             textures: vec![TextureResourceDesc {
@@ -870,110 +845,8 @@ mod tests {
 
         let plan = build_scene_draw_pass_plan(&blueprint);
 
-        assert_eq!(plan.items.len(), 1);
         assert_eq!(plan.sky_items, 1);
-        assert_eq!(plan.world_items, 0);
-        assert_eq!(plan.items[0].pipeline, RenderPipelineKind::Sky);
-    }
-
-    #[test]
-    fn draw_pass_plan_skips_unlit_new_york_boundary_sky_masks() {
-        let blueprint = SceneResourceBlueprint {
-            scene_name: "scene".to_owned(),
-            material_binds: vec![
-                MaterialBindContract {
-                    scope: MaterialBindScope::Sky,
-                    material_index: 0,
-                    name: "sky".to_owned(),
-                    texture_indices: vec![0],
-                    passes: Vec::new(),
-                    num_frames: 0,
-                    page_flip_ms: 0,
-                    glow_ramp_style: 0,
-                    flicker_style: 0,
-                    pass_count: 1,
-                    uses_lightmap: false,
-                    uses_lightadd: false,
-                    fully_lit: true,
-                    add_blend: false,
-                    sub_blend: false,
-                    alpha_test: false,
-                    masked: false,
-                },
-                MaterialBindContract {
-                    scope: MaterialBindScope::World,
-                    material_index: 1,
-                    name: "New_York\\SWfloor1_2_NY".to_owned(),
-                    texture_indices: vec![0],
-                    passes: Vec::new(),
-                    num_frames: 0,
-                    page_flip_ms: 0,
-                    glow_ramp_style: 0,
-                    flicker_style: 0,
-                    pass_count: 1,
-                    uses_lightmap: false,
-                    uses_lightadd: false,
-                    fully_lit: false,
-                    add_blend: false,
-                    sub_blend: false,
-                    alpha_test: false,
-                    masked: false,
-                },
-            ],
-            draws: vec![
-                DrawResourceDesc {
-                    kind: DrawResourceKind::World,
-                    drawable_index: None,
-                    batch_index: 0,
-                    first_index: 0,
-                    index_count: 3,
-                    base_vertex: 0,
-                    first_vertex: 0,
-                    vertex_count: 3,
-                    material_index: Some(1),
-                    material_bind_index: Some(1),
-                    lightmap_texture_indices: Vec::new(),
-                    lightmap_values: Vec::new(),
-                },
-                DrawResourceDesc {
-                    kind: DrawResourceKind::World,
-                    drawable_index: None,
-                    batch_index: 1,
-                    first_index: 3,
-                    index_count: 3,
-                    base_vertex: 0,
-                    first_vertex: 3,
-                    vertex_count: 3,
-                    material_index: Some(1),
-                    material_bind_index: Some(1),
-                    lightmap_texture_indices: vec![2],
-                    lightmap_values: vec![255],
-                },
-                DrawResourceDesc {
-                    kind: DrawResourceKind::Sky,
-                    drawable_index: None,
-                    batch_index: 2,
-                    first_index: 6,
-                    index_count: 3,
-                    base_vertex: 0,
-                    first_vertex: 6,
-                    vertex_count: 3,
-                    material_index: Some(0),
-                    material_bind_index: Some(0),
-                    lightmap_texture_indices: Vec::new(),
-                    lightmap_values: Vec::new(),
-                },
-            ],
-            ..SceneResourceBlueprint::default()
-        };
-
-        let plan = build_scene_draw_pass_plan(&blueprint);
-
-        assert_eq!(plan.items.len(), 2);
-        assert_eq!(plan.world_items, 1);
-        assert_eq!(plan.sky_items, 1);
-        assert_eq!(plan.items[0].batch_index, 2);
-        assert_eq!(plan.items[1].batch_index, 1);
+        assert!(plan.world_items > 0);
     }
 
     #[test]
