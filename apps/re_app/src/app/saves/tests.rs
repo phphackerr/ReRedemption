@@ -187,7 +187,7 @@ fn save_slot_roundtrip() -> Result<()> {
             )?;
             write_slot(temp.path(), 1, snapshot, true)?;
             assert!(write_slot(temp.path(), 1, snapshot, false).is_err());
-            assert!(write_slot(temp.path(), 0, snapshot, true).is_err());
+            assert!(write_slot(temp.path(), 30, snapshot, true).is_err());
             let result = read_slot(&directory(temp.path(), 1))?;
             assert_eq!(result.campaign.party.len(), snapshot.campaign.party.len());
             for (other, expected) in result.campaign.party.iter().zip(&snapshot.campaign.party) {

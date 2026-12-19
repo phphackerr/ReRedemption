@@ -495,11 +495,11 @@ fn status_bar_quest_button_matches_authored_rect_and_checked_quad() {
         },
         &|_| None,
     );
-    assert_eq!(unchecked.0.len(), 8 * 6);
-    assert_eq!(checked.0.len(), 9 * 6);
-    assert_eq!(flashing.0.len(), 9 * 6);
-    assert_eq!(character_checked.0.len(), 9 * 6);
-    assert_eq!(discipline_checked.0.len(), 9 * 6);
+    assert_eq!(unchecked.0.len(), 9 * 6);
+    assert_eq!(checked.0.len(), 10 * 6);
+    assert_eq!(flashing.0.len(), 10 * 6);
+    assert_eq!(character_checked.0.len(), 10 * 6);
+    assert_eq!(discipline_checked.0.len(), 10 * 6);
     // After the bar's art comes the heads' strip, always.
     let strip = &unchecked.0[7 * 6];
     let expected = re_ui::status_bar_heads_screen_rect(640, 480);
@@ -554,7 +554,7 @@ fn status_bar_party_command_controls_match_authored_rects_and_overlays() {
         },
         &|_| None,
     );
-    assert_eq!(vertices.len(), 10 * 6);
+    assert_eq!(vertices.len(), 11 * 6);
     assert!(party_textures.is_empty());
     assert!(disciplines.is_empty());
     assert!(icons.is_empty());
@@ -594,7 +594,7 @@ fn status_bar_party_indicators_match_centering_and_resource_modes() {
 
     assert!(icons.is_empty());
     assert!(disciplines.is_empty());
-    assert_eq!(vertices.len(), (8 + 10) * 6);
+    assert_eq!(vertices.len(), (9 + 10) * 6);
     assert_eq!(
         party_textures,
         vec![
@@ -610,9 +610,9 @@ fn status_bar_party_indicators_match_centering_and_resource_modes() {
             "statusindicators_party",
         ]
     );
-    let background = &vertices[8 * 6];
+    let background = &vertices[9 * 6];
     assert!((background.position[0] - (247.0 / 320.0 - 1.0)).abs() < 1.0e-6);
-    let health = &vertices[8 * 6 + 6 + 2];
+    let health = &vertices[9 * 6 + 6 + 2];
     assert!((health.uv[0] - 0.5).abs() < 1.0e-6);
     assert_eq!(
         StatusBarLayout::fallback().party_checkbox_rect(640, 480, 2, 0),
@@ -749,11 +749,11 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
         },
         &|_| None,
     );
-    assert_eq!(vertices.len(), 9 * 6);
+    assert_eq!(vertices.len(), 10 * 6);
     assert!(party_textures.is_empty());
     assert!(disciplines.is_empty());
     assert_eq!(icons, vec!["bloodvial.tga".to_owned()]);
-    let first_icon = &vertices[8 * 6];
+    let first_icon = &vertices[9 * 6];
     let expected = StatusBarLayout::fallback()
         .quick_use_slot_rect(640, 480, 4)
         .expect("belt slot");
@@ -781,7 +781,7 @@ fn status_bar_quick_use_grid_matches_authored_five_slots() {
         },
         &|_| Some([32.0, 32.0]),
     );
-    let icon = &vertices[8 * 6..9 * 6];
+    let icon = &vertices[9 * 6..10 * 6];
     let span = |axis: usize| {
         icon.iter()
             .map(|v| v.position[axis])
@@ -878,7 +878,7 @@ fn status_bar_discipline_strip_matches_authored_slots_and_current_icon() {
         },
         &|_| None,
     );
-    assert_eq!(vertices.len(), 11 * 6);
+    assert_eq!(vertices.len(), 12 * 6);
     assert!(party_textures.is_empty());
     assert_eq!(disciplines, vec!["fireicon", "decayicon", "decayicon"]);
     assert!(icons.is_empty());
