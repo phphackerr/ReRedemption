@@ -2298,18 +2298,19 @@ impl WindowShell {
         self.set_player_visual_motion_mode(MOTION_STAND, COMBAT_MOTION_SPEED);
     }
 
-    /// Lets go of the last scene's camera and does with it what this scene's opening scripts
-    /// asked for, so a scene can start on a camera path or a cutscene shot.
-    pub(crate) fn sync_initial_script_camera(&mut self) {
-        let camera_events = self
+    /// Lets go of the last scene's camera and does what this scene's opening scripts asked for,
+    /// so a scene can start on a camera path, a cutscene shot or a conversation.
+    pub(crate) fn run_initial_script_events(&mut self) {
+        let events = self
             .script_runtime
             .as_ref()
-            .map(|runtime| runtime.initial_camera_events.clone())
+            .map(|runtime| runtime.initial_events.clone())
             .unwrap_or_default();
         self.camera_path = None;
         self.release_cutscene_camera();
         self.script_camera_owned = false;
-        self.apply_local_script_sequence_event_effects(&camera_events);
+        self.console_print_script_sequence_events(&events);
+        self.apply_local_script_sequence_event_effects(&events);
     }
 
     pub(crate) fn sync_and_apply_player_visual_to_controller(&mut self) -> usize {

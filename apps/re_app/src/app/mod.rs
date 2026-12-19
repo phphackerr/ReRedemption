@@ -92,7 +92,10 @@ impl ApplicationHandler for WindowShell {
                     None,
                     &mut SceneGuidContext::new(None, &mut self.thing_guid_tables),
                 ) {
-                    Ok(loaded) => {
+                    Ok(mut loaded) => {
+                        if let Some(runtime) = loaded.script_runtime.as_mut() {
+                            runtime.begin_scene();
+                        }
                         let load_ms = load_started.elapsed().as_secs_f64() * 1000.0;
                         println!(
                             "window_load request={} scene={} load_ms={load_ms:.1}",
@@ -254,7 +257,7 @@ impl ApplicationHandler for WindowShell {
         }
         self.sync_and_apply_player_visual_to_controller();
         self.seed_default_player_motion_if_unscripted();
-        self.sync_initial_script_camera();
+        self.run_initial_script_events();
         self.scene_path = loaded_scene_path;
         self.start_scene_title();
         self.schedule_neighbor_static_preloads();

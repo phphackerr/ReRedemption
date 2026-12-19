@@ -345,6 +345,9 @@ pub(crate) fn runtime_kind_for_type(game_type: u32) -> crate::RuntimeThingKind {
     }
 }
 
+/// Makes the things of a scene and their scripts. The scripts begin the scene only with
+/// [`GameRuntime::begin_scene`], once what a save keeps of it is restored: what they start
+/// then is not undone.
 pub fn load_script_runtime(
     provider: &re_assets::AssetProvider,
     instances: &[re_scene::RenderSceneInstance],
@@ -406,7 +409,7 @@ pub fn load_script_runtime(
         .filter_map(|instance| Some((instance.thing_index, instance.first_frame_aux_vector?)))
         .collect::<BTreeMap<_, _>>();
     let mut initial_render_updates = Vec::new();
-    let mut initial_camera_events = Vec::new();
+    let mut initial_events = Vec::new();
     let mut authored_template_handles = BTreeMap::<i32, u32>::new();
     let mut effective_thing_types = thing_game_types.clone();
     let mut effective_thing_flags = thing_flags.clone();
@@ -521,7 +524,7 @@ pub fn load_script_runtime(
         })
         .collect::<BTreeMap<_, _>>();
     let mut created_invocations = 0usize;
-    let mut begin_invocations = 0usize;
+    let mut exit_state_invocations = 0usize;
     let path_end_invocations = 0usize;
     // Exits opened or closed while the scene starts, in order: (location, exit, closed).
     let mut startup_exit_changes: Vec<(String, i32, bool)> = Vec::new();
@@ -1122,7 +1125,6 @@ pub fn load_script_runtime(
                 .host_mut()
                 .seed_actor_archetype(actor_guid, kind);
         }
-        let client_guid = session.session.script_runtime.host().current_player_guid();
         created_invocations += session.session.create_scene_things().len();
         // What is carried into the scene runs its scripts as what lies in it does.
         if session_index == 0 {
@@ -1136,7 +1138,6 @@ pub fn load_script_runtime(
                 }
             }
         }
-        begin_invocations += session.session.begin_scene(client_guid, 0).len();
         let mut startup_command_cursor = 0usize;
         for _ in 0..8 {
             let commands = session
@@ -1200,12 +1201,13 @@ pub fn load_script_runtime(
                                     .script_runtime
                                     .host_mut()
                                     .apply_shared_exit_state(&location_name, exit_num, closed);
-                                begin_invocations += earlier.session.exit_state_changed().len();
+                                exit_state_invocations +=
+                                    earlier.session.exit_state_changed().len();
                             }
                             startup_exit_changes.push((location_name, exit_num, closed));
                         }
                         let invocations = session.session.exit_state_changed().len();
-                        begin_invocations += invocations;
+                        exit_state_invocations += invocations;
                         generated_invocations += invocations;
                     }
                     _ => {}
@@ -1284,7 +1286,7 @@ pub fn load_script_runtime(
             )
         }));
         let host = session.session.script_runtime.host();
-        initial_camera_events.extend(
+        initial_events.extend(
             effective_commands
                 .iter()
                 .filter_map(|command| camera_sequence_event(session_index, host, command)),
@@ -1332,7 +1334,7 @@ pub fn load_script_runtime(
         held_poses: BTreeMap::new(),
         first_places: BTreeMap::new(),
         carried_looks: persistent_rpg_state.carried_looks(),
-        initial_camera_events,
+        initial_events,
         render_positions,
         render_orientations,
         pending_move_near: BTreeMap::new(),
@@ -1472,11 +1474,11 @@ pub fn load_script_runtime(
         }
     }
     tracing::info!(
-        "scene_scripts sessions={} interactables={} created_invocations={} begin_invocations={} path_end_invocations={} applied_commands={}",
+        "scene_scripts sessions={} interactables={} created_invocations={} exit_state_invocations={} path_end_invocations={} applied_commands={}",
         runtime.sessions.len(),
         runtime.interactables().count(),
         created_invocations,
-        begin_invocations,
+        exit_state_invocations,
         path_end_invocations,
         runtime.world_state.applied_command_count
     );
@@ -1498,9 +1500,9 @@ pub(crate) fn configure_codex_sequence_host(
         }
     }
     sequence_exit_state.seed_codex_host(host);
+    host.share_chronicle_flags(&sequence_exit_state.chronicle_flags);
 }
 
-    host.share_chronicle_flags(&sequence_exit_state.chronicle_flags);
 pub(crate) fn build_interactables_from_plan(
     session_index: usize,
     scene_path: &str,

@@ -573,8 +573,8 @@ pub struct GameRuntime {
     pub(crate) held_poses: BTreeMap<i32, (String, u32)>,
     /// How each player looked when they came into the scene.
     pub(crate) carried_looks: BTreeMap<i32, PersistentPlayerLook>,
-    /// What the scene's opening scripts did with the camera, in order.
-    pub initial_camera_events: Vec<ScriptSequenceEvent>,
+    /// What the scene's opening scripts asked for, in order.
+    pub initial_events: Vec<ScriptSequenceEvent>,
     pub render_positions: BTreeMap<(usize, u32), [f32; 3]>,
     pub(crate) render_orientations: BTreeMap<(usize, u32), [f32; 3]>,
     pub(crate) pending_move_near: BTreeMap<i32, PendingMoveNear>,
@@ -2031,7 +2031,7 @@ impl GameRuntime {
             held_poses: BTreeMap::new(),
             first_places: BTreeMap::new(),
             carried_looks: BTreeMap::new(),
-            initial_camera_events: Vec::new(),
+            initial_events: Vec::new(),
             render_positions: BTreeMap::new(),
             render_orientations: BTreeMap::new(),
             pending_move_near: BTreeMap::new(),

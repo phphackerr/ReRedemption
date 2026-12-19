@@ -325,6 +325,8 @@ fn save_window_roundtrip() -> Result<()> {
                 data.extend(value.as_bytes());
             }
             script.data = data.clone();
+            // The exit asks for the name of its location anew each time its scene begins.
+            data.truncate(data.len() - 4 - "TestDestination".len());
             probe = Some(data);
             world.timers.push(Timer {
                 script: script.guid,
@@ -394,7 +396,7 @@ fn save_window_roundtrip() -> Result<()> {
                     world
                         .objects
                         .iter()
-                        .any(|o| o.script.as_ref().is_some_and(|s| &s.data == data)),
+                        .any(|o| o.script.as_ref().is_some_and(|s| s.data.starts_with(data))),
                     "SP{n} script data"
                 );
                 assert!(
@@ -592,6 +594,7 @@ fn save_window_roundtrip() -> Result<()> {
     assert_eq!(read_slot(&directory(fresh.path(), 27))?.worlds.len(), 2);
     a_walk_shows_after_a_blow(&mut shell)?;
     a_click_on_the_cross_opens_the_save_screen(&mut shell)?;
+    scripts_remember_what_has_happened(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)
 }
 
@@ -935,5 +938,58 @@ fn who_joins_remembers_their_scene(shell: &mut WindowShell) -> Result<()> {
     let off = std::iter::zip(&place, &turned).map(|(a, b)| (a - b).abs());
     assert!(off.fold(0.0, f32::max) < 1e-6, "{place:?}");
     assert_eq!(place[9..], [568.0, 128.0, 96.0]);
+    Ok(())
+}
+
+/// The city shows itself to whoever first walks out into it, and not again: scripts remember
+/// across scenes and in saves what has happened. What they start when the city is come back to
+/// runs on to its end.
+#[cfg(all(test, target_os = "windows"))]
+fn scripts_remember_what_has_happened(shell: &mut WindowShell) -> Result<()> {
+    const CITY_SHOWN: i32 = 43;
+    let enter = |shell: &mut WindowShell, location: &str| {
+        free_replaced_gpu_resources(shell)?;
+        shell.try_scene_request(
+            WindowLoadRequest::Chronicle {
+                chronicle: "prague.nsc".into(),
+                location: Some(location.into()),
+                entrance: None,
+            },
+            None,
+            None,
+        )
+    };
+    shell.sequence_exit_state.chronicle_flags = Default::default();
+    enter(shell, "OldTownDay")?;
+    assert!(shell.camera_path.is_some());
+    enter(shell, "ConventDay")?;
+    enter(shell, "OldTownDay")?;
+    assert!(shell.camera_path.is_none());
+    let saved = shell.snapshot_slot()?;
+    let remembered = saved.exits()?.chronicle_flags;
+    assert!(remembered.get(CITY_SHOWN));
+
+    // The city as it is once all its timers have run out.
+    let city = saved.campaign.current;
+    enter(shell, "ConventDay")?;
+    let kept = shell.saves.loaded.as_mut().context("Nothing kept")?;
+    let world = re_save::nsw::parse_nsw(&kept.worlds[&city], city)?;
+    let captures = world.captures.clone();
+    let writer =
+        re_save::nsw::WorldWriter::resume(world, &Default::default(), &re_save::thing::Thing::new)?;
+    kept.worlds.insert(city, writer.finish(&[], &captures));
+    let flags = &shell.sequence_exit_state.chronicle_flags;
+    flags.set(CITY_SHOWN, false);
+    enter(shell, "OldTownDay")?;
+    assert!(shell.camera_path.is_some());
+    let again = shell.snapshot_slot()?;
+    let world = re_save::nsw::parse_nsw(&again.worlds[&city], city)?;
+    let script = world
+        .objects
+        .iter()
+        .filter_map(|object| object.script.as_ref())
+        .find(|script| script.class_name == "OTDY_4_1")
+        .context("No script of the city")?;
+    assert!(world.timers.iter().any(|timer| timer.script == script.guid));
     Ok(())
 }

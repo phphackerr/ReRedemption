@@ -809,7 +809,7 @@ fn a_scene_can_open_on_a_cutscene_shot() {
     let mut world_state = re_game::RuntimeWorldState::default();
     world_state.sequence.current_player_guid = Some(1);
     let mut runtime = GameRuntime::from_world_state(world_state);
-    runtime.initial_camera_events = vec![
+    runtime.initial_events = vec![
         ScriptSequenceEvent::CameraCutsceneSetup {
             client_guid: 1,
             target0_guid: 1,
@@ -833,7 +833,7 @@ fn a_scene_can_open_on_a_cutscene_shot() {
     };
     assert!(shell.status_bar_shown());
 
-    shell.sync_initial_script_camera();
+    shell.run_initial_script_events();
 
     // The bar is hidden and the camera is in place before the scene is first drawn.
     assert!(!shell.status_bar_shown());
@@ -851,9 +851,9 @@ fn a_scene_can_open_on_a_cutscene_shot() {
         .script_runtime
         .as_mut()
         .expect("runtime")
-        .initial_camera_events
+        .initial_events
         .clear();
-    shell.sync_initial_script_camera();
+    shell.run_initial_script_events();
     assert!(shell.status_bar_shown());
     assert!(shell.cutscene_camera.is_none());
 }

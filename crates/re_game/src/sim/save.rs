@@ -247,7 +247,7 @@ impl SaveGame {
             restore_world::restore(runtime, world, self.campaign.current)?;
         }
         runtime.number_effects_from(self.campaign.next_effect_id());
-        runtime.initial_camera_events.clear();
+        runtime.initial_events.clear();
         Ok(())
     }
     pub fn update(

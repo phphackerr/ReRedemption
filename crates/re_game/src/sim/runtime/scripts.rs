@@ -656,6 +656,28 @@ impl GameRuntime {
         }
     }
 
+    /// Lets the scripts begin a loaded scene. What they do is shown with the scene's first
+    /// state.
+    pub fn begin_scene(&mut self) {
+        let mut effects = ScriptEffects::default();
+        for session_index in 0..self.sessions.len() {
+            let session = &mut self.sessions[session_index].session;
+            let client_guid = session.script_runtime.host().current_player_guid();
+            if session.begin_scene(client_guid, 0).is_empty() {
+                continue;
+            }
+            effects
+                .sequence_events
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
+            effects
+                .sequence_events
+                .extend(self.auto_complete_recent_conversations_for_session(session_index));
+            self.collect_new_world_command_effects(session_index, &mut effects, 0);
+        }
+        self.initial_render_updates.extend(effects.render_updates);
+        self.initial_events.extend(effects.sequence_events);
+    }
+
     pub fn end_scene(&mut self, exit_num: i32) -> ScriptEffects {
         let mut effects = ScriptEffects::default();
         for session_index in 0..self.sessions.len() {
@@ -2276,6 +2298,8 @@ impl GameRuntime {
         }
     }
 
+    /// What `new_commands`, and everything else a session's scripts did since it was last
+    /// asked, means to the rest of the game.
     pub(crate) fn sequence_events_for_recent_world_commands(
         &mut self,
         session_index: usize,
@@ -2296,8 +2320,6 @@ impl GameRuntime {
                 match *command {
                     crate::RuntimeWorldCommand::TeleportPartyToConversation {
                         actor_guid,
-    /// What `new_commands`, and everything else a session's scripts did since it was last
-    /// asked, means to the rest of the game.
                         entrance_num,
                     } => Some(ScriptSequenceEvent::PartyTeleport {
                         kind: crate::RuntimePartyTeleportKind::Conversation,
