@@ -1580,6 +1580,19 @@ impl GameRuntime {
                     new_mode,
                     ..
                 } => self.seed_actor_ai_mode(actor_guid, Some(new_mode)),
+                // Every script's host counts the same money.
+                crate::RuntimeWorldCommand::ActorAddGold { actor_guid, .. } => {
+                    let source = self.sessions.get(source_session_index.unwrap_or(0));
+                    if let Some(gold) = source.map(|session| {
+                        let host = session.session.script_runtime.host();
+                        host.actor_gold(actor_guid)
+                    }) {
+                        for session in &mut self.sessions {
+                            let host = session.session.script_runtime.host_mut();
+                            host.seed_actor_gold(actor_guid, gold);
+                        }
+                    }
+                }
                 crate::RuntimeWorldCommand::ActorSetType {
                     actor_guid,
                     new_type,
