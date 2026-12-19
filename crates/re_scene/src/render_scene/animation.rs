@@ -24,6 +24,9 @@ pub struct RenderModelAnimationPlan {
     /// when its motion set has nothing it plays by itself (a chest that only opens, a sheet
     /// that is only thrown off).
     pub hold_first_frame: bool,
+    /// The clip runs once from when the thing comes into being and rests on its last frame, like
+    /// a barrel falling to pieces.
+    pub plays_once: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -225,6 +228,8 @@ pub(crate) fn load_model_animation(
     let motion_set = load_motion_set(provider, motion_set_name, cache)?;
     let motion = select_default_motion(&motion_set)?;
     let hold_first_frame = !motion_plays_by_itself(&motion.mode);
+    let plays_once =
+        motion.flags & (re_formats::MOTION_NO_LOOP | re_formats::MOTION_END_PAUSE) != 0;
     let key = format!(
         "{}:{}:{}:{}",
         bone_key.to_ascii_lowercase(),
@@ -253,6 +258,7 @@ pub(crate) fn load_model_animation(
             })
             .map(|plan| RenderModelAnimationPlan {
                 hold_first_frame,
+                plays_once,
                 ..plan
             });
         cache.model_animations.insert(key.clone(), loaded);
@@ -381,6 +387,7 @@ pub(crate) fn model_animation_plan_from_nad(
             .map(model_animation_track_from_nad)
             .collect(),
         hold_first_frame: false,
+        plays_once: false,
     }
 }
 

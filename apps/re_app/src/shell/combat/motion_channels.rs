@@ -354,6 +354,7 @@ pub(crate) fn rest_pose_animation(
         event_tags: Vec::new(),
         tracks: Vec::new(),
         hold_first_frame: false,
+        plays_once: false,
         no_fade_in: !fade_in,
         ..animation.clone()
     }

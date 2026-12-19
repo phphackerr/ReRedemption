@@ -191,7 +191,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
                 animation: animation.clone(),
                 animation_start_time_ms: 0,
                 animation_speed: 1.0,
-                looping: true,
+                looping: !animation.plays_once,
                 crossfade: None,
             });
         }

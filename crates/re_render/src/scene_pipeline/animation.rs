@@ -62,6 +62,16 @@ impl SceneRenderPipeline {
             .collect()
     }
 
+    /// Starts at `animation_time_ms` the clips that things play once when they come into being.
+    /// Things that were there already get back what they showed afterwards.
+    pub fn start_clips_played_once(&mut self, animation_time_ms: u64) {
+        for drawable in &mut self.resources.model_animation_drawables {
+            if !drawable.looping {
+                drawable.animation_start_time_ms = animation_time_ms;
+            }
+        }
+    }
+
     pub fn restore_model_animation_snapshot(
         &mut self,
         queue: &wgpu::Queue,

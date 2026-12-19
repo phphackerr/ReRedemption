@@ -804,6 +804,7 @@ fn motion_tag_sampler_applies_bone_pose_and_scene_frame() {
         mouths: Vec::new(),
         tracks: Vec::new(),
         hold_first_frame: false,
+        plays_once: false,
     };
 
     let position = sample_render_model_motion_tag_position(

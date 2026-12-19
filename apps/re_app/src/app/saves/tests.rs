@@ -775,6 +775,7 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
     free_replaced_gpu_resources(shell)?;
     shell.load_slot(26)?;
     let runtime = shell.script_runtime.as_ref().unwrap();
+                let falls_apart = name.eq_ignore_ascii_case("_container_barrel1_destroyed");
     for (guid, removed) in opened {
         let thing = runtime.world_state.thing(guid);
         if removed {
@@ -793,6 +794,16 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
             }),
             "{name} is gone"
         );
+                if falls_apart {
+                    // It falls apart once, from now on.
+                    let scene = shell.scene_renderer.as_ref().context("No scene")?;
+                    let mut clips = scene.model_animation_snapshots().into_iter();
+                    let clip = clips
+                        .find(|clip| clip.thing_guid == made as u32)
+                        .context("It does not fall apart")?;
+                    assert!(!clip.looping);
+                    assert_eq!(clip.animation_start_time_ms, scene.animation_time_ms());
+                }
     }
     items_keep_what_play_made_of_them(shell)
 }

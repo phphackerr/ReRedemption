@@ -162,6 +162,7 @@ impl WindowShell {
         if let Some(runtime) = self.script_runtime.as_ref() {
             scene_renderer.set_random_stream(runtime.random_stream());
         }
+        scene_renderer.start_clips_played_once(animation_time_ms);
         for animation in &model_animations {
             let _ = scene_renderer.restore_model_animation_snapshot(renderer.queue(), animation);
         }
