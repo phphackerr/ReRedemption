@@ -255,11 +255,6 @@ pub(crate) fn build_pane_vertices(
         return vertices;
     }
 
-    if let Some(buy_sell) = frame.buy_sell.as_ref() {
-        push_buy_sell_overlay_vertices(&mut vertices, width, height, buy_sell, frame.ui_scale);
-        return vertices;
-    }
-
     // The conversation's text needs its layout and font: the pipeline draws it.
     if frame.conversation.is_some() {
         return vertices;

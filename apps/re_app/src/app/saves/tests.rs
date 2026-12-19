@@ -597,6 +597,7 @@ fn save_window_roundtrip() -> Result<()> {
     scripts_remember_what_has_happened(&mut shell)?;
     the_first_quest_is_there_in_the_morning(&mut shell)?;
     the_barkeep_puts_a_potion_on_the_bar(&mut shell)?;
+    the_smith_buys_and_sells(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)?;
     quitting_a_game_leads_to_the_main_menu(&mut shell)
 }
@@ -1119,6 +1120,157 @@ fn the_first_quest_is_there_in_the_morning(shell: &mut WindowShell) -> Result<()
     Ok(())
 }
 
+/// The smith's goods are shown beside the inventory, and are bought and sold there.
+#[cfg(all(test, target_os = "windows"))]
+fn the_smith_buys_and_sells(shell: &mut WindowShell) -> Result<()> {
+    free_replaced_gpu_resources(shell)?;
+    shell.status_bar_font = load_window_bitmap_font(&shell.provider, r"ui\defaultFont10.nfd");
+    shell.buy_sell_skin = load_window_buy_sell_skin(&shell.provider);
+    shell.localized_strings = load_window_nls_catalog(&shell.provider);
+    assert!(shell.status_bar_font.is_some() && shell.buy_sell_skin.is_some());
+    shell.try_scene_request(
+        WindowLoadRequest::Chronicle {
+            chronicle: "prague.nsc".into(),
+            location: Some("SmithyDay".into()),
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let smith = runtime
+        .world_state
+        .things
+        .keys()
+        .copied()
+        .find(|&guid| {
+            runtime
+                .thing_template_name(guid)
+                .is_some_and(|name| name.eq_ignore_ascii_case("praguesmithy"))
+        })
+        .context("No smith")?;
+    let Some(ClickTarget::Interactable(hit)) = runtime.click_target_for_thing(smith, [0.0; 3])
+    else {
+        panic!("the smith does not talk");
+    };
+    let report = runtime.activate_interactable(&hit.interactable);
+    shell.apply_interaction_report(hit, report);
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let effects = runtime
+        .abort_live_conversation(true)
+        .context("No conversation")?;
+    shell.apply_window_script_effects("conversation_abort", effects);
+
+    let shop = shell.buy_sell.as_ref().context("No shop")?;
+    assert!(shell.inventory_open && shop.rows.len() > 5);
+    assert_eq!(shop.shown, Some(WindowShopItem::Goods(0)));
+    let (width, height) = shell.surface_size().context("No size")?;
+    let point_at = |shell: &mut WindowShell, canvas: [f32; 2]| {
+        let [x, y, _, _] = re_ui::ui_screen_rect(
+            width as f32,
+            height as f32,
+            [canvas[0], canvas[1], 0.0, 0.0],
+        );
+        shell.desktop_input.pointer.last_cursor = Some(winit::dpi::PhysicalPosition::new(
+            f64::from(x),
+            f64::from(y),
+        ));
+    };
+    let click = |shell: &mut WindowShell, canvas: [f32; 2]| {
+        point_at(shell, canvas);
+        assert!(shell.click_buy_sell());
+        shell.release_buy_sell(shell.cursor_on_canvas())
+    };
+    let (first_row, buy, sell, done) = (
+        [50.0, 425.0],
+        [250.0, 265.0],
+        [250.0, 225.0],
+        [260.0, 162.0],
+    );
+    let gold = |shell: &WindowShell| {
+        let session = shell.buy_sell.as_ref()?.source_session_index;
+        let runtime = shell.script_runtime.as_ref()?;
+        Some(runtime.active_buy_sell_view(session)?.gold)
+    };
+    let carried = |shell: &WindowShell| {
+        let items = shell.shown_inventory_items();
+        items.iter().map(|item| item.item_guid).collect::<Vec<_>>()
+    };
+
+    // The first of the goods the player can pay for.
+    let rows = &shell.buy_sell.as_ref().unwrap().rows;
+    let row = rows
+        .iter()
+        .position(|row| row.affordable)
+        .context("Broke")?;
+    let price = rows[row].price;
+    let (had, held) = (gold(shell).unwrap(), carried(shell));
+    let lines = shell.buy_sell_overlay_frame().context("No pane")?.lines;
+    assert!(lines[0].color == [1.0, 0.0, 0.0, 1.0]);
+    let font_height = shell.status_bar_font.as_ref().unwrap().nominal_height as f32;
+    let list = shell.buy_sell_skin.as_ref().unwrap().layout.list;
+    let label = shell.buy_sell.as_ref().unwrap().rows[row].label.clone();
+    let line = lines
+        .iter()
+        .find(|line| label.starts_with(&line.text))
+        .context("Out of sight")?;
+    click(shell, [50.0, list[1] + line.baseline + font_height * 0.25]);
+    assert_eq!(shell.buy_sell.as_ref().unwrap().selected, Some(row));
+    click(shell, buy);
+    assert_eq!(gold(shell), Some(had - price));
+    let bought = carried(shell)
+        .into_iter()
+        .find(|guid| !held.contains(guid))
+        .context("Nothing bought")?;
+
+    // Nobody sees it in the world, and it is known for what it is.
+    let runtime = shell.script_runtime.as_ref().unwrap();
+    assert!(runtime.thing_game_types.contains_key(&bought));
+    let flags = runtime.world_state.item_flags.get(&bought);
+    assert!(flags.is_some_and(|flags| flags & 2 != 0));
+    assert_eq!(runtime.current_player_gold(), had - price);
+    let plan = shell.scene_plan.as_ref().context("No scene")?;
+    let mut things = plan.instances.iter();
+    let drawn = things
+        .find(|thing| thing.thing_guid == bought as u32)
+        .context("It has no model")?;
+    let scene = shell.scene_renderer.as_ref().context("No scene")?;
+    let hidden = scene.hidden_model_thing_indices();
+    assert!(hidden.contains(&(drawn.thing_index as usize)));
+
+    // It goes back for less.
+    let item = shell
+        .shown_inventory_items()
+        .into_iter()
+        .find(|item| item.item_guid == bought)
+        .unwrap();
+    let [x, y, w, h] = re_ui::inventory_overlay_item_rect(width, height, &item).unwrap();
+    let middle = re_ui::ui_canvas_point(width as f32, height as f32, [x + w * 0.5, y + h * 0.5]);
+    click(shell, middle);
+    let Some(WindowShopItem::Offer {
+        item_guid,
+        price: offered,
+        ..
+    }) = shell.buy_sell.as_ref().unwrap().shown.clone()
+    else {
+        panic!("the smith does not want it");
+    };
+    assert!(item_guid == bought && offered < price);
+    click(shell, sell);
+    assert_eq!(gold(shell), Some(had - price + offered));
+    assert_eq!(carried(shell), held);
+
+    // The goods too dear are not sold.
+    let rows = &shell.buy_sell.as_ref().unwrap().rows;
+    if !rows[0].affordable {
+        click(shell, first_row);
+        click(shell, buy);
+        assert_eq!(gold(shell), Some(had - price + offered));
+    }
+    click(shell, done);
+    assert!(shell.buy_sell.is_none() && !shell.inventory_open);
+    Ok(())
+}
 /// What a script makes where the scene placed something can be pointed at and taken.
 #[cfg(all(test, target_os = "windows"))]
 fn the_barkeep_puts_a_potion_on_the_bar(shell: &mut WindowShell) -> Result<()> {

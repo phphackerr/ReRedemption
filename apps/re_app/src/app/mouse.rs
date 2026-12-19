@@ -21,7 +21,6 @@ impl WindowShell {
             && self.frontend_menu.is_none()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && self.map.is_none()
             && let (Some(cursor), Some((width, height))) =
@@ -48,7 +47,6 @@ impl WindowShell {
             && self.frontend_menu.is_none()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && self.map.is_none()
             && let (Some(cursor), Some((width, height))) =
@@ -72,7 +70,6 @@ impl WindowShell {
         // in the world still ends (the cursor is hidden while looking).
         if !self.desktop_input.pointer.looking
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let Some(cursor) = self.desktop_input.pointer.last_cursor
             && self.point_over_status_bar([cursor.x as f32, cursor.y as f32])
@@ -286,6 +283,9 @@ impl WindowShell {
         if self.click_discipline_pane() {
             return;
         }
+        if self.click_buy_sell() {
+            return;
+        }
         if self.click_inventory_pane() {
             return;
         }
@@ -293,9 +293,6 @@ impl WindowShell {
             return;
         }
         if self.click_conversation_choice() {
-            return;
-        }
-        if self.click_buy_sell() {
             return;
         }
         // With an item in hand, a click on the world puts it down there.
@@ -320,7 +317,7 @@ impl WindowShell {
             self.release_escape_menu_button();
             return;
         }
-        if self.release_read_text() {
+        if self.release_read_text() || self.release_buy_sell(self.cursor_on_canvas()) {
             return;
         }
         if let Some(menu) = self.frontend_menu {

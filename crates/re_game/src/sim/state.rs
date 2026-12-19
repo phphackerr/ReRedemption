@@ -661,34 +661,25 @@ pub(crate) struct PendingMoveNear {
     pub flags: i32,
 }
 
+/// One of a store's goods.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuySellStockRow {
-    pub action: BuySellRowAction,
+    /// The row among all the store's goods, sold out ones included.
+    pub row_index: usize,
     pub template_name: String,
     pub stock: i32,
     pub price: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BuySellRowAction {
-    Buy { row_index: usize },
-    Sell { item_guid: i32 },
+    pub icon: Option<String>,
+    /// How many inventory cells it takes.
+    pub cells: [u32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuySellView {
-    pub source_session_index: usize,
-    pub(crate) keeper_guid: i32,
     pub shopper_guid: i32,
     pub description: Option<String>,
     pub gold: i32,
     pub rows: Vec<BuySellStockRow>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BuySellMode {
-    Buy,
-    Sell,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

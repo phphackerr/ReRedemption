@@ -131,6 +131,7 @@ impl WindowShell {
             }
             return;
         }
+        // A shop takes the keyboard: Escape closes it and the game's keys do nothing.
         if self.buy_sell.is_some() {
             if event.state == ElementState::Pressed
                 && !event.repeat

@@ -613,7 +613,7 @@ impl WindowShell {
                 self.read_text = None;
                 self.read_text_script_guid = 0;
                 self.read_text_owner_guid = 0;
-                self.buy_sell = None;
+                self.hide_buy_sell();
                 self.scene_sector_sounds = loaded.sector_sounds;
                 self.scene_point_sounds = loaded.point_sounds;
                 // What the last scene's actors were doing goes before the new scene's opening

@@ -340,6 +340,33 @@ fn load_ui_material(
     })
 }
 
+/// The shop's pane from `ui\buySellPane.nui`, with its art.
+pub(crate) fn load_window_buy_sell_skin(
+    provider: &re_assets::AssetProvider,
+) -> Option<re_ui::BuySellSkinAssets> {
+    let file = provider
+        .open(r"ui\buySellPane.nui", re_assets::AssetClass::UiLookup)
+        .ok()?;
+    let layout = re_ui::BuySellLayout::from_layout(&re_ui::UiLayout::from_nui(
+        &re_formats::parse_nui(&file.bytes),
+    ));
+    let pane = layout
+        .pane
+        .iter()
+        .map(|quad| load_ui_material(provider, &quad.material))
+        .collect::<Option<Vec<_>>>()?;
+    Some(re_ui::BuySellSkinAssets {
+        pane,
+        slider: load_ui_material(provider, &layout.slider)?,
+        buy_depressed: load_ui_material(provider, &layout.buy_button.depressed)?,
+        buy_greyed: load_ui_material(provider, &layout.buy_button.greyed)?,
+        sell_depressed: load_ui_material(provider, &layout.sell_button.depressed)?,
+        sell_greyed: load_ui_material(provider, &layout.sell_button.greyed)?,
+        done_depressed: load_ui_material(provider, &layout.done_button.depressed)?,
+        layout,
+    })
+}
+
 /// The window books and letters are read in, from `ui\ReadTextBox.nui`, with its art.
 pub(crate) fn load_window_read_text_skin(
     provider: &re_assets::AssetProvider,

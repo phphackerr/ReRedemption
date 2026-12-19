@@ -11,6 +11,21 @@ pub(crate) fn weapon_rollover_speed(recovery_time_ms: i32) -> i32 {
     (100_000.0 / recovery_time_ms as f32) as i32
 }
 
+/// What an item's description is made of.
+struct ItemRolloverFacts {
+    flags: i32,
+    game_type: u32,
+    charges: i32,
+    category: u32,
+    template_key: String,
+    /// Shots left in the weapon, when it is known to differ from its template's.
+    ammo: Option<u32>,
+    effects: Vec<re_game::RuntimeItemTemplateEffectState>,
+    /// A description of its own.
+    description: Option<String>,
+    usable: bool,
+}
+
 impl WindowShell {
     pub(crate) fn menu_blocks_rollover(&self) -> bool {
         self.escape_menu.is_some() || self.frontend_menu.is_some()
@@ -119,18 +134,75 @@ impl WindowShell {
 
         let runtime = self.script_runtime.as_ref()?;
         let item = runtime.world_state.thing(target_guid)?;
-        let item_flags = runtime
-            .world_state
-            .item_flags
-            .get(&target_guid)
-            .copied()
-            .unwrap_or(0);
-        let usable = self
-            .model_rollover_item_usable
-            .filter(|(guid, _, _)| guid == &target_guid)
-            .map(|(_, _, usable)| usable)
-            .unwrap_or(true);
-        let argb = if !usable {
+        let facts = ItemRolloverFacts {
+            flags: runtime
+                .world_state
+                .item_flags
+                .get(&target_guid)
+                .copied()
+                .unwrap_or(0),
+            game_type,
+            charges: item.item_charges,
+            category: item.item_category,
+            template_key,
+            ammo: runtime
+                .weapon_attack_ammo_current
+                .get(&(target_guid, 0))
+                .copied(),
+            effects: item.item_template_effects.clone(),
+            description: runtime.resolve_optional_string_handle(item.description_id),
+            usable: self
+                .model_rollover_item_usable
+                .filter(|(guid, _, _)| guid == &target_guid)
+                .is_none_or(|(_, _, usable)| usable),
+        };
+        self.item_rollover(text, facts, template_metadata.as_ref())
+    }
+
+    /// Describes a thing of the template `template_name` that nobody has made yet.
+    pub(crate) fn template_rollover(
+        &mut self,
+        template_name: &str,
+    ) -> Option<WindowRolloverDescription> {
+        let metadata = self
+            .render_build_cache
+            .thing_template_metadata(&self.provider, template_name)
+            .ok()
+            .flatten()?;
+        let runtime = self.script_runtime.as_ref()?;
+        let text = game_fixed_string(&metadata.display_name_key).map_or_else(
+            || template_name.to_owned(),
+            |key| self.localized_rollover_string(&key),
+        );
+        let requirements =
+            usize::from(metadata.item_requirement_count).min(metadata.item_requirements.len());
+        let facts = ItemRolloverFacts {
+            flags: metadata.item_flags as i32,
+            game_type: metadata.thing_type?,
+            charges: metadata.item_charges,
+            category: metadata.item_category,
+            template_key: template_name.to_ascii_lowercase(),
+            ammo: None,
+            effects: re_game::RuntimeItemTemplateEffectState::of_template(&metadata),
+            description: None,
+            usable: runtime.template_requirements_satisfied(
+                runtime.current_player_guid(),
+                &metadata.item_requirements[..requirements],
+            ),
+        };
+        self.item_rollover(text, facts, Some(&metadata))
+    }
+
+    fn item_rollover(
+        &self,
+        mut text: String,
+        facts: ItemRolloverFacts,
+        template_metadata: Option<&re_scene::ThingTemplateMetadata>,
+    ) -> Option<WindowRolloverDescription> {
+        let runtime = self.script_runtime.as_ref()?;
+        let game_type = facts.game_type;
+        let item_flags = facts.flags;
+        let argb = if !facts.usable {
             0xffff_0000
         } else if item_flags & 0x1000 != 0 {
             0xff31_7ff4
@@ -143,16 +215,16 @@ impl WindowShell {
         } else {
             // The custom item name is used only after identification;
             // unidentified items always show their base display name.
-            if let Some(metadata) = template_metadata.as_ref()
+            if let Some(metadata) = template_metadata
                 && let Some(custom_name_key) = game_fixed_string(&metadata.item_custom_name_key)
             {
                 text = self.localized_rollover_string(&custom_name_key);
             }
         }
-        if item_flags & 2 != 0 && game_type == THING_TYPE_ITEM && item.item_charges > 0 {
+        if item_flags & 2 != 0 && game_type == THING_TYPE_ITEM && facts.charges > 0 {
             let label = if item_flags & 0x80 != 0 {
                 "RPG_CASH"
-            } else if item.item_category == 9 {
+            } else if facts.category == 9 {
                 "RPG_WPNAMMO"
             } else {
                 "RPG_CHARGES"
@@ -160,11 +232,11 @@ impl WindowShell {
             large_lines.push(format!(
                 "{} {} ",
                 self.localized_rollover_string(label),
-                item.item_charges
+                facts.charges
             ));
         } else if item_flags & 2 != 0
             && game_type == THING_TYPE_WEAPON
-            && let Some(stats) = runtime.weapon_combat_stats.get(&template_key)
+            && let Some(stats) = runtime.weapon_combat_stats.get(&facts.template_key)
         {
             let mode = &stats.attack_modes[0];
             let damage = mode.damage.unwrap_or(0.0) as i32;
@@ -199,14 +271,9 @@ impl WindowShell {
 
             if mode.attack_flags & 1 != 0 {
                 let ammo = if mode.attack_flags & 0x20 != 0 {
-                    item.item_charges.max(0) as u32
+                    facts.charges.max(0) as u32
                 } else {
-                    runtime
-                        .weapon_attack_ammo_current
-                        .get(&(target_guid, 0))
-                        .copied()
-                        .or(mode.ammo_current)
-                        .unwrap_or(0)
+                    facts.ammo.or(mode.ammo_current).unwrap_or(0)
                 };
                 large_lines.push(format!(
                     "{} {}",
@@ -221,22 +288,19 @@ impl WindowShell {
                 // The rollover always reserves the armor-special entry,
                 // even when that entry's text is empty.
                 large_lines.push(
-                    self.rollover_effect_group(runtime, item, 1)
+                    self.rollover_effect_group(runtime, &facts.effects, 1)
                         .unwrap_or_default(),
                 );
             }
             let selector = if game_type == THING_TYPE_ARMOR { 2 } else { 0 };
             let common_effects = self
-                .rollover_effect_group(runtime, item, selector)
+                .rollover_effect_group(runtime, &facts.effects, selector)
                 .unwrap_or_default();
-            let custom_description = runtime
-                .resolve_optional_string_handle(item.description_id)
-                .or_else(|| {
-                    template_metadata
-                        .as_ref()
-                        .and_then(|metadata| game_fixed_string(&metadata.item_description_key))
-                        .map(|key| self.localized_rollover_string(&key))
-                });
+            let custom_description = facts.description.or_else(|| {
+                template_metadata
+                    .and_then(|metadata| game_fixed_string(&metadata.item_description_key))
+                    .map(|key| self.localized_rollover_string(&key))
+            });
             // The description format is "%s  %s": custom description and common
             // effects share one textbox entry. If there is no custom description,
             // the format is simply "%s".
@@ -247,7 +311,6 @@ impl WindowShell {
 
             let restrictions = if item_flags & 0x40 == 0 {
                 template_metadata
-                    .as_ref()
                     .map(|metadata| {
                         metadata
                             .item_requirements
@@ -358,11 +421,10 @@ impl WindowShell {
     pub(crate) fn rollover_effect_group(
         &self,
         runtime: &GameRuntime,
-        item: &re_game::RuntimeThingState,
+        effects: &[re_game::RuntimeItemTemplateEffectState],
         selector: i32,
     ) -> Option<String> {
-        let texts = item
-            .item_template_effects
+        let texts = effects
             .iter()
             .filter_map(|effect| {
                 let definition = runtime.effect_definition(&effect.name)?;

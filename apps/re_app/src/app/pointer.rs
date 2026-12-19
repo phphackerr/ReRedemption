@@ -68,6 +68,7 @@ impl WindowShell {
         }
         self.desktop_input.pointer.last_cursor = Some(position);
         self.drag_read_text_slider();
+        self.drag_buy_sell_slider();
     }
 
     pub(crate) fn on_mouse_wheel(&mut self, delta: MouseScrollDelta) {
@@ -78,24 +79,9 @@ impl WindowShell {
         if self.script_camera_owned {
             return;
         }
-        if let Some(state) = &mut self.buy_sell {
-            let lines = mouse_wheel_lines(delta);
-            if lines > 0.0 {
-                state.scroll_offset = state.scroll_offset.saturating_sub(lines.ceil() as usize);
-            } else if lines < 0.0 {
-                let max_offset = self
-                    .script_runtime
-                    .as_ref()
-                    .and_then(|runtime| {
-                        runtime.active_buy_sell_view(state.source_session_index, state.mode)
-                    })
-                    .map(|view| view.rows.len().saturating_sub(1))
-                    .unwrap_or(0);
-                state.scroll_offset = state
-                    .scroll_offset
-                    .saturating_add((-lines).ceil() as usize)
-                    .min(max_offset);
-            }
+        if self.buy_sell.is_some() {
+            const LINE: f32 = 12.0;
+            self.scroll_buy_sell((-mouse_wheel_lines(delta) * LINE) as i32);
             if let Some(window) = &self.window {
                 window.request_redraw();
             }

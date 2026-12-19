@@ -1334,28 +1334,11 @@ impl WindowShell {
                 source_session_index,
                 ..
             } = *event
-                && self.buy_sell.is_none()
-                && self
-                    .script_runtime
-                    .as_ref()
-                    .and_then(|runtime| {
-                        runtime.active_buy_sell_view(source_session_index, BuySellMode::Buy)
-                    })
-                    .is_some()
             {
-                self.buy_sell = Some(WindowBuySellState {
-                    source_session_index,
-                    mode: BuySellMode::Buy,
-                    scroll_offset: 0,
-                });
-                self.desktop_input.keys.clear();
-                self.desktop_input.pointer.looking = false;
-                self.touch_input.joystick_touch = None;
-                self.touch_input.look_touch = None;
-                self.touch_input.last_look_position = None;
+                self.open_buy_sell(source_session_index);
             }
             if let ScriptSequenceEvent::BuySellClosed { .. } = *event {
-                self.buy_sell = None;
+                self.hide_buy_sell();
             }
             if let ScriptSequenceEvent::ItemUseFoley { actor_guid } = *event {
                 let _ = self.consume_thing_foley_rng(actor_guid, ITEM_USE_FOLEY_MODE);

@@ -97,11 +97,11 @@ impl WindowShell {
     /// instead of anything in the world.
     pub(crate) fn hovered_ui_item_guid(&self) -> Option<i32> {
         let cursor = self.desktop_input.pointer.last_cursor?;
-        if self.read_text.is_some()
-            || self.buy_sell.is_some()
-            || self.conversation_choices.is_some()
-        {
+        if self.read_text.is_some() || self.conversation_choices.is_some() {
             return None;
+        }
+        if let Some(item_guid) = self.pointed_shop_offer() {
+            return Some(item_guid);
         }
         let point = [cursor.x as f32, cursor.y as f32];
         if let Some(slot) = self.belt_slot_at(point) {
@@ -139,6 +139,13 @@ impl WindowShell {
             return;
         }
         let Some((item_guid, cell_offset)) = belt_item else {
+            return;
+        };
+        if self.buy_sell.is_some() {
+            self.offer_item_for_sale(item_guid);
+            return;
+        }
+        let Some(runtime) = self.script_runtime.as_mut() else {
             return;
         };
         let (started, effects) = runtime.begin_current_player_inventory_drag(item_guid);

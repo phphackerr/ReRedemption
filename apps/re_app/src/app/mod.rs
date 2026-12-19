@@ -187,6 +187,11 @@ impl ApplicationHandler for WindowShell {
             renderer.queue(),
             self.conversation_skin.as_ref(),
         );
+        console_overlay.set_buy_sell_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.buy_sell_skin.as_ref(),
+        );
         console_overlay.set_read_text_skin(
             renderer.device(),
             renderer.queue(),

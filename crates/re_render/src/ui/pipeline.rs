@@ -33,6 +33,7 @@ pub struct UiOverlayPipeline {
     pub(crate) conversation_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) conversation_vertex_capacity: usize,
     pub(crate) conversation_vertex_count: u32,
+    pub(crate) buy_sell: BuySellPass,
     pub(crate) read_text: ReadTextPass,
     pub(crate) quest_skin_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) quest_skin_vertex_capacity: usize,
@@ -305,6 +306,7 @@ impl UiOverlayPipeline {
             conversation_vertex_buffer: None,
             conversation_vertex_capacity: 0,
             conversation_vertex_count: 0,
+            buy_sell: BuySellPass::default(),
             read_text: ReadTextPass::default(),
             quest_skin_vertex_buffer: None,
             quest_skin_vertex_capacity: 0,
@@ -845,6 +847,14 @@ impl UiOverlayPipeline {
                 queue.write_buffer(buffer, 0, bytemuck::cast_slice(&background_vertices));
             }
         }
+        self.update_buy_sell(
+            device,
+            queue,
+            width.max(1) as f32,
+            height.max(1) as f32,
+            frame.buy_sell.as_ref(),
+            &mut vertices,
+        );
         self.update_read_text(
             device,
             queue,
@@ -925,6 +935,7 @@ impl UiOverlayPipeline {
             && self.map_vertex_count == 0
             && self.escape_menu_vertex_count == 0
             && self.read_text.art_pieces == 0
+            && !self.buy_sell.drawn()
         {
             return;
         }
@@ -1001,6 +1012,7 @@ impl UiOverlayPipeline {
                 vertex_offset += 6;
             }
         }
+        self.draw_buy_sell_art(&mut pass);
         if self.inventory_skin_vertex_count != 0
             && let Some(buffer) = self.inventory_skin_vertex_buffer.as_ref()
             && let Some(skin) = self.inventory_skin.as_ref()

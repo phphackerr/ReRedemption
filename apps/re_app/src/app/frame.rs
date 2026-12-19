@@ -36,7 +36,7 @@ impl WindowShell {
     /// stand on both sides of the view (the vault or the character or quest pane on the left with
     /// the inventory or discipline pane on the right), leaving no room for it.
     pub(crate) fn world_view_hidden(&self) -> bool {
-        let left_pane = self.vault_open || self.character_open || self.quest_open;
+        let left_pane = self.left_pane_open();
         let right_pane = self.inventory_open || self.discipline_open;
         self.advancement.is_some() || (left_pane && right_pane)
     }

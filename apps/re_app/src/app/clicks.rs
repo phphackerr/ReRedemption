@@ -55,8 +55,8 @@ impl WindowShell {
 
     /// Status bar: pane toggles, party controls, disciplines and quick-use belt. Returns `true` when the click was consumed.
     pub(crate) fn click_status_bar(&mut self) -> bool {
-        // While the vault is open the bar's pane buttons are off.
-        if self.vault_open
+        // While the vault or a shop is open the bar's pane buttons are off.
+        if (self.vault_open || self.buy_sell.is_some())
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
         {
@@ -78,7 +78,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -97,7 +96,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -115,7 +113,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -133,7 +130,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -153,7 +149,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -186,7 +181,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -208,7 +202,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -232,7 +225,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -255,7 +247,6 @@ impl WindowShell {
         if self.current_request.is_some()
             && self.advancement.is_none()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -291,7 +282,6 @@ impl WindowShell {
             }
         }
         if self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
             && let Some(cursor) = self.desktop_input.pointer.last_cursor
         {
@@ -484,59 +474,11 @@ impl WindowShell {
         false
     }
 
-    /// Shop dialog. Returns `true` when the click was consumed.
+    /// Shop pane with the inventory beside it. Returns `true` when the click was consumed.
     pub(crate) fn click_buy_sell(&mut self) -> bool {
-        if self.buy_sell.is_some() {
-            if let (Some(cursor), Some((width, height))) =
-                (self.desktop_input.pointer.last_cursor, self.surface_size())
-            {
-                let point = [cursor.x as f32, cursor.y as f32];
-                let ui_scale = self.console_ui_scale(width, height);
-                if point_in_rect(
-                    point,
-                    re_ui::buy_sell_overlay_buy_rect(width, height, ui_scale),
-                ) {
-                    if let Some(state) = &mut self.buy_sell {
-                        state.mode = BuySellMode::Buy;
-                        state.scroll_offset = 0;
-                    }
-                } else if point_in_rect(
-                    point,
-                    re_ui::buy_sell_overlay_sell_rect(width, height, ui_scale),
-                ) {
-                    if let Some(state) = &mut self.buy_sell {
-                        state.mode = BuySellMode::Sell;
-                        state.scroll_offset = 0;
-                    }
-                } else if point_in_rect(
-                    point,
-                    re_ui::buy_sell_overlay_done_rect(width, height, ui_scale),
-                ) {
-                    self.close_buy_sell(false);
-                } else if let Some(state) = self.buy_sell
-                    && let Some(view) = self.script_runtime.as_ref().and_then(|runtime| {
-                        runtime.active_buy_sell_view(state.source_session_index, state.mode)
-                    })
-                {
-                    for (visible_index, row) in view.rows.iter().enumerate() {
-                        if visible_index < state.scroll_offset {
-                            continue;
-                        }
-                        let visible_index = visible_index - state.scroll_offset;
-                        if re_ui::buy_sell_overlay_row_rect(width, height, ui_scale, visible_index)
-                            .is_some_and(|rect| point_in_rect(point, rect))
-                        {
-                            self.activate_buy_sell_row(row.action);
-                            break;
-                        }
-                    }
-                }
-            }
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
-            return true;
-        }
-        false
+        self.desktop_input
+            .pointer
+            .last_cursor
+            .is_some_and(|cursor| self.press_shop_at([cursor.x as f32, cursor.y as f32]))
     }
 }

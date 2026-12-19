@@ -51,7 +51,7 @@ impl WindowShell {
         })
     }
 
-    fn cursor_on_canvas(&self) -> Option<[f32; 2]> {
+    pub(crate) fn cursor_on_canvas(&self) -> Option<[f32; 2]> {
         let cursor = self.desktop_input.pointer.last_cursor?;
         let (width, height) = self.surface_size()?;
         Some(re_ui::ui_canvas_point(

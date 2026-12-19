@@ -110,6 +110,30 @@ impl RuntimeCodexHost {
         self.sell_inventory_item(shopper_guid, item_guid, sell_rate_bits, sell_flags as u32)
     }
 
+    /// Makes `shopper_guid` the one who buys and sells in the open store.
+    pub(crate) fn set_active_buy_sell_shopper(&mut self, shopper_guid: i32) {
+        let place_id = self.active_buy_sell_place_id;
+        if let Some(place) = self
+            .buy_sell_places
+            .iter_mut()
+            .find(|place| Some(place.place_id) == place_id)
+        {
+            place.shopper_guid = shopper_guid;
+        }
+    }
+
+    /// The open store's price for the shopper's `item_guid`, when it deals in such things.
+    pub(crate) fn active_buy_sell_offer(&self, item_guid: i32) -> Option<i32> {
+        let place = self.active_buy_sell_place()?;
+        let sell_flags = place.sell_flags as u32;
+        if self.item_sell_mask(item_guid)? & sell_flags == 0
+            || !self.can_sell_inventory_item(place.shopper_guid, item_guid, sell_flags)
+        {
+            return None;
+        }
+        self.item_sell_price(item_guid, place.sell_rate_bits, place.shopper_guid)
+    }
+
     pub(crate) fn active_buy_sell_query_script(&self, item_guid: i32) -> Option<Option<i32>> {
         let place_id = self.active_buy_sell_place_id?;
         let place = self

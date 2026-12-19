@@ -1616,36 +1616,6 @@ fn inventory_pane_keeps_rollover_text_visible() {
 }
 
 #[test]
-fn buy_sell_overlay_draws_rows_and_exposes_hit_rects() {
-    let frame = ConsoleOverlayFrame {
-        buy_sell: Some(BuySellOverlayFrame {
-            title: "Gun Haven".to_owned(),
-            gold: 123,
-            sell_mode: false,
-            rows: vec![BuySellOverlayRow {
-                label: "stake".to_owned(),
-                stock: 3,
-                price: 25,
-            }],
-        }),
-        ..ConsoleOverlayFrame::default()
-    };
-
-    let vertices = build_console_overlay_vertices(1280, 720, &frame);
-    let [done_x, done_y, done_w, done_h] = buy_sell_overlay_done_rect(1280, 720, None);
-    let [buy_x, buy_y, buy_w, buy_h] = buy_sell_overlay_buy_rect(1280, 720, None);
-    let [sell_x, sell_y, sell_w, sell_h] = buy_sell_overlay_sell_rect(1280, 720, None);
-    let [row_x, row_y, row_w, row_h] =
-        buy_sell_overlay_row_rect(1280, 720, None, 0).expect("first row");
-    assert!(!vertices.is_empty());
-    assert!(done_x > 0.0 && done_y > 0.0 && done_w > 0.0 && done_h > 0.0);
-    assert!(buy_x > 0.0 && buy_y > 0.0 && buy_w > 0.0 && buy_h > 0.0);
-    assert!(sell_x > buy_x && sell_y > 0.0 && sell_w > 0.0 && sell_h > 0.0);
-    assert!(row_x > 0.0 && row_y > 0.0 && row_w > 0.0 && row_h > 0.0);
-    assert_eq!(buy_sell_overlay_row_rect(1280, 720, None, usize::MAX), None);
-}
-
-#[test]
 fn the_answer_box_hides_the_subtitles_under_it() {
     let mut glyphs = [RolloverBitmapGlyph::default(); 256];
     glyphs[b'A' as usize] = RolloverBitmapGlyph {

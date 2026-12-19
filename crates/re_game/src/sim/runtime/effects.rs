@@ -694,8 +694,9 @@ impl GameRuntime {
         for (actor_guid, killer_guid) in actor_deaths_from_world_commands(&new_commands) {
             self.lay_out_body(actor_guid, re_core::clock::now());
             if actor_guid == current_player_guid
-                && let Some((outcome, invocations)) = self.close_active_buy_sell(true)
+                && let Some((outcome, invocations, later)) = self.close_active_buy_sell(true)
             {
+                effects.extend(later);
                 effects
                     .sequence_events
                     .push(ScriptSequenceEvent::BuySellClosed {

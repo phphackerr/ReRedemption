@@ -100,33 +100,15 @@ impl ReadTextLayout {
         layout
     }
 
-    /// How far the slider travels along the scroll bar.
-    fn slider_travel(&self) -> f32 {
-        (self.scroll_bar[3] - self.slider_size[1]).max(0.0)
-    }
-
     /// The slider with the text pushed up by `scroll`: at the top of the bar while the text's
     /// start shows, at its foot at the text's end or when all of it fits.
     pub fn slider_rect(&self, page: &ReadTextPage, scroll: i32) -> [f32; 4] {
-        let [x, y, _, _] = self.scroll_bar;
-        let [width, height] = self.slider_size;
-        let rise = if page.max_scroll > 0 {
-            let left = (page.max_scroll - scroll.clamp(0, page.max_scroll)) as f32;
-            (left / page.max_scroll as f32 * self.slider_travel()).floor()
-        } else {
-            0.0
-        };
-        [x, y + rise, width, height]
+        scroll_slider_rect(self.scroll_bar, self.slider_size, page.max_scroll, scroll)
     }
 
     /// The scroll that goes with the slider's foot at canvas height `slider_y`.
     pub fn scroll_at_slider(&self, page: &ReadTextPage, slider_y: f32) -> i32 {
-        let travel = self.slider_travel();
-        if travel <= 0.0 {
-            return 0;
-        }
-        let rise = (slider_y - self.scroll_bar[1]).clamp(0.0, travel);
-        ((1.0 - rise / travel) * page.max_scroll as f32) as i32
+        scroll_at_slider_foot(self.scroll_bar, self.slider_size, page.max_scroll, slider_y)
     }
 
     /// What the point `[x, y]` on the canvas is over, with the text pushed up by `scroll`.
@@ -176,9 +158,41 @@ pub struct ReadTextPage {
     pub max_scroll: i32,
 }
 
+/// The slider of a vertical scroll bar whose content can be pushed up by `max_scroll` and is by
+/// `scroll`.
+pub(crate) fn scroll_slider_rect(
+    [x, y, _, bar_height]: [f32; 4],
+    [width, height]: [f32; 2],
+    max_scroll: i32,
+    scroll: i32,
+) -> [f32; 4] {
+    let rise = if max_scroll > 0 {
+        let left = (max_scroll - scroll.clamp(0, max_scroll)) as f32;
+        (left / max_scroll as f32 * (bar_height - height).max(0.0)).floor()
+    } else {
+        0.0
+    };
+    [x, y + rise, width, height]
+}
+
+/// The scroll that goes with a slider's foot at canvas height `slider_y`.
+pub(crate) fn scroll_at_slider_foot(
+    [_, y, _, bar_height]: [f32; 4],
+    [_, height]: [f32; 2],
+    max_scroll: i32,
+    slider_y: f32,
+) -> i32 {
+    let travel = (bar_height - height).max(0.0);
+    if travel <= 0.0 {
+        return 0;
+    }
+    let rise = (slider_y - y).clamp(0.0, travel);
+    ((1.0 - rise / travel) * max_scroll as f32) as i32
+}
+
 /// Lays `paragraphs` down a text box `rect` from its top, word wrapped and `spacing` apart.
 /// Gives their lines and how far they push up before their end shows.
-fn lay_out_text_box(
+pub(crate) fn lay_out_text_box(
     paragraphs: &[(String, [f32; 4])],
     rect: [f32; 4],
     spacing: i32,
@@ -211,6 +225,21 @@ fn line_width(text: &str, font: &RolloverBitmapFont) -> i32 {
         .sum()
 }
 
+/// `text` in the middle of the text box `rect`.
+pub(crate) fn centred_text_box(
+    text: &str,
+    color: [f32; 4],
+    rect: [f32; 4],
+    font: &RolloverBitmapFont,
+) -> Vec<MessageLogLine> {
+    let (mut lines, scroll) = lay_out_text_box(&[(text.to_owned(), color)], rect, 0, font);
+    for line in &mut lines {
+        line.baseline += scroll as f32;
+        line.x = ((rect[2] as i32 - line_width(&line.text, font)) / 2) as f32;
+    }
+    lines
+}
+
 impl ReadTextPage {
     /// Lays out a book or letter: `title` centred in its box and `paragraphs`, each in its
     /// colour, in the text box.
@@ -220,12 +249,8 @@ impl ReadTextPage {
         layout: &ReadTextLayout,
         font: &RolloverBitmapFont,
     ) -> Self {
-        let title = [(title.to_owned(), CONVERSATION_CHOICE_COLOR)];
-        let (mut title_lines, title_scroll) = lay_out_text_box(&title, layout.title_box, 0, font);
-        for line in &mut title_lines {
-            line.baseline += title_scroll as f32;
-            line.x = ((layout.title_box[2] as i32 - line_width(&line.text, font)) / 2) as f32;
-        }
+        let title_lines =
+            centred_text_box(title, CONVERSATION_CHOICE_COLOR, layout.title_box, font);
         let (lines, max_scroll) =
             lay_out_text_box(paragraphs, layout.text_box, layout.text_spacing, font);
         Self {

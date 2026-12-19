@@ -170,51 +170,9 @@ impl WindowShell {
             return;
         }
         if self.buy_sell.is_some() {
-            let ui_scale = self.console_ui_scale(width, height);
-            if point_in_rect(
-                position,
-                re_ui::buy_sell_overlay_buy_rect(width, height, ui_scale),
-            ) {
-                if let Some(state) = &mut self.buy_sell {
-                    state.mode = BuySellMode::Buy;
-                    state.scroll_offset = 0;
-                }
-                return;
-            }
-            if point_in_rect(
-                position,
-                re_ui::buy_sell_overlay_sell_rect(width, height, ui_scale),
-            ) {
-                if let Some(state) = &mut self.buy_sell {
-                    state.mode = BuySellMode::Sell;
-                    state.scroll_offset = 0;
-                }
-                return;
-            }
-            if point_in_rect(
-                position,
-                re_ui::buy_sell_overlay_done_rect(width, height, ui_scale),
-            ) {
-                self.close_buy_sell(false);
-                return;
-            }
-            if let Some(state) = self.buy_sell
-                && let Some(view) = self.script_runtime.as_ref().and_then(|runtime| {
-                    runtime.active_buy_sell_view(state.source_session_index, state.mode)
-                })
-            {
-                for (visible_index, row) in view.rows.iter().enumerate() {
-                    if visible_index < state.scroll_offset {
-                        continue;
-                    }
-                    let visible_index = visible_index - state.scroll_offset;
-                    if re_ui::buy_sell_overlay_row_rect(width, height, ui_scale, visible_index)
-                        .is_some_and(|rect| point_in_rect(position, rect))
-                    {
-                        self.activate_buy_sell_row(row.action);
-                        break;
-                    }
-                }
+            if self.press_shop_at(position) {
+                let point = re_ui::ui_canvas_point(width as f32, height as f32, position);
+                self.release_buy_sell(Some(point));
             }
             return;
         }

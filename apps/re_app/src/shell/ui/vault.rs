@@ -124,15 +124,15 @@ impl WindowShell {
         Some(self.inventory_grid_cell_at(corner).unwrap_or(cell))
     }
 
-    /// Whether `point` is on an open side pane: the vault, character or quest pane on the
-    /// left, the inventory or discipline pane on the right. The world under them is not
+    /// Whether `point` is on an open side pane: the vault, shop, character or quest pane
+    /// on the left, the inventory or discipline pane on the right. The world under them is not
     /// pointed at.
     pub(crate) fn point_over_side_pane(&self, point: [f32; 2]) -> bool {
         let Some((width, height)) = self.surface_size() else {
             return false;
         };
         let (width, height) = (width as f32, height as f32);
-        let left_open = self.vault_open || self.character_open || self.quest_open;
+        let left_open = self.left_pane_open();
         let right_open = self.inventory_open || self.discipline_open;
         let [left_x, left_y, left_w, left_h] =
             re_ui::ui_screen_rect(width, height, re_ui::VAULT_PANE_RECT);
@@ -159,10 +159,15 @@ impl WindowShell {
             })
     }
 
-    /// Whether `point` is on the open vault pane, the screen's left side above the status
-    /// bar; nothing held is put down in the world there.
+    /// Whether a pane is open on the left: the vault, a shop, the character or the quests.
+    pub(crate) fn left_pane_open(&self) -> bool {
+        self.vault_open || self.buy_sell.is_some() || self.character_open || self.quest_open
+    }
+
+    /// Whether `point` is on the open vault or shop pane, the screen's left side above the
+    /// status bar; nothing held is put down in the world there.
     pub(crate) fn point_over_vault_pane(&self, point: [f32; 2]) -> bool {
-        self.vault_open
+        (self.vault_open || self.buy_sell.is_some())
             && self.surface_size().is_some_and(|(width, height)| {
                 let [x, y, w, h] =
                     re_ui::ui_screen_rect(width as f32, height as f32, re_ui::VAULT_PANE_RECT);

@@ -53,6 +53,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     );
     let escape_menu_skin = load_window_escape_menu_skin(&provider);
     let conversation_skin = load_window_conversation_skin(&provider);
+    let buy_sell_skin = load_window_buy_sell_skin(&provider);
     let read_text_skin = load_window_read_text_skin(&provider);
     let mut audio = match AudioRuntime::open() {
         Ok(audio) => Some(audio),
@@ -93,6 +94,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         status_bar_skin,
         escape_menu_skin,
         conversation_skin,
+        buy_sell_skin,
         read_text_skin,
         game_fast_random: re_core::rng::SharedFastRandom::from_seed(fast_random_seed_ms()),
         game_data: args.game_data.clone(),
@@ -170,6 +172,7 @@ pub(crate) struct WindowShell {
     pub(crate) read_text_pressed: Option<re_ui::ReadTextControl>,
     pub(crate) read_text_slider_grip: f32,
     pub(crate) buy_sell: Option<WindowBuySellState>,
+    pub(crate) buy_sell_skin: Option<re_ui::BuySellSkinAssets>,
     pub(crate) advancement: Option<WindowAdvancementState>,
     pub(crate) quest_open: bool,
     pub(crate) inventory_open: bool,

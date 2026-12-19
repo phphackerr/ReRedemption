@@ -167,13 +167,6 @@ pub(crate) struct WindowPendingDisciplineApproach {
     pub(crate) recast_time_ms: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct WindowBuySellState {
-    pub(crate) source_session_index: usize,
-    pub(crate) mode: BuySellMode,
-    pub(crate) scroll_offset: usize,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WindowConversationChoiceState {
     pub(crate) script_guid: i32,

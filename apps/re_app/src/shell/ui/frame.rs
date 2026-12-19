@@ -331,26 +331,12 @@ impl WindowShell {
         width: u32,
         height: u32,
     ) -> re_ui::ConsoleOverlayFrame {
-        let buy_sell = self.buy_sell.and_then(|state| {
-            self.script_runtime
-                .as_ref()?
-                .active_buy_sell_view(state.source_session_index, state.mode)
-                .map(|view| re_ui::BuySellOverlayFrame {
-                    title: view.description.unwrap_or_else(|| "Buy / Sell".to_owned()),
-                    gold: view.gold,
-                    sell_mode: state.mode == BuySellMode::Sell,
-                    rows: view
-                        .rows
-                        .into_iter()
-                        .skip(state.scroll_offset)
-                        .map(|row| re_ui::BuySellOverlayRow {
-                            label: row.template_name,
-                            stock: row.stock,
-                            price: row.price,
-                        })
-                        .collect(),
-                })
-        });
+        self.sync_buy_sell_shopper();
+        let buy_sell = self
+            .frontend_menu
+            .is_none()
+            .then(|| self.buy_sell_overlay_frame())
+            .flatten();
         let advancement_hint = self.advancement.as_ref().and_then(|advancement| {
             let cursor = self.desktop_input.pointer.last_cursor?;
             let point = [cursor.x as f32, cursor.y as f32];
@@ -516,7 +502,6 @@ impl WindowShell {
             && self.map.is_none()
             && self.current_request.is_some()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
         {
             self.desktop_input.pointer.last_cursor.and_then(|cursor| {
@@ -556,7 +541,6 @@ impl WindowShell {
             && self.map.is_none()
             && self.current_request.is_some()
             && self.read_text.is_none()
-            && self.buy_sell.is_none()
             && self.conversation_choices.is_none()
         {
             self.desktop_input.pointer.last_cursor.and_then(|cursor| {
@@ -585,6 +569,7 @@ impl WindowShell {
                 .or(status_discipline_hint)
                 .or(status_hotspot_hint)
                 .or_else(|| self.quest_pane_rollover())
+                .or_else(|| self.shop_rollover())
                 .or_else(|| self.rollover_description())
         };
         // The boxes fade in as the pointer comes over something and out, still showing the
