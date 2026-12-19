@@ -1145,7 +1145,6 @@ mod tests {
                     alpha_test: true,
                     masked: true,
                 }],
-                light_style_vertices: Vec::new(),
             }),
             textures: vec![TextureUploadRequest {
                 name: "brick".to_owned(),
