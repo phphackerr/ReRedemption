@@ -596,6 +596,7 @@ fn save_window_roundtrip() -> Result<()> {
     a_click_on_the_cross_opens_the_save_screen(&mut shell)?;
     scripts_remember_what_has_happened(&mut shell)?;
     the_first_quest_is_there_in_the_morning(&mut shell)?;
+    the_barkeep_puts_a_potion_on_the_bar(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)
 }
 
@@ -742,6 +743,7 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
                 println!("{template} {guid} left {name} {made} {away:.1} away {place:?}");
                 // Long weapons are put down further off than the rest.
                 assert!(away < 160.0 && (place[2] - at[2]).abs() < 61.0);
+                let falls_apart = name.eq_ignore_ascii_case("_container_barrel1_destroyed");
                 *left.entry(name.to_ascii_lowercase()).or_default() += 1;
                 if matches!(
                     thing.kind,
@@ -760,6 +762,16 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
                     drawn || runtime.thing_game_types.get(&made) == Some(&THING_TYPE_EXPLOSION),
                     "{made} is not drawn"
                 );
+                if falls_apart {
+                    // It falls apart once, from now on.
+                    let scene = shell.scene_renderer.as_ref().context("No scene")?;
+                    let mut clips = scene.model_animation_snapshots().into_iter();
+                    let clip = clips
+                        .find(|clip| clip.thing_guid == made as u32)
+                        .context("It does not fall apart")?;
+                    assert!(!clip.looping);
+                    assert_eq!(clip.animation_start_time_ms, scene.animation_time_ms());
+                }
             }
         }
     }
@@ -775,7 +787,6 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
     free_replaced_gpu_resources(shell)?;
     shell.load_slot(26)?;
     let runtime = shell.script_runtime.as_ref().unwrap();
-                let falls_apart = name.eq_ignore_ascii_case("_container_barrel1_destroyed");
     for (guid, removed) in opened {
         let thing = runtime.world_state.thing(guid);
         if removed {
@@ -794,16 +805,6 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
             }),
             "{name} is gone"
         );
-                if falls_apart {
-                    // It falls apart once, from now on.
-                    let scene = shell.scene_renderer.as_ref().context("No scene")?;
-                    let mut clips = scene.model_animation_snapshots().into_iter();
-                    let clip = clips
-                        .find(|clip| clip.thing_guid == made as u32)
-                        .context("It does not fall apart")?;
-                    assert!(!clip.looping);
-                    assert_eq!(clip.animation_start_time_ms, scene.animation_time_ms());
-                }
     }
     items_keep_what_play_made_of_them(shell)
 }
@@ -1083,5 +1084,78 @@ fn the_first_quest_is_there_in_the_morning(shell: &mut WindowShell) -> Result<()
     assert_eq!(kept[0].name.text(), "p1_silvermines");
     assert_eq!(kept[0].text_key.text(), "q_silvermines_s");
     assert_eq!(kept[0].value, 1200);
+    Ok(())
+}
+
+/// What a script makes where the scene placed something can be pointed at and taken.
+#[cfg(all(test, target_os = "windows"))]
+fn the_barkeep_puts_a_potion_on_the_bar(shell: &mut WindowShell) -> Result<()> {
+    free_replaced_gpu_resources(shell)?;
+    shell.try_scene_request(
+        WindowLoadRequest::Chronicle {
+            chronicle: "prague.nsc".into(),
+            location: Some("Inn4StagsDay".into()),
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    let named = |shell: &WindowShell, name: &str| {
+        let runtime = shell.script_runtime.as_ref()?;
+        let mut things = runtime.world_state.things.keys().copied();
+        things.find(|&guid| {
+            runtime
+                .thing_template_name(guid)
+                .is_some_and(|template| template.eq_ignore_ascii_case(name))
+        })
+    };
+    let barkeep = named(shell, "barkeep_prague").context("No barkeep")?;
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let Some(ClickTarget::Interactable(hit)) = runtime.click_target_for_thing(barkeep, [0.0; 3])
+    else {
+        panic!("the barkeep does not talk");
+    };
+    let report = runtime.activate_interactable(&hit.interactable);
+    shell.apply_interaction_report(hit, report);
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let effects = runtime
+        .abort_live_conversation(true)
+        .context("No conversation")?;
+    shell.apply_window_script_effects("conversation_abort", effects);
+
+    let potion = named(shell, "potionmajorhealth").context("No potion")?;
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let place = runtime.thing_position(potion).context("Nowhere")?;
+    assert_eq!(place, [152.0, -192.0, 64.0]);
+    let camera = re_scene::SceneDebugCamera {
+        target: [place[0], place[1], place[2] + 8.0],
+        yaw_radians: std::f32::consts::FRAC_PI_2,
+        pitch_radians: 0.5,
+        distance: 200.0,
+        ..re_scene::SceneDebugCamera::from_bounds(None)
+    };
+    let collision = &shell.player.as_ref().context("No player")?.collision;
+    let none = BTreeSet::new();
+    let under_cursor = runtime.screen_rollover_world_target(
+        &camera,
+        collision,
+        [400.0, 300.0],
+        800,
+        600,
+        &none,
+        &none,
+    );
+    assert_eq!(under_cursor, Some(potion));
+    assert!(matches!(
+        runtime.click_target_for_thing(potion, place),
+        Some(ClickTarget::Item(_))
+    ));
+    shell.pick_up_world_item(potion);
+    let runtime = shell.script_runtime.as_ref().unwrap();
+    let player = runtime
+        .world_state
+        .actor(runtime.current_player_guid())
+        .context("No player")?;
+    assert!(player.inventory.contains(&potion));
     Ok(())
 }

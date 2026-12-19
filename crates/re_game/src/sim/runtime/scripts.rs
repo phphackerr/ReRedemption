@@ -1707,6 +1707,12 @@ impl GameRuntime {
                         let angles = self.thing_orientation(owner_guid).unwrap_or_default();
                         let place = super::save::origins::thing_matrix(position, angles);
                         self.first_places.insert(spawned_guid, place);
+                        // What a scene placed is known by its frames alone, so a thing made
+                        // there still has to be told where it is.
+                        if self.thing_position(spawned_guid).is_none() {
+                            self.seed_thing_position(spawned_guid, position);
+                            self.seed_thing_orientation(spawned_guid, angles);
+                        }
                     }
                     // An actor comes with the weapon its template made for it.
                     if let Some((weapon_guid, weapon_template)) = self
