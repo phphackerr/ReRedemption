@@ -12,13 +12,6 @@ pub struct WorldUploadLightmapBinding {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct WorldLightStyleVertexUpload {
-    pub vertex_index: u32,
-    pub base_color_rgba: [f32; 4],
-    pub contributions: Vec<ModelLightStyleContributionUpload>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModelLightStyleVertexUpload {
     pub vertex_index: u32,
     pub base_color_rgba: [f32; 4],
@@ -210,66 +203,7 @@ pub(crate) fn same_world_light(
             .all(|(left, right)| (left - right).abs() < 0.001)
 }
 
-pub(crate) struct WorldUploadLighting {
-    pub(crate) color_rgba: [f32; 4],
-    pub(crate) base_color_rgba: [f32; 4],
-    pub(crate) contributions: Vec<ModelLightStyleContributionUpload>,
-}
-
 pub(crate) const MAX_THING_LIGHTS: usize = 8;
-
-pub(crate) fn world_upload_lighting(
-    position: [f32; 3],
-    _normal: [f32; 3],
-    dynamic_lights: &[crate::RenderLocalLightPlan],
-) -> WorldUploadLighting {
-    let vertex_position = glam::Vec3::from_array(position);
-    let mut base = glam::Vec3::ZERO;
-    let mut contributions = Vec::new();
-
-    for light in dynamic_lights {
-        let light_position = glam::Vec3::from_array(light.position);
-        let to_light = light_position - vertex_position;
-        let distance = to_light.length();
-        if !distance.is_finite() {
-            continue;
-        }
-
-        let projected_radius = light.intensity - WORLD_DYNALIGHT_BLOB_THRESHOLD;
-        if projected_radius <= f32::EPSILON || distance > projected_radius {
-            continue;
-        }
-
-        let t = (distance / projected_radius).clamp(0.0, 1.0);
-        let smooth = t * t * (3.0 - 2.0 * t);
-        let falloff = (1.0 - smooth).powi(2);
-        let light_rgb = glam::Vec3::from_array(light.color_rgb)
-            * glam::Vec3::from_array(WORLD_DYNALIGHT_BLOB_TINT)
-            * falloff
-            * WORLD_DYNALIGHT_BLOB_SCALE;
-        if supports_runtime_light_style(light.style_id) {
-            contributions.push(ModelLightStyleContributionUpload {
-                style_id: light.style_id,
-                color_rgb: light_rgb.to_array(),
-            });
-        } else {
-            base += light_rgb;
-        }
-    }
-
-    let mut lit = base;
-    for contribution in &contributions {
-        lit += glam::Vec3::from_array(contribution.color_rgb)
-            * crate::LightStyleRuntime::default().value(contribution.style_id);
-    }
-    let lit = lit.clamp(glam::Vec3::ZERO, glam::Vec3::ONE);
-    let base = base.clamp(glam::Vec3::ZERO, glam::Vec3::ONE);
-    WorldUploadLighting {
-        color_rgba: [lit.x, lit.y, lit.z, 1.0],
-        base_color_rgba: [base.x, base.y, base.z, 1.0],
-        contributions,
-    }
-}
 
 pub(crate) struct ModelUploadLighting {
     pub(crate) color_rgba: [f32; 4],

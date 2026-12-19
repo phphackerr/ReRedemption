@@ -14,13 +14,6 @@ pub struct GpuLightmapTexture {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct GpuWorldLightStyleVertex {
-    pub vertex_index: u32,
-    pub base_color_rgba: [f32; 4],
-    pub contributions: Vec<ModelLightStyleContributionUpload>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct GpuModelLightStyleVertex {
     pub vertex_index: u32,
     pub drawable_index: Option<usize>,
@@ -375,49 +368,10 @@ impl GpuSceneStaticResources {
         light_styles: &re_scene::LightStyleRuntime,
         active_model_drawables: Option<&BTreeSet<usize>>,
     ) -> bool {
-        if self.world_light_style_vertices.is_empty() && self.model_light_style_vertices.is_empty()
-        {
+        if self.model_light_style_vertices.is_empty() {
             return false;
         }
         let mut updated = false;
-
-        if let Some(world_vertex_buffer) = self.buffers.world_vertex.as_ref() {
-            for animated in &self.world_light_style_vertices {
-                let Some(vertex) = self.world_vertices.get_mut(animated.vertex_index as usize)
-                else {
-                    continue;
-                };
-                let mut rgb = glam::Vec3::from_array([
-                    animated.base_color_rgba[0],
-                    animated.base_color_rgba[1],
-                    animated.base_color_rgba[2],
-                ]);
-                for contribution in &animated.contributions {
-                    rgb += glam::Vec3::from_array(contribution.color_rgb)
-                        * light_styles.value(contribution.style_id);
-                }
-                rgb = rgb.clamp(glam::Vec3::ZERO, glam::Vec3::ONE);
-                vertex.color_rgba = [
-                    rgb.x,
-                    rgb.y,
-                    rgb.z,
-                    animated.base_color_rgba[3].clamp(0.0, 1.0),
-                ];
-            }
-            let mut ranges = self
-                .world_light_style_vertices
-                .iter()
-                .map(|animated| animated.vertex_index as usize)
-                .map(|index| (index, index.saturating_add(1)))
-                .collect::<Vec<_>>();
-            write_world_vertex_ranges(
-                queue,
-                world_vertex_buffer,
-                &self.world_vertices,
-                &mut ranges,
-            );
-            updated = true;
-        }
 
         if let Some(model_vertex_buffer) = self.buffers.model_vertex.as_ref() {
             let mut ranges = Vec::new();

@@ -19,7 +19,6 @@ pub struct SceneRenderPipelineStats {
     pub world_dynamic_lights: usize,
     pub world_shadowblobs: usize,
     pub silhouette_shadows: usize,
-    pub world_light_style_vertices: usize,
     pub model_light_style_vertices: usize,
     pub model_animation_drawables: usize,
     pub visible_model_drawables: usize,

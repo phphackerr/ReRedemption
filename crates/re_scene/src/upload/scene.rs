@@ -82,7 +82,6 @@ pub fn build_scene_upload(plan: &crate::RenderScenePlan) -> RenderSceneUpload {
     let world = plan.level.as_ref().map(|level| {
         build_world_upload(
             level,
-            &[],
             &world_dynamic_lights,
             &world_dynamic_light_reach,
             &shadow_caster_bases,

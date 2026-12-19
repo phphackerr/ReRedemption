@@ -1543,31 +1543,21 @@ fn model_lighting_records_runtime_light_style_contributions() {
 }
 
 #[test]
-fn world_lighting_records_runtime_light_style_contributions() {
-    let lighting = world_upload_lighting(
-        [0.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0],
-        &[crate::RenderLocalLightPlan {
-            thing_index: 4,
-            sector_index: None,
-            thing_guid: 99,
-            position: [0.0, 0.0, 16.0],
-            direction: [0.0, 0.0, -1.0],
-            color_rgb: [1.0, 0.45, 0.15],
-            intensity: 255.0,
-            radius: 64.0,
-            attenuation: 0.0,
-            light_type: 0,
-            cone_dot: -1.0,
-            style_id: 1,
-        }],
-    );
+fn a_surface_without_a_lightmap_is_lit_by_its_vertices() {
+    let mut level = test_level_floor();
+    level.geometry.vertices[1].flags = 0xff33_6600;
+    let build = |level: &crate::RenderLevelPlan| build_world_upload(level, &[], &[], &[], &[], 0.0);
+    let upload = build(&level);
+    assert_eq!(upload.vertices[1].color_rgba, [0.2, 0.4, 0.0, 1.0]);
+    assert_eq!(upload.vertices[0].color_rgba, [0.0; 4]);
 
-    assert_eq!(lighting.base_color_rgba, [0.0, 0.0, 0.0, 1.0]);
-    assert_eq!(lighting.contributions.len(), 1);
-    assert_eq!(lighting.contributions[0].style_id, 1);
-    assert!(lighting.color_rgba[0] > 0.0);
-    assert!(lighting.color_rgba[1] > 0.0);
+    level.geometry.batches[0].lightmap_refs = vec![crate::RenderLevelLightmapRef {
+        lightmap_index: 0,
+        value: 0,
+    }];
+    let upload = build(&level);
+    assert_eq!(upload.vertices[1].color_rgba, [1.0; 4]);
+    assert_eq!(upload.vertices[0].color_rgba, [1.0, 1.0, 1.0, 0.0]);
 }
 
 #[test]
@@ -1733,63 +1723,6 @@ fn scene_upload_projects_actor_shadowblob_onto_world_floor() {
             .name
             .eq_ignore_ascii_case(WORLD_SHADOWBLOB_TEXTURE_NAME)
     }));
-}
-
-#[test]
-fn world_lighting_uses_lightblob_threshold() {
-    let lighting = world_upload_lighting(
-        [0.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0],
-        &[crate::RenderLocalLightPlan {
-            thing_index: 4,
-            sector_index: None,
-            thing_guid: 99,
-            position: [0.0, 0.0, 1.0],
-            direction: [0.0, 0.0, -1.0],
-            color_rgb: [1.0, 0.45, 0.15],
-            intensity: 50.0,
-            radius: 255.0,
-            attenuation: 0.0,
-            light_type: 0,
-            cone_dot: -1.0,
-            style_id: 0,
-        }],
-    );
-
-    assert_eq!(lighting.color_rgba, [0.0, 0.0, 0.0, 1.0]);
-    assert!(lighting.contributions.is_empty());
-}
-
-#[test]
-fn world_lighting_fades_softly_at_projected_blob_edge() {
-    let light = crate::RenderLocalLightPlan {
-        thing_index: 4,
-        sector_index: None,
-        thing_guid: 99,
-        position: [0.0, 0.0, 0.0],
-        direction: [0.0, 0.0, -1.0],
-        color_rgb: [1.0, 0.45, 0.15],
-        intensity: 250.0,
-        radius: 64.0,
-        attenuation: 0.0,
-        light_type: 0,
-        cone_dot: -1.0,
-        style_id: 0,
-    };
-    let center = world_upload_lighting(
-        [0.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0],
-        std::slice::from_ref(&light),
-    );
-    let edge = world_upload_lighting(
-        [190.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0],
-        std::slice::from_ref(&light),
-    );
-
-    assert!(center.color_rgba[0] > edge.color_rgba[0]);
-    assert!(edge.color_rgba[0] > 0.0);
-    assert!(edge.color_rgba[0] < 0.02);
 }
 
 fn test_drawable(

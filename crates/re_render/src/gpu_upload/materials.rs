@@ -65,22 +65,6 @@ pub fn upload_scene_static_resources_with_bitmaps(
         .as_ref()
         .map(|world| world.vertices.clone())
         .unwrap_or_default();
-    let world_light_style_vertices = upload
-        .world
-        .as_ref()
-        .map(|world| {
-            world
-                .light_style_vertices
-                .iter()
-                .map(|animated| GpuWorldLightStyleVertex {
-                    vertex_index: animated.vertex_index,
-                    base_color_rgba: animated.base_color_rgba,
-                    contributions: animated.contributions.clone(),
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-
     let world_vertex = upload.world.as_ref().and_then(|_| {
         create_buffer_init_if_not_empty(
             device,
@@ -340,7 +324,6 @@ pub fn upload_scene_static_resources_with_bitmaps(
         default_model_ambient_rgb: upload.default_model_ambient_rgb,
         sector_model_ambient: upload.sector_model_ambient.clone(),
         world_vertices,
-        world_light_style_vertices,
         model_vertices,
         model_indices,
         silhouette_shadow_vertices: upload.silhouette_shadow_vertices.clone(),

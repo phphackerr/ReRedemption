@@ -53,45 +53,23 @@ pub struct WorldUploadPlan {
     pub lightmaps: Vec<LightmapUploadDesc>,
     pub lightmap_bindings: Vec<WorldUploadLightmapBinding>,
     pub materials: Vec<MaterialUploadDesc>,
-    pub light_style_vertices: Vec<WorldLightStyleVertexUpload>,
 }
 
 pub(crate) fn build_world_upload(
     level: &crate::RenderLevelPlan,
-    dynamic_lights: &[crate::RenderLocalLightPlan],
     world_dynamic_lights: &[WorldDynamicLightUpload],
     world_dynamic_light_reach: &[f32],
     shadow_caster_bases: &[WorldShadowCaster],
     shadow_casters: &[WorldShadowCaster],
     shadow_height: f32,
 ) -> WorldUploadPlan {
-    let normals = world_vertex_normals(&level.geometry);
-    let mut light_style_vertices = Vec::new();
-    let vertices = level
+    let mut vertices = level
         .geometry
         .vertices
         .iter()
-        .enumerate()
-        .map(|(vertex_index, vertex)| {
-            let mut lighting = world_upload_lighting(
-                vertex.position,
-                normals
-                    .get(vertex_index)
-                    .copied()
-                    .unwrap_or([0.0, 0.0, 1.0]),
-                dynamic_lights,
-            );
+        .map(|vertex| {
             // How solid the surface is there: polished floors let their reflection through.
             let opacity = (vertex.flags >> 24) as f32 / 255.0;
-            lighting.color_rgba[3] = opacity;
-            lighting.base_color_rgba[3] = opacity;
-            if !lighting.contributions.is_empty() {
-                light_style_vertices.push(WorldLightStyleVertexUpload {
-                    vertex_index: vertex_index as u32,
-                    base_color_rgba: lighting.base_color_rgba,
-                    contributions: lighting.contributions,
-                });
-            }
             WorldUploadVertex {
                 position: vertex.position,
                 _pad0: 0.0,
@@ -102,10 +80,25 @@ pub(crate) fn build_world_upload(
                 field_02: u32::from(vertex.field_02),
                 flags: vertex.flags,
                 payload_words: vertex.payload_words,
-                color_rgba: lighting.color_rgba,
+                color_rgba: [1.0, 1.0, 1.0, opacity],
             }
         })
         .collect::<Vec<_>>();
+    // A surface no lightmap falls on is lit by the light kept in its vertices.
+    for batch in &level.geometry.batches {
+        if !batch.lightmap_refs.is_empty() {
+            continue;
+        }
+        let first = batch.first_vertex as usize;
+        for vertex in vertices
+            .iter_mut()
+            .skip(first)
+            .take(batch.vertex_count as usize)
+        {
+            let baked = decode_argb_to_rgba(vertex.flags);
+            vertex.color_rgba[..3].copy_from_slice(&baked[..3]);
+        }
+    }
     let batches = level
         .geometry
         .batches
@@ -221,38 +214,5 @@ pub(crate) fn build_world_upload(
         lightmaps,
         lightmap_bindings,
         materials,
-        light_style_vertices,
     }
-}
-
-pub(crate) fn world_vertex_normals(geometry: &crate::RenderLevelGeometry) -> Vec<[f32; 3]> {
-    let mut normals = vec![glam::Vec3::ZERO; geometry.vertices.len()];
-    for triangle in geometry.indices.chunks_exact(3) {
-        let [i0, i1, i2] = [
-            triangle[0] as usize,
-            triangle[1] as usize,
-            triangle[2] as usize,
-        ];
-        let (Some(v0), Some(v1), Some(v2)) = (
-            geometry.vertices.get(i0),
-            geometry.vertices.get(i1),
-            geometry.vertices.get(i2),
-        ) else {
-            continue;
-        };
-        let p0 = glam::Vec3::from_array(v0.position);
-        let p1 = glam::Vec3::from_array(v1.position);
-        let p2 = glam::Vec3::from_array(v2.position);
-        let normal = (p1 - p0).cross(p2 - p0);
-        if !normal.is_finite() || normal.length_squared() <= 0.000001 {
-            continue;
-        }
-        normals[i0] += normal;
-        normals[i1] += normal;
-        normals[i2] += normal;
-    }
-    normals
-        .into_iter()
-        .map(|normal| normal.try_normalize().unwrap_or(glam::Vec3::Z).to_array())
-        .collect()
 }

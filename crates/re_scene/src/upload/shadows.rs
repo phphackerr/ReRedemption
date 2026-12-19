@@ -191,10 +191,6 @@ pub(crate) fn shadow_global_light_upload(
 
 pub(crate) const WORLD_DYNALIGHT_BLOB_THRESHOLD: f32 = 50.0;
 
-pub(crate) const WORLD_DYNALIGHT_BLOB_SCALE: f32 = 0.34;
-
-pub(crate) const WORLD_DYNALIGHT_BLOB_TINT: [f32; 3] = [1.0, 0.68, 0.48];
-
 pub(crate) const MAX_WORLD_LIGHTBLOB_DRAWS: usize = 1024;
 
 pub const MAX_WORLD_SHADOWBLOB_DRAWS: usize = 1024;
@@ -340,6 +336,21 @@ pub(crate) fn build_world_shadow_receiver_uploads(
         .collect()
 }
 
+/// Whether a surface without a lightmap still has light of its own that others can add to.
+fn world_batch_is_vertex_lit(
+    batch: &WorldUploadBatch,
+    materials: &[crate::RenderLevelMaterialPlan],
+) -> bool {
+    const POLISHED: u32 = 0x6000;
+    batch.flags & POLISHED == 0
+        && batch
+            .material_index
+            .and_then(|index| materials.get(index as usize))
+            .is_some_and(|material| {
+                !material.fully_lit && !material.add_blend && !material.sub_blend
+            })
+}
+
 pub(crate) fn build_world_lightblob_uploads(
     geometry: &crate::RenderLevelGeometry,
     batches: &[WorldUploadBatch],
@@ -353,8 +364,9 @@ pub(crate) fn build_world_lightblob_uploads(
 
     let mut out = Vec::new();
     for batch in batches {
-        // A light blob joins a surface's lightmap light; surfaces without a lightmap take none.
-        if !batch.uses_lightmap
+        // A light blob joins the light of a surface, be it a lightmap's or that of its vertices.
+        // Full-bright, see-through and polished surfaces without a lightmap take none.
+        if !(batch.uses_lightmap || world_batch_is_vertex_lit(batch, materials))
             || is_lightblob_blocked_world_material(batch.material_name.as_deref())
         {
             continue;

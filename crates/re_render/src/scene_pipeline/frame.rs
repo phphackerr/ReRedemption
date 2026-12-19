@@ -1142,7 +1142,6 @@ impl SceneRenderPipeline {
             world_dynamic_lights: self.resources.blueprint.world_dynamic_lights.len(),
             world_shadowblobs: self.resources.blueprint.world_shadowblobs.len(),
             silhouette_shadows: self.resources.active_silhouette_shadow_indices.len(),
-            world_light_style_vertices: self.resources.world_light_style_vertices.len(),
             model_light_style_vertices: self.resources.model_light_style_vertices.len(),
             model_animation_drawables: self.resources.model_animation_drawables.len(),
             visible_model_drawables,

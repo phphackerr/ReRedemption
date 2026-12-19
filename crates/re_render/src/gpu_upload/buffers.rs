@@ -77,15 +77,6 @@ pub(crate) fn write_model_vertex_ranges(
     write_vertex_ranges(queue, buffer, vertices, ranges);
 }
 
-pub(crate) fn write_world_vertex_ranges(
-    queue: &wgpu::Queue,
-    buffer: &wgpu::Buffer,
-    vertices: &[WorldUploadVertex],
-    ranges: &mut [(usize, usize)],
-) {
-    write_vertex_ranges(queue, buffer, vertices, ranges);
-}
-
 pub(crate) fn write_vertex_ranges<T: bytemuck::Pod>(
     queue: &wgpu::Queue,
     buffer: &wgpu::Buffer,

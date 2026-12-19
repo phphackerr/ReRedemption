@@ -197,8 +197,9 @@ fn vs_sky(input: ModelVertexIn) -> VertexOut {
 }
 
 // A lightmapped surface: the base texture times its lightmap, scaled by the lightmap's light
-// style through the colour scale. Lights moving through the room reach the surface as light
-// blobs, not through its vertex colours.
+// style through the colour scale. A surface without a lightmap is lit by its vertex colours,
+// which are white everywhere else. Lights moving through the room reach the surface as light
+// blobs.
 fn lightmapped_surface(input: VertexOut) -> vec4<f32> {
     let base = textureSample(base_texture, linear_sampler, input.base_uv);
     if (base.a <= 0.003) {
@@ -206,7 +207,7 @@ fn lightmapped_surface(input: VertexOut) -> vec4<f32> {
     }
     let base_rgb = linear_to_srgb(base.rgb) * material.lightblob_color_scale.rgb;
     let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);
-    let lit = base_rgb * light.rgb;
+    let lit = base_rgb * light.rgb * input.color.rgb;
     return apply_scene_visual(vec4<f32>(lit, base.a), input.fog_distance, true);
 }
 
@@ -249,7 +250,7 @@ fn fs_world_layer(input: VertexOut) -> @location(0) vec4<f32> {
     }
     let base_rgb = linear_to_srgb(base.rgb) * material.lightblob_color_scale.rgb;
     let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);
-    let lit = base_rgb * light.rgb;
+    let lit = base_rgb * light.rgb * input.color.rgb;
     return apply_scene_visual(vec4<f32>(lit, base.a), input.fog_distance, true);
 }
 

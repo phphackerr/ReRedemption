@@ -201,9 +201,6 @@ impl SceneRenderPipeline {
         if !self.resources.model_light_style_vertices.is_empty() {
             return true;
         }
-        if !self.resources.world_light_style_vertices.is_empty() {
-            return true;
-        }
         if !self.resources.blueprint.world_dynamic_lights.is_empty() {
             return true;
         }

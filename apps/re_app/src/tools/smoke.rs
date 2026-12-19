@@ -468,7 +468,7 @@ pub(crate) fn run_render_scene_gpu_smoke(game_data: &PathBuf, scene_path: &str) 
     let frame = renderer.render_scene_offscreen(&mut scene_renderer)?;
     let stats = scene_renderer.stats();
     println!(
-        "render_scene_gpu_smoke path={} width={} height={} format={:?} draw_items={} visible_draw_items={} culled_draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} world_light_style_vertices={} model_light_style_vertices={} draw_bind_groups={} fallback_bind_groups={} fallback_base_textures={} fallback_lightmap_textures={} readback_bytes={} color_hash={:016x} non_uniform_pixels={}",
+        "render_scene_gpu_smoke path={} width={} height={} format={:?} draw_items={} visible_draw_items={} culled_draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} model_light_style_vertices={} draw_bind_groups={} fallback_bind_groups={} fallback_base_textures={} fallback_lightmap_textures={} readback_bytes={} color_hash={:016x} non_uniform_pixels={}",
         scene_path,
         frame.width,
         frame.height,
@@ -482,7 +482,6 @@ pub(crate) fn run_render_scene_gpu_smoke(game_data: &PathBuf, scene_path: &str) 
         stats.world_dynamic_lights,
         stats.world_shadowblobs,
         stats.silhouette_shadows,
-        stats.world_light_style_vertices,
         stats.model_light_style_vertices,
         stats.draw_bind_groups,
         frame.fallback_bind_groups,
@@ -550,7 +549,7 @@ pub(crate) fn run_render_scene_particles_gpu_smoke(
     )?;
     let scene_stats = scene_renderer.stats();
     println!(
-        "render_scene_particles_gpu_smoke path={} width={} height={} format={:?} draw_items={} visible_draw_items={} culled_draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} world_light_style_vertices={} model_light_style_vertices={} particle_instances={} weapon_fx_emitters={} torch_lights={} particle_billboards={} particle_draw_items={} particle_batches={} particle_gpu_textures={} particle_fallback_texture_batches={} fallback_bind_groups={} fallback_base_textures={} fallback_lightmap_textures={} readback_bytes={} color_hash={:016x} non_uniform_pixels={} texture_loaded={} texture_missing={} texture_decode_errors={}",
+        "render_scene_particles_gpu_smoke path={} width={} height={} format={:?} draw_items={} visible_draw_items={} culled_draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} model_light_style_vertices={} particle_instances={} weapon_fx_emitters={} torch_lights={} particle_billboards={} particle_draw_items={} particle_batches={} particle_gpu_textures={} particle_fallback_texture_batches={} fallback_bind_groups={} fallback_base_textures={} fallback_lightmap_textures={} readback_bytes={} color_hash={:016x} non_uniform_pixels={} texture_loaded={} texture_missing={} texture_decode_errors={}",
         scene_path,
         frame.width,
         frame.height,
@@ -564,7 +563,6 @@ pub(crate) fn run_render_scene_particles_gpu_smoke(
         scene_stats.world_dynamic_lights,
         scene_stats.world_shadowblobs,
         scene_stats.silhouette_shadows,
-        scene_stats.world_light_style_vertices,
         scene_stats.model_light_style_vertices,
         scene_particle_plan.instances.len(),
         weapon_fx_emitters,

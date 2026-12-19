@@ -905,7 +905,7 @@ pub(crate) fn load_window_plan_pipeline(
         .map(|motion_set| motion_set.motions.len())
         .sum::<usize>();
     println!(
-        "window_scene path={} draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} world_light_style_vertices={} model_light_style_vertices={} actor_ai={} actor_mind_flags={} actor_healths={} model_motion_sets={} model_motion_entries={} draw_bind_groups={} fallback_bind_groups={} bitmap_loaded={} bitmap_rgba_bytes={} static_cache={}",
+        "window_scene path={} draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} model_light_style_vertices={} actor_ai={} actor_mind_flags={} actor_healths={} model_motion_sets={} model_motion_entries={} draw_bind_groups={} fallback_bind_groups={} bitmap_loaded={} bitmap_rgba_bytes={} static_cache={}",
         loaded_path,
         stats.draw_items,
         stats.sky_items,
@@ -914,7 +914,6 @@ pub(crate) fn load_window_plan_pipeline(
         stats.world_dynamic_lights,
         stats.world_shadowblobs,
         stats.silhouette_shadows,
-        stats.world_light_style_vertices,
         stats.model_light_style_vertices,
         plan.actor_ai.len(),
         actor_mind_flags.len(),
