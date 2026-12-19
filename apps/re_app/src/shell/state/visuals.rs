@@ -84,6 +84,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         scene_title_font,
         status_bar_font,
         message_log,
+        message_log_grip: None,
         player_camera,
         player_camera_auto_slew,
         repeat_attack,
@@ -129,6 +130,8 @@ pub(crate) struct WindowShell {
     /// The status bar message box's font and messages.
     pub(crate) status_bar_font: Option<re_ui::RolloverBitmapFont>,
     pub(crate) message_log: re_ui::MessageLog,
+    /// Where on the message box's slider the mouse holds it, up from its foot.
+    pub(crate) message_log_grip: Option<f32>,
     pub(crate) scene_title: Option<WindowSceneTitle>,
     /// The hovered thing's description boxes as they fade in and out.
     pub(crate) rollover_fade: RolloverFade,

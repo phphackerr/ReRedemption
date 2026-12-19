@@ -1169,6 +1169,11 @@ impl UiOverlayPipeline {
                 }
                 vertex_offset += 6;
             }
+            if let Some(texture) = skin.message_slider.as_ref() {
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(vertex_offset..vertex_offset + 6, 0..1);
+            }
+            vertex_offset += 6;
             for name in &self.status_bar_party_texture_names {
                 if let Some((_, texture)) = skin
                     .party_textures

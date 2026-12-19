@@ -56,6 +56,12 @@ impl WindowShell {
 
     /// Status bar: pane toggles, party controls, disciplines and quick-use belt. Returns `true` when the click was consumed.
     pub(crate) fn click_status_bar(&mut self) -> bool {
+        if self.status_bar_shown()
+            && let Some(point) = self.cursor_on_canvas()
+            && self.press_message_log(point)
+        {
+            return true;
+        }
         // While the vault or a shop is open the bar's pane buttons are off.
         if (self.vault_open || self.buy_sell.is_some())
             && let (Some(cursor), Some((width, height))) =

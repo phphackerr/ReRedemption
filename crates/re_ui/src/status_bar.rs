@@ -1,5 +1,6 @@
 //! Bottom status bar: party, disciplines, quick-use belt and pane buttons.
 
+use crate::read_text::{scroll_at_slider_foot, scroll_slider_rect};
 use crate::*;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -20,6 +21,8 @@ pub struct StatusBarOverlayFrame {
     pub heads_visible: bool,
     /// Lines of the message box, placed inside its rectangle.
     pub messages: Vec<MessageLogLine>,
+    /// The message box's scroll slider on the canvas.
+    pub message_slider: [f32; 4],
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -58,6 +61,7 @@ pub struct StatusBarSkinAssets {
     pub neutral_checked: RolloverTextureAsset,
     pub defense_checked: RolloverTextureAsset,
     pub regroup_depressed: RolloverTextureAsset,
+    pub message_slider: RolloverTextureAsset,
     pub party_textures: Vec<(String, RolloverTextureAsset)>,
     pub discipline_icons: Vec<(String, RolloverTextureAsset)>,
 }
@@ -90,6 +94,19 @@ pub struct StatusBarLayout {
     /// The message box and how many messages it keeps.
     pub message_box: [f32; 4],
     pub message_limit: usize,
+    /// The bar that scrolls the message box, and the size of its slider.
+    pub message_scroll_bar: [f32; 4],
+    pub message_slider_size: [f32; 2],
+}
+
+/// A part of the message box's scroll bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusBarScrollControl {
+    Slider,
+    /// The bar above the slider.
+    PageUp,
+    /// The bar under the slider.
+    PageDown,
 }
 
 impl Default for StatusBarLayout {
@@ -128,6 +145,8 @@ impl Default for StatusBarLayout {
             ],
             message_box: [164.0, 94.0, 308.0, 41.0],
             message_limit: MESSAGE_LOG_DEFAULT_LIMIT,
+            message_scroll_bar: [474.0, 93.0, 8.0, 42.0],
+            message_slider_size: [8.0, 8.0],
         }
     }
 }
@@ -191,6 +210,10 @@ impl StatusBarLayout {
         take(&mut bar.party_bars[1], "statusBlood0");
         take(&mut bar.party_bars[2], "statusFrenzy0");
         take(&mut bar.message_box, "sbTextbox");
+        take(&mut bar.message_scroll_bar, "sbScrollBar");
+        if let Some([_, _, width, height]) = layout.element_rect("sbScrollSlider") {
+            bar.message_slider_size = [width, height];
+        }
         if let Some(limit) = layout
             .element("sbTextbox")
             .and_then(|element| element.attributes.get("maxitems"))
@@ -209,6 +232,48 @@ impl StatusBarLayout {
             bar.quick_use_columns = columns;
         }
         bar
+    }
+
+    /// The message box's slider on the canvas with the messages pushed up by `scroll` of
+    /// `max_scroll`; at the bar's foot at the newest or when all of them fit.
+    pub fn message_slider_rect(&self, max_scroll: i32, scroll: i32) -> [f32; 4] {
+        scroll_slider_rect(
+            self.message_scroll_bar,
+            self.message_slider_size,
+            max_scroll,
+            scroll,
+        )
+    }
+
+    /// The scroll that goes with the slider's foot at canvas height `slider_y`.
+    pub fn message_scroll_at_slider(&self, max_scroll: i32, slider_y: f32) -> i32 {
+        scroll_at_slider_foot(
+            self.message_scroll_bar,
+            self.message_slider_size,
+            max_scroll,
+            slider_y,
+        )
+    }
+
+    /// The part of the message box's scroll bar at canvas point `point`.
+    pub fn message_scroll_control_at(
+        &self,
+        max_scroll: i32,
+        scroll: i32,
+        point: [f32; 2],
+    ) -> Option<StatusBarScrollControl> {
+        let slider = self.message_slider_rect(max_scroll, scroll);
+        if rect_contains(slider, point) {
+            Some(StatusBarScrollControl::Slider)
+        } else if rect_contains(self.message_scroll_bar, point) {
+            Some(if point[1] > slider[1] {
+                StatusBarScrollControl::PageUp
+            } else {
+                StatusBarScrollControl::PageDown
+            })
+        } else {
+            None
+        }
     }
 
     fn screen(width: u32, height: u32, rect: [f32; 4]) -> [f32; 4] {

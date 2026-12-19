@@ -29,6 +29,7 @@ pub(crate) fn build_status_bar_skin_vertices(
             + usize::from(frame.map_pressed)
             + usize::from(show_party_mode)
             + usize::from(frame.regroup_pressed)
+            + 1
             + frame.party_rows.len().min(4) * 5
             + frame.discipline_slots.len().min(6)
             + usize::from(frame.current_discipline.is_some())
@@ -111,6 +112,13 @@ pub(crate) fn build_status_bar_skin_vertices(
             [0.0, 0.0, 1.0, 1.0],
         );
     }
+    push_textured_rect_px(
+        &mut vertices,
+        width,
+        height,
+        ui_screen_rect(width, height, frame.message_slider),
+        [0.0, 0.0, 1.0, 1.0],
+    );
     let mut party_texture_names = Vec::new();
     let party_count = frame.party_rows.len().min(4);
     if party_count != 0 {
@@ -338,6 +346,10 @@ impl UiOverlayPipeline {
                 regroup_depressed: upload(
                     "ReRedemption status bar regroup depressed",
                     &assets.regroup_depressed,
+                ),
+                message_slider: upload(
+                    "ReRedemption status bar message slider",
+                    &assets.message_slider,
                 ),
                 heads_backdrop: upload(
                     "ReRedemption status bar heads backdrop",

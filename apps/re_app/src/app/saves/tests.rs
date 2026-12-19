@@ -628,6 +628,28 @@ fn keys_open_panes_that_leave_the_world_its_clicks(shell: &mut WindowShell) -> R
     press(shell, KeyCode::F11);
 
     let (width, height) = shell.surface_size().context("No size")?;
+    // Old messages are looked up with the bar beside them.
+    for line in 0..20 {
+        shell.push_status_message(&format!("line {line}"), STATUS_MESSAGE_COLOR);
+    }
+    let cursor_to = |shell: &mut WindowShell, x: f32, y: f32| {
+        let [x, y, ..] = re_ui::ui_screen_rect(width as f32, height as f32, [x, y, 0.0, 0.0]);
+        shell.on_cursor_moved(winit::dpi::PhysicalPosition::new(x as f64, y as f64));
+    };
+    let [x, y, _, tall] = shell.status_bar_layout().message_scroll_bar;
+    assert_eq!(shell.message_log_slider(), [x, y, 8.0, 8.0]);
+    cursor_to(shell, x + 4.0, y + 4.0);
+    assert!(shell.click_status_bar());
+    cursor_to(shell, x + 4.0, y + tall + 50.0);
+    shell.message_log_grip = None;
+    assert_eq!(shell.message_log.scroll(), 0);
+    assert_eq!(shell.message_log_slider()[1], y + tall - 8.0);
+    cursor_to(shell, x + 4.0, y + 4.0);
+    assert!(shell.click_status_bar());
+    assert_eq!(shell.message_log.scroll(), 41);
+    cursor_to(shell, 300.0, 110.0);
+    shell.on_mouse_wheel(MouseScrollDelta::LineDelta(0.0, 1.0));
+    assert_eq!(shell.message_log.scroll(), 31);
     // Walks asked for by clicks over the half of the screen starting at canvas `x`.
     let walks = |shell: &mut WindowShell, x: f32| {
         let mut walks = 0;

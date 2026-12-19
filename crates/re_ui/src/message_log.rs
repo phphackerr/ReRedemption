@@ -154,16 +154,29 @@ impl MessageLog {
         }
         let lines = message_log_wrap(text, box_size[0], font);
         self.entries.push_back(MessageLogEntry { lines, color });
+        self.scroll = self.max_scroll(font, box_size[1]);
+    }
+
+    /// How far the messages can be pushed up in a box `box_height` tall: until the newest sits
+    /// a quarter of a line above the bottom edge.
+    pub fn max_scroll(&self, font: &RolloverBitmapFont, box_height: i32) -> i32 {
         let line_height = font.nominal_height as i32;
         let total = self
             .entries
             .iter()
             .map(|entry| entry.lines.len() as i32 * line_height)
             .sum::<i32>();
-        // The newest message's bottom sits this far above the box's bottom edge.
-        let newest_bottom = box_size[1] - total;
-        let margin = line_height / 4;
-        self.scroll = (margin - newest_bottom).max(0);
+        (total + line_height / 4 - box_height).max(0)
+    }
+
+    /// How far the messages are pushed up.
+    pub fn scroll(&self) -> i32 {
+        self.scroll
+    }
+
+    /// Pushes the messages up by `scroll` of the `max_scroll` they can be.
+    pub fn scroll_to(&mut self, scroll: i32, max_scroll: i32) {
+        self.scroll = scroll.clamp(0, max_scroll.max(0));
     }
 
     /// The lines that show in a box `box_height` tall, oldest first. A message is drawn when
@@ -271,6 +284,21 @@ mod tests {
             .map(|line| line.text)
             .collect::<Vec<_>>();
         assert_eq!(texts, vec!["second", "third", "fourth", "fifth"]);
+    }
+
+    #[test]
+    fn old_messages_can_be_looked_up_until_a_new_one_comes() {
+        let font = font();
+        let mut log = MessageLog::new(100);
+        for text in ["a", "b", "c", "d", "e"] {
+            log.push(text, [1.0; 4], &font, [60, 41]);
+        }
+        let max_scroll = log.max_scroll(&font, 41);
+        assert_eq!((max_scroll, log.scroll()), (22, 22));
+        log.scroll_to(-5, max_scroll);
+        assert_eq!(log.visible_lines(&font, 41)[0].baseline, 29.0);
+        log.push("f", [1.0; 4], &font, [60, 41]);
+        assert_eq!(log.scroll(), log.max_scroll(&font, 41));
     }
 
     #[test]

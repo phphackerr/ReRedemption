@@ -509,6 +509,7 @@ pub(crate) fn load_window_status_bar_skin(
         neutral_checked: load(provider, r"ui\Materials\spsbNeutralButtonDep.tga")?,
         defense_checked: load(provider, r"ui\Materials\spsbDefensiveButtonDep.tga")?,
         regroup_depressed: load(provider, r"ui\Materials\spsbRegroupButtonDep.tga")?,
+        message_slider: load(provider, r"ui\Materials\StatusBarSlider.tga")?,
         party_textures: [
             "statusIndicators0",
             "statusIndicatorsSelected0",

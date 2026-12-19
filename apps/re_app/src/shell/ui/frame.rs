@@ -958,6 +958,7 @@ impl WindowShell {
                 ),
                 heads_visible: self.status_bar_heads_visible(),
                 messages: self.status_message_lines(),
+                message_slider: self.message_log_slider(),
             });
         re_ui::ConsoleOverlayFrame {
             fps: self

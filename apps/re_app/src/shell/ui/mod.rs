@@ -8,6 +8,7 @@ mod cutscene_camera;
 mod dialogs;
 mod disciplines;
 mod frame;
+mod message_log;
 mod player_camera;
 mod read_text;
 mod rollover;

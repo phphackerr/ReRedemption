@@ -65,6 +65,7 @@ impl WindowShell {
         self.desktop_input.pointer.last_cursor = Some(position);
         self.drag_read_text_slider();
         self.drag_buy_sell_slider();
+        self.drag_message_log_slider();
     }
 
     pub(crate) fn on_mouse_wheel(&mut self, delta: MouseScrollDelta) {
@@ -73,6 +74,9 @@ impl WindowShell {
             return;
         }
         if self.script_camera_owned {
+            return;
+        }
+        if self.wheel_message_log(mouse_wheel_lines(delta)) {
             return;
         }
         if self.buy_sell.is_some() {

@@ -324,7 +324,10 @@ impl WindowShell {
             self.release_escape_menu_button();
             return;
         }
-        if self.release_read_text() || self.release_buy_sell(self.cursor_on_canvas()) {
+        if self.message_log_grip.take().is_some()
+            || self.release_read_text()
+            || self.release_buy_sell(self.cursor_on_canvas())
+        {
             return;
         }
         if let Some(menu) = self.frontend_menu {
