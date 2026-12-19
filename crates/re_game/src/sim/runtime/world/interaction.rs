@@ -201,11 +201,12 @@ impl GameRuntime {
         if target_guid == 0 || target_guid == player_guid {
             return false;
         }
-        if self
-            .world_state
-            .thing(target_guid)
-            .is_some_and(|thing| thing.render_flags & THING_RENDERFLAG_DONTRENDER != 0)
-        {
+        if self.world_state.thing(target_guid).is_some_and(|thing| {
+            // What someone has picked up is no longer where it lay.
+            !thing.in_world
+                || thing.removed
+                || thing.render_flags & THING_RENDERFLAG_DONTRENDER != 0
+        }) {
             return false;
         }
         let thing_flags = self

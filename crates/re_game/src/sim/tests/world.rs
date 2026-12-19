@@ -578,6 +578,21 @@ pub(crate) fn walker_is_stopped_by_a_box_shaped_thing_and_cannot_be_sent_into_it
 }
 
 #[test]
+pub(crate) fn an_item_picked_up_is_no_longer_pointed_at() {
+    let mut world_state = crate::RuntimeWorldState::default();
+    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    world_state.seed_thing_kind(30, crate::RuntimeThingKind::Item);
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    let none = BTreeSet::new();
+    let pointed_at = |runtime: &GameRuntime| {
+        runtime.rollover_candidate_allowed(5, 30, THING_TYPE_ITEM, 0, 0.0, &none, &none)
+    };
+    assert!(pointed_at(&runtime));
+    runtime.world_state.things.get_mut(&30).unwrap().in_world = false;
+    assert!(!pointed_at(&runtime));
+}
+
+#[test]
 pub(crate) fn rollover_candidate_respects_highlight_secret_and_start_hidden_flags() {
     let mut world_state = crate::RuntimeWorldState::default();
     world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
