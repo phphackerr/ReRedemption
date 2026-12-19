@@ -568,3 +568,34 @@ pub(crate) fn regions_without_a_script_of_their_own_can_still_be_captured() {
     assert!(regions[0].callbacks.is_empty());
     assert_eq!(regions[0].region_volume, Some(volume(10)));
 }
+
+/// Moving the party to a conversation makes more orders out of one; none of them is an order
+/// given before.
+#[test]
+pub(crate) fn a_conversation_does_not_repeat_earlier_orders() {
+    use crate::CodexHostValue::Int;
+    let mut runtime = super::party::scene_that_sets_player_models(&Default::default(), &[]);
+    runtime.sessions[0].alternate_starts = vec![re_scene::RenderSceneCameraStartPlan {
+        position: [1.0, 2.0, 3.0],
+        forward: [1.0, 0.0, 0.0],
+        sector_index: 0,
+        start_index: 0,
+        entrance_num: 0,
+        order: 0,
+    }];
+    let saves = |runtime: &mut GameRuntime| {
+        let mut effects = ScriptEffects::default();
+        runtime.collect_new_world_command_effects(0, &mut effects, 0);
+        effects
+            .sequence_events
+            .iter()
+            .filter(|event| matches!(event, ScriptSequenceEvent::SaveGame))
+            .count()
+    };
+    let host = |runtime: &mut GameRuntime| runtime.sessions[0].session.script_runtime.host_mut();
+    host(&mut runtime).sequence_save_game(&[]);
+    assert_eq!(saves(&mut runtime), 1);
+    host(&mut runtime).teleport_party_to_conversation(&[Int(7), Int(0)]);
+    assert_eq!(saves(&mut runtime), 0);
+    assert_eq!(runtime.thing_position(7), Some([1.0, 2.0, 3.0]));
+}

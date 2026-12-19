@@ -586,7 +586,7 @@ impl GameRuntime {
         let mut effects = ScriptEffects::default();
         effects
             .sequence_events
-            .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+            .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
         effects
             .sequence_events
             .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -633,7 +633,7 @@ impl GameRuntime {
         }
         effects
             .sequence_events
-            .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+            .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
         self.drain_conversation_weapon_redraws(&mut effects.render_updates);
         let (new_commands, render_updates) =
             self.apply_new_world_commands_for_session(session_index);
@@ -645,7 +645,7 @@ impl GameRuntime {
         effects.render_updates.extend(render_updates);
         effects
             .sequence_events
-            .extend(self.sequence_events_for_recent_world_commands(session_index, command_count));
+            .extend(self.sequence_events_for_recent_world_commands(session_index, &new_commands));
 
         for command in &new_commands {
             if let crate::RuntimeWorldCommand::ActorDamage {
@@ -962,7 +962,7 @@ impl GameRuntime {
             });
         effects
             .sequence_events
-            .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+            .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
         effects
             .sequence_events
             .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -1029,9 +1029,9 @@ impl GameRuntime {
                     creator_guid: instance.creator_guid,
                     reason,
                 });
-            effects
-                .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(instance.session_index, 0));
+            effects.sequence_events.extend(
+                self.sequence_events_for_recent_world_commands(instance.session_index, &[]),
+            );
             effects.sequence_events.extend(
                 self.auto_complete_recent_conversations_for_session(instance.session_index),
             );

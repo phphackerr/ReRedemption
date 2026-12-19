@@ -602,7 +602,7 @@ impl GameRuntime {
             }
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -1673,7 +1673,7 @@ impl GameRuntime {
                 });
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -2402,7 +2402,7 @@ impl GameRuntime {
             });
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -2440,7 +2440,7 @@ impl GameRuntime {
                 });
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -2490,7 +2490,7 @@ impl GameRuntime {
             ));
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -2541,7 +2541,7 @@ impl GameRuntime {
             ));
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));

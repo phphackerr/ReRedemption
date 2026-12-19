@@ -671,7 +671,7 @@ impl GameRuntime {
             }
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -701,7 +701,7 @@ impl GameRuntime {
                 .push(ScriptSequenceEvent::ExitStateChanged { invocations });
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -763,7 +763,7 @@ impl GameRuntime {
             });
         effects
             .sequence_events
-            .extend(self.sequence_events_for_recent_world_commands(source_session_index, 0));
+            .extend(self.sequence_events_for_recent_world_commands(source_session_index, &[]));
         effects
             .sequence_events
             .extend(self.auto_complete_recent_conversations_for_session(source_session_index));
@@ -810,7 +810,7 @@ impl GameRuntime {
                 });
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -898,7 +898,7 @@ impl GameRuntime {
             });
         effects
             .sequence_events
-            .extend(self.sequence_events_for_recent_world_commands(source_session_index, 0));
+            .extend(self.sequence_events_for_recent_world_commands(source_session_index, &[]));
         effects
             .sequence_events
             .extend(self.auto_complete_recent_conversations_for_session(source_session_index));
@@ -944,7 +944,7 @@ impl GameRuntime {
             });
         effects
             .sequence_events
-            .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+            .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
         effects
             .sequence_events
             .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -992,7 +992,7 @@ impl GameRuntime {
                 });
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -1028,7 +1028,7 @@ impl GameRuntime {
                 });
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -1066,7 +1066,7 @@ impl GameRuntime {
                 });
             effects
                 .sequence_events
-                .extend(self.sequence_events_for_recent_world_commands(session_index, 0));
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
             effects
                 .sequence_events
                 .extend(self.auto_complete_recent_conversations_for_session(session_index));
@@ -2279,7 +2279,7 @@ impl GameRuntime {
     pub(crate) fn sequence_events_for_recent_world_commands(
         &mut self,
         session_index: usize,
-        command_count: usize,
+        new_commands: &[crate::RuntimeWorldCommand],
     ) -> Vec<ScriptSequenceEvent> {
         let Some(session) = self.sessions.get(session_index) else {
             return Vec::new();
@@ -2292,12 +2292,12 @@ impl GameRuntime {
             console_print_event_count,
         ) = {
             let host = session.session.script_runtime.host();
-            let commands = host.world_commands();
-            let start = commands.len().saturating_sub(command_count);
-            events.extend(commands[start..].iter().filter_map(|command| {
+            events.extend(new_commands.iter().filter_map(|command| {
                 match *command {
                     crate::RuntimeWorldCommand::TeleportPartyToConversation {
                         actor_guid,
+    /// What `new_commands`, and everything else a session's scripts did since it was last
+    /// asked, means to the rest of the game.
                         entrance_num,
                     } => Some(ScriptSequenceEvent::PartyTeleport {
                         kind: crate::RuntimePartyTeleportKind::Conversation,
