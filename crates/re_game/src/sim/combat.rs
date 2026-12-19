@@ -961,6 +961,13 @@ pub fn load_script_runtime(
         }
         for (&thing_guid, &template_handle) in &authored_template_handles {
             world_state.seed_thing_template_name(thing_guid, Some(template_handle));
+            // The first layer tells of them all; scripts may have changed them since.
+            let host = script_runtime.host();
+            if sessions.is_empty()
+                && let Some(item) = host.item_template_state(thing_guid)
+            {
+                world_state.seed_item_template_state(thing_guid, item);
+            }
         }
         if let Some(plan) = synthetic_player_plan {
             seed_created_player_world(&mut world_state, plan);
@@ -1295,6 +1302,14 @@ pub fn load_script_runtime(
         );
         if !effective_commands.is_empty() {
             world_state.apply_commands(&effective_commands);
+            let host = session.session.script_runtime.host();
+            for command in &effective_commands {
+                if let crate::RuntimeWorldCommand::ThingSpawn { spawned_guid, .. } = command
+                    && let Some(item) = host.item_template_state(*spawned_guid)
+                {
+                    world_state.seed_item_template_state(*spawned_guid, item);
+                }
+            }
             session.applied_world_command_count = commands.len();
         }
         let host = session.session.script_runtime.host();

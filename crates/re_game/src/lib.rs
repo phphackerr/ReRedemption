@@ -106,8 +106,8 @@ pub use runtime_world::{
     RuntimeSequenceState, RuntimeShellState, RuntimeSoundState,
 };
 pub use runtime_world::{
-    RuntimeActorState, RuntimeAlphaState, RuntimeItemTemplateEffectState, RuntimeScaleState,
-    RuntimeThingState, RuntimeWorldState,
+    RuntimeActorState, RuntimeAlphaState, RuntimeItemTemplateEffectState, RuntimeItemTemplateState,
+    RuntimeScaleState, RuntimeThingState, RuntimeWorldState,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

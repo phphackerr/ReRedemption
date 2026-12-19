@@ -1715,6 +1715,14 @@ impl GameRuntime {
                 } => {
                     self.dynamic_things.insert(spawned_guid);
                     self.seed_thing_template_name(spawned_guid, template_name);
+                    let source = self.sessions.get(source_session_index.unwrap_or(0));
+                    if let Some(item) = source.and_then(|session| {
+                        let host = session.session.script_runtime.host();
+                        host.item_template_state(spawned_guid)
+                    }) {
+                        self.world_state
+                            .seed_item_template_state(spawned_guid, item);
+                    }
                     // It first stands just as what made it does, wherever it goes next.
                     if let Some(position) = self.thing_position(owner_guid) {
                         let angles = self.thing_orientation(owner_guid).unwrap_or_default();

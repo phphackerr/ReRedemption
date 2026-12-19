@@ -395,16 +395,39 @@ impl WindowShell {
             owner_guid,
             template_name_handle,
         ) {
-            Some(true) => self.rebuild_scene_renderer_from_retained_plan(),
+            Some(true) => {
+                let rebuilt = self.rebuild_scene_renderer_from_retained_plan();
+                self.hide_carried_model_thing(thing_guid);
+                rebuilt
+            }
             Some(false) => true,
             None => false,
+        }
+    }
+
+    /// A thing made straight into someone's inventory is not seen in the world.
+    fn hide_carried_model_thing(&mut self, thing_guid: i32) {
+        let carried = self
+            .script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.world_state.thing(thing_guid))
+            .is_some_and(|thing| !thing.in_world);
+        let Some(plan) = self.scene_plan.as_ref().filter(|_| carried) else {
+            return;
+        };
+        let instance = plan
+            .instances
+            .iter()
+            .find(|instance| i32::try_from(instance.thing_guid).ok() == Some(thing_guid));
+        if let (Some(instance), Some(scene_renderer)) = (instance, self.scene_renderer.as_mut()) {
+            scene_renderer.set_model_thing_hidden(instance.thing_index, true);
         }
     }
 
     /// Adds the things `updates` make to the scene all at once. Each would take the whole
     /// scene to the GPU again otherwise, and a save can bring dozens of them.
     fn add_spawned_model_things(&mut self, updates: &[ScriptRenderUpdate]) {
-        let mut added = false;
+        let mut added = Vec::new();
         for update in updates {
             let (source_session_index, thing_guid, owner_guid, template_name) = match *update {
                 ScriptRenderUpdate::DynamicModelSpawn {
@@ -422,15 +445,21 @@ impl WindowShell {
                 }
                 _ => continue,
             };
-            added |= self.add_runtime_model_thing(
+            if self.add_runtime_model_thing(
                 source_session_index,
                 thing_guid,
                 owner_guid,
                 template_name,
-            ) == Some(true);
+            ) == Some(true)
+            {
+                added.push(thing_guid);
+            }
         }
-        if added {
+        if !added.is_empty() {
             self.rebuild_scene_renderer_from_retained_plan();
+        }
+        for thing_guid in added {
+            self.hide_carried_model_thing(thing_guid);
         }
     }
 

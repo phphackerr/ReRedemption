@@ -330,26 +330,7 @@ impl RuntimeCodexHost {
         item_guid: i32,
         metadata: ThingTemplateMetadata,
     ) {
-        let effects = metadata
-            .item_effects
-            .iter()
-            .flatten()
-            .take(metadata.item_effect_count as usize)
-            .filter_map(|effect| {
-                let end = effect
-                    .name
-                    .iter()
-                    .position(|byte| *byte == 0)
-                    .unwrap_or(effect.name.len());
-                let name = std::str::from_utf8(&effect.name[..end]).ok()?.to_owned();
-                Some(RuntimeItemTemplateEffectState {
-                    name,
-                    level: effect.level,
-                    value_bits: effect.value_bits,
-                    duration_ms: effect.duration_ms,
-                })
-            })
-            .collect::<Vec<_>>();
+        let effects = RuntimeItemTemplateEffectState::of_template(&metadata);
         self.seed_item_template_effects(item_guid, &effects);
     }
 
@@ -562,55 +543,88 @@ impl RuntimeCodexHost {
         if self.thing_kinds_by_guid.get(&actor_guid) != Some(&RuntimeThingKind::Player) {
             return Some(true);
         }
-        let Some((requirements, count)) = self.item_requirements_by_guid.get(&item_guid) else {
-            return None;
-        };
-        let archetype = self.actor_archetype(actor_guid).unwrap_or(0) as u32;
-        Some(
-            requirements
-                .iter()
-                .take(*count as usize)
-                .flatten()
-                .all(|requirement| {
-                    let stat_id = requirement.stat_id;
-                    if (0x13..=0x18).contains(&stat_id) {
-                        return match stat_id {
-                            0x13 => archetype == 0,
-                            0x14 => archetype == 1,
-                            0x15 => archetype == 2,
-                            0x16 => archetype != 0,
-                            0x17 => archetype != 1,
-                            0x18 => archetype != 2,
-                            _ => false,
-                        };
-                    }
+        let (requirements, count) = self.item_requirements_by_guid.get(&item_guid)?;
+        let count = usize::from(*count).min(requirements.len());
+        Some(self.actor_meets_requirements(actor_guid, &requirements[..count]))
+    }
 
-                    let current = match stat_id {
-                        1..=17 => {
-                            f32::from_bits(self.actor_stat_bits(actor_guid, stat_id as i32 - 1))
-                        }
-                        0x12 => f32::from_bits(self.actor_health_bits(actor_guid)),
-                        0x19 => f32::from_bits(self.actor_stat_bits(actor_guid, 17)),
-                        0x1a => f32::from_bits(self.actor_stat_bits(actor_guid, 18)),
-                        _ => return false,
-                    };
-                    if !current.is_finite() {
-                        return false;
-                    }
-                    let required = requirement.minimum_value.unwrap_or(0) as i32 as f32;
-                    if stat_id == 10 {
-                        if required < current {
-                            return false;
-                        }
-                    } else if current < required {
-                        return false;
-                    }
-                    if required < 0.0 && -current < required {
-                        return false;
-                    }
-                    true
-                }),
-        )
+    /// What the world has to know of the item `item_guid` this host made from its template.
+    pub(crate) fn item_template_state(
+        &self,
+        item_guid: i32,
+    ) -> Option<crate::RuntimeItemTemplateState> {
+        Some(crate::RuntimeItemTemplateState {
+            category: *self.item_category_by_guid.get(&item_guid)?,
+            subtype: self
+                .item_subtype_by_guid
+                .get(&item_guid)
+                .copied()
+                .unwrap_or(0),
+            flags: self
+                .item_flags_by_guid
+                .get(&item_guid)
+                .copied()
+                .unwrap_or(0),
+            charges: self.item_charges(item_guid).unwrap_or(0),
+            effects: self
+                .item_template_effects_by_guid
+                .get(&item_guid)
+                .cloned()
+                .unwrap_or_default(),
+        })
+    }
+
+    pub(crate) fn knows_thing(&self, thing_guid: i32) -> bool {
+        self.thing_kinds_by_guid.contains_key(&thing_guid)
+    }
+
+    /// Whether a player meets all of an item's `requirements`; other actors have none to meet.
+    pub(crate) fn actor_meets_requirements(
+        &self,
+        actor_guid: i32,
+        requirements: &[Option<ThingItemRequirementMetadata>],
+    ) -> bool {
+        if self.thing_kinds_by_guid.get(&actor_guid) != Some(&RuntimeThingKind::Player) {
+            return true;
+        }
+        let archetype = self.actor_archetype(actor_guid).unwrap_or(0) as u32;
+        requirements.iter().flatten().all(|requirement| {
+            let stat_id = requirement.stat_id;
+            if (0x13..=0x18).contains(&stat_id) {
+                return match stat_id {
+                    0x13 => archetype == 0,
+                    0x14 => archetype == 1,
+                    0x15 => archetype == 2,
+                    0x16 => archetype != 0,
+                    0x17 => archetype != 1,
+                    0x18 => archetype != 2,
+                    _ => false,
+                };
+            }
+
+            let current = match stat_id {
+                1..=17 => f32::from_bits(self.actor_stat_bits(actor_guid, stat_id as i32 - 1)),
+                0x12 => f32::from_bits(self.actor_health_bits(actor_guid)),
+                0x19 => f32::from_bits(self.actor_stat_bits(actor_guid, 17)),
+                0x1a => f32::from_bits(self.actor_stat_bits(actor_guid, 18)),
+                _ => return false,
+            };
+            if !current.is_finite() {
+                return false;
+            }
+            let required = requirement.minimum_value.unwrap_or(0) as i32 as f32;
+            if stat_id == 10 {
+                if required < current {
+                    return false;
+                }
+            } else if current < required {
+                return false;
+            }
+            if required < 0.0 && -current < required {
+                return false;
+            }
+            true
+        })
     }
 
     pub(crate) fn item_use_grid_allowed(&self, item_guid: i32) -> Option<bool> {
@@ -1867,5 +1881,31 @@ impl RuntimeCodexHost {
                 }
             }
         }
+    }
+}
+
+impl RuntimeItemTemplateEffectState {
+    /// The effects every thing of a template has.
+    pub fn of_template(metadata: &ThingTemplateMetadata) -> Vec<Self> {
+        metadata
+            .item_effects
+            .iter()
+            .flatten()
+            .take(metadata.item_effect_count as usize)
+            .filter_map(|effect| {
+                let end = effect
+                    .name
+                    .iter()
+                    .position(|byte| *byte == 0)
+                    .unwrap_or(effect.name.len());
+                let name = std::str::from_utf8(&effect.name[..end]).ok()?.to_owned();
+                Some(RuntimeItemTemplateEffectState {
+                    name,
+                    level: effect.level,
+                    value_bits: effect.value_bits,
+                    duration_ms: effect.duration_ms,
+                })
+            })
+            .collect()
     }
 }

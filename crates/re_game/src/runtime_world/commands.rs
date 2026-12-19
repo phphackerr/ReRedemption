@@ -48,6 +48,20 @@ impl RuntimeWorldState {
         }
     }
 
+    /// Tells what an item is that lies in the scene or was made in play.
+    pub fn seed_item_template_state(&mut self, item_guid: i32, item: RuntimeItemTemplateState) {
+        if item_guid == 0 {
+            return;
+        }
+        if let Some(thing) = self.thing_mut(item_guid) {
+            thing.item_category = item.category;
+            thing.item_subtype = item.subtype;
+            thing.item_charges = item.charges;
+            thing.item_template_effects = item.effects;
+        }
+        self.item_flags.insert(item_guid, item.flags);
+    }
+
     /// Gives the actor the weapon its template made for it to fight with when it holds none.
     pub fn seed_unarmed_weapon(
         &mut self,

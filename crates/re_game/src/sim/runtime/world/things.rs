@@ -654,6 +654,12 @@ impl GameRuntime {
                 .iter()
                 .find_map(|s| s.session.script_runtime.host().item_charges(thing_guid))
                 .unwrap_or(metadata.item_charges);
+            // Its flags may have changed since it was made too.
+            let flags = self
+                .world_state
+                .item_flags
+                .get(&thing_guid)
+                .map_or(metadata.item_flags, |&flags| flags as u32);
             for session in &mut self.sessions {
                 let host = session.session.script_runtime.host_mut();
                 host.seed_item_template_profile(
@@ -662,7 +668,7 @@ impl GameRuntime {
                     metadata.item_icon_size_code,
                     metadata.item_category,
                     metadata.item_subtype,
-                    metadata.item_flags,
+                    flags,
                     charges,
                     metadata.weapon_attack_flags,
                 );

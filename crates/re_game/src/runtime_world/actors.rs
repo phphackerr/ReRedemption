@@ -141,6 +141,16 @@ pub struct RuntimeItemTemplateEffectState {
     pub duration_ms: i32,
 }
 
+/// What an item is, as far as its template tells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeItemTemplateState {
+    pub category: u32,
+    pub subtype: u32,
+    pub flags: i32,
+    pub charges: i32,
+    pub effects: Vec<RuntimeItemTemplateEffectState>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeAlphaState {
     pub alpha_bits: u32,
