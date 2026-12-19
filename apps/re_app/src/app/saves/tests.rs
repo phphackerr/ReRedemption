@@ -597,7 +597,39 @@ fn save_window_roundtrip() -> Result<()> {
     scripts_remember_what_has_happened(&mut shell)?;
     the_first_quest_is_there_in_the_morning(&mut shell)?;
     the_barkeep_puts_a_potion_on_the_bar(&mut shell)?;
-    containers_give_up_what_they_hold(&mut shell)
+    containers_give_up_what_they_hold(&mut shell)?;
+    quitting_a_game_leads_to_the_main_menu(&mut shell)
+}
+
+/// Quit in the menu Escape opens ends the game and leaves nothing of it behind.
+#[cfg(all(test, target_os = "windows"))]
+fn quitting_a_game_leads_to_the_main_menu(shell: &mut WindowShell) -> Result<()> {
+    shell.frontend_menu_skin = Some(re_ui::FrontendMenuSkinAssets {
+        pages: [(Page::Main, UiLayout::default())].into_iter().collect(),
+        materials: Default::default(),
+    });
+    shell.escape_menu = Some(WindowEscapeMenu::default());
+    shell.sync_game_pause();
+    assert!(re_core::clock::is_paused());
+    shell.leave_game();
+    assert_eq!(shell.frontend_menu, Some(Page::Main));
+    assert!(shell.escape_menu.is_none() && !re_core::clock::is_paused());
+    assert!(shell.script_runtime.is_none() && shell.scene_renderer.is_none());
+    assert!(shell.player.is_none() && shell.current_request.is_none());
+    // The next game starts over.
+    shell.try_scene_request(
+        WindowLoadRequest::Chronicle {
+            chronicle: "prague.nsc".into(),
+            location: None,
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    let runtime = shell.script_runtime.as_ref().context("No runtime")?;
+    assert!(runtime.quest_journal_rows().is_empty());
+    assert_eq!(runtime.current_player_guid(), 5);
+    Ok(())
 }
 
 /// The cross in the convent by day leads to the save screen.

@@ -204,7 +204,7 @@ impl WindowShell {
         }
     }
 
-    fn release_escape_menu_button(&mut self, event_loop: &ActiveEventLoop) {
+    fn release_escape_menu_button(&mut self) {
         let hovered = self.escape_menu_button_under_cursor();
         let pressed = self
             .escape_menu
@@ -214,7 +214,7 @@ impl WindowShell {
             let button = pressed.and_then(|index| self.escape_menu_skin.as_ref()?.button(index));
             match button {
                 Some(re_ui::EscapeMenuButton::Resume) => self.escape_menu = None,
-                Some(re_ui::EscapeMenuButton::Quit) => event_loop.exit(),
+                Some(re_ui::EscapeMenuButton::Quit) => self.leave_game(),
                 Some(re_ui::EscapeMenuButton::Save) => self.open_frontend(WindowFrontendMenu::Save),
                 Some(re_ui::EscapeMenuButton::Load) => self.open_frontend(WindowFrontendMenu::Load),
                 Some(re_ui::EscapeMenuButton::Options) => {
@@ -317,7 +317,7 @@ impl WindowShell {
             return;
         }
         if self.escape_menu.is_some() && self.frontend_menu.is_none() {
-            self.release_escape_menu_button(event_loop);
+            self.release_escape_menu_button();
             return;
         }
         if self.release_read_text() {

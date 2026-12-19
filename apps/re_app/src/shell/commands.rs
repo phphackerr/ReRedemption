@@ -293,7 +293,7 @@ impl WindowShell {
                 }]);
             }
             "endgame" => {
-                self.open_frontend(re_ui::FrontendMenuPage::Main);
+                self.leave_game();
                 if self.console.active {
                     self.toggle_window_console();
                 }

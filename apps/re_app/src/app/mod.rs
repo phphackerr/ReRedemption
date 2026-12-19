@@ -4,6 +4,7 @@ mod clicks;
 pub(crate) mod credits;
 mod frame;
 mod keyboard;
+mod leave;
 mod mouse;
 pub(crate) mod options;
 mod pointer;

@@ -243,18 +243,7 @@ impl WindowShell {
                 self.play_menu_music(WindowFrontendMenu::Main);
             }
             AfterVideo::NewGame => {
-                // Nothing of a game left for the menu goes into the new one.
-                self.script_runtime = None;
-                self.current_request = None;
-                self.saves.loaded = None;
-                self.persistent_rpg_state = PersistentRpgState::default();
-                self.sequence_exit_state = SequenceExitState::default();
-                // A new game numbers its things from the first guid again.
-                self.thing_guid_tables.clear();
-                if let Some(runtime) = &self.codex_runtime_template {
-                    runtime.host().thing_guids().set(1);
-                    runtime.host().effect_guids().set(1);
-                }
+                self.forget_game();
                 self.console_load_request(WindowLoadRequest::Chronicle {
                     chronicle: "prague.nsc".to_owned(),
                     location: None,
