@@ -595,6 +595,7 @@ fn save_window_roundtrip() -> Result<()> {
     a_walk_shows_after_a_blow(&mut shell)?;
     a_click_on_the_cross_opens_the_save_screen(&mut shell)?;
     scripts_remember_what_has_happened(&mut shell)?;
+    the_first_quest_is_there_in_the_morning(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)
 }
 
@@ -1009,5 +1010,67 @@ fn scripts_remember_what_has_happened(shell: &mut WindowShell) -> Result<()> {
         ScriptSequenceEvent::ConversationExecute { conversation_name: Some(name), .. }
             if name == "4_1_Knights"
     )));
+    Ok(())
+}
+
+/// The talk at the end of the first night gives the first quest. The player is told of it, and
+/// it is there to read the morning after and in saves, until it is done.
+#[cfg(all(test, target_os = "windows"))]
+fn the_first_quest_is_there_in_the_morning(shell: &mut WindowShell) -> Result<()> {
+    let enter = |shell: &mut WindowShell, location: &str| {
+        free_replaced_gpu_resources(shell)?;
+        shell.try_scene_request(
+            WindowLoadRequest::Chronicle {
+                chronicle: "prague.nsc".into(),
+                location: Some(location.into()),
+                entrance: None,
+            },
+            None,
+            None,
+        )
+    };
+    let scenes = &mut shell.sequence_exit_state.changed_scenes;
+    scenes.insert("convent".into(), "CNVT_3_3.nsd".into());
+    enter(shell, "Convent")?;
+    let mut spoken = false;
+    let began = Instant::now();
+    while !spoken && began.elapsed().as_secs() < 5 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        re_core::clock::tick(Instant::now());
+        let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+        let mut events = runtime.advance_timers(None).sequence_events;
+        events.extend(runtime.advance_conversations().sequence_events);
+        shell.apply_script_sequence_events(&events);
+        let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+        if let Some(effects) = runtime.abort_live_conversation(true) {
+            shell.apply_window_script_effects("conversation_abort", effects);
+            spoken = true;
+        }
+    }
+    assert!(spoken);
+    assert!(shell.quest_flash_started_at.is_some());
+    assert!(
+        shell
+            .console
+            .runtime
+            .output_since(0)
+            .iter()
+            .any(|line| line.text == "UI_QUESTCHANGED")
+    );
+
+    enter(shell, "ConventDay")?;
+    let quests = |shell: &WindowShell| -> Vec<(String, bool)> {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        let rows = runtime.quest_journal_rows().into_iter();
+        rows.map(|row| (row.text_key, row.icon.is_some())).collect()
+    };
+    let mines = |done| vec![("q_silvermines_s".to_owned(), done)];
+    assert_eq!(quests(shell), mines(false));
+    let saved = shell.snapshot_slot()?;
+    let kept = &saved.campaign.campaign().quests;
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].name.text(), "p1_silvermines");
+    assert_eq!(kept[0].text_key.text(), "q_silvermines_s");
+    assert_eq!(kept[0].value, 1200);
     Ok(())
 }

@@ -398,6 +398,7 @@ pub fn load_script_runtime(
     }
 
     let mut sessions: Vec<ScriptSession> = Vec::new();
+    let quest_log = persistent_rpg_state.quest_log();
     let mut world_state = crate::RuntimeWorldState::default();
     sequence_exit_state.seed_runtime_world(&mut world_state);
     let mut render_positions = BTreeMap::new();
@@ -544,6 +545,7 @@ pub fn load_script_runtime(
             sequence_context,
             sequence_exit_state,
         );
+        script_runtime.host_mut().share_quest_log(&quest_log);
         for (&thing_guid, &game_type) in &effective_thing_types {
             script_runtime
                 .host_mut()

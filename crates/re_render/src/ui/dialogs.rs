@@ -22,16 +22,6 @@ pub(crate) fn build_quest_skin_vertices(
         [256.0, 128.0, 64.0, 32.0],
         [131.0, 120.0, 16.0, 8.0],
     ];
-    const ICON_RECTS: [[f32; 4]; 8] = [
-        [38.0, 419.0, 27.0, 32.0],
-        [38.0, 384.0, 27.0, 32.0],
-        [38.0, 349.0, 27.0, 32.0],
-        [38.0, 314.0, 27.0, 32.0],
-        [38.0, 279.0, 27.0, 32.0],
-        [38.0, 244.0, 27.0, 32.0],
-        [38.0, 209.0, 27.0, 32.0],
-        [38.0, 174.0, 27.0, 32.0],
-    ];
     let width = width as f32;
     let height = height as f32;
     let mut vertices = Vec::with_capacity((QUEST_QUADS.len() + 8) * 6);
@@ -56,7 +46,7 @@ pub(crate) fn build_quest_skin_vertices(
             &mut vertices,
             width,
             height,
-            ui_screen_rect(width, height, ICON_RECTS[row]),
+            ui_screen_rect(width, height, re_ui::QUEST_ICON_RECTS[row]),
             [0.0, 0.0, 1.0, 1.0],
         );
         icon_names.push(icon.to_ascii_lowercase());
@@ -72,23 +62,13 @@ pub(crate) fn push_quest_overlay_vertices(
     ui_scale: Option<f32>,
     font: Option<&UiFont>,
 ) {
-    const TEXT_RECTS: [[f32; 4]; 8] = [
-        [68.0, 420.0, 209.0, 32.0],
-        [68.0, 385.0, 209.0, 32.0],
-        [68.0, 350.0, 209.0, 32.0],
-        [68.0, 315.0, 209.0, 32.0],
-        [68.0, 280.0, 209.0, 32.0],
-        [68.0, 245.0, 209.0, 32.0],
-        [68.0, 210.0, 209.0, 32.0],
-        [68.0, 175.0, 209.0, 32.0],
-    ];
     let fallback_scale = ui_scale.unwrap_or_else(|| height / 480.0).max(1.0);
     for (row, entry) in frame.rows.iter().take(8).enumerate() {
         push_advancement_textbox(
             vertices,
             width,
             height,
-            TEXT_RECTS[row],
+            re_ui::QUEST_TEXT_RECTS[row],
             &entry.text,
             [1.0, 1.0, 1.0, 1.0],
             font,

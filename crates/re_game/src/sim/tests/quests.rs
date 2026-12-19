@@ -5,8 +5,8 @@ use super::*;
 #[test]
 pub(crate) fn persistent_rpg_state_restores_quest_progress_into_new_scene_host() {
     let persistent = PersistentRpgState {
-        quests: vec![PersistentQuestRpgState {
-            name: "Anezka1".to_owned(),
+        quests: vec![crate::LoggedQuest {
+            name: "anezka1".to_owned(),
             state: crate::RuntimeQuestState {
                 flags: 0x5,
                 items: BTreeMap::from([(
@@ -23,12 +23,12 @@ pub(crate) fn persistent_rpg_state_restores_quest_progress_into_new_scene_host()
     };
     let mut host = crate::RuntimeCodexHost::new(Default::default());
 
-    persistent.seed_host_for_present_players(&mut host, &BTreeMap::new());
+    host.share_quest_log(&persistent.quest_log());
 
-    let quests = host.quest_named_states();
+    let quests = host.logged_quests();
     assert_eq!(quests.len(), 1);
-    assert_eq!(quests[0].0, "Anezka1");
-    assert_eq!(quests[0].2.flags, 0x5);
-    assert_eq!(quests[0].2.items[&2].num_steps, 5);
-    assert_eq!(quests[0].2.items[&2].cur_step, 3);
+    assert_eq!(quests[0].name, "anezka1");
+    assert_eq!(quests[0].state.flags, 0x5);
+    assert_eq!(quests[0].state.items[&2].num_steps, 5);
+    assert_eq!(quests[0].state.items[&2].cur_step, 3);
 }

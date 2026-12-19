@@ -20,17 +20,16 @@ pub struct QuestItemDefinition {
 }
 
 pub fn parse_nqd(bytes: &[u8]) -> Option<QuestDefinition> {
-    let source = re_core::decode_game_text(bytes);
+    // The game reads these files without regard to case.
+    let source = re_core::decode_game_text(bytes).to_ascii_lowercase();
     let mut quest = None;
     let mut items = Vec::new();
 
     for raw_line in source.lines() {
-        let line = strip_comment(raw_line).trim();
-        if line.is_empty() {
-            continue;
-        }
-        let tokens = line.split_whitespace().collect::<Vec<_>>();
-        if tokens.len() != 7 {
+        let tokens = strip_comment(raw_line)
+            .split_whitespace()
+            .collect::<Vec<_>>();
+        if tokens.len() < 7 {
             continue;
         }
         match tokens[0] {
@@ -93,6 +92,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_quest_may_be_written_in_capitals() {
+        let quest = parse_nqd(b"# A quest\r\n\r\nQUEST 0 0 Q_MINES_S Q_MINES_L Check.tga 1200\r\n")
+            .expect("quest");
+        assert_eq!(quest.text_key, "q_mines_s");
+        assert_eq!(quest.detail_key, "q_mines_l");
+        assert_eq!(quest.icon_template, "check.tga");
+        assert_eq!(quest.value, 1200);
+    }
+
+    #[test]
     fn parses_quest_and_item_rows() {
         let quest = parse_nqd(
             b"; comment\nquest 2 0x4 QUEST_TITLE QUEST_DETAIL questIcon 100\nqitem 3 0x0 ITEM_ONE ITEM_ONE_L itemIcon 25\nqitem 0 0x2 ITEM_TWO ITEM_TWO_L - 0\n",
@@ -101,8 +110,8 @@ mod tests {
 
         assert_eq!(quest.item_count, 2);
         assert_eq!(quest.flags, 0x4);
-        assert_eq!(quest.text_key, "QUEST_TITLE");
-        assert_eq!(quest.icon_template, "questIcon");
+        assert_eq!(quest.text_key, "quest_title");
+        assert_eq!(quest.icon_template, "questicon");
         assert_eq!(quest.items.len(), 2);
         assert_eq!(quest.items[0].num_steps, 3);
         assert_eq!(quest.items[1].num_steps, 1);
@@ -117,6 +126,6 @@ mod tests {
         .expect("quest");
 
         assert_eq!(quest.items.len(), 1);
-        assert_eq!(quest.items[0].text_key, "FIRST");
+        assert_eq!(quest.items[0].text_key, "first");
     }
 }

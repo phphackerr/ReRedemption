@@ -133,7 +133,14 @@ pub(crate) fn scan_stub_dispatch_samples(catalog: &CodexNativeCatalog) -> bool {
 
 pub(crate) fn scan_runtime_quest_sample(catalog: &CodexNativeCatalog) -> bool {
     let mut host = RuntimeCodexHost::new(catalog.clone());
-    let load_args = [CodexHostValue::Object(100)];
+    host.seed_quest_definition(
+        "sample",
+        QuestDefinition {
+            items: vec![Default::default()],
+            ..Default::default()
+        },
+    );
+    let load_args = [CodexHostValue::Object(host.intern_host_string("Sample"))];
     let CodexNativeOutcome::Returned(CodexHostValue::Int(quest_guid)) =
         host.call_native(CodexNativeCall {
             class_name: "CodexQuest",
@@ -150,8 +157,8 @@ pub(crate) fn scan_runtime_quest_sample(catalog: &CodexNativeCatalog) -> bool {
     let set_args = [quest_ref, CodexHostValue::Int(0x05)];
     let get_args = [quest_ref];
     let clear_args = [quest_ref, CodexHostValue::Int(0x01)];
-    let item_set_args = [quest_ref, CodexHostValue::Int(2), CodexHostValue::Int(0x20)];
-    let item_get_args = [quest_ref, CodexHostValue::Int(2)];
+    let item_set_args = [quest_ref, CodexHostValue::Int(0), CodexHostValue::Int(0x20)];
+    let item_get_args = [quest_ref, CodexHostValue::Int(0)];
 
     matches!(
         host.call_native(CodexNativeCall {
@@ -180,7 +187,7 @@ pub(crate) fn scan_runtime_quest_sample(catalog: &CodexNativeCatalog) -> bool {
             args: &clear_args,
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Int(0x05))
-    ) && host.quest_flags(quest_guid) == Some(0x04)
+    ) && host.quest_flags(quest_guid) == Some(0)
         && matches!(
             host.call_native(CodexNativeCall {
                 class_name: "CodexQuest",

@@ -2,58 +2,63 @@
 
 use super::*;
 
-impl GameRuntime {
-    pub fn quest_journal_rows(&self) -> Vec<(String, Option<String>)> {
-        let mut rows = Vec::new();
-        let mut seen = BTreeSet::new();
-        for session in &self.sessions {
-            let host = session.session.script_runtime.host();
-            for (quest_name, _, state) in host.quest_named_states() {
-                let quest_key = quest_name.to_ascii_lowercase();
-                if !seen.insert(quest_key) {
-                    continue;
-                }
-                let Some(definition) = host.quest_definition(quest_name) else {
-                    continue;
-                };
-                rows.push((
-                    definition.text_key.clone(),
-                    ((state.flags & 0x4) != 0 && definition.icon_template != "-")
-                        .then(|| definition.icon_template.clone()),
-                ));
-                if rows.len() == 8 {
-                    return rows;
-                }
-                for (index, item) in definition.items.iter().enumerate() {
-                    let item_flags = state
-                        .items
-                        .get(&(index as i32))
-                        .map(|state| state.flags)
-                        .unwrap_or(item.flags as i32);
-                    if item_flags & 0x2 != 0 {
-                        continue;
-                    }
-                    rows.push((
-                        item.text_key.clone(),
-                        ((item_flags & 0x4) != 0 && item.icon_template != "-")
-                            .then(|| item.icon_template.clone()),
-                    ));
-                    if rows.len() == 8 {
-                        return rows;
-                    }
-                }
-            }
-        }
-        rows
-    }
+/// How many lines the quest pane has.
+const QUEST_PANE_ROWS: usize = 8;
 
-    pub fn game_quest_state_snapshot(&self) -> Vec<(String, crate::RuntimeQuestState)> {
-        let mut states = BTreeMap::new();
-        for session in &self.sessions {
-            for (name, _, state) in session.session.script_runtime.host().quest_named_states() {
-                states.insert(name.to_ascii_lowercase(), state.clone());
+/// A line of the quest pane: a quest, or a part of one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestJournalRow {
+    pub text_key: String,
+    pub detail_key: String,
+    pub icon: Option<String>,
+    pub complete: bool,
+}
+
+impl QuestJournalRow {
+    fn new(text_key: &str, detail_key: &str, icon: &str, flags: i32) -> Self {
+        Self {
+            text_key: text_key.to_owned(),
+            detail_key: detail_key.to_owned(),
+            icon: (flags & 0x4 != 0 && icon != "-").then(|| icon.to_owned()),
+            complete: flags & 0x1 != 0,
+        }
+    }
+}
+
+impl GameRuntime {
+    pub fn quest_journal_rows(&self) -> Vec<QuestJournalRow> {
+        let mut rows = Vec::new();
+        let Some(session) = self.sessions.first() else {
+            return rows;
+        };
+        let host = session.session.script_runtime.host();
+        for quest in host.logged_quests() {
+            let Some(definition) = host.quest_definition(&quest.name) else {
+                continue;
+            };
+            rows.push(QuestJournalRow::new(
+                &definition.text_key,
+                &definition.detail_key,
+                &definition.icon_template,
+                quest.state.flags,
+            ));
+            for (index, item) in (0..).zip(&definition.items) {
+                let flags = quest
+                    .state
+                    .items
+                    .get(&index)
+                    .map_or(item.flags as i32, |state| state.flags);
+                if flags & 0x2 == 0 {
+                    rows.push(QuestJournalRow::new(
+                        &item.text_key,
+                        &item.detail_key,
+                        &item.icon_template,
+                        flags,
+                    ));
+                }
             }
         }
-        states.into_iter().collect()
+        rows.truncate(QUEST_PANE_ROWS);
+        rows
     }
 }

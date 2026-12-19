@@ -229,7 +229,3 @@ pub(crate) fn sequence_location_key(value: &str) -> String {
         None => file.to_ascii_lowercase(),
     }
 }
-
-pub(crate) fn quest_item_mutation_args(args: &[CodexHostValue]) -> Option<(i32, i32, i32)> {
-    Some((receiver_guid(args)?, int_arg(args, 1)?, int_arg(args, 2)?))
-}

@@ -530,4 +530,6 @@ pub enum ConsoleOperation {
     Clear,
     Execute,
     Format(u32),
+    /// Tells of a change in the quest log.
+    QuestsChanged,
 }

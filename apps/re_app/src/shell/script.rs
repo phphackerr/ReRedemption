@@ -950,6 +950,11 @@ impl WindowShell {
                             }
                             continue;
                         }
+                        if matches!(operation, re_game::ConsoleOperation::QuestsChanged)
+                            && !self.quest_open
+                        {
+                            self.quest_flash_started_at = Some(Instant::now());
+                        }
                         let text = if *localized {
                             localized_ui_string(&self.localized_strings, message)
                         } else {

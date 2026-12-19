@@ -2,18 +2,6 @@
 
 use super::*;
 
-pub(crate) fn quest_snapshot_changed(
-    previous: &[(String, re_game::RuntimeQuestState)],
-    current: &[(String, re_game::RuntimeQuestState)],
-) -> bool {
-    current.iter().any(|(name, state)| {
-        previous
-            .iter()
-            .find(|(old_name, _)| old_name == name)
-            .is_none_or(|(_, old_state)| old_state != state)
-    })
-}
-
 pub(crate) fn quest_flash_phase_visible(elapsed_ms: u128) -> bool {
     elapsed_ms < 1_000_000 && (elapsed_ms / 500) & 1 == 0
 }
@@ -108,18 +96,37 @@ impl WindowShell {
         changed
     }
 
-    pub(crate) fn sync_quest_change_notification(&mut self, now: Instant) {
-        let Some(runtime) = self.script_runtime.as_ref() else {
-            self.quest_flash_visible = false;
-            return;
-        };
-        let snapshot = runtime.game_quest_state_snapshot();
-        let changed = quest_snapshot_changed(&self.quest_state_snapshot, &snapshot);
-        if changed && !self.quest_open {
-            self.quest_flash_started_at = Some(now);
+    /// The lines of the quest pane while it is open.
+    pub(crate) fn open_quest_rows(&self) -> Vec<re_game::sim::QuestJournalRow> {
+        if !self.quest_open || self.frontend_menu.is_some() {
+            return Vec::new();
         }
-        self.quest_state_snapshot = snapshot;
+        self.script_runtime
+            .as_ref()
+            .map(GameRuntime::quest_journal_rows)
+            .unwrap_or_default()
+    }
 
+    /// Describes the quest under the cursor in the quest pane.
+    pub(crate) fn quest_pane_rollover(&self) -> Option<WindowRolloverDescription> {
+        const COMPLETE: u32 = 0xff31_7ff4;
+        let cursor = self.desktop_input.pointer.last_cursor?;
+        let (width, height) = self.surface_size()?;
+        let row = re_ui::quest_row_at(
+            width as f32,
+            height as f32,
+            [cursor.x as f32, cursor.y as f32],
+        )?;
+        let quest = self.open_quest_rows().into_iter().nth(row)?;
+        Some(WindowRolloverDescription {
+            text: self.localized_rollover_string(&quest.text_key),
+            argb: if quest.complete { COMPLETE } else { u32::MAX },
+            large_lines: vec![self.localized_rollover_string(&quest.detail_key)],
+        })
+    }
+
+    /// Keeps the quest button flashing after a change until the quests are looked at.
+    pub(crate) fn update_quest_flash(&mut self, now: Instant) {
         if self.quest_open {
             self.quest_flash_started_at = None;
             self.quest_flash_visible = false;

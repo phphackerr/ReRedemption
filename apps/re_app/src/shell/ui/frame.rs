@@ -584,6 +584,7 @@ impl WindowShell {
             discipline_pane_hint
                 .or(status_discipline_hint)
                 .or(status_hotspot_hint)
+                .or_else(|| self.quest_pane_rollover())
                 .or_else(|| self.rollover_description())
         };
         // The boxes fade in as the pointer comes over something and out, still showing the
@@ -806,14 +807,11 @@ impl WindowShell {
             });
         let quest = (self.quest_open && self.frontend_menu.is_none()).then(|| {
             let rows = self
-                .script_runtime
-                .as_ref()
-                .map(GameRuntime::quest_journal_rows)
-                .unwrap_or_default()
+                .open_quest_rows()
                 .into_iter()
-                .map(|(key, icon)| re_ui::QuestOverlayRow {
-                    text: self.localized_rollover_string(&key),
-                    icon,
+                .map(|row| re_ui::QuestOverlayRow {
+                    text: self.localized_rollover_string(&row.text_key),
+                    icon: row.icon,
                 })
                 .collect();
             re_ui::QuestOverlayFrame { rows }

@@ -35,7 +35,7 @@ pub use misc::*;
 #[allow(unused_imports)]
 pub(crate) use party::*;
 #[allow(unused_imports)]
-pub(crate) use quests::*;
+pub use quests::*;
 pub(crate) use scripts::*;
 #[allow(unused_imports)]
 pub(crate) use shop::*;

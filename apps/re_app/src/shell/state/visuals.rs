@@ -187,7 +187,6 @@ pub(crate) struct WindowShell {
     /// Where the pointer was when the dragged item was picked up: let go without moving away,
     /// the item stays held for the next click to put down.
     pub(crate) inventory_drag_press_cursor: Option<PhysicalPosition<f64>>,
-    pub(crate) quest_state_snapshot: Vec<(String, re_game::RuntimeQuestState)>,
     pub(crate) quest_flash_started_at: Option<Instant>,
     pub(crate) quest_flash_visible: bool,
     pub(crate) credits: crate::app::credits::CreditsRoll,

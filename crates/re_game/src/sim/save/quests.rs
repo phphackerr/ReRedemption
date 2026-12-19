@@ -23,7 +23,7 @@ impl SaveGame {
                         },
                     );
                 }
-                PersistentQuestRpgState {
+                crate::LoggedQuest {
                     name: q.name.clone(),
                     state,
                 }
@@ -40,6 +40,12 @@ impl SaveGame {
         let mut progress = self.progress()?;
         progress.capture_from_runtime(runtime);
         let mut quests = self.campaign.quests.clone();
+        quests.retain(|q| {
+            progress
+                .quests
+                .iter()
+                .any(|kept| kept.name.eq_ignore_ascii_case(&q.name))
+        });
         for quest in progress.quests {
             if let Some(existing) = quests
                 .iter_mut()

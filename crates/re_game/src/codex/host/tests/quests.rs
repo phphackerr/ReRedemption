@@ -14,7 +14,8 @@ pub(crate) fn quest_test_catalog() -> CodexNativeCatalog {
 #[test]
 pub(crate) fn runtime_dispatch_tracks_quest_flags() {
     let mut host = RuntimeCodexHost::new(quest_test_catalog());
-    let load_args = [CodexHostValue::Object(10)];
+    host.seed_quest_definition("tracked", QuestDefinition::default());
+    let load_args = [CodexHostValue::Object(host.intern_host_string("Tracked"))];
     let CodexNativeOutcome::Returned(CodexHostValue::Int(quest_guid)) =
         host.call_native(CodexNativeCall {
             class_name: "CodexQuest",
@@ -37,7 +38,7 @@ pub(crate) fn runtime_dispatch_tracks_quest_flags() {
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Int(0))
     );
-    assert_eq!(host.quest_flags(quest_guid), Some(0x03));
+    assert_eq!(host.quest_flags(quest_guid), Some(0x07));
     assert_eq!(
         host.call_native(CodexNativeCall {
             class_name: "CodexQuest",
@@ -46,7 +47,7 @@ pub(crate) fn runtime_dispatch_tracks_quest_flags() {
             static_method: false,
             args: &[quest_ref, CodexHostValue::Int(0x01)],
         }),
-        CodexNativeOutcome::Returned(CodexHostValue::Int(0x03))
+        CodexNativeOutcome::Returned(CodexHostValue::Int(0x07))
     );
     assert_eq!(host.quest_flags(quest_guid), Some(0x02));
 }
@@ -97,12 +98,80 @@ pub(crate) fn runtime_quest_load_seeds_authored_flags_steps_and_order() {
     };
 
     assert_eq!(host.quest_flags(guid), Some(0x4));
-    let entries = host.quest_named_states();
+    let entries = host.logged_quests();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].0, "FirstQuest");
-    assert_eq!(entries[0].1, guid);
-    assert_eq!(entries[0].2.items[&0].flags, 0x1);
-    assert_eq!(entries[0].2.items[&0].num_steps, 3);
-    assert_eq!(entries[0].2.items[&1].flags, 0x2);
-    assert_eq!(entries[0].2.items[&1].num_steps, 1);
+    assert_eq!(entries[0].name, "firstquest");
+    assert_eq!(entries[0].state.items[&0].flags, 0x1);
+    assert_eq!(entries[0].state.items[&0].num_steps, 3);
+    assert_eq!(entries[0].state.items[&1].flags, 0x2);
+    assert_eq!(entries[0].state.items[&1].num_steps, 1);
+}
+
+fn load_quest(host: &mut RuntimeCodexHost, name: &str) -> i32 {
+    let name = CodexHostValue::Object(host.intern_host_string(name));
+    match host.quest_load(&[name]) {
+        CodexNativeOutcome::Returned(CodexHostValue::Int(guid)) => guid,
+        other => panic!("quest load gave {other:?}"),
+    }
+}
+
+fn quest_changes_told(host: &RuntimeCodexHost) -> usize {
+    host.console_print_events()
+        .iter()
+        .filter(|event| event.operation == crate::ConsoleOperation::QuestsChanged)
+        .inspect(|event| {
+            let message = event.message.and_then(|handle| host.string_value(handle));
+            assert_eq!(message, Some("UI_QUESTCHANGED"));
+        })
+        .count()
+}
+
+#[test]
+pub(crate) fn a_completed_quest_shows_its_icon_and_gives_experience_once() {
+    let mut host = RuntimeCodexHost::new(quest_test_catalog());
+    host.seed_quest_definition(
+        "mines",
+        QuestDefinition {
+            value: 1200,
+            ..Default::default()
+        },
+    );
+    let guid = load_quest(&mut host, "Mines");
+    assert_eq!(quest_changes_told(&host), 1);
+    let complete = [CodexHostValue::Object(guid as u32), CodexHostValue::Int(1)];
+    host.quest_set_flags(&complete);
+    host.quest_set_flags(&complete);
+    assert_eq!(host.quest_flags(guid), Some(0x5));
+    assert_eq!(quest_changes_told(&host), 2);
+    let awards = host
+        .world_commands
+        .iter()
+        .filter(|command| {
+            matches!(
+                command,
+                RuntimeWorldCommand::PlayerAwardPartyExperience { xp: 1200 }
+            )
+        })
+        .count();
+    assert_eq!(awards, 1);
+    host.quest_clear_flags(&complete);
+    assert_eq!(host.quest_flags(guid), Some(0));
+}
+
+#[test]
+pub(crate) fn scripts_share_one_quest_log() {
+    let mut first = RuntimeCodexHost::new(quest_test_catalog());
+    first.seed_quest_definition("codes", QuestDefinition::default());
+    let mut second = first.clone();
+    let log = QuestLog::default();
+    first.share_quest_log(&log);
+    second.share_quest_log(&log);
+
+    let guid = load_quest(&mut first, "Codes.nqd");
+    assert_eq!(load_quest(&mut second, "codes.NQD"), guid);
+    assert_eq!(quest_changes_told(&second), 0);
+    second.quest_set_flags(&[CodexHostValue::Object(guid as u32), CodexHostValue::Int(1)]);
+    assert_eq!(first.quest_flags(guid), Some(0x5));
+    assert_eq!(load_quest(&mut first, "Unknown"), -1);
+    assert_eq!(first.logged_quests().len(), 1);
 }

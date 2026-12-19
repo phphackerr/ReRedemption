@@ -135,8 +135,7 @@ impl GuidCounter {
 pub struct RuntimeCodexHost {
     stub: StubCodexHost,
     game_random: SharedRandom,
-    quests_by_name_handle: BTreeMap<u32, i32>,
-    quests: BTreeMap<i32, RuntimeQuestState>,
+    quest_log: QuestLog,
     quest_definitions: BTreeMap<String, QuestDefinition>,
     timers: BTreeMap<(i32, i32), RuntimeTimerState>,
     captures_by_thing: BTreeMap<i32, BTreeMap<i32, i32>>,
@@ -304,7 +303,6 @@ pub struct RuntimeCodexHost {
     ambient_name: Option<u32>,
     ambient_volume: i32,
     voice_duration_seconds_by_id: BTreeMap<String, u32>,
-    next_quest_guid: i32,
     thing_guids: GuidCounter,
     pub(crate) calls: usize,
     pub(crate) real_calls: usize,

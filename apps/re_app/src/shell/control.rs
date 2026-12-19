@@ -557,6 +557,7 @@ impl WindowShell {
                     progress.saved_inventory = None;
                     self.persistent_rpg_state = progress;
                     self.sequence_exit_state = exits;
+                    self.quest_flash_started_at = None;
                     self.pending_teleporter_arrival = None;
                     self.game_control = Default::default();
                     self.desktop_input.keys.clear();

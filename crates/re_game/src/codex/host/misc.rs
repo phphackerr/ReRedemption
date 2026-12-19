@@ -6,6 +6,7 @@ impl RuntimeCodexHost {
     pub(crate) fn detached_clone(&self) -> Self {
         let mut cloned = self.clone();
         cloned.game_random = self.game_random.detached_clone();
+        cloned.quest_log = self.quest_log.detached_clone();
         cloned.thing_guids = GuidCounter::default();
         cloned.thing_guids.set(self.thing_guids.next());
         cloned.effect_guids = GuidCounter::default();
@@ -18,7 +19,6 @@ impl RuntimeCodexHost {
     pub fn new(catalog: CodexNativeCatalog) -> Self {
         Self {
             stub: StubCodexHost::new(catalog),
-            next_quest_guid: 1,
             next_sound_guid: 1,
             next_camera_effect_guid: 1,
             string_handles: {

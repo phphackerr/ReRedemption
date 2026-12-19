@@ -2,27 +2,37 @@
 
 use super::*;
 
+/// Every quest of the game can be read and has its texts and its icon.
 #[test]
-pub(crate) fn quest_change_detection_ignores_removal_but_detects_add_and_mutation() {
-    let base = re_game::RuntimeQuestState {
-        flags: 1,
-        ..Default::default()
-    };
-    let previous = vec![("questa".to_owned(), base.clone())];
-    assert!(!quest_snapshot_changed(&previous, &[]));
-    assert!(quest_snapshot_changed(
-        &previous,
-        &[
-            ("questa".to_owned(), base.clone()),
-            ("questb".to_owned(), re_game::RuntimeQuestState::default()),
-        ],
-    ));
-    let mut mutated = base.clone();
-    mutated.flags = 3;
-    assert!(quest_snapshot_changed(
-        &previous,
-        &[("questa".to_owned(), mutated)],
-    ));
+#[ignore = "GAME_DATA with the game's archives"]
+pub(crate) fn the_games_quests_can_be_shown() {
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, std::env::var("GAME_DATA").unwrap()).unwrap();
+    let strings = load_window_nls_catalog(&provider);
+    let skin = load_window_quest_skin(&provider).expect("quest pane");
+    let mut count = 0;
+    for entry in provider.enumerate("quests") {
+        if !entry.relative_path.to_ascii_lowercase().ends_with(".nqd") {
+            continue;
+        }
+        let path = &entry.relative_path;
+        let blob = provider
+            .open(path, re_assets::AssetClass::Store)
+            .expect("quest file");
+        let quest = re_formats::parse_nqd(&blob.bytes).unwrap_or_else(|| panic!("{path}"));
+        for key in [&quest.text_key, &quest.detail_key] {
+            assert!(strings.contains_key(key), "{path}: {key}");
+        }
+        assert!(
+            skin.icons
+                .iter()
+                .any(|(name, _)| *name == quest.icon_template),
+            "{path}: {}",
+            quest.icon_template
+        );
+        count += 1;
+    }
+    assert_eq!(count, 45);
 }
 
 #[test]

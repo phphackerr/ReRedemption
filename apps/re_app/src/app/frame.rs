@@ -433,7 +433,7 @@ impl WindowShell {
         self.sync_runtime_model_viewer_visibility();
         self.sync_runtime_model_surface_visibility();
         self.sync_player_health_from_script_runtime();
-        self.sync_quest_change_notification(frame_start);
+        self.update_quest_flash(frame_start);
         let particle_update_ms = elapsed_ms(particle_update_start);
 
         let console_update_start = Instant::now();

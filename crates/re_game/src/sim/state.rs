@@ -36,13 +36,7 @@ pub struct PersistentRpgState {
     pub held_items: BTreeMap<i32, i32>,
     /// The campaign's game time so far.
     pub game_time_ms: u32,
-    pub(crate) quests: Vec<PersistentQuestRpgState>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PersistentQuestRpgState {
-    pub name: String,
-    pub state: crate::RuntimeQuestState,
+    pub(crate) quests: Vec<crate::LoggedQuest>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -78,35 +72,10 @@ pub struct PersistentPlayerLook {
 
 impl PersistentRpgState {
     pub fn capture_from_runtime(&mut self, runtime: &GameRuntime) {
-        let mut captured_quests = BTreeMap::new();
-        let mut discovered_order = Vec::new();
-        for session in &runtime.sessions {
-            for (name, _, state) in session.session.script_runtime.host().quest_named_states() {
-                let key = name.to_ascii_lowercase();
-                if !captured_quests.contains_key(&key) {
-                    discovered_order.push(key.clone());
-                }
-                captured_quests.insert(
-                    key,
-                    PersistentQuestRpgState {
-                        name: name.to_owned(),
-                        state: state.clone(),
-                    },
-                );
-            }
+        // Every script of the scene has the same quest log.
+        if let Some(session) = runtime.sessions.first() {
+            self.quests = session.session.script_runtime.host().logged_quests();
         }
-        let mut quests = Vec::with_capacity(captured_quests.len());
-        for old in &self.quests {
-            if let Some(state) = captured_quests.remove(&old.name.to_ascii_lowercase()) {
-                quests.push(state);
-            }
-        }
-        for key in discovered_order {
-            if let Some(state) = captured_quests.remove(&key) {
-                quests.push(state);
-            }
-        }
-        self.quests = quests;
         self.game_time_ms = runtime.current_game_time_ms(re_core::clock::now());
 
         let leader = runtime.current_player_guid();
@@ -179,14 +148,20 @@ impl PersistentRpgState {
         }
     }
 
+    /// The quest log the scripts of a scene begin with.
+    pub(crate) fn quest_log(&self) -> crate::QuestLog {
+        let log = crate::QuestLog::default();
+        for quest in &self.quests {
+            log.put(&quest.name, quest.state.clone());
+        }
+        log
+    }
+
     pub(crate) fn seed_host_for_present_players(
         &self,
         host: &mut crate::RuntimeCodexHost,
         thing_game_types: &BTreeMap<i32, u32>,
     ) {
-        for quest in &self.quests {
-            host.restore_quest_state(&quest.name, quest.state.clone());
-        }
         for (&player_guid, progress) in &self.players {
             if thing_game_types.get(&player_guid) != Some(&THING_TYPE_PLAYER) {
                 continue;
