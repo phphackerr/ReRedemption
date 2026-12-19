@@ -198,6 +198,7 @@ pub(crate) fn build_world_upload(
             sub_blend: material.sub_blend,
             alpha_test: material.alpha_test,
             masked: material.masked,
+            see_through: material.see_through,
         })
         .collect();
 

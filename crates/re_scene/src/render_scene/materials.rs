@@ -61,6 +61,8 @@ pub struct RenderLevelMaterialPlan {
     pub sub_blend: bool,
     pub alpha_test: bool,
     pub masked: bool,
+    /// Its picture says how solid each of its spots is.
+    pub see_through: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -424,7 +426,7 @@ pub(crate) fn load_level_material_plan(
     }
 
     let path = re_core::path::with_extension(material_name, ".nam");
-    let material = match provider.open(&path, AssetClass::Material) {
+    let mut material = match provider.open(&path, AssetClass::Material) {
         Ok(blob) => {
             let text = String::from_utf8_lossy(&blob.bytes);
             let material = parse_nam(&text)?;
@@ -449,6 +451,7 @@ pub(crate) fn load_level_material_plan(
                 sub_blend: material.sub_blend,
                 alpha_test: material.alpha_test,
                 masked: material.masked,
+                see_through: false,
             }
         }
         Err(re_assets::AssetError::NotFound { .. }) => RenderLevelMaterialPlan {
@@ -472,11 +475,23 @@ pub(crate) fn load_level_material_plan(
             sub_blend: false,
             alpha_test: false,
             masked: false,
+            see_through: false,
         },
         Err(error) => return Err(error.into()),
     };
+    material.see_through = material
+        .texture_names
+        .first()
+        .is_some_and(|texture| texture_has_alpha(provider, texture));
     cache.level_material_plans.insert(key, material.clone());
     Ok(material)
+}
+
+fn texture_has_alpha(provider: &AssetProvider, texture_name: &str) -> bool {
+    let path = re_core::path::with_extension(texture_name, ".tga");
+    provider
+        .open(&path, AssetClass::Material)
+        .is_ok_and(|blob| re_formats::tga_has_alpha(&blob.bytes))
 }
 
 pub(crate) fn append_level_passes_for_batch(

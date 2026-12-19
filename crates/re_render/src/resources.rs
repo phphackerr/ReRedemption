@@ -6,7 +6,7 @@ use re_scene::upload::{
     WorldUploadVertex,
 };
 use re_scene::{codex_motion_mode_name, motion_mode_matches};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BufferResourceKind {
@@ -203,7 +203,7 @@ pub struct SceneResourceBlueprint {
     pub shadow_global_light: Option<WorldDynamicLightUpload>,
     pub world_lightblobs: Vec<WorldLightblobUpload>,
     pub world_shadowblobs: Vec<WorldShadowblobUpload>,
-    pub full_shadow_casters: std::collections::BTreeSet<(usize, u32)>,
+    pub full_shadow_casters: BTreeSet<(usize, u32)>,
     pub world_shadow_casters: Vec<WorldShadowCasterUpload>,
     pub world_shadow_sources: Vec<WorldShadowSourceUpload>,
     pub world_shadow_receivers: Vec<WorldShadowReceiverUpload>,
@@ -213,6 +213,8 @@ pub struct SceneResourceBlueprint {
     pub draws: Vec<DrawResourceDesc>,
     pub draw_bounds: Vec<Option<DrawBounds>>,
     pub reflective_surfaces: Vec<ReflectiveSurface>,
+    /// The world draws that show what is behind them and so wait for it to be drawn.
+    pub see_through_draws: BTreeSet<usize>,
     pub model_mesh_names: BTreeMap<(usize, u32), String>,
     pub vertex_layouts: Vec<VertexLayoutDesc>,
     pub bind_group_layouts: Vec<BindGroupLayoutContract>,
@@ -585,6 +587,14 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
                 let surface = reflective_surface(world, batch, draw_index);
                 blueprint.reflective_surfaces.extend(surface);
             }
+            let see_through = batch
+                .material_index
+                .and_then(|index| world.materials.get(index as usize))
+                .is_some_and(|material| material.see_through);
+            if see_through && batch.flags & WORLD_BATCH_FLAG_DECAL == 0 {
+                let draw_index = blueprint.draws.len();
+                blueprint.see_through_draws.insert(draw_index);
+            }
             push_draw_desc(
                 &mut blueprint,
                 DrawResourceDesc {
@@ -694,6 +704,8 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
 const WORLD_BATCH_FLAG_HIDDEN_DEBUG_ONLY: u32 = 0x8;
 const WORLD_BATCH_FLAG_EFFECT_BOUNDS_ONLY: u32 = 0x200;
 const WORLD_BATCH_FLAG_REFLECTIVE: u32 = 0x8000;
+/// Painted onto the surface right behind it, along with which it is drawn.
+const WORLD_BATCH_FLAG_DECAL: u32 = 0x0400_0000;
 const WORLD_BATCH_FLAGS_SKIP_NORMAL_RENDER: u32 =
     WORLD_BATCH_FLAG_HIDDEN_DEBUG_ONLY | WORLD_BATCH_FLAG_EFFECT_BOUNDS_ONLY;
 
@@ -1144,6 +1156,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: true,
                     masked: true,
+                    see_through: false,
                 }],
             }),
             textures: vec![TextureUploadRequest {

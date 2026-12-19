@@ -105,4 +105,4 @@ pub use ntx::{
 };
 pub use nui::{NuiDocument, NuiElement, NuiQuad, parse_nui};
 pub use nvo::{NvoVoiceEntry, NvoVoiceTable, find_nvo_voice_entry, parse_nvo};
-pub use tga::{TgaImage, decode_tga};
+pub use tga::{TgaImage, decode_tga, tga_has_alpha};

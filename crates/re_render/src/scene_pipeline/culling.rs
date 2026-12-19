@@ -193,6 +193,35 @@ impl SceneRenderPipeline {
             .is_none_or(|bounds| frustum.bounds_visible(bounds))
     }
 
+    /// The items of the draw plan in the order they are drawn in for a view: see-through ones
+    /// come the farthest first, the others where the plan has them.
+    pub(crate) fn draw_item_order(&self, frustum: Option<&SceneFrustum>) -> Vec<usize> {
+        let items = &self.draw_plan.items;
+        let mut order = (0..items.len()).collect::<Vec<_>>();
+        let Some(frustum) = frustum else {
+            return order;
+        };
+        let Some(first) = items.iter().position(|item| item.see_through) else {
+            return order;
+        };
+        let count = items[first..]
+            .iter()
+            .take_while(|item| item.see_through)
+            .count();
+        let depth = |index: usize| {
+            self.resources
+                .blueprint
+                .draw_bounds
+                .get(items[index].draw_index)
+                .copied()
+                .flatten()
+                .map_or(f32::INFINITY, |bounds| frustum.nearest_depth(bounds))
+        };
+        // The layers of one surface are as far as each other and so keep their order.
+        order[first..first + count].sort_by(|a, b| depth(*b).total_cmp(&depth(*a)));
+        order
+    }
+
     pub(crate) fn sphere_is_visible(&self, center: [f32; 3], radius: f32) -> bool {
         self.current_frustum
             .as_ref()

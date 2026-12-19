@@ -584,3 +584,14 @@ fn assert_matrix_near(actual: [[f32; 4]; 4], expected: [[f32; 4]; 4]) {
         }
     }
 }
+
+#[test]
+fn a_farther_box_has_the_greater_nearest_depth() {
+    let frustum = SceneFrustum::from_view_projection(identity_matrix()).expect("frustum");
+    let at = |z: f32| DrawBounds {
+        min: [-0.5, -0.5, z],
+        max: [0.5, 0.5, z + 0.5],
+    };
+    assert_eq!(frustum.nearest_depth(at(0.25)), 1.25);
+    assert!(frustum.nearest_depth(at(0.25)) < frustum.nearest_depth(at(0.5)));
+}

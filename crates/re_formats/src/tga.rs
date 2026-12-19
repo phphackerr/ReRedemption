@@ -31,6 +31,11 @@ struct Header {
     descriptor: u8,
 }
 
+/// Whether the picture says how solid each of its pixels is.
+pub fn tga_has_alpha(data: &[u8]) -> bool {
+    read_header(data).is_ok_and(|header| header.pixel_depth == 32)
+}
+
 pub fn decode_tga(data: &[u8]) -> Result<TgaImage, TgaError> {
     let header = read_header(data)?;
     if header.width == 0 || header.height == 0 {
@@ -207,6 +212,17 @@ mod tests {
         let image = decode_tga(&data).unwrap();
         assert_eq!(image.width, 2);
         assert_eq!(image.rgba, vec![255, 0, 0, 255, 0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn only_a_32_bit_picture_has_alpha() {
+        let mut data = vec![0u8; 18];
+        data[2] = 2;
+        data[16] = 24;
+        assert!(!tga_has_alpha(&data));
+        data[16] = 32;
+        assert!(tga_has_alpha(&data));
+        assert!(!tga_has_alpha(&data[..10]));
     }
 
     #[test]

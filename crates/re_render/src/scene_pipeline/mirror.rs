@@ -207,7 +207,7 @@ impl SceneRenderPipeline {
         let [x, y, columns, rows] = mirror.scissor;
         pass.set_scissor_rect(x, y, columns, rows);
         pass.set_bind_group(0, &self.mirror.globals_bind_group, &[]);
-        self.encode_draw_items(&mut pass, |item| {
+        self.encode_draw_items(&mut pass, mirror.frustum.as_ref(), |item| {
             !item.pipeline.is_reflective()
                 && self.draw_item_is_in_frustum(item, mirror.frustum.as_ref())
         });

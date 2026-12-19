@@ -93,6 +93,21 @@ impl SceneFrustum {
         })
     }
 
+    /// How far in front of the near plane the nearest corner of a box lies.
+    pub(crate) fn nearest_depth(&self, bounds: DrawBounds) -> f32 {
+        let near = &self.planes[4];
+        let pick = |axis: usize| {
+            let normal = near.normal.to_array()[axis];
+            let corner = if normal >= 0.0 {
+                bounds.min
+            } else {
+                bounds.max
+            };
+            normal * corner[axis]
+        };
+        pick(0) + pick(1) + pick(2) + near.distance
+    }
+
     pub(crate) fn bounds_visible(&self, bounds: DrawBounds) -> bool {
         let min = glam::Vec3::from_array(bounds.min);
         let max = glam::Vec3::from_array(bounds.max);

@@ -69,6 +69,8 @@ pub struct SceneDrawItem {
     pub saturate_decal: bool,
     pub alpha_test: bool,
     pub masked: bool,
+    /// Drawn after everything solid, the farthest first.
+    pub see_through: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -148,6 +150,7 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
             plan.multi_lightmap_draws += 1;
         }
 
+        let see_through = blueprint.see_through_draws.contains(&draw_index);
         let first_item = plan.items.len();
         for material_pass in material_passes {
             if draw.kind == DrawResourceKind::World
@@ -221,6 +224,7 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
                         saturate_decal: pass_saturate_decal,
                         alpha_test,
                         masked,
+                        see_through,
                     });
                 }
             } else {
@@ -256,6 +260,7 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
                     saturate_decal: pass_saturate_decal,
                     alpha_test,
                     masked,
+                    see_through,
                 });
             }
         }
@@ -292,8 +297,10 @@ fn blend_sort_rank(item: &SceneDrawItem) -> u8 {
         0
     } else if item.pipeline == RenderPipelineKind::Sky {
         1
+    } else if item.see_through {
+        4
     } else if item.pipeline == RenderPipelineKind::WorldLightmapModulate {
-        6
+        7
     } else if item.pipeline == RenderPipelineKind::WorldLightLayer {
         3
     } else if item.add_blend
@@ -302,9 +309,9 @@ fn blend_sort_rank(item: &SceneDrawItem) -> u8 {
         || item.saturate_decal
         || item.pipeline == RenderPipelineKind::WorldLightmapAdditive
     {
-        4
-    } else if item.sub_blend {
         5
+    } else if item.sub_blend {
+        6
     } else {
         2
     }
@@ -737,6 +744,39 @@ mod tests {
         assert_eq!(plan.items[0].lightmap_texture_index, Some(0));
         assert_eq!(plan.items[0].lightmap_value, Some(42));
         assert_eq!(plan.items[0].lightmap_binding_slot, Some(0));
+    }
+
+    #[test]
+    fn see_through_surfaces_are_drawn_after_the_solid_ones() {
+        let draw = |kind, batch_index| DrawResourceDesc {
+            kind,
+            drawable_index: None,
+            batch_index,
+            first_index: 0,
+            index_count: 3,
+            base_vertex: 0,
+            first_vertex: 0,
+            vertex_count: 3,
+            material_index: None,
+            material_bind_index: None,
+            lightmap_texture_indices: Vec::new(),
+            lightmap_values: Vec::new(),
+        };
+        let blueprint = SceneResourceBlueprint {
+            draws: vec![
+                draw(DrawResourceKind::World, 0),
+                draw(DrawResourceKind::World, 1),
+                draw(DrawResourceKind::Model, 2),
+            ],
+            see_through_draws: [0].into(),
+            ..SceneResourceBlueprint::default()
+        };
+
+        let plan = build_scene_draw_pass_plan(&blueprint);
+
+        let batches = plan.items.iter().map(|item| item.batch_index);
+        assert_eq!(batches.collect::<Vec<_>>(), [1, 2, 0]);
+        assert!(plan.items[2].see_through);
     }
 
     #[test]

@@ -1708,7 +1708,9 @@ impl SceneRenderPipeline {
         }
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
 
-        self.encode_draw_items(&mut pass, |item| self.draw_item_is_visible(item));
+        self.encode_draw_items(&mut pass, self.current_frustum.as_ref(), |item| {
+            self.draw_item_is_visible(item)
+        });
 
         self.encode_model_shell_pass(&mut pass);
 
@@ -1716,14 +1718,16 @@ impl SceneRenderPipeline {
         self.encode_projected_shadow_pass(&mut pass);
     }
 
-    /// Draws the items of the scene that `shown` lets through.
+    /// Draws the items of the scene that `shown` lets through, seen through `frustum`.
     pub(crate) fn encode_draw_items(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        frustum: Option<&SceneFrustum>,
         shown: impl Fn(&SceneDrawItem) -> bool,
     ) {
         let mut current_pipeline = None;
-        for (item_index, item) in self.draw_plan.items.iter().enumerate() {
+        for item_index in self.draw_item_order(frustum) {
+            let item = &self.draw_plan.items[item_index];
             if item.index_count == 0 || !self.pipeline_layer_visible(item.pipeline) || !shown(item)
             {
                 continue;
