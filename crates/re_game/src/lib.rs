@@ -6,6 +6,7 @@ mod data_check;
 mod player_controller;
 mod runtime_world;
 pub mod sim;
+mod triangle_grid;
 mod walk_graph;
 
 #[allow(unused_imports)]

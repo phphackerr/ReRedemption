@@ -1061,7 +1061,6 @@ impl WindowShell {
         let Some(player) = self.player.as_ref() else {
             return;
         };
-        let collision = player.collision.clone();
         let player_sector_index = player.current_sector_index;
         let player_guid = self
             .script_runtime
@@ -1078,7 +1077,7 @@ impl WindowShell {
             .map(|sector_index| (player_guid, player_position, sector_index));
         let reports = match self.script_runtime.as_mut() {
             Some(script_runtime) => {
-                script_runtime.advance_region_triggers(&collision, player_override)
+                script_runtime.advance_region_triggers(&player.collision, player_override)
             }
             None => return,
         };

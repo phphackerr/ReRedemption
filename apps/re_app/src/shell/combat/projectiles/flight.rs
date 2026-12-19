@@ -77,7 +77,7 @@ impl WindowShell {
             .as_ref()
             .map_or(0, GameRuntime::current_player_guid);
         let current_player_position = self.player_position_for_interaction().unwrap_or([0.0; 3]);
-        let collision = self.player.as_ref().map(|player| player.collision.clone());
+        let collision = self.player.as_ref().map(|player| &player.collision);
         let mut excluded_world_triangles = Vec::new();
         let world_hit = loop {
             let world_hit = collision.as_ref().and_then(|collision| {

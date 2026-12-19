@@ -3,7 +3,7 @@ use std::{
     collections::{BTreeMap, BinaryHeap},
 };
 
-use crate::walk_graph::WalkGraph;
+use crate::{triangle_grid::TriangleGrid, walk_graph::WalkGraph};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerController {
@@ -234,6 +234,8 @@ pub struct WorldCollisionMesh {
     walk_graph: WalkGraph,
     /// The triangles that can be walked on, in mesh order; `None` when the level does not say.
     walk_floors: Option<Vec<usize>>,
+    /// Which triangles lie near a spot.
+    grid: TriangleGrid,
 }
 
 /// The way a walk takes to its goal.
@@ -314,6 +316,12 @@ impl WorldCollisionMesh {
         }
 
         let walkable_neighbors = build_walkable_neighbors(&triangles, &triangle_nav_vertices);
+        let grid = TriangleGrid::new(
+            &triangles
+                .iter()
+                .map(|triangle| (triangle.min, triangle.max))
+                .collect::<Vec<_>>(),
+        );
 
         Self {
             triangles,
@@ -327,7 +335,23 @@ impl WorldCollisionMesh {
             triangle_view_planes: Vec::new(),
             walk_graph: WalkGraph::default(),
             walk_floors: None,
+            grid,
         }
+    }
+
+    /// The triangles a line of `length` from `origin` along the unit `direction` may come
+    /// within `reach` of, with their indices. One may come more than once.
+    fn triangles_along(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        length: f32,
+        reach: f32,
+    ) -> impl Iterator<Item = (usize, &CollisionTriangle)> {
+        let end = self.grid.line_end(origin, direction, length);
+        self.grid
+            .along([origin[0], origin[1]], end, reach)
+            .map(|index| (index, &self.triangles[index]))
     }
 
     pub fn set_sector_topology(&mut self, topology: &[crate::RenderLevelSectorTopologyPlan]) {
@@ -366,9 +390,7 @@ impl WorldCollisionMesh {
             return None;
         }
         let direction = direction.map(|value| value / length);
-        self.triangles
-            .iter()
-            .enumerate()
+        self.triangles_along(origin, direction, max_distance, 0.0)
             .filter_map(|(triangle_index, triangle)| {
                 let [x, y, z, d] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
                 let normal = [x, y, z];
@@ -387,7 +409,7 @@ impl WorldCollisionMesh {
                     distance,
                 })
             })
-            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+            .min_by(WorldRayHit::nearer)
     }
 
     /// How far a sphere of `radius` goes from `origin` along `direction` before it touches a
@@ -406,9 +428,8 @@ impl WorldCollisionMesh {
             return None;
         }
         let direction = direction.map(|value| value / length);
-        self.triangles
-            .iter()
-            .filter_map(|triangle| {
+        self.triangles_along(origin, direction, max_distance, radius * 2.0)
+            .filter_map(|(_, triangle)| {
                 let [x, y, z, d] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
                 let normal = [x, y, z];
                 let height = dot3(origin, normal) - d;
@@ -495,13 +516,11 @@ impl WorldCollisionMesh {
         };
         let nearer =
             |a: &WorldFloorHit, b: &WorldFloorHit| (a.z - z).abs().total_cmp(&(b.z - z).abs());
-        match &self.walk_floors {
-            Some(floors) => floors.iter().copied().filter_map(hit).min_by(nearer),
-            None => (0..self.triangles.len())
-                .filter(|&index| self.triangles[index].is_walkable())
-                .filter_map(hit)
-                .min_by(nearer),
-        }
+        self.grid
+            .at(x, y)
+            .filter(|&index| self.can_walk_on(index))
+            .filter_map(hit)
+            .min_by(nearer)
     }
 
     /// The floor under a walker of `radius` whose feet are at `position`.
@@ -901,9 +920,9 @@ impl WorldCollisionMesh {
     ) -> Option<WorldFloorHit> {
         let min_z = current_z - snap_down.max(0.0);
         let max_z = current_z + step_up.max(0.0);
-        self.triangles
-            .iter()
-            .enumerate()
+        self.grid
+            .at(x, y)
+            .map(|index| (index, &self.triangles[index]))
             .filter(|(_, triangle)| triangle.is_walkable() && !self.passed_through(triangle))
             .filter_map(|(triangle_index, triangle)| {
                 let z = triangle.plane_z_at_xy(x, y)?;
@@ -1059,8 +1078,9 @@ impl WorldCollisionMesh {
         let radius_sq = radius.max(0.0) * radius.max(0.0);
 
         for triangle in self
-            .triangles
-            .iter()
+            .grid
+            .along([from[0], from[1]], [to[0], to[1]], radius)
+            .map(|index| &self.triangles[index])
             .filter(|triangle| triangle.is_wall_like() && !self.passed_through(triangle))
         {
             if triangle.max[2] < z_min || triangle.min[2] > z_max {
@@ -1087,11 +1107,13 @@ impl WorldCollisionMesh {
         let z_min = position[2] + 2.0;
         let z_max = position[2] + height.max(1.0);
         let radius_sq = radius.max(0.0) * radius.max(0.0);
-        self.triangles
-            .iter()
+        let spot = [position[0], position[1]];
+        self.grid
+            .along(spot, spot, radius)
+            .map(|index| &self.triangles[index])
             .filter(|triangle| triangle.is_wall_like() && !self.passed_through(triangle))
             .filter(|triangle| triangle.max[2] >= z_min && triangle.min[2] <= z_max)
-            .any(|triangle| triangle.min_distance_sq_xy([position[0], position[1]]) <= radius_sq)
+            .any(|triangle| triangle.min_distance_sq_xy(spot) <= radius_sq)
     }
 
     pub fn raycast_walkable(
@@ -1116,9 +1138,7 @@ impl WorldCollisionMesh {
             direction[1] / direction_len,
             direction[2] / direction_len,
         ];
-        self.triangles
-            .iter()
-            .enumerate()
+        self.triangles_along(origin, direction, max_distance, 0.0)
             .filter(|(_, triangle)| triangle.is_walkable() && !self.passed_through(triangle))
             .filter_map(|(triangle_index, triangle)| {
                 let distance = ray_triangle_distance(origin, direction, triangle)?;
@@ -1133,7 +1153,7 @@ impl WorldCollisionMesh {
                     distance,
                 })
             })
-            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+            .min_by(WorldRayHit::nearer)
     }
 
     pub fn raycast_solid(
@@ -1168,9 +1188,7 @@ impl WorldCollisionMesh {
             direction[1] / direction_len,
             direction[2] / direction_len,
         ];
-        self.triangles
-            .iter()
-            .enumerate()
+        self.triangles_along(origin, direction, max_distance, 0.0)
             .filter(|(triangle_index, _)| !excluded_triangle_indices.contains(triangle_index))
             .filter_map(|(triangle_index, triangle)| {
                 let distance = ray_triangle_distance(origin, direction, triangle)?;
@@ -1188,7 +1206,7 @@ impl WorldCollisionMesh {
                     distance,
                 })
             })
-            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+            .min_by(WorldRayHit::nearer)
     }
 }
 
@@ -1215,6 +1233,15 @@ pub struct WorldRayHit {
     pub normal: [f32; 3],
     pub triangle_index: usize,
     pub distance: f32,
+}
+
+impl WorldRayHit {
+    /// The nearer hit first; of two as near, the one earlier in the mesh.
+    fn nearer(&self, other: &Self) -> Ordering {
+        self.distance
+            .total_cmp(&other.distance)
+            .then(self.triangle_index.cmp(&other.triangle_index))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2249,5 +2276,100 @@ mod tests {
         assert!(mesh.blocks_capsule_segment([-20.0, 0.0, 0.0], [20.0, 0.0, 0.0], 8.0, 72.0, 22.0));
         assert!(mesh.blocks_capsule_at([0.0, 0.0, 0.0], 8.0, 72.0));
         assert!(!mesh.blocks_capsule_at([80.0, 0.0, 0.0], 8.0, 72.0));
+    }
+
+    /// Asking only the triangles near a spot or a line gives what asking them all does.
+    #[test]
+    fn near_triangles_answer_as_the_whole_mesh_does() {
+        let mut seed = 11u32;
+        let mut next = |low: f32, high: f32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            low + (seed >> 16) as f32 / 65_536.0 * (high - low)
+        };
+        let mut vertices = Vec::new();
+        for triangle in 0..1500 {
+            let reach = if triangle % 50 == 0 { 1200.0 } else { 120.0 };
+            let corner = [
+                next(-1500.0, 1500.0),
+                next(-800.0, 2500.0),
+                next(0.0, 300.0),
+            ];
+            vertices.push(corner);
+            for _ in 0..2 {
+                vertices.push([
+                    corner[0] + next(-reach, reach),
+                    corner[1] + next(-reach, reach),
+                    corner[2] + next(-80.0, 80.0),
+                ]);
+            }
+        }
+        let indices = (0..vertices.len() as u32).collect::<Vec<_>>();
+        let mut near = WorldCollisionMesh::from_indexed_vertices(&vertices, &indices);
+        near.set_view_planes(
+            vertices
+                .chunks_exact(3)
+                .enumerate()
+                .map(|(index, corners)| {
+                    let triangle = CollisionTriangle::new(corners[0], corners[1], corners[2])?;
+                    let [x, y, z] = triangle.normal;
+                    (index % 7 != 0).then(|| [x, y, z, dot3(triangle.a, triangle.normal)])
+                })
+                .collect(),
+        );
+        let mut whole = near.clone();
+        whole.grid = TriangleGrid::undivided(whole.triangles.len());
+        let (mut hits, mut blocked) = (0, 0);
+        for turn in 0..1500 {
+            let from = [
+                next(-1800.0, 1800.0),
+                next(-1100.0, 2800.0),
+                next(-20.0, 320.0),
+            ];
+            let mut way = [next(-1.0, 1.0), next(-1.0, 1.0), next(-1.0, 1.0)];
+            if turn % 10 == 0 {
+                way[turn / 10 % 2] = 0.0;
+            }
+            let length = if turn % 3 == 0 {
+                1.0e6
+            } else {
+                next(5.0, 900.0)
+            };
+            let [x, y, z] = from;
+            assert_eq!(
+                near.walk_floor_near(x, y, z, 60.0, 120.0),
+                whole.walk_floor_near(x, y, z, 60.0, 120.0)
+            );
+            assert_eq!(
+                near.floor_at_xy_near(x, y, z, 60.0, 120.0),
+                whole.floor_at_xy_near(x, y, z, 60.0, 120.0)
+            );
+            let hit = near.raycast_solid(from, way, length);
+            hits += usize::from(hit.is_some());
+            assert_eq!(hit, whole.raycast_solid(from, way, length));
+            assert_eq!(
+                near.raycast_walkable(from, way, length),
+                whole.raycast_walkable(from, way, length)
+            );
+            assert_eq!(
+                near.raycast_seen(from, way, length),
+                whole.raycast_seen(from, way, length)
+            );
+            assert_eq!(
+                near.sweep_sphere_facing(from, way, length, 30.0),
+                whole.sweep_sphere_facing(from, way, length, 30.0)
+            );
+            let to = [x + way[0] * 90.0, y + way[1] * 90.0, z];
+            let stopped = near.blocks_capsule_segment(from, to, 16.0, 72.0, 18.0);
+            blocked += usize::from(stopped);
+            assert_eq!(
+                stopped,
+                whole.blocks_capsule_segment(from, to, 16.0, 72.0, 18.0)
+            );
+            assert_eq!(
+                near.blocks_capsule_at(from, 16.0, 72.0),
+                whole.blocks_capsule_at(from, 16.0, 72.0)
+            );
+        }
+        assert!(hits > 200 && blocked > 100 && blocked < 1400);
     }
 }
