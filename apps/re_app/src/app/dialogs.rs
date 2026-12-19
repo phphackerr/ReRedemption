@@ -63,6 +63,16 @@ impl WindowShell {
         self.show_message_box("UI_WARNING", text, DialogPurpose::NewGame);
     }
 
+    /// Tells that the new detail settings only show once the game is started again.
+    pub(super) fn warn_about_restart(&mut self) {
+        let text = self.localized_rollover_string("UI_DETAIL_CUSTOMWARN");
+        self.show_message_box("UI_WARNING", text, DialogPurpose::Notice);
+        if let Some(dialog) = &mut self.dialog {
+            // It lies in the corner, clear of the list of options.
+            dialog.place([64.0 - 192.0, 300.0 - 176.0]);
+        }
+    }
+
     pub(crate) fn start_new_game(&mut self) {
         if let Some(audio) = &mut self.audio {
             audio.stop_music();

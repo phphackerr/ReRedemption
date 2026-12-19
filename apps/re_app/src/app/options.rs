@@ -9,6 +9,19 @@ use re_ui::{FrontendMenuPage as Page, MenuControl, UiLayout, UiLayoutElement as 
 
 const MIX: &str = "mixer";
 const ROW: f32 = 14.;
+/// The settings a level of picture detail stands for.
+const DETAIL_KEYS: [&str; 10] = [
+    "detailFlags",
+    "modelLODIndex",
+    "shadowDetailIndex",
+    "maxThingLights",
+    "maxThingShadows",
+    "maxDecals",
+    "maxMips",
+    "maxMipSize",
+    "particleLOD",
+    "uiHeadLOD",
+];
 
 #[derive(Default)]
 pub(crate) struct Options {
@@ -163,6 +176,16 @@ impl Options {
             );
         }
     }
+    /// Whether the picture's detail is other than `previous` settings had it.
+    fn detail_changed(&self, previous: &Settings) -> bool {
+        DETAIL_KEYS.iter().any(|key| {
+            let value = |user: &Settings| {
+                let value = user.u32(RENDER, key);
+                value.or_else(|| self.base.u32(RENDER, key))
+            };
+            value(&self.user) != value(previous)
+        })
+    }
     fn level(&self) -> usize {
         self.number(RENDER, "curDetailLevel", 4).min(4) as usize
     }
@@ -173,18 +196,7 @@ impl Options {
             return;
         }
         // Switching away from Custom must leave the user's own profile intact.
-        for key in [
-            "detailFlags",
-            "modelLODIndex",
-            "shadowDetailIndex",
-            "maxThingLights",
-            "maxThingShadows",
-            "maxDecals",
-            "maxMips",
-            "maxMipSize",
-            "particleLOD",
-            "uiHeadLOD",
-        ] {
+        for key in DETAIL_KEYS {
             let (src, dest) = if old == 4 {
                 (RENDER, "renderCustom")
             } else if level == 4 {
@@ -635,7 +647,7 @@ impl WindowShell {
             return;
         };
         if !accept {
-            self.options.user = previous;
+            self.options.user = previous.clone();
         }
         if page == Advanced {
             self.frontend_menu = Some(Display);
@@ -654,6 +666,9 @@ impl WindowShell {
                         .checked("opconcameraslew")
                         .then(re_input::AutoSlew::default);
                     self.repeat_attack = self.options.checked("opconrepeatattack");
+                }
+                if page == Display && self.options.detail_changed(&previous) {
+                    self.warn_about_restart();
                 }
                 if page == Display
                     && let Some(window) = &self.window
@@ -853,10 +868,21 @@ mod tests {
         shell.option_button(Advanced, "opdadetailless");
         shell.option_button(Advanced, "opdaokbutton");
         assert_eq!(shell.options.level(), 2);
+        assert!(shell.dialog.is_none());
         shell.back_option(Display);
         assert_eq!(shell.options.level(), 4);
         assert_eq!(shell.frontend_menu, Some(OptionsPage));
         assert!(shell.options.snapshots.is_empty());
+    }
+
+    #[test]
+    fn only_a_change_of_detail_warns_about_a_restart() {
+        let mut options = Options::default();
+        let before = options.user.clone();
+        options.user.set(RENDER, "screenWidth", 800);
+        options.user.set(RENDER, "modelLODIndex", 1);
+        let after = options.user.clone();
+        assert!(options.detail_changed(&before) && !options.detail_changed(&after));
     }
 
     #[test]
