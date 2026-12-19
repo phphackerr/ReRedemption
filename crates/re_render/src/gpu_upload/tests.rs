@@ -643,7 +643,14 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
     ];
 
     assert_eq!(
-        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0, &[], None),
+        silhouette_shadow_receiver_ranges(
+            &shadow,
+            &receivers,
+            &shadow_receivers_by_sector(&receivers),
+            4.0,
+            &[],
+            None
+        ),
         vec![(0, 12)]
     );
 }
@@ -1081,7 +1088,14 @@ fn a_full_shadow_skips_surfaces_its_caster_stands_behind() {
     let receivers = vec![wall(0, 30.0), wall(6, -30.0)];
 
     assert_eq!(
-        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0, &[], None),
+        silhouette_shadow_receiver_ranges(
+            &shadow,
+            &receivers,
+            &shadow_receivers_by_sector(&receivers),
+            4.0,
+            &[],
+            None
+        ),
         vec![(0, 6)]
     );
 }
@@ -1142,7 +1156,14 @@ fn full_shadow_receivers_are_found_through_portals_the_caster_is_near() {
     ];
 
     assert_eq!(
-        silhouette_shadow_receiver_ranges(&shadow, &receivers, 4.0, &topology, Some(0)),
+        silhouette_shadow_receiver_ranges(
+            &shadow,
+            &receivers,
+            &shadow_receivers_by_sector(&receivers),
+            4.0,
+            &topology,
+            Some(0)
+        ),
         vec![(0, 12)]
     );
 }

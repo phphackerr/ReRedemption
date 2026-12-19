@@ -115,6 +115,7 @@ impl FullShadowReceiverQuery {
         &self,
         sector: u32,
         receivers: &'a [WorldShadowReceiverUpload],
+        by_sector: &[Vec<u32>],
         topology: &[re_scene::RenderLevelSectorTopologyPlan],
         visited: &mut [bool],
         found: &mut Vec<&'a WorldShadowReceiverUpload>,
@@ -123,9 +124,11 @@ impl FullShadowReceiverQuery {
             return;
         };
         *seen = true;
-        for receiver in receivers
-            .iter()
-            .filter(|receiver| receiver.sector_index == sector)
+        for receiver in by_sector
+            .get(sector as usize)
+            .into_iter()
+            .flatten()
+            .filter_map(|&index| receivers.get(index as usize))
         {
             if found.len() >= FULL_SHADOW_MAX_RECEIVERS {
                 return;
@@ -147,7 +150,7 @@ impl FullShadowReceiverQuery {
             let ahead = (self.point - glam::Vec3::from_array(portal.plane_point))
                 .dot(glam::Vec3::from_array(portal.plane_normal));
             if (0.0..self.radius).contains(&ahead) {
-                self.walk_sector(linked, receivers, topology, visited, found);
+                self.walk_sector(linked, receivers, by_sector, topology, visited, found);
             }
         }
     }
@@ -209,9 +212,27 @@ pub(crate) fn outline_within_reach(
         })
 }
 
+/// The indices of the shadow receivers each sector holds, in order.
+pub(crate) fn shadow_receivers_by_sector(receivers: &[WorldShadowReceiverUpload]) -> Vec<Vec<u32>> {
+    let mut by_sector = Vec::new();
+    for (index, receiver) in receivers.iter().enumerate() {
+        // A surface of no sector is numbered past any the level has.
+        let sector = receiver.sector_index as usize;
+        if sector > u16::MAX as usize {
+            continue;
+        }
+        if by_sector.len() <= sector {
+            by_sector.resize_with(sector + 1, Vec::new);
+        }
+        by_sector[sector].push(index as u32);
+    }
+    by_sector
+}
+
 pub(crate) fn silhouette_shadow_receiver_ranges(
     shadow: &SilhouetteShadowUpload,
     receivers: &[WorldShadowReceiverUpload],
+    by_sector: &[Vec<u32>],
     shadow_height: f32,
     topology: &[re_scene::RenderLevelSectorTopologyPlan],
     caster_sector: Option<u32>,
@@ -242,7 +263,14 @@ pub(crate) fn silhouette_shadow_receiver_ranges(
         let mut found = Vec::new();
         if let Some(start) = start {
             let mut visited = vec![false; topology.len()];
-            query.walk_sector(start, receivers, topology, &mut visited, &mut found);
+            query.walk_sector(
+                start,
+                receivers,
+                by_sector,
+                topology,
+                &mut visited,
+                &mut found,
+            );
         } else {
             // No sectors to walk: every surface is tried.
             found.extend(
@@ -1071,6 +1099,7 @@ impl GpuSceneStaticResources {
                 *ranges = silhouette_shadow_receiver_ranges(
                     shadow,
                     receivers,
+                    &self.shadow_receivers_by_sector,
                     self.blueprint.visual.shadow_height,
                     &self.blueprint.sector_topology,
                     caster_sector(&self.blueprint.world_shadow_casters, thing_index),

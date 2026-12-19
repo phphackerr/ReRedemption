@@ -2265,6 +2265,50 @@ pub(crate) fn world_shadowblob_projection(
     )
 }
 
+/// Whether a rough shadow clearly falls nowhere near a surface, told from the surface's plane
+/// and bounds alone. Most surfaces of a level are ruled out this way without a look at their
+/// corners; the close calls are left to [`world_shadowblob_projection_with_scratch`].
+fn rough_shadow_misses_receiver(
+    caster: &WorldShadowCaster,
+    receiver: &WorldShadowReceiverUpload,
+    shadow_height: f32,
+) -> bool {
+    const MARGIN: f32 = 1.0;
+    let [x, y, z, mut plane_distance] = receiver.plane;
+    let mut normal = glam::Vec3::new(x, y, z);
+    if !normal.is_normalized() || !plane_distance.is_finite() {
+        return false;
+    }
+    if normal.z < 0.0 {
+        normal = -normal;
+        plane_distance = -plane_distance;
+    }
+    if normal.z < WORLD_SHADOWBLOB_MIN_NORMAL_Z - 0.01 {
+        return true;
+    }
+    let Some(extent) = shadow_receiver_extent(caster) else {
+        return true;
+    };
+    let height = caster.position.dot(normal) - plane_distance;
+    if height < -8.0 - MARGIN || height > extent * shadow_height.max(0.0) + MARGIN {
+        return true;
+    }
+    let Some(quad) = rough_shadow_projected_quad(*caster, normal * plane_distance, normal) else {
+        return false;
+    };
+    let min = quad.into_iter().fold(quad[0], glam::Vec3::min);
+    let max = quad.into_iter().fold(quad[0], glam::Vec3::max);
+    let margin = MARGIN + (max - min).max_element() * 0.01;
+    min.is_finite()
+        && max.is_finite()
+        && ((min - margin)
+            .cmpgt(glam::Vec3::from_array(receiver.bounds_max))
+            .any()
+            || (max + margin)
+                .cmplt(glam::Vec3::from_array(receiver.bounds_min))
+                .any())
+}
+
 pub(crate) fn world_shadowblob_projection_with_scratch(
     caster: &WorldShadowCaster,
     vertices: &[glam::Vec3],
@@ -2438,7 +2482,10 @@ pub fn world_shadowblobs_for_runtime_sources(
             continue;
         };
         for receiver in receivers {
-            if !receiver.rough_shadow_allowed || receiver.index_count < 3 {
+            if !receiver.rough_shadow_allowed
+                || receiver.index_count < 3
+                || rough_shadow_misses_receiver(&caster, receiver, shadow_height)
+            {
                 continue;
             }
             let start = receiver.first_vertex as usize;

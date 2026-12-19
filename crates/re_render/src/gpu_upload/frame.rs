@@ -21,6 +21,8 @@ pub struct GpuSceneStaticResources {
     pub active_silhouette_shadow_indices: Vec<usize>,
     pub max_thing_shadows: usize,
     pub silhouette_shadow_receiver_ranges: Vec<Vec<(u32, u32)>>,
+    /// The shadow receivers of each sector, by index.
+    pub(crate) shadow_receivers_by_sector: Vec<Vec<u32>>,
     pub silhouette_shadow_last_update_ms: Vec<Option<u64>>,
     pub(crate) silhouette_shadow_mask_scratch: Vec<u8>,
     pub(crate) silhouette_shadow_rgba_scratch: Vec<u8>,

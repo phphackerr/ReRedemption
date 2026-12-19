@@ -305,6 +305,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
         .map(|bitmap| upload_bitmap_texture(device, queue, bitmap))
         .collect::<Result<Vec<_>, GpuUploadError>>()?;
 
+    let shadow_receivers_by_sector = shadow_receivers_by_sector(&blueprint.world_shadow_receivers);
     let silhouette_shadow_receiver_ranges = upload
         .silhouette_shadows
         .iter()
@@ -312,6 +313,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
             silhouette_shadow_receiver_ranges(
                 shadow,
                 &blueprint.world_shadow_receivers,
+                &shadow_receivers_by_sector,
                 blueprint.visual.shadow_height,
                 &blueprint.sector_topology,
                 caster_sector(&blueprint.world_shadow_casters, shadow.thing_index),
@@ -353,6 +355,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
             .collect(),
         max_thing_shadows: upload.visual.max_thing_shadows as usize,
         silhouette_shadow_receiver_ranges,
+        shadow_receivers_by_sector,
         silhouette_shadow_last_update_ms: vec![None; upload.silhouette_shadows.len()],
         silhouette_shadow_mask_scratch: vec![
             0;
