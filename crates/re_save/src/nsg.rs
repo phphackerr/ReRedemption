@@ -1571,7 +1571,7 @@ mod tests {
                     locations: save.locations.clone(),
                     party: save.party.iter().map(|_| MemberChange::Keep).collect(),
                     quests: save.quests.clone(),
-                    chronicle_flags: [0; 32],
+                    chronicle_flags: *save.chronicle_flags(),
                 })
                 .unwrap();
             let written = same.main_bytes();

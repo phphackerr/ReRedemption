@@ -592,7 +592,9 @@ pub(crate) fn a_conversation_does_not_repeat_earlier_orders() {
             .filter(|event| matches!(event, ScriptSequenceEvent::SaveGame))
             .count()
     };
-    let host = |runtime: &mut GameRuntime| runtime.sessions[0].session.script_runtime.host_mut();
+    fn host(runtime: &mut GameRuntime) -> &mut crate::RuntimeCodexHost {
+        runtime.sessions[0].session.script_runtime.host_mut()
+    }
     host(&mut runtime).sequence_save_game(&[]);
     assert_eq!(saves(&mut runtime), 1);
     host(&mut runtime).teleport_party_to_conversation(&[Int(7), Int(0)]);
