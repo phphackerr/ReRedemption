@@ -598,8 +598,72 @@ fn save_window_roundtrip() -> Result<()> {
     the_first_quest_is_there_in_the_morning(&mut shell)?;
     the_barkeep_puts_a_potion_on_the_bar(&mut shell)?;
     the_smith_buys_and_sells(&mut shell)?;
+    keys_open_panes_that_leave_the_world_its_clicks(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)?;
     quitting_a_game_leads_to_the_main_menu(&mut shell)
+}
+
+/// The panes have their keys, one to a side, and a click beside a pane reaches the world.
+#[cfg(all(test, target_os = "windows"))]
+fn keys_open_panes_that_leave_the_world_its_clicks(shell: &mut WindowShell) -> Result<()> {
+    let press = |shell: &mut WindowShell, code| assert!(shell.press_play_hotkey(code));
+    press(shell, KeyCode::KeyI);
+    press(shell, KeyCode::KeyC);
+    assert!(shell.inventory_open && shell.character_open);
+    press(shell, KeyCode::KeyD);
+    press(shell, KeyCode::KeyQ);
+    assert!(shell.discipline_open && !shell.inventory_open);
+    assert!(shell.quest_open && !shell.character_open);
+    press(shell, KeyCode::Backspace);
+    assert!(!shell.left_pane_open() && !shell.discipline_open);
+    press(shell, KeyCode::Pause);
+    assert!(shell.pause_requested);
+    let said = shell.localized_rollover_string("UI_STSBPAUSE");
+    assert_eq!(shell.status_message_lines().last().unwrap().text, said);
+    press(shell, KeyCode::Pause);
+    press(shell, KeyCode::F11);
+    assert!(!shell.status_bar_shown());
+    press(shell, KeyCode::F11);
+
+    let (width, height) = shell.surface_size().context("No size")?;
+    // Walks asked for by clicks over the half of the screen starting at canvas `x`.
+    let walks = |shell: &mut WindowShell, x: f32| {
+        let mut walks = 0;
+        for step in 0..60 {
+            let canvas = [
+                x + 30.0 + 50.0 * (step % 6) as f32,
+                140.0 + 30.0 * (step / 6) as f32,
+            ];
+            let [x, y, _, _] = re_ui::ui_screen_rect(
+                width as f32,
+                height as f32,
+                [canvas[0], canvas[1], 0.0, 0.0],
+            );
+            let cursor = winit::dpi::PhysicalPosition::new(f64::from(x), f64::from(y));
+            shell.desktop_input.pointer.last_cursor = Some(cursor);
+            shell.game_control = WindowControlState::default();
+            shell.on_left_mouse_pressed();
+            walks += usize::from(shell.game_control.move_target.is_some());
+        }
+        walks
+    };
+    for (pane, free) in [
+        (KeyCode::KeyC, 320.0),
+        (KeyCode::KeyQ, 320.0),
+        (KeyCode::KeyI, 0.0),
+        (KeyCode::KeyD, 0.0),
+    ] {
+        press(shell, pane);
+        shell.sync_camera_view_area();
+        // The inventory hands over what is clicked in it.
+        if pane != KeyCode::KeyI {
+            assert_eq!(walks(shell, 320.0 - free), 0, "{pane:?}");
+        }
+        assert_ne!(walks(shell, free), 0, "{pane:?}");
+        press(shell, KeyCode::Backspace);
+    }
+    shell.game_control = WindowControlState::default();
+    Ok(())
 }
 
 /// Quit in the menu Escape opens ends the game and leaves nothing of it behind.

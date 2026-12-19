@@ -128,30 +128,23 @@ impl WindowShell {
     /// on the left, the inventory or discipline pane on the right. The world under them is not
     /// pointed at.
     pub(crate) fn point_over_side_pane(&self, point: [f32; 2]) -> bool {
-        let Some((width, height)) = self.surface_size() else {
-            return false;
-        };
-        let (width, height) = (width as f32, height as f32);
-        let left_open = self.left_pane_open();
-        let right_open = self.inventory_open || self.discipline_open;
-        let [left_x, left_y, left_w, left_h] =
-            re_ui::ui_screen_rect(width, height, re_ui::VAULT_PANE_RECT);
-        let [right_x, right_y, _, right_h] =
-            re_ui::ui_screen_rect(width, height, re_ui::INVENTORY_PANE_RECT);
-        (left_open
-            && point[0] < left_x + left_w
-            && point[1] >= left_y
-            && point[1] < left_y + left_h)
-            || (right_open
-                && point[0] >= right_x
-                && point[1] >= right_y
-                && point[1] < right_y + right_h)
+        self.point_over_left_pane(point) || self.point_over_right_pane(point)
     }
 
-    /// Whether `point` is on the open inventory pane, the screen's right side above the status
-    /// bar; clicks there stay with the pane.
-    pub(crate) fn point_over_inventory_pane(&self, point: [f32; 2]) -> bool {
-        self.inventory_open
+    /// Whether `point` is on the pane open on the left, the screen's left side above the
+    /// status bar; clicks there stay with the pane and nothing held is put down in the world.
+    pub(crate) fn point_over_left_pane(&self, point: [f32; 2]) -> bool {
+        self.left_pane_open()
+            && self.surface_size().is_some_and(|(width, height)| {
+                let [x, y, w, h] =
+                    re_ui::ui_screen_rect(width as f32, height as f32, re_ui::VAULT_PANE_RECT);
+                point[0] < x + w && point[1] >= y && point[1] < y + h
+            })
+    }
+
+    /// Whether `point` is on the pane open on the right, the inventory or the disciplines.
+    pub(crate) fn point_over_right_pane(&self, point: [f32; 2]) -> bool {
+        (self.inventory_open || self.discipline_open)
             && self.surface_size().is_some_and(|(width, height)| {
                 let [x, y, _, h] =
                     re_ui::ui_screen_rect(width as f32, height as f32, re_ui::INVENTORY_PANE_RECT);
@@ -162,17 +155,6 @@ impl WindowShell {
     /// Whether a pane is open on the left: the vault, a shop, the character or the quests.
     pub(crate) fn left_pane_open(&self) -> bool {
         self.vault_open || self.buy_sell.is_some() || self.character_open || self.quest_open
-    }
-
-    /// Whether `point` is on the open vault or shop pane, the screen's left side above the
-    /// status bar; nothing held is put down in the world there.
-    pub(crate) fn point_over_vault_pane(&self, point: [f32; 2]) -> bool {
-        (self.vault_open || self.buy_sell.is_some())
-            && self.surface_size().is_some_and(|(width, height)| {
-                let [x, y, w, h] =
-                    re_ui::ui_screen_rect(width as f32, height as f32, re_ui::VAULT_PANE_RECT);
-                point[0] < x + w && point[1] >= y && point[1] < y + h
-            })
     }
 }
 

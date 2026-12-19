@@ -121,7 +121,7 @@ impl WindowShell {
 
     /// Fits the camera to the part of the window the world shows in: above the status bar
     /// while it is up, and in the half an open side pane leaves free.
-    fn sync_camera_view_area(&mut self) {
+    pub(super) fn sync_camera_view_area(&mut self) {
         let view_half = self.world_view_half();
         let above_status_bar = self.status_bar_shown();
         if let Some(camera) = &mut self.camera {

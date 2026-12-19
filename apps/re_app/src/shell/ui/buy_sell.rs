@@ -415,7 +415,7 @@ impl WindowShell {
             return false;
         };
         let canvas_point = re_ui::ui_canvas_point(width as f32, height as f32, point);
-        if self.current_player_holds_item() && !self.point_over_vault_pane(point) {
+        if self.current_player_holds_item() && !self.point_over_left_pane(point) {
             return false;
         }
         if let Some(item_guid) = self.inventory_item_at(point) {

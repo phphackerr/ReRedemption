@@ -76,7 +76,7 @@ impl WindowShell {
         {
             return;
         }
-        if self.inventory_open {
+        if self.inventory_open && self.cursor_over_side_pane() {
             if state == ElementState::Pressed
                 && let (Some(cursor), Some((width, height))) =
                     (self.desktop_input.pointer.last_cursor, self.surface_size())
@@ -107,9 +107,7 @@ impl WindowShell {
         if self.console.active
             || self.frontend_menu.is_some()
             || self.advancement.is_some()
-            || self.quest_open
-            || self.character_open
-            || self.discipline_open
+            || (!self.desktop_input.pointer.looking && self.cursor_over_side_pane())
             || self.read_text.is_some()
             || self.buy_sell.is_some()
             || self.conversation_choices.is_some()
@@ -225,6 +223,14 @@ impl WindowShell {
         }
     }
 
+    /// Whether the mouse is on an open side pane rather than on the world beside it.
+    pub(crate) fn cursor_over_side_pane(&self) -> bool {
+        self.desktop_input
+            .pointer
+            .last_cursor
+            .is_some_and(|cursor| self.point_over_side_pane([cursor.x as f32, cursor.y as f32]))
+    }
+
     /// The middle button acts on the world like a left click with Shift held.
     pub(crate) fn on_middle_mouse_pressed(&mut self) {
         if self.script_camera_owned || self.conversation_ui_open || !self.player_camera_steerable()
@@ -236,6 +242,7 @@ impl WindowShell {
             .pointer
             .last_cursor
             .is_some_and(|cursor| self.point_over_status_bar([cursor.x as f32, cursor.y as f32]))
+            || self.cursor_over_side_pane()
         {
             return;
         }
@@ -406,6 +413,7 @@ impl WindowShell {
             } else {
                 false
             };
+            self.consume_ui_foley_rng("buttonrelease");
             if released_over_map {
                 self.open_chronicle_map();
             }
@@ -413,7 +421,6 @@ impl WindowShell {
                 window.request_redraw();
             }
             return;
-            self.consume_ui_foley_rng("buttonrelease");
         }
         if self.regroup_button_pressed {
             self.regroup_button_pressed = false;
@@ -427,6 +434,7 @@ impl WindowShell {
             } else {
                 false
             };
+            self.consume_ui_foley_rng("buttonrelease");
             if released_over_regroup {
                 let active = status_party_regroup_active(&self.desktop_input.keys);
                 self.activate_party_regroup(active);
@@ -434,7 +442,6 @@ impl WindowShell {
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
-            self.consume_ui_foley_rng("buttonrelease");
             return;
         }
         if self.advancement.is_some() {
@@ -462,8 +469,9 @@ impl WindowShell {
             }
             return;
         }
-        if self.discipline_open {
-            let pressed = self.discipline_pane.pressed_control.take();
+        if self.discipline_open
+            && let pressed @ Some(_) = self.discipline_pane.pressed_control.take()
+        {
             let hovered = if let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             {
@@ -475,8 +483,8 @@ impl WindowShell {
             } else {
                 None
             };
-            if pressed.is_some() && pressed == hovered {
-                self.activate_discipline_pane_control(pressed.expect("pressed control checked"));
+            if let Some(control) = pressed.filter(|_| pressed == hovered) {
+                self.activate_discipline_pane_control(control);
             }
             if let Some(window) = &self.window {
                 window.request_redraw();
@@ -574,7 +582,7 @@ impl WindowShell {
                 .last_cursor
                 .is_some_and(|cursor| {
                     let point = [cursor.x as f32, cursor.y as f32];
-                    self.point_over_vault_pane(point) || self.point_over_inventory_pane(point)
+                    self.point_over_side_pane(point)
                 });
             let over_status_bar = self
                 .desktop_input

@@ -280,20 +280,20 @@ impl WindowShell {
         false
     }
 
-    /// Quest and character panes swallow clicks. Returns `true` when the click was consumed.
+    /// Quest and character panes swallow the clicks on them; beside them the click goes on to
+    /// the world. Returns `true` when the click was consumed.
     pub(crate) fn click_quest_or_character_pane(&mut self) -> bool {
-        if self.quest_open {
-            return true;
-        }
-        if self.character_open {
-            return true;
-        }
-        false
+        (self.quest_open || self.character_open)
+            && self
+                .desktop_input
+                .pointer
+                .last_cursor
+                .is_some_and(|cursor| self.point_over_left_pane([cursor.x as f32, cursor.y as f32]))
     }
 
     /// Discipline pane. Returns `true` when the click was consumed.
     pub(crate) fn click_discipline_pane(&mut self) -> bool {
-        if self.discipline_open {
+        if self.discipline_open && self.cursor_over_side_pane() {
             if let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             {
@@ -380,7 +380,7 @@ impl WindowShell {
                 .last_cursor
                 .is_some_and(|cursor| {
                     let point = [cursor.x as f32, cursor.y as f32];
-                    self.point_over_inventory_pane(point) || self.point_over_vault_pane(point)
+                    self.point_over_side_pane(point)
                 });
             if dragged_item.is_none() && !over_panes {
                 return false;

@@ -34,10 +34,6 @@ impl WindowShell {
             && !self.console.active
             && self.frontend_menu.is_none()
             && self.advancement.is_none()
-            && !self.quest_open
-            && !self.character_open
-            && !self.discipline_open
-            && !self.inventory_open
             && self.map.is_none()
             && self.read_text.is_none()
             && self.buy_sell.is_none()
