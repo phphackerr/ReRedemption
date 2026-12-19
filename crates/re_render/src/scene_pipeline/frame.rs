@@ -165,6 +165,8 @@ pub(crate) struct ScenePipelineSet {
     pub(crate) world_lightmap_modulate_pipeline: wgpu::RenderPipeline,
     pub(crate) world_lightmap_additive_pipeline: wgpu::RenderPipeline,
     pub(crate) world_light_layer_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_reflective_pipeline: wgpu::RenderPipeline,
+    pub(crate) world_mirror_pipeline: wgpu::RenderPipeline,
     pub(crate) world_shadowblob_pipeline: wgpu::RenderPipeline,
     pub(crate) silhouette_shadow_receiver_pipeline: wgpu::RenderPipeline,
     pub(crate) world_lightblob_pipeline: wgpu::RenderPipeline,
@@ -485,6 +487,39 @@ impl ScenePipelineSet {
             Some(additive_blend_state()),
             false,
         );
+        let world_reflective_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption polished surface pipeline",
+            "vs_world",
+            "fs_world_reflective",
+            world_vertex_buffer_layout(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            true,
+        );
+        // A bare mirror only takes its place in the depth buffer, before what is behind it.
+        let nothing = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let world_mirror_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption mirror surface pipeline",
+            "vs_world",
+            "fs_world_mirror",
+            world_vertex_buffer_layout(),
+            Some(wgpu::BlendState {
+                color: nothing,
+                alpha: nothing,
+            }),
+            true,
+        );
         let world_shadowblob_pipeline = create_scene_pipeline_with_depth_compare(
             device,
             &pipeline_layout,
@@ -534,7 +569,7 @@ impl ScenePipelineSet {
             model_vertex_buffer_layout(),
             Some(wgpu::BlendState::ALPHA_BLENDING),
             false,
-            wgpu::CompareFunction::Always,
+            wgpu::CompareFunction::LessEqual,
         );
         let model_pipeline = create_scene_pipeline(
             device,
@@ -740,6 +775,8 @@ impl ScenePipelineSet {
             world_lightmap_modulate_pipeline,
             world_lightmap_additive_pipeline,
             world_light_layer_pipeline,
+            world_reflective_pipeline,
+            world_mirror_pipeline,
             world_shadowblob_pipeline,
             silhouette_shadow_receiver_pipeline,
             world_lightblob_pipeline,
@@ -852,6 +889,8 @@ impl SceneRenderPipeline {
             world_lightmap_modulate_pipeline,
             world_lightmap_additive_pipeline,
             world_light_layer_pipeline,
+            world_reflective_pipeline,
+            world_mirror_pipeline,
             world_shadowblob_pipeline,
             silhouette_shadow_receiver_pipeline,
             world_lightblob_pipeline,
@@ -899,6 +938,7 @@ impl SceneRenderPipeline {
                 },
             ],
         });
+        let mirror = SceneMirror::new(device, &globals_bind_group_layout, &sampler, &globals);
         let screen_flash_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ReRedemption screen flash uniform"),
             contents: bytemuck::bytes_of(&ScreenEffectUniform { color: [0.0; 4] }),
@@ -999,6 +1039,7 @@ impl SceneRenderPipeline {
             bounds,
             globals_buffer,
             globals_bind_group,
+            mirror,
             _globals_bind_group_layout: globals_bind_group_layout,
             _material_bind_group_layout: material_bind_group_layout,
             _pipeline_layout: pipeline_layout,
@@ -1017,6 +1058,8 @@ impl SceneRenderPipeline {
             world_lightmap_modulate_pipeline,
             world_lightmap_additive_pipeline,
             world_light_layer_pipeline,
+            world_reflective_pipeline,
+            world_mirror_pipeline,
             world_shadowblob_pipeline,
             silhouette_shadow_receiver_pipeline,
             world_lightblob_pipeline,
@@ -1481,6 +1524,7 @@ impl SceneRenderPipeline {
         self.view_rect = camera
             .view_rect(width, height)
             .map(|rect| (rect, width, height));
+        self.update_mirror(queue, &globals, width, height);
         self.update_model_lod_for_camera(queue, &camera);
         self.pose_models_coming_into_view(queue);
         let active_sectors = portal_visible_sector_set(
@@ -1545,6 +1589,8 @@ impl SceneRenderPipeline {
         self.current_frustum = SceneFrustum::from_view_projection(view_proj);
         self.current_camera_position = None;
         self.view_rect = None;
+        self.mirror.view = None;
+        self.mirror.surfaces_in_sight.clear();
     }
 
     pub fn update_camera_view(
@@ -1572,6 +1618,7 @@ impl SceneRenderPipeline {
         self.view_rect = camera
             .view_rect(width, height)
             .map(|rect| (rect, width, height));
+        self.update_mirror(queue, &globals, width, height);
         self.update_model_lod_for_camera(queue, camera);
         self.pose_models_coming_into_view(queue);
         self.update_silhouette_shadows_for_camera(
@@ -1632,49 +1679,53 @@ impl SceneRenderPipeline {
         }
     }
 
+    /// Draws the scene: what its mirrors show first, `particles` with it, then the scene itself.
     pub fn encode_render_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         depth_view: Option<&wgpu::TextureView>,
         clear_color: wgpu::Color,
+        particles: Option<&crate::ParticleRenderPipeline>,
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("ReRedemption scene pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear_color),
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            depth_stencil_attachment: depth_view.map(|view| {
-                wgpu::RenderPassDepthStencilAttachment {
-                    view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let color_load = if self.encode_mirror_pass(encoder, view, depth_view, clear_color) {
+            if let Some(particles) = particles {
+                particles.encode_mirror_pass(encoder, view, depth_view);
+            }
+            wgpu::LoadOp::Load
+        } else {
+            wgpu::LoadOp::Clear(clear_color)
+        };
+        let mut pass = begin_scene_pass(
+            encoder,
+            "ReRedemption scene pass",
+            view,
+            depth_view,
+            color_load,
+        );
         // Beside a side pane and above the status bar only part of the screen shows the world.
         if let Some(([x, y, columns, rows], _, _)) = self.view_rect {
             pass.set_scissor_rect(x, y, columns.max(1), rows.max(1));
         }
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
 
+        self.encode_draw_items(&mut pass, |item| self.draw_item_is_visible(item));
+
+        self.encode_model_shell_pass(&mut pass);
+
+        self.encode_world_lightblob_pass(&mut pass);
+        self.encode_projected_shadow_pass(&mut pass);
+    }
+
+    /// Draws the items of the scene that `shown` lets through.
+    pub(crate) fn encode_draw_items(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        shown: impl Fn(&SceneDrawItem) -> bool,
+    ) {
         let mut current_pipeline = None;
         for (item_index, item) in self.draw_plan.items.iter().enumerate() {
-            if item.index_count == 0
-                || !self.pipeline_layer_visible(item.pipeline)
-                || !self.draw_item_is_visible(item)
+            if item.index_count == 0 || !self.pipeline_layer_visible(item.pipeline) || !shown(item)
             {
                 continue;
             }
@@ -1694,7 +1745,9 @@ impl SceneRenderPipeline {
                     | RenderPipelineKind::WorldFullyLitSaturateDecal
                     | RenderPipelineKind::WorldLightmapModulate
                     | RenderPipelineKind::WorldLightmapAdditive
-                    | RenderPipelineKind::WorldLightLayer => {
+                    | RenderPipelineKind::WorldLightLayer
+                    | RenderPipelineKind::WorldReflective
+                    | RenderPipelineKind::WorldMirror => {
                         let (Some(vertex), Some(index)) = (
                             self.resources.buffers.world_vertex.as_ref(),
                             self.resources.buffers.world_index.as_ref(),
@@ -1738,6 +1791,8 @@ impl SceneRenderPipeline {
                                 &self.world_lightmap_additive_pipeline
                             }
                             RenderPipelineKind::WorldLightLayer => &self.world_light_layer_pipeline,
+                            RenderPipelineKind::WorldReflective => &self.world_reflective_pipeline,
+                            RenderPipelineKind::WorldMirror => &self.world_mirror_pipeline,
                             RenderPipelineKind::Model
                             | RenderPipelineKind::ModelAdditive
                             | RenderPipelineKind::ModelSubtractive
@@ -1791,7 +1846,9 @@ impl SceneRenderPipeline {
                             | RenderPipelineKind::WorldFullyLitSaturateDecal
                             | RenderPipelineKind::WorldLightmapModulate
                             | RenderPipelineKind::WorldLightmapAdditive
-                            | RenderPipelineKind::WorldLightLayer => {
+                            | RenderPipelineKind::WorldLightLayer
+                            | RenderPipelineKind::WorldReflective
+                            | RenderPipelineKind::WorldMirror => {
                                 unreachable!("model pipeline branch")
                             }
                         });
@@ -1814,10 +1871,5 @@ impl SceneRenderPipeline {
                 0..1,
             );
         }
-
-        self.encode_model_shell_pass(&mut pass);
-
-        self.encode_world_lightblob_pass(&mut pass);
-        self.encode_projected_shadow_pass(&mut pass);
     }
 }

@@ -71,6 +71,7 @@ impl StatusBarHeads {
             &target.multisampled,
             Some(&target.depth),
             wgpu::Color::TRANSPARENT,
+            None,
         );
         let _resolve = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ReRedemption status bar heads resolve"),

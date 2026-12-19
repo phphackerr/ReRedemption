@@ -69,7 +69,9 @@ impl SceneLayer {
             RenderPipelineKind::World
             | RenderPipelineKind::WorldFullyLit
             | RenderPipelineKind::WorldAdditive
-            | RenderPipelineKind::WorldFullyLitAdditive => Some(SceneLayer::World),
+            | RenderPipelineKind::WorldFullyLitAdditive
+            | RenderPipelineKind::WorldReflective
+            | RenderPipelineKind::WorldMirror => Some(SceneLayer::World),
             RenderPipelineKind::WorldLightmapModulate
             | RenderPipelineKind::WorldLightmapAdditive
             | RenderPipelineKind::WorldLightLayer => Some(SceneLayer::Lightmaps),

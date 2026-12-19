@@ -73,7 +73,7 @@ pub(crate) fn build_world_upload(
         .iter()
         .enumerate()
         .map(|(vertex_index, vertex)| {
-            let lighting = world_upload_lighting(
+            let mut lighting = world_upload_lighting(
                 vertex.position,
                 normals
                     .get(vertex_index)
@@ -81,6 +81,10 @@ pub(crate) fn build_world_upload(
                     .unwrap_or([0.0, 0.0, 1.0]),
                 dynamic_lights,
             );
+            // How solid the surface is there: polished floors let their reflection through.
+            let opacity = (vertex.flags >> 24) as f32 / 255.0;
+            lighting.color_rgba[3] = opacity;
+            lighting.base_color_rgba[3] = opacity;
             if !lighting.contributions.is_empty() {
                 light_style_vertices.push(WorldLightStyleVertexUpload {
                     vertex_index: vertex_index as u32,

@@ -264,6 +264,7 @@ pub(crate) fn build_render_level_visual_plan(provider: &AssetProvider) -> Render
     let preset = shadow_detail_preset(shadow_detail_index)
         .expect("default shadow detail index must have a preset");
     RenderSceneVisualPlan {
+        reflections: reflections_enabled(&settings),
         gamma: render_gamma(&settings).unwrap_or(DEFAULT_RENDER_GAMMA),
         trilinear_filtering: settings
             .u32(re_config::RENDER, "detailFlags")

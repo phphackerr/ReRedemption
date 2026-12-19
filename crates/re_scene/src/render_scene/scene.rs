@@ -5,6 +5,14 @@ use super::*;
 pub(crate) const DEFAULT_TRILINEAR_FILTERING: bool = true;
 
 pub(crate) const RENDER_DETAIL_TRILINEAR_FLAG: u32 = 0x20;
+/// The settings hold this while reflections are switched off.
+const RENDER_DETAIL_NO_REFLECTIONS_FLAG: u32 = 0x10;
+
+pub(crate) fn reflections_enabled(settings: &re_config::Settings) -> bool {
+    settings
+        .u32(re_config::RENDER, "detailFlags")
+        .is_none_or(|flags| flags & RENDER_DETAIL_NO_REFLECTIONS_FLAG == 0)
+}
 
 pub(crate) const THING_TYPE_PROJECTILE: u32 = 4;
 
@@ -172,6 +180,8 @@ pub struct RenderSceneCameraStartPlan {
 pub struct RenderSceneVisualPlan {
     pub gamma: f32,
     pub trilinear_filtering: bool,
+    /// Whether mirrors and polished floors reflect.
+    pub reflections: bool,
     pub model_lod_index: u32,
     pub model_lod_scale: f32,
     pub model_lod_min_distance: f32,
@@ -850,6 +860,7 @@ pub(crate) fn build_render_visual_plan(
         .map_or(DEFAULT_TRILINEAR_FILTERING, |flags| {
             flags & RENDER_DETAIL_TRILINEAR_FLAG != 0
         });
+    let reflections = reflections_enabled(&settings);
     let max_thing_shadows = settings
         .u32(re_config::RENDER, "maxThingShadows")
         .map(clamp_max_thing_shadows)
@@ -897,6 +908,7 @@ pub(crate) fn build_render_visual_plan(
     RenderSceneVisualPlan {
         gamma,
         trilinear_filtering,
+        reflections,
         model_lod_index,
         model_lod_scale: render_nonnegative_float(&settings, "modelLODScale")
             .unwrap_or(model_lod.scale),

@@ -38,6 +38,7 @@ pub struct SceneCameraStartUpload {
 pub struct SceneVisualUpload {
     pub gamma: f32,
     pub trilinear_filtering: bool,
+    pub reflections: bool,
     pub model_lod_index: u32,
     pub model_lod_scale: f32,
     pub model_lod_min_distance: f32,
@@ -176,6 +177,7 @@ pub(crate) fn build_scene_visual_upload(
     SceneVisualUpload {
         gamma: visual.gamma,
         trilinear_filtering: visual.trilinear_filtering,
+        reflections: visual.reflections,
         model_lod_index: visual.model_lod_index,
         model_lod_scale: visual.model_lod_scale,
         model_lod_min_distance: visual.model_lod_min_distance,

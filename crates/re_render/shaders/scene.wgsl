@@ -187,7 +187,7 @@ fn vs_sky(input: ModelVertexIn) -> VertexOut {
     let bone_index = min(input.bone_index, 7u);
     let sky_position = globals.sky_bones[bone_index] * vec4<f32>(input.position, 1.0);
     let clip = globals.sky_view_proj * sky_position;
-    out.clip_position = vec4<f32>(clip.xy, clip.w * 0.999, clip.w);
+    out.clip_position = vec4<f32>(clip.xy, clip.w * 0.999999, clip.w);
     out.base_uv = input.uv + material.base_uv_offset;
     out.lightmap_uv = vec2<f32>(0.5, 0.5);
     out.color = vec4<f32>(1.0);
@@ -199,8 +199,7 @@ fn vs_sky(input: ModelVertexIn) -> VertexOut {
 // A lightmapped surface: the base texture times its lightmap, scaled by the lightmap's light
 // style through the colour scale. Lights moving through the room reach the surface as light
 // blobs, not through its vertex colours.
-@fragment
-fn fs_world(input: VertexOut) -> @location(0) vec4<f32> {
+fn lightmapped_surface(input: VertexOut) -> vec4<f32> {
     let base = textureSample(base_texture, linear_sampler, input.base_uv);
     if (base.a <= 0.003) {
         discard;
@@ -209,6 +208,24 @@ fn fs_world(input: VertexOut) -> @location(0) vec4<f32> {
     let light = textureSample(lightmap_texture, linear_sampler, input.lightmap_uv);
     let lit = base_rgb * light.rgb;
     return apply_scene_visual(vec4<f32>(lit, base.a), input.fog_distance, true);
+}
+
+@fragment
+fn fs_world(input: VertexOut) -> @location(0) vec4<f32> {
+    return lightmapped_surface(input);
+}
+
+// A polished floor: as see-through as its vertices make it.
+@fragment
+fn fs_world_reflective(input: VertexOut) -> @location(0) vec4<f32> {
+    let lit = lightmapped_surface(input);
+    return vec4<f32>(lit.rgb, lit.a * input.color.a);
+}
+
+// A bare mirror has no picture of its own.
+@fragment
+fn fs_world_mirror(input: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
 }
 
 @fragment

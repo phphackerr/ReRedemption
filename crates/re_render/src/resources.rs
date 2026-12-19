@@ -56,6 +56,17 @@ pub enum DrawResourceKind {
     Model,
 }
 
+/// A world surface that reflects the scene: a mirror or a polished floor.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReflectiveSurface {
+    pub draw_index: usize,
+    pub sector_index: u32,
+    /// The side it reflects, and how far along that the surface lies.
+    pub normal: [f32; 3],
+    pub distance: f32,
+    pub triangles: Vec<[[f32; 3]; 3]>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrawResourceDesc {
     pub kind: DrawResourceKind,
@@ -201,6 +212,7 @@ pub struct SceneResourceBlueprint {
     pub textures: Vec<TextureResourceDesc>,
     pub draws: Vec<DrawResourceDesc>,
     pub draw_bounds: Vec<Option<DrawBounds>>,
+    pub reflective_surfaces: Vec<ReflectiveSurface>,
     pub model_mesh_names: BTreeMap<(usize, u32), String>,
     pub vertex_layouts: Vec<VertexLayoutDesc>,
     pub bind_group_layouts: Vec<BindGroupLayoutContract>,
@@ -568,6 +580,11 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
                 batch.vertex_count,
                 0.0,
             );
+            if batch.flags & WORLD_BATCH_FLAG_REFLECTIVE != 0 {
+                let draw_index = blueprint.draws.len();
+                let surface = reflective_surface(world, batch, draw_index);
+                blueprint.reflective_surfaces.extend(surface);
+            }
             push_draw_desc(
                 &mut blueprint,
                 DrawResourceDesc {
@@ -676,13 +693,44 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
 
 const WORLD_BATCH_FLAG_HIDDEN_DEBUG_ONLY: u32 = 0x8;
 const WORLD_BATCH_FLAG_EFFECT_BOUNDS_ONLY: u32 = 0x200;
-const WORLD_BATCH_FLAG_DEBUG_ONLY: u32 = 0x8000;
-const WORLD_BATCH_FLAGS_SKIP_NORMAL_RENDER: u32 = WORLD_BATCH_FLAG_HIDDEN_DEBUG_ONLY
-    | WORLD_BATCH_FLAG_EFFECT_BOUNDS_ONLY
-    | WORLD_BATCH_FLAG_DEBUG_ONLY;
+const WORLD_BATCH_FLAG_REFLECTIVE: u32 = 0x8000;
+const WORLD_BATCH_FLAGS_SKIP_NORMAL_RENDER: u32 =
+    WORLD_BATCH_FLAG_HIDDEN_DEBUG_ONLY | WORLD_BATCH_FLAG_EFFECT_BOUNDS_ONLY;
 
 fn should_skip_world_batch(batch: &WorldUploadBatch) -> bool {
-    (batch.flags & WORLD_BATCH_FLAGS_SKIP_NORMAL_RENDER) != 0
+    // A bare mirror is marked hidden too: it has nothing of its own to show.
+    batch.flags & WORLD_BATCH_FLAG_REFLECTIVE == 0
+        && batch.flags & WORLD_BATCH_FLAGS_SKIP_NORMAL_RENDER != 0
+}
+
+fn reflective_surface(
+    world: &re_scene::WorldUploadPlan,
+    batch: &WorldUploadBatch,
+    draw_index: usize,
+) -> Option<ReflectiveSurface> {
+    let first = batch.first_index as usize;
+    let indices = world
+        .indices
+        .get(first..first + batch.index_count as usize)?;
+    let triangles = indices
+        .chunks_exact(3)
+        .filter_map(|corners| {
+            let at = |corner: u32| Some(world.vertices.get(corner as usize)?.position);
+            Some([at(corners[0])?, at(corners[1])?, at(corners[2])?])
+        })
+        .collect::<Vec<_>>();
+    let (normal, distance) = triangles.iter().find_map(|triangle| {
+        let [a, b, c] = triangle.map(glam::Vec3::from_array);
+        let normal = (b - a).cross(c - a).try_normalize()?;
+        Some((normal, normal.dot(a)))
+    })?;
+    Some(ReflectiveSurface {
+        draw_index,
+        sector_index: batch.sector_index,
+        normal: normal.to_array(),
+        distance,
+        triangles,
+    })
 }
 
 fn push_draw_desc(
@@ -1134,12 +1182,19 @@ mod tests {
 
     #[test]
     fn blueprint_skips_nonrendered_world_batches() {
+        let mut vertices = vec![WorldUploadVertex::default(); 12];
+        for (vertex, (x, y)) in vertices[6..9]
+            .iter_mut()
+            .zip([(0., 0.), (9., 0.), (0., 9.)])
+        {
+            vertex.position = [x, y, 4.0];
+        }
         let upload = RenderSceneUpload {
             scene_name: "scene".to_owned(),
             sky: Some(ModelUploadDrawable::default()),
             world: Some(WorldUploadPlan {
                 level_name: "level".to_owned(),
-                vertices: vec![WorldUploadVertex::default(); 12],
+                vertices,
                 indices: vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
                 batches: vec![
                     WorldUploadBatch {
@@ -1165,7 +1220,7 @@ mod tests {
                     WorldUploadBatch {
                         batch_index: 2,
                         flags: 0x8000,
-                        material_name: Some("debug_only".to_owned()),
+                        material_name: Some("polished".to_owned()),
                         first_index: 6,
                         index_count: 3,
                         first_vertex: 6,
@@ -1189,8 +1244,27 @@ mod tests {
 
         let blueprint = build_scene_resource_blueprint(&upload);
 
-        assert_eq!(blueprint.draws.len(), 1);
-        assert_eq!(blueprint.draws[0].batch_index, 3);
+        let drawn = |draw: &DrawResourceDesc| draw.batch_index;
+        assert_eq!(
+            blueprint.draws.iter().map(drawn).collect::<Vec<_>>(),
+            [2, 3]
+        );
+        // The polished floor reflects what is on the side it faces.
+        let [floor] = blueprint.reflective_surfaces.as_slice() else {
+            panic!("one polished floor");
+        };
+        assert_eq!(floor.draw_index, 0);
+        assert_eq!((floor.normal, floor.distance), ([0.0, 0.0, 1.0], 4.0));
+        // It is drawn before everything else, or like any floor when reflections are off.
+        let first = |blueprint: &SceneResourceBlueprint| {
+            let item = &crate::build_scene_draw_pass_plan(blueprint).items[0];
+            (item.draw_index, item.pipeline.is_reflective())
+        };
+        assert_eq!(first(&blueprint), (0, true));
+        let mut plain = blueprint;
+        plain.visual.reflections = false;
+        plain.draws[0].material_bind_index = Some(0);
+        assert_eq!(first(&plain).1, false);
     }
 
     #[test]

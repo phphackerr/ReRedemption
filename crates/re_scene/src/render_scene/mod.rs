@@ -33,6 +33,7 @@ impl Default for RenderSceneVisualPlan {
         Self {
             gamma: DEFAULT_RENDER_GAMMA,
             trilinear_filtering: DEFAULT_TRILINEAR_FILTERING,
+            reflections: true,
             model_lod_index: 9,
             model_lod_scale: f32::from_bits(0x3a83_126f),
             model_lod_min_distance: 1000.0,

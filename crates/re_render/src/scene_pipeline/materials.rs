@@ -240,7 +240,9 @@ pub(crate) fn create_draw_bind_groups(
                     .filter(|_| {
                         matches!(
                             item.pipeline,
-                            RenderPipelineKind::World | RenderPipelineKind::WorldLightLayer
+                            RenderPipelineKind::World
+                                | RenderPipelineKind::WorldLightLayer
+                                | RenderPipelineKind::WorldReflective
                         )
                     })
                     .and(item.lightmap_value)

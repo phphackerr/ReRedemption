@@ -230,7 +230,13 @@ impl HeadlessRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ReRedemption offscreen scene frame"),
             });
-        scene.encode_render_pass(&mut encoder, view, Some(&depth_view), scene.clear_color());
+        scene.encode_render_pass(
+            &mut encoder,
+            view,
+            Some(&depth_view),
+            scene.clear_color(),
+            None,
+        );
         scene.encode_screen_effect_pass(&mut encoder, view);
         views.encode_resolve_pass(&mut encoder);
         encoder.copy_texture_to_buffer(
@@ -400,6 +406,13 @@ impl HeadlessRenderer {
             camera_up,
             camera.eye_position(),
         );
+        particles.update_mirror_view(
+            &self.queue,
+            scene.mirror_view(),
+            camera_right,
+            camera_up,
+            camera.eye_position(),
+        );
 
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ReRedemption offscreen scene particle target"),
@@ -439,7 +452,13 @@ impl HeadlessRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ReRedemption offscreen scene particle frame"),
             });
-        scene.encode_render_pass(&mut encoder, view, Some(&depth_view), scene.clear_color());
+        scene.encode_render_pass(
+            &mut encoder,
+            view,
+            Some(&depth_view),
+            scene.clear_color(),
+            Some(particles),
+        );
         particles.encode_overlay_pass(&mut encoder, view, Some(&depth_view));
         scene.encode_screen_effect_pass(&mut encoder, view);
         views.encode_resolve_pass(&mut encoder);
@@ -727,6 +746,7 @@ impl SurfaceRenderer {
                 &scene_view.multisampled,
                 Some(&depth_view),
                 scene.clear_color(),
+                None,
             );
             scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
             scene_view.encode_resolve_pass(encoder);
@@ -750,6 +770,7 @@ impl SurfaceRenderer {
                 &scene_view.multisampled,
                 Some(&depth_view),
                 scene.clear_color(),
+                None,
             );
             scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
             scene_view.encode_resolve_pass(encoder);
@@ -774,6 +795,7 @@ impl SurfaceRenderer {
                 &scene_view.multisampled,
                 Some(&depth_view),
                 scene.clear_color(),
+                None,
             );
             scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
             scene_view.encode_resolve_pass(encoder);
@@ -798,6 +820,13 @@ impl SurfaceRenderer {
             camera_up,
             camera.eye_position(),
         );
+        particles.update_mirror_view(
+            &self.queue,
+            scene.mirror_view(),
+            camera_right,
+            camera_up,
+            camera.eye_position(),
+        );
         let depth_view = self.scene_depth_view();
         let (scene_view, present_bind_group) =
             self.scene_color_view_and_present_bind_group(scene.gamma());
@@ -808,6 +837,7 @@ impl SurfaceRenderer {
                 &scene_view.multisampled,
                 Some(&depth_view),
                 scene.clear_color(),
+                Some(particles),
             );
             particles.encode_overlay_pass(encoder, &scene_view.multisampled, Some(&depth_view));
             scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);
@@ -833,6 +863,13 @@ impl SurfaceRenderer {
             camera_up,
             camera.eye_position(),
         );
+        particles.update_mirror_view(
+            &self.queue,
+            scene.mirror_view(),
+            camera_right,
+            camera_up,
+            camera.eye_position(),
+        );
         let depth_view = self.scene_depth_view();
         let (scene_view, present_bind_group) =
             self.scene_color_view_and_present_bind_group(scene.gamma());
@@ -843,6 +880,7 @@ impl SurfaceRenderer {
                 &scene_view.multisampled,
                 Some(&depth_view),
                 scene.clear_color(),
+                Some(particles),
             );
             particles.encode_overlay_pass(encoder, &scene_view.multisampled, Some(&depth_view));
             scene.encode_screen_effect_pass(encoder, &scene_view.multisampled);

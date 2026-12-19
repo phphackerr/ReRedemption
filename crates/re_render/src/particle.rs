@@ -130,6 +130,10 @@ pub struct ParticleRenderPipeline {
     index_buffer: Option<wgpu::Buffer>,
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
+    /// The same for what a mirror shows, and the part of the screen it covers.
+    mirror_globals_buffer: wgpu::Buffer,
+    mirror_globals_bind_group: wgpu::BindGroup,
+    mirror_scissor: Option<[u32; 4]>,
     _globals_bind_group_layout: wgpu::BindGroupLayout,
     _texture_bind_group_layout: wgpu::BindGroupLayout,
     alpha_pipeline: wgpu::RenderPipeline,
@@ -171,10 +175,12 @@ impl ParticleRenderPipeline {
             camera_up: [0.0, 1.0, 0.0, 0.0],
             camera_position: [0.0, 0.0, 1.0, 1.0],
         };
-        let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ReRedemption particle globals"),
-            contents: bytemuck::bytes_of(&globals),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        let [globals_buffer, mirror_globals_buffer] = std::array::from_fn(|_| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("ReRedemption particle globals"),
+                contents: bytemuck::bytes_of(&globals),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            })
         });
         let globals_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -190,14 +196,17 @@ impl ParticleRenderPipeline {
                     count: None,
                 }],
             });
-        let globals_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ReRedemption particle globals bind group"),
-            layout: &globals_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals_buffer.as_entire_binding(),
-            }],
-        });
+        let [globals_bind_group, mirror_globals_bind_group] =
+            [&globals_buffer, &mirror_globals_buffer].map(|buffer| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("ReRedemption particle globals bind group"),
+                    layout: &globals_bind_group_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                })
+            });
         let texture_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("ReRedemption particle texture layout"),
@@ -304,6 +313,9 @@ impl ParticleRenderPipeline {
             index_buffer,
             globals_buffer,
             globals_bind_group,
+            mirror_globals_buffer,
+            mirror_globals_bind_group,
+            mirror_scissor: None,
             _globals_bind_group_layout: globals_bind_group_layout,
             _texture_bind_group_layout: texture_bind_group_layout,
             alpha_pipeline,
@@ -395,6 +407,7 @@ impl ParticleRenderPipeline {
             depth,
             wgpu::LoadOp::Clear(clear_color),
             wgpu::LoadOp::Clear(1.0),
+            None,
         );
     }
 
@@ -410,7 +423,53 @@ impl ParticleRenderPipeline {
             depth,
             wgpu::LoadOp::Load,
             wgpu::LoadOp::Load,
+            None,
         );
+    }
+
+    /// Takes over what a mirror shows this frame, after the plain view was set.
+    pub fn update_mirror_view(
+        &mut self,
+        queue: &wgpu::Queue,
+        mirror: Option<&crate::scene_pipeline::MirrorView>,
+        camera_right: [f32; 3],
+        camera_up: [f32; 3],
+        camera_position: [f32; 3],
+    ) {
+        self.mirror_scissor = mirror.map(|mirror| mirror.scissor);
+        let Some(mirror) = mirror else {
+            return;
+        };
+        let turn = |axis: [f32; 3]| {
+            let axis = mirror.reflection.transform_vector3(axis.into());
+            axis.extend(0.0).to_array()
+        };
+        let position = mirror.reflection.transform_point3(camera_position.into());
+        let globals = ParticleGlobalsUniform {
+            view_proj: mirror.view_proj,
+            camera_right: turn(camera_right),
+            camera_up: turn(camera_up),
+            camera_position: position.extend(1.0).to_array(),
+        };
+        queue.write_buffer(&self.mirror_globals_buffer, 0, bytemuck::bytes_of(&globals));
+    }
+
+    pub(crate) fn encode_mirror_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        depth: Option<&wgpu::TextureView>,
+    ) {
+        if self.mirror_scissor.is_some() {
+            self.encode_pass(
+                encoder,
+                target,
+                depth,
+                wgpu::LoadOp::Load,
+                wgpu::LoadOp::Load,
+                self.mirror_scissor,
+            );
+        }
     }
 
     fn encode_pass(
@@ -420,6 +479,7 @@ impl ParticleRenderPipeline {
         depth: Option<&wgpu::TextureView>,
         color_load: wgpu::LoadOp<wgpu::Color>,
         depth_load: wgpu::LoadOp<f32>,
+        mirror_scissor: Option<[u32; 4]>,
     ) {
         let Some(vertex_buffer) = &self.vertex_buffer else {
             return;
@@ -450,7 +510,12 @@ impl ParticleRenderPipeline {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_bind_group(0, &self.globals_bind_group, &[]);
+        if let Some([x, y, columns, rows]) = mirror_scissor {
+            pass.set_scissor_rect(x, y, columns, rows);
+            pass.set_bind_group(0, &self.mirror_globals_bind_group, &[]);
+        } else {
+            pass.set_bind_group(0, &self.globals_bind_group, &[]);
+        }
         pass.set_vertex_buffer(0, vertex_buffer.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         let mut current_pipeline = None;

@@ -23,12 +23,22 @@ pub enum RenderPipelineKind {
     /// A further lightmap layer of a lit world surface, added over the first: the base texture
     /// lit by that layer alone, scaled by the strength of the layer's light style.
     WorldLightLayer,
+    /// A polished floor, over the mirrored scene.
+    WorldReflective,
+    /// A bare mirror.
+    WorldMirror,
     Model,
     ModelAdditive,
     ModelSubtractive,
     ModelModulate,
     ModelModPlusDest,
     ModelSaturateDecal,
+}
+
+impl RenderPipelineKind {
+    pub(crate) fn is_reflective(self) -> bool {
+        matches!(self, Self::WorldReflective | Self::WorldMirror)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +148,7 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
             plan.multi_lightmap_draws += 1;
         }
 
+        let first_item = plan.items.len();
         for material_pass in material_passes {
             if draw.kind == DrawResourceKind::World
                 && material_pass.texture_semantic == TextureSemantic::Lightmap
@@ -248,6 +259,22 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
                 });
             }
         }
+        // With reflections off a polished floor is a floor like any other, and a mirror is dark.
+        let bare = draw.material_bind_index.is_none();
+        let reflective = (bare || blueprint.visual.reflections)
+            && blueprint
+                .reflective_surfaces
+                .iter()
+                .any(|surface| surface.draw_index == draw_index);
+        if reflective && let Some(item) = plan.items.get_mut(first_item) {
+            item.pipeline = if bare {
+                RenderPipelineKind::WorldMirror
+            } else {
+                RenderPipelineKind::WorldReflective
+            };
+            plan.world_items -= plan.items.len() - first_item - 1;
+            plan.items.truncate(first_item + 1);
+        }
     }
 
     plan.items.sort_by_key(|item| {
@@ -261,23 +288,25 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
 }
 
 fn blend_sort_rank(item: &SceneDrawItem) -> u8 {
-    if item.pipeline == RenderPipelineKind::Sky {
+    if item.pipeline.is_reflective() {
         0
+    } else if item.pipeline == RenderPipelineKind::Sky {
+        1
     } else if item.pipeline == RenderPipelineKind::WorldLightmapModulate {
-        5
+        6
     } else if item.pipeline == RenderPipelineKind::WorldLightLayer {
-        2
+        3
     } else if item.add_blend
         || item.mod_plus_dest
         || item.modulate
         || item.saturate_decal
         || item.pipeline == RenderPipelineKind::WorldLightmapAdditive
     {
-        3
-    } else if item.sub_blend {
         4
+    } else if item.sub_blend {
+        5
     } else {
-        1
+        2
     }
 }
 

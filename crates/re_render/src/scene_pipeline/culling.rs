@@ -165,13 +165,24 @@ impl SceneRenderPipeline {
     }
 
     pub(crate) fn draw_item_is_visible(&self, item: &SceneDrawItem) -> bool {
+        if item.pipeline.is_reflective() {
+            return self.mirror.surfaces_in_sight.contains(&item.draw_index);
+        }
+        self.draw_item_is_in_frustum(item, self.current_frustum.as_ref())
+    }
+
+    pub(crate) fn draw_item_is_in_frustum(
+        &self,
+        item: &SceneDrawItem,
+        frustum: Option<&SceneFrustum>,
+    ) -> bool {
         if item.pipeline == RenderPipelineKind::Sky {
             return true;
         }
         if self.draw_item_is_hidden_model(item) {
             return false;
         }
-        let Some(frustum) = &self.current_frustum else {
+        let Some(frustum) = frustum else {
             return true;
         };
         self.resources
@@ -190,9 +201,13 @@ impl SceneRenderPipeline {
 
     pub(crate) fn visible_model_drawable_indices(&self) -> Option<BTreeSet<usize>> {
         self.current_frustum.as_ref()?;
+        let in_mirror = |item| {
+            let mirror = self.mirror.view.as_ref();
+            mirror.is_some_and(|view| self.draw_item_is_in_frustum(item, view.frustum.as_ref()))
+        };
         let mut indices = BTreeSet::new();
         for item in &self.draw_plan.items {
-            if item.index_count == 0 || !self.draw_item_is_visible(item) {
+            if item.index_count == 0 || !(self.draw_item_is_visible(item) || in_mirror(item)) {
                 continue;
             }
             let Some(draw) = self.resources.blueprint.draws.get(item.draw_index) else {
