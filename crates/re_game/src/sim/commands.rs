@@ -172,7 +172,9 @@ impl GameRuntime {
                     }
                 }
                 let on = if cmd == "getchronflag" {
-                    self.world_state.sequence.chronicle_flags.contains(&flag)
+                    self.sessions
+                        .first()
+                        .is_some_and(|s| s.session.script_runtime.host().chronicle_flag(flag))
                 } else {
                     cmd == "setchronflag"
                 };

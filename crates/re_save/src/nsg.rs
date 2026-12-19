@@ -283,6 +283,7 @@ pub struct CampaignUpdate<'a> {
     /// the members who left too.
     pub party: Vec<MemberChange>,
     pub quests: Vec<Quest>,
+    pub chronicle_flags: [u32; 32],
 }
 
 #[derive(Clone, Debug)]
@@ -668,7 +669,7 @@ impl NsgFile {
             travel_name: Name::default(),
             locations: locs,
             metafile: Name::new(metafile),
-            location_flags: [0; 32],
+            chronicle_flags: [0; 32],
             quests: Vec::new(),
             scripts: Vec::new(),
             globals: vec![[0; 7]; 16],
@@ -702,6 +703,11 @@ impl NsgFile {
     /// Keeps the guids of scripts below `next` for those the game has numbered.
     pub fn reserve_script_ids(&mut self, next: u32) {
         self.data.guid_counters[1] = self.data.guid_counters[1].max(next);
+    }
+
+    /// What scripts remember of the chronicle, a bit each.
+    pub fn chronicle_flags(&self) -> &[u32; 32] {
+        &self.data.chronicle_flags
     }
 
     /// The guid the next effect takes.
@@ -747,6 +753,7 @@ impl NsgFile {
         }
         data.current = changes.current as u32;
         data.gold = changes.gold;
+        data.chronicle_flags = changes.chronicle_flags;
         for (saved, new) in data.locations.iter_mut().zip(&changes.locations) {
             set_name(&mut saved.scene, &new.scene);
             saved.exits = new.exits.clone();
@@ -1166,6 +1173,8 @@ mod tests {
             value: 10,
             icon_template: "icon".into(),
         });
+        let mut flags = [0; 32];
+        flags[1] = 1 << 11;
         let changes = CampaignUpdate {
             make: &Thing::new,
             title: "Camp".into(),
@@ -1175,6 +1184,7 @@ mod tests {
             locations,
             party: vec![MemberChange::Keep],
             quests: vec![quest],
+            chronicle_flags: flags,
         };
         let updated = file.updated(changes).unwrap();
         let saved = parse_nsg(&updated.main_bytes()).unwrap();
@@ -1185,6 +1195,7 @@ mod tests {
         assert_eq!(saved.locations[0].exits[0].entrance, 3);
         assert_eq!(saved.quests[0].items[0].cur_step, 2);
         assert_eq!(saved.gold, 15);
+        assert_eq!(saved.chronicle_flags(), &flags);
         assert_eq!(saved.title, "Camp");
         assert_eq!(file.locations[0].scene, "Day");
     }
@@ -1260,6 +1271,7 @@ mod tests {
                 ..member("hero", 1.)
             })],
             quests: Vec::new(),
+            chronicle_flags: [0; 32],
         };
         let on = file
             .updated(update(
@@ -1329,6 +1341,7 @@ mod tests {
                     ..member("hero", 1.)
                 })],
                 quests: Vec::new(),
+                chronicle_flags: [0; 32],
             });
             parse_nsg(&made.unwrap().main_bytes()).unwrap()
         };
@@ -1367,6 +1380,7 @@ mod tests {
                     MemberChange::Update(member("wilhelm", 5.)),
                 ],
                 quests: Vec::new(),
+                chronicle_flags: [0; 32],
             })
             .unwrap();
         let saved = parse_nsg(&updated.main_bytes()).unwrap();
@@ -1402,6 +1416,7 @@ mod tests {
                     MemberChange::Update(member("wilhelm", 5.)),
                 ],
                 quests: Vec::new(),
+                chronicle_flags: [0; 32],
             })
             .unwrap();
         let effect_guids: Vec<_> = again.campaign().party[1]
@@ -1434,6 +1449,7 @@ mod tests {
                     locations: saved.locations.clone(),
                     party: vec![MemberChange::Keep, MemberChange::Update(moved)],
                     quests: Vec::new(),
+                    chronicle_flags: [0; 32],
                 })
                 .unwrap()
                 .main_bytes(),
@@ -1481,6 +1497,7 @@ mod tests {
             locations: file.locations.clone(),
             party,
             quests: Vec::new(),
+            chronicle_flags: [0; 32],
         };
         let three = file
             .updated(update(
@@ -1554,6 +1571,7 @@ mod tests {
                     locations: save.locations.clone(),
                     party: save.party.iter().map(|_| MemberChange::Keep).collect(),
                     quests: save.quests.clone(),
+                    chronicle_flags: [0; 32],
                 })
                 .unwrap();
             let written = same.main_bytes();

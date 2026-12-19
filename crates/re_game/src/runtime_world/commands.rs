@@ -1661,26 +1661,11 @@ impl RuntimeWorldState {
             RuntimeWorldCommand::MessageRemoveBySystemId { system_id } => {
                 self.removed_messages.push(system_id);
             }
-            RuntimeWorldCommand::ChronicleSetFlag { flag_num, .. } => {
-                self.sequence.chronicle_flags.insert(flag_num);
-            }
-            RuntimeWorldCommand::ChronicleClearFlag { flag_num, .. } => {
-                self.sequence.chronicle_flags.remove(&flag_num);
-            }
-            RuntimeWorldCommand::ChronicleToggleFlag {
-                flag_num,
-                new_value,
-                ..
-            } => {
-                if new_value {
-                    self.sequence.chronicle_flags.insert(flag_num);
-                } else {
-                    self.sequence.chronicle_flags.remove(&flag_num);
-                }
-            }
-            RuntimeWorldCommand::ChronicleClearAllFlags => {
-                self.sequence.chronicle_flags.clear();
-            }
+            // The flags are the chronicle's own, shared by its scripts.
+            RuntimeWorldCommand::ChronicleSetFlag { .. }
+            | RuntimeWorldCommand::ChronicleClearFlag { .. }
+            | RuntimeWorldCommand::ChronicleToggleFlag { .. }
+            | RuntimeWorldCommand::ChronicleClearAllFlags => {}
             RuntimeWorldCommand::CameraFade {
                 fade_guid,
                 client_guid,

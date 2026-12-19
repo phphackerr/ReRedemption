@@ -306,6 +306,7 @@ impl SaveGame {
             party,
             locations: self.travel(exits),
             quests: self.journal(runtime)?,
+            chronicle_flags: exits.chronicle_flags.words(),
         })?;
         let old = self.worlds.get(&current);
         let mut ids = if old.is_some() {

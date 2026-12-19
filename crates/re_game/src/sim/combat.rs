@@ -1500,6 +1500,7 @@ pub(crate) fn configure_codex_sequence_host(
     sequence_exit_state.seed_codex_host(host);
 }
 
+    host.share_chronicle_flags(&sequence_exit_state.chronicle_flags);
 pub(crate) fn build_interactables_from_plan(
     session_index: usize,
     scene_path: &str,

@@ -61,7 +61,10 @@ impl SaveGame {
     }
 
     pub fn exits(&self) -> Result<SequenceExitState> {
-        let mut state = SequenceExitState::default();
+        let mut state = SequenceExitState {
+            chronicle_flags: crate::ChronicleFlags::from_words(self.campaign.chronicle_flags()),
+            ..Default::default()
+        };
         for location in &self.campaign.locations {
             let key = asset_stem_key(&location.name);
             if !location.scene.is_empty() {

@@ -21,7 +21,6 @@ pub struct RuntimeSequenceState {
     pub current_player_guid: Option<i32>,
     pub(crate) last_party_teleport: Option<RuntimePartyTeleportState>,
     pub(crate) end_game_requested: bool,
-    pub(crate) chronicle_flags: BTreeSet<i32>,
     pub(crate) teleporter_destinations: BTreeMap<i32, i32>,
     pub(crate) teleporter_destination_locations: BTreeMap<i32, i32>,
     pub(crate) teleporter_directions: BTreeMap<i32, bool>,

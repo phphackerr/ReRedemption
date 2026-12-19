@@ -98,7 +98,8 @@ pub struct Campaign {
     pub travel_name: Name,
     pub locations: Vec<Location>,
     pub metafile: Name,
-    pub location_flags: [u32; 32],
+    /// What scripts remember of the chronicle, a bit each.
+    pub chronicle_flags: [u32; 32],
     pub quests: Vec<QuestRecord>,
     pub scripts: Vec<(Name, Script)>,
     pub globals: Vec<[u32; 7]>,
@@ -197,7 +198,7 @@ impl Campaign {
             .collect::<Result<_>>()?;
         let metafile = input.name()?;
         input.expect(3)?;
-        let location_flags = input.words()?;
+        let chronicle_flags = input.words()?;
         input.expect(4)?;
         let quests = input.list(156, |input| {
             let slot = input.u32()?;
@@ -282,7 +283,7 @@ impl Campaign {
             travel_name,
             locations,
             metafile,
-            location_flags,
+            chronicle_flags,
             quests,
             scripts,
             globals,
@@ -329,7 +330,7 @@ impl Campaign {
         }
         out.name(&self.metafile);
         out.u32(3);
-        out.words(&self.location_flags);
+        out.words(&self.chronicle_flags);
         out.u32(4);
         out.count(self.quests.len());
         for q in &self.quests {

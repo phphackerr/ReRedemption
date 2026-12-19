@@ -18,12 +18,12 @@ pub use camera_path::{CameraPathError, CameraPathKeyframe, CameraPathSample};
 pub use codex::CodexScriptRuntime;
 pub use codex::host::RuntimeActorDisciplineCastMetadata;
 use codex::host::scan_codex_host_abi;
-pub use codex::host::{CodexHost, CodexHostValue, CodexNativeCall, CodexNativeOutcome};
 pub use codex::host::{
-    GuidCounter, RuntimeBuySellEvent, RuntimeCodexHost, RuntimeConversationEvent,
+    ChronicleFlags, GuidCounter, RuntimeBuySellEvent, RuntimeCodexHost, RuntimeConversationEvent,
     RuntimePurchaseFailure, RuntimeQuestState, RuntimeThingKind, RuntimeWorldCommand,
     load_game_script_runtime,
 };
+pub use codex::host::{CodexHost, CodexHostValue, CodexNativeCall, CodexNativeOutcome};
 pub use codex::host::{
     RuntimeBuySellCloseOutcome, RuntimeEvent, RuntimePurchaseOutcome, RuntimeQuestItemState,
     RuntimeSellOutcome, RuntimeTextEvent, RuntimeVideoEvent,

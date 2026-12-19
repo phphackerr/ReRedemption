@@ -485,6 +485,13 @@ impl WindowShell {
                     .capture_from_runtime(script_runtime);
             }
             self.carry_player_inventory();
+            // What scripts remember lasts as long as the chronicle does.
+            let left = self.current_request.as_ref().and_then(|r| r.chronicle());
+            if let (Some(left), Some(entered)) = (left, request.chronicle())
+                && asset_stem_key(left) != asset_stem_key(entered)
+            {
+                self.sequence_exit_state.chronicle_flags = Default::default();
+            }
         }
         let previous_scene_path = self.scene_path.clone();
         let screen_effects = self

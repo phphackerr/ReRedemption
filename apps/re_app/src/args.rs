@@ -81,4 +81,13 @@ impl WindowLoadRequest {
             },
         }
     }
+
+    pub(crate) fn chronicle(&self) -> Option<&str> {
+        match self {
+            Self::Chronicle { chronicle, .. } | Self::ChronicleScene { chronicle, .. } => {
+                Some(chronicle)
+            }
+            Self::Scene(_) | Self::Level(_) => None,
+        }
+    }
 }

@@ -15,6 +15,7 @@ pub struct SequenceExitState {
     pub open_exits: BTreeSet<(String, i32)>,
     pub closed_exits: BTreeSet<(String, i32)>,
     pub teleporter_endpoints: BTreeMap<i32, PersistentTeleporterEndpoint>,
+    pub chronicle_flags: crate::ChronicleFlags,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

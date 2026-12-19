@@ -2162,6 +2162,15 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(thing_guid != 0))
     }
 
+    /// Gives the scripts the flags of the chronicle they belong to.
+    pub(crate) fn share_chronicle_flags(&mut self, flags: &ChronicleFlags) {
+        self.chronicle_flags = flags.clone();
+    }
+
+    pub(crate) fn chronicle_flag(&self, flag_num: i32) -> bool {
+        self.chronicle_flags.get(flag_num)
+    }
+
     pub(crate) fn get_chronicle_flag(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;
@@ -2169,9 +2178,7 @@ impl RuntimeCodexHost {
         let Some(flag_num) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(
-            self.chronicle_flags.contains(&flag_num),
-        ))
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(self.chronicle_flags.get(flag_num)))
     }
 
     pub(crate) fn set_chronicle_flag(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
@@ -2181,8 +2188,7 @@ impl RuntimeCodexHost {
         let Some(flag_num) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        let old_value = self.chronicle_flags.contains(&flag_num);
-        self.chronicle_flags.insert(flag_num);
+        let old_value = self.chronicle_flags.set(flag_num, true);
         self.world_commands
             .push(RuntimeWorldCommand::ChronicleSetFlag {
                 flag_num,
@@ -2198,7 +2204,7 @@ impl RuntimeCodexHost {
         let Some(flag_num) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        let old_value = self.chronicle_flags.remove(&flag_num);
+        let old_value = self.chronicle_flags.set(flag_num, false);
         self.world_commands
             .push(RuntimeWorldCommand::ChronicleClearFlag {
                 flag_num,
@@ -2214,13 +2220,8 @@ impl RuntimeCodexHost {
         let Some(flag_num) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        let old_value = self.chronicle_flags.contains(&flag_num);
-        let new_value = !old_value;
-        if new_value {
-            self.chronicle_flags.insert(flag_num);
-        } else {
-            self.chronicle_flags.remove(&flag_num);
-        }
+        let new_value = !self.chronicle_flags.get(flag_num);
+        let old_value = self.chronicle_flags.set(flag_num, new_value);
         self.world_commands
             .push(RuntimeWorldCommand::ChronicleToggleFlag {
                 flag_num,
