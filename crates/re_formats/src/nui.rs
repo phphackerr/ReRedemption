@@ -147,8 +147,12 @@ fn parse_u32_attribute(attributes: &BTreeMap<String, String>, name: &str) -> Opt
 }
 
 fn parse_i32_pair(value: &str) -> Option<[i32; 2]> {
-    let (x, y) = value.split_once(',')?;
-    Some([parse_i32_base0(x)?, parse_i32_base0(y)?])
+    // Anything after the second number is left alone: some files end a pair with a comma.
+    let mut numbers = value.split(',');
+    Some([
+        parse_i32_base0(numbers.next()?)?,
+        parse_i32_base0(numbers.next()?)?,
+    ])
 }
 
 fn parse_i32_base0(value: &str) -> Option<i32> {
@@ -253,5 +257,13 @@ mod tests {
             element.attributes.get("custom").map(String::as_str),
             Some("0x55")
         );
+    }
+
+    #[test]
+    fn a_comma_after_a_pair_does_no_harm() {
+        let document =
+            parse_nui(b"element textbox name=bsValue pos=224,317 size=53,15, maxItems=1\n");
+        assert_eq!(document.elements[0].size, [53, 15]);
+        assert_eq!(document.elements[0].position, [224, 317]);
     }
 }
