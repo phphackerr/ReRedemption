@@ -344,6 +344,8 @@ fn load_ui_material(
 pub(crate) struct WindowPanelSkin {
     pub(crate) message: re_ui::DialogBoxLayout,
     pub(crate) input: re_ui::DialogBoxLayout,
+    /// What is on show while a scene loads.
+    pub(crate) loading: re_ui::UiPanelFrame,
     /// By material name.
     pub(crate) pictures: BTreeMap<String, re_ui::RolloverTextureAsset>,
 }
@@ -353,6 +355,7 @@ impl Default for WindowPanelSkin {
         Self {
             message: re_ui::DialogBoxLayout::message(),
             input: re_ui::DialogBoxLayout::input(),
+            loading: re_ui::UiPanelFrame::default(),
             pictures: BTreeMap::new(),
         }
     }
@@ -369,9 +372,13 @@ pub(crate) fn load_window_panel_skin(provider: &re_assets::AssetProvider) -> Win
     let mut skin = WindowPanelSkin::default();
     skin.message = skin.message.read(&layout_of(r"ui\messageBox.nui"), "mb");
     skin.input = skin.input.read(&layout_of(r"ui\inputBox.nui"), "ib");
+    let loading = layout_of(r"ui\LoadScreen.nui").quads.into_iter();
+    skin.loading.art = loading.map(|quad| (quad.material, quad.rect)).collect();
+    let loading = skin.loading.art.iter().map(|(material, _)| material);
     skin.pictures = skin
         .message
         .materials()
+        .chain(loading)
         .chain(skin.input.materials())
         .map(String::as_str)
         .chain([GOLD_BUTTON_PRESSED])

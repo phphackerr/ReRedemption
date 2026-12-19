@@ -477,6 +477,7 @@ impl WindowShell {
             .as_ref()
             .map(GameRuntime::console_switches)
             .unwrap_or_default();
+        self.show_loading_plate();
         self.collect_static_scene_preload_results();
         let restored = save.is_some();
         if save.is_none() {

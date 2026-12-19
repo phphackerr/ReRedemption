@@ -5,6 +5,8 @@ use crate::*;
 /// A frame that takes this long is felt as a stall and is logged.
 const SLOW_FRAME_MS: f32 = 40.0;
 
+type DrawnPicture = Result<re_render::SurfaceFrameStatus, re_render::RenderBackendError>;
+
 impl WindowShell {
     pub(crate) fn on_resized(&mut self, size: PhysicalSize<u32>) {
         if let Some(renderer) = &mut self.renderer {
@@ -147,6 +149,80 @@ impl WindowShell {
         self.apply_script_sequence_events(&report.sequence_events);
         if !report.sequence_events.is_empty() {
             self.emit_pending_console_output();
+        }
+    }
+
+    /// Draws the world and the UI as they are now. `None` while there is nothing to draw on.
+    fn draw_picture(&mut self) -> Option<DrawnPicture> {
+        let world_hidden = self.world_view_hidden();
+        let drawn = match (
+            &mut self.renderer,
+            &mut self.scene_renderer,
+            self.camera.as_ref(),
+        ) {
+            // Screens that cover both sides of the view leave the world undrawn: black behind
+            // their panes.
+            (Some(renderer), Some(_), _) if world_hidden => match self.console_overlay.as_ref() {
+                Some(console_overlay) => {
+                    renderer.render_clear_color_with_console(console_overlay, wgpu::Color::BLACK)
+                }
+                None => renderer.render_clear_color(wgpu::Color::BLACK),
+            },
+            (Some(renderer), Some(scene_renderer), Some(camera)) => {
+                match (
+                    self.particle_renderer
+                        .as_mut()
+                        .filter(|_| !self.console.hide_particles),
+                    self.console_overlay.as_ref(),
+                ) {
+                    (Some(particle_renderer), Some(console_overlay)) => renderer
+                        .render_scene_with_particles_and_console_with_camera(
+                            scene_renderer,
+                            particle_renderer,
+                            console_overlay,
+                            camera,
+                        ),
+                    (Some(particle_renderer), None) => renderer
+                        .render_scene_with_particles_with_camera(
+                            scene_renderer,
+                            particle_renderer,
+                            camera,
+                        ),
+                    (None, Some(console_overlay)) => renderer
+                        .render_scene_with_console_with_camera(
+                            scene_renderer,
+                            console_overlay,
+                            camera,
+                        ),
+                    (None, None) => renderer.render_scene_with_camera(scene_renderer, camera),
+                }
+            }
+            (Some(renderer), Some(scene_renderer), None) => renderer.render_scene(scene_renderer),
+            (Some(renderer), None, _) => match self.console_overlay.as_ref() {
+                Some(console_overlay) => renderer.render_clear_with_console(console_overlay),
+                None => renderer.render_clear(),
+            },
+            (None, _, _) => return None,
+        };
+        Some(drawn)
+    }
+
+    /// Lays the plate that says the game is loading over the picture on screen. It stays up
+    /// until the next frame is drawn.
+    pub(crate) fn show_loading_plate(&mut self) {
+        let Some((width, height)) = self.surface_size() else {
+            return;
+        };
+        if self.console_overlay.is_none() {
+            return;
+        }
+        let mut frame = self.console_overlay_frame(width, height);
+        frame.panels.push(self.panel_skin.loading.clone());
+        if let (Some(renderer), Some(overlay)) = (&self.renderer, &mut self.console_overlay) {
+            overlay.update_frame(renderer.device(), renderer.queue(), width, height, &frame);
+        }
+        if let Some(Err(error)) = self.draw_picture() {
+            tracing::warn!("no loading plate: {error}");
         }
     }
 
@@ -488,55 +564,8 @@ impl WindowShell {
         // Scripts may have hidden or shown the status bar since the frame began.
         self.sync_camera_view_area();
         let render_start = Instant::now();
-        let world_hidden = self.world_view_hidden();
-        let result = match (
-            &mut self.renderer,
-            &mut self.scene_renderer,
-            self.camera.as_ref(),
-        ) {
-            // Screens that cover both sides of the view leave the world undrawn: black behind
-            // their panes.
-            (Some(renderer), Some(_), _) if world_hidden => match self.console_overlay.as_ref() {
-                Some(console_overlay) => {
-                    renderer.render_clear_color_with_console(console_overlay, wgpu::Color::BLACK)
-                }
-                None => renderer.render_clear_color(wgpu::Color::BLACK),
-            },
-            (Some(renderer), Some(scene_renderer), Some(camera)) => {
-                match (
-                    self.particle_renderer
-                        .as_mut()
-                        .filter(|_| !self.console.hide_particles),
-                    self.console_overlay.as_ref(),
-                ) {
-                    (Some(particle_renderer), Some(console_overlay)) => renderer
-                        .render_scene_with_particles_and_console_with_camera(
-                            scene_renderer,
-                            particle_renderer,
-                            console_overlay,
-                            camera,
-                        ),
-                    (Some(particle_renderer), None) => renderer
-                        .render_scene_with_particles_with_camera(
-                            scene_renderer,
-                            particle_renderer,
-                            camera,
-                        ),
-                    (None, Some(console_overlay)) => renderer
-                        .render_scene_with_console_with_camera(
-                            scene_renderer,
-                            console_overlay,
-                            camera,
-                        ),
-                    (None, None) => renderer.render_scene_with_camera(scene_renderer, camera),
-                }
-            }
-            (Some(renderer), Some(scene_renderer), None) => renderer.render_scene(scene_renderer),
-            (Some(renderer), None, _) => match self.console_overlay.as_ref() {
-                Some(console_overlay) => renderer.render_clear_with_console(console_overlay),
-                None => renderer.render_clear(),
-            },
-            (None, _, _) => return,
+        let Some(result) = self.draw_picture() else {
+            return;
         };
         let render_ms = elapsed_ms(render_start);
         let surface_timing = self
