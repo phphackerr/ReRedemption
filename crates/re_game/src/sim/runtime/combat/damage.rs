@@ -331,6 +331,11 @@ impl GameRuntime {
             new_health_bits: new_health.to_bits(),
         };
         self.world_state.apply_command(&command);
+        self.actor_healings.push(ActorHealing {
+            actor_guid,
+            amount,
+            old_health,
+        });
         for session in &mut self.sessions {
             session
                 .session
@@ -628,12 +633,14 @@ impl GameRuntime {
         let killed = health_crossed_death_threshold(old_health_bits, new_health_bits);
         let was_alive = f32::from_bits(old_health_bits) >= 1.0;
         if damage > 0.0 && (killed || was_alive) {
-            self.actor_hurts.push(ActorHurt {
+            let hurt = ActorHurt {
                 actor_guid,
                 damage,
                 damage_type,
                 killed,
-            });
+            };
+            self.actor_hurts.push(hurt);
+            self.unsettled_hurts.push(hurt);
         }
     }
 

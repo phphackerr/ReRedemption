@@ -515,6 +515,7 @@ impl WindowShell {
         self.advance_npc_combat();
         self.advance_actor_effects();
         self.play_actor_hurts();
+        self.advance_actor_conditions();
         // A conversation started this frame reaches its first line in it too, so the camera
         // the line takes and the status bar the conversation hides go together.
         if !self.scene_just_loaded

@@ -589,6 +589,13 @@ pub struct GameRuntime {
     pub(crate) feed_chase_locomotion: BTreeSet<i32>,
     /// The vampires that lost some of their humanity and have yet to hear of it.
     pub(crate) humanity_losses: Vec<i32>,
+    /// What befell actors and has yet to be shown and heard.
+    pub(crate) actor_moments: Vec<(i32, ActorMoment)>,
+    /// Wounds and healing whose consequences have yet to come.
+    pub(crate) unsettled_hurts: Vec<ActorHurt>,
+    pub(crate) actor_healings: Vec<ActorHealing>,
+    /// The frenzy and the blood of actors as they last were.
+    pub(crate) watched_stats: BTreeMap<i32, [f32; 2]>,
     pub(crate) actor_awakened: BTreeSet<i32>,
     pub interest_points: Vec<re_scene::RenderSceneInterestPointPlan>,
     pub weapon_combat_stats: BTreeMap<String, re_scene::WeaponTemplateCombatStats>,
@@ -2185,6 +2192,10 @@ impl GameRuntime {
             feed_chasers: BTreeSet::new(),
             feed_chase_locomotion: BTreeSet::new(),
             humanity_losses: Vec::new(),
+            actor_moments: Vec::new(),
+            unsettled_hurts: Vec::new(),
+            actor_healings: Vec::new(),
+            watched_stats: BTreeMap::new(),
             actor_awakened: BTreeSet::new(),
             interest_points: Vec::new(),
             weapon_combat_stats: BTreeMap::new(),

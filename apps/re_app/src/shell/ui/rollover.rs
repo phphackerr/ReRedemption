@@ -56,34 +56,8 @@ impl WindowShell {
             .thing_template_metadata(&self.provider, &template_name)
             .ok()
             .flatten();
-        // The thing's own description key (which scripts may change) comes first, then the one
-        // the scene gave it, then its template's.
-        let display_name_key = self
-            .script_runtime
-            .as_ref()
-            .and_then(|runtime| runtime.thing_description_key(target_guid))
-            .or_else(|| {
-                let guid = u32::try_from(target_guid).ok()?;
-                self.scene_plan
-                    .as_ref()?
-                    .instances
-                    .iter()
-                    .find(|instance| instance.thing_guid == guid)?
-                    .display_name_key
-                    .clone()
-            })
-            .or_else(|| {
-                template_metadata
-                    .as_ref()
-                    .and_then(|metadata| game_fixed_string(&metadata.display_name_key))
-            });
         let template_key = template_name.to_ascii_lowercase();
-        // A display key missing from the string tables shows as the key itself; only a thing
-        // without a key falls back to its template name.
-        let mut text = display_name_key
-            .as_deref()
-            .map(|key| localized_ui_string(&self.localized_strings, key))
-            .unwrap_or(template_name);
+        let mut text = self.thing_shown_name(target_guid)?;
 
         if matches!(game_type, THING_TYPE_ACTOR | THING_TYPE_PLAYER) {
             let runtime = self.script_runtime.as_ref()?;
@@ -160,6 +134,51 @@ impl WindowShell {
     }
 
     /// Describes a thing of the template `template_name` that nobody has made yet.
+    /// What a thing is called where the player reads of it.
+    pub(crate) fn thing_shown_name(&mut self, guid: i32) -> Option<String> {
+        let runtime = self.script_runtime.as_ref()?;
+        let template_name = runtime.thing_template_name(guid)?;
+        // The thing's own description key (which scripts may change) comes first, then the one
+        // the scene gave it, then its template's.
+        let display_name_key = runtime
+            .thing_description_key(guid)
+            .or_else(|| {
+                let guid = u32::try_from(guid).ok()?;
+                self.scene_plan
+                    .as_ref()?
+                    .instances
+                    .iter()
+                    .find(|instance| instance.thing_guid == guid)?
+                    .display_name_key
+                    .clone()
+            })
+            .or_else(|| {
+                self.render_build_cache
+                    .thing_template_metadata(&self.provider, &template_name)
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    .and_then(|metadata| game_fixed_string(&metadata.display_name_key))
+            });
+        // A display key missing from the string tables shows as the key itself; only a thing
+        // without a key falls back to its template name.
+        Some(
+            display_name_key
+                .as_deref()
+                .map(|key| localized_ui_string(&self.localized_strings, key))
+                .unwrap_or(template_name),
+        )
+    }
+
+    /// What an actor is called: a player by its own name, anyone else as it is shown.
+    pub(crate) fn actor_shown_name(&mut self, guid: i32) -> String {
+        self.script_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.player_name(guid))
+            .or_else(|| self.thing_shown_name(guid))
+            .unwrap_or_default()
+    }
+
     pub(crate) fn template_rollover(
         &mut self,
         template_name: &str,

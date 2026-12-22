@@ -1024,6 +1024,11 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(actor_guid != 0))
     }
 
+    /// Tells the scripts whether an actor is in a frenzy, whatever they knew of it.
+    pub(crate) fn seed_actor_frenzied(&mut self, actor_guid: i32, frenzied: bool) {
+        self.actor_frenzied_by_guid.insert(actor_guid, frenzied);
+    }
+
     pub(crate) fn actor_set_frenzy(
         &mut self,
         args: &[CodexHostValue],

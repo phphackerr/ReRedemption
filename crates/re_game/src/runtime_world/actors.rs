@@ -8,6 +8,30 @@ pub(crate) fn player_experience_add(current: i32, delta: i32) -> i32 {
     current.wrapping_add(delta).clamp(0, PLAYER_EXPERIENCE_MAX)
 }
 
+/// The rank a player has earned with all its experience, from the lowest, zero, to four.
+pub(crate) fn player_rank(total_experience: i32) -> usize {
+    const RANK_THRESHOLDS: [i32; 4] = [5_000, 10_000, 50_000, 200_000];
+    RANK_THRESHOLDS.partition_point(|threshold| total_experience >= *threshold)
+}
+
+impl RuntimeWorldState {
+    /// Gives a player experience, and notes the rank it reaches with it.
+    pub(crate) fn award_player_experience(&mut self, player_guid: i32, xp: i32) {
+        let Some(player) = self.player_mut(player_guid) else {
+            return;
+        };
+        let old_rank = player_rank(player.total_experience_awarded);
+        player.experience_awards.push(xp);
+        player.unspent_experience = player_experience_add(player.unspent_experience, xp);
+        player.total_experience_awarded =
+            player_experience_add(player.total_experience_awarded, xp);
+        let rank = player_rank(player.total_experience_awarded);
+        if rank > old_rank {
+            self.rank_gains.push((player_guid, rank));
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuntimeWorldState {
     pub(crate) applied_host_command_count: usize,
@@ -26,6 +50,8 @@ pub struct RuntimeWorldState {
     pub(crate) removed_messages: Vec<i32>,
     pub removed_thing_guids: BTreeSet<i32>,
     pub(crate) party_xp_awards: Vec<i32>,
+    /// The players that reached a new rank, with the rank, and have yet to gain from it.
+    pub(crate) rank_gains: Vec<(i32, usize)>,
     pub item_flags: BTreeMap<i32, i32>,
 }
 

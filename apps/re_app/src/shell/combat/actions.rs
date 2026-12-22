@@ -441,6 +441,20 @@ impl WindowShell {
         let Some(motion_mode) = motion_mode else {
             return;
         };
+        if self.play_actor_interruption(actor_guid, motion_mode, "flinch", now) {
+            self.status_bar_head_impact(actor_guid);
+        }
+    }
+
+    /// Breaks off the blow or the cast an actor is about with a motion, until the end of which
+    /// it neither strikes nor walks. Returns whether the motion started.
+    pub(crate) fn play_actor_interruption(
+        &mut self,
+        actor_guid: i32,
+        motion_mode: i32,
+        reason: &'static str,
+        now: Instant,
+    ) -> bool {
         let interrupts_clip = self.combat.pending_attacks.contains_key(&actor_guid)
             || self.active_discipline_casts.contains_key(&actor_guid)
             || self
@@ -448,7 +462,7 @@ impl WindowShell {
                 .pending_motion_restores
                 .iter()
                 .any(|restore| restore.actor_guid == actor_guid);
-        self.cancel_actor_discipline_cast(actor_guid, "flinch");
+        self.cancel_actor_discipline_cast(actor_guid, reason);
         if self.combat.clear_pending_attack(actor_guid) {
             self.end_actor_weapon_throw(actor_guid);
         }
@@ -479,9 +493,7 @@ impl WindowShell {
                 .insert(actor_guid, ends_at);
             self.combat.flinch_ends_at.insert(actor_guid, ends_at);
         }
-        if started {
-            self.status_bar_head_impact(actor_guid);
-        }
+        started
     }
 
     /// Plays a flinch as an action over what the actor shows, which carries on afterwards.

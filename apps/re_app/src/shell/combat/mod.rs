@@ -7,6 +7,7 @@ mod fight_disciplines;
 mod foley;
 mod game_over;
 mod idles;
+mod moments;
 mod motion_channels;
 mod projectiles;
 mod special_actions;

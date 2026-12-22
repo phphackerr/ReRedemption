@@ -9,6 +9,7 @@ mod advancement;
 mod ai;
 mod bodies;
 mod combat;
+mod condition;
 mod conversation;
 mod disciplines;
 mod effects;

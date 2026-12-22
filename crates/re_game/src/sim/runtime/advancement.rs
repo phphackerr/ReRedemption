@@ -3,7 +3,6 @@
 use super::*;
 
 pub fn player_status_key(archetype: u8, total_experience: i32) -> Option<&'static str> {
-    const RANK_THRESHOLDS: [i32; 4] = [5_000, 10_000, 50_000, 200_000];
     const STATUS_KEYS: [[&str; 5]; 3] = [
         [
             "UI_STATUS_FLEDGELING",
@@ -28,8 +27,8 @@ pub fn player_status_key(archetype: u8, total_experience: i32) -> Option<&'stati
         ],
     ];
     let row = STATUS_KEYS.get(archetype as usize)?;
-    let rank = RANK_THRESHOLDS.partition_point(|threshold| total_experience >= *threshold);
-    row.get(rank).copied()
+    row.get(crate::runtime_world::player_rank(total_experience))
+        .copied()
 }
 
 pub(crate) fn advancement_stat_cost(base_stat: f32) -> Option<i32> {

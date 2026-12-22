@@ -2361,6 +2361,21 @@ impl GameRuntime {
         }
     }
 
+    /// A colour that washes over the picture and away again.
+    pub fn picture_flash(&self, color: u32, duration_seconds: f32) -> ScriptRenderUpdate {
+        ScriptRenderUpdate::CameraScreenEffect {
+            start_time_ms: self.game_time_ms_at(re_core::clock::now()),
+            command: re_scene::CameraScreenEffectCommand::Flash {
+                effect_guid: 0,
+                initial: 0.0,
+                target: 255.0,
+                duration_seconds,
+                color,
+                bounce: true,
+            },
+        }
+    }
+
     /// What `new_commands`, and everything else a session's scripts did since it was last
     /// asked, means to the rest of the game.
     pub(crate) fn sequence_events_for_recent_world_commands(

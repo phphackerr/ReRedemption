@@ -237,6 +237,8 @@ fn live(shell: &mut WindowShell, clock: &mut Instant, seconds: usize) {
         shell.advance_player_combat();
         shell.advance_npc_combat();
         shell.advance_actor_effects();
+        shell.play_actor_hurts();
+        shell.advance_actor_conditions();
     }
 }
 /// The leader alone in the mines, with whoever is there already.
@@ -1004,4 +1006,40 @@ fn earth_covers_who_melds_with_it() -> Result<()> {
 
 fn runtime_of(shell: &mut WindowShell) -> &mut GameRuntime {
     shell.script_runtime.as_mut().expect("nothing runs")
+}
+
+/// The controlled vampire goes out of its mind at the height of its frenzy and comes to itself
+/// again. A new rank makes it hardier.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn frenzy_and_rank_change_the_leader() -> Result<()> {
+    const FRENZY: i32 = 8;
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let guid = runtime_of(&mut shell).current_player_guid();
+    let max_health = |shell: &mut WindowShell| {
+        let actor = runtime_of(shell).world_state.actor(guid).cloned();
+        actor.map_or(0.0, |actor| f32::from_bits(actor.max_health_bits))
+    };
+    let before = max_health(&mut shell);
+    let award = re_game::RuntimeWorldCommand::PlayerAwardExperience {
+        player_guid: guid,
+        xp: 5_000,
+    };
+    runtime_of(&mut shell).world_state.apply_command(&award);
+    live(&mut shell, &mut clock, 1);
+    assert_eq!(max_health(&mut shell), before + 20.0);
+
+    let frenzied = |shell: &mut WindowShell| {
+        let actor = runtime_of(shell).world_state.actor(guid);
+        actor.is_some_and(re_game::RuntimeActorState::is_frenzied)
+    };
+    runtime_of(&mut shell).apply_actor_base_stat_delta(guid, FRENZY, 100.0);
+    live(&mut shell, &mut clock, 4);
+    assert!(frenzied(&mut shell));
+    // It burns out by itself.
+    live(&mut shell, &mut clock, 25);
+    assert!(!frenzied(&mut shell));
+    Ok(())
 }

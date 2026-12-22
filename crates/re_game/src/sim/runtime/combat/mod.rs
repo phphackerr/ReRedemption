@@ -3,6 +3,7 @@
 use super::*;
 
 mod attacks;
+mod condition;
 mod damage;
 mod feeding;
 mod projectiles;
@@ -10,6 +11,8 @@ mod staking;
 mod weapons;
 
 pub(crate) use attacks::*;
+pub use condition::ActorMoment;
+pub(crate) use condition::*;
 pub(crate) use damage::*;
 pub use feeding::*;
 #[allow(unused_imports)]

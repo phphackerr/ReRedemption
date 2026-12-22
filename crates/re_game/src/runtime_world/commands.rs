@@ -1442,13 +1442,7 @@ impl RuntimeWorldState {
                 }
             }
             RuntimeWorldCommand::PlayerAwardExperience { player_guid, xp } => {
-                if let Some(player) = self.player_mut(player_guid) {
-                    player.experience_awards.push(xp);
-                    player.unspent_experience =
-                        player_experience_add(player.unspent_experience, xp);
-                    player.total_experience_awarded =
-                        player_experience_add(player.total_experience_awarded, xp);
-                }
+                self.award_player_experience(player_guid, xp);
             }
             RuntimeWorldCommand::PlayerAwardPartyExperience { xp } => {
                 self.party_xp_awards.push(xp);
@@ -1461,14 +1455,7 @@ impl RuntimeWorldState {
                     {
                         continue;
                     }
-                    if let Some(player) = self.player_mut(player_guid) {
-                        let award = xp.wrapping_abs();
-                        player.experience_awards.push(award);
-                        player.unspent_experience =
-                            player_experience_add(player.unspent_experience, award);
-                        player.total_experience_awarded =
-                            player_experience_add(player.total_experience_awarded, award);
-                    }
+                    self.award_player_experience(player_guid, xp.wrapping_abs());
                 }
             }
             RuntimeWorldCommand::PlayerSetGroupLevel {
