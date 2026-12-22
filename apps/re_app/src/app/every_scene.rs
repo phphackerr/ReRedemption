@@ -1155,6 +1155,40 @@ fn wounds_and_deaths_look_their_part() -> Result<()> {
     assert!(count(&marks, "gib_4_") >= 16);
     let golem = runtime_of(&mut shell).world_state.thing(guid);
     assert!(golem.is_none_or(|golem| golem.removed));
+
+    // One who wants no blood sees no pieces and no bones either, and a blow that would take a
+    // head kills instead.
+    shell
+        .options
+        .user
+        .set(re_config::GAME_OPTIONS, "NoBlood", 1);
+    let guid = make(&mut shell, &mut clock, "golem")?;
+    let (_, marks) = wound(&mut shell, guid, 500.0, 1, sword);
+    assert_eq!(count(&marks, "gib"), 0);
+    let golem = runtime_of(&mut shell).world_state.thing(guid);
+    assert!(golem.is_none_or(|golem| golem.removed));
+    let guid = make(&mut shell, &mut clock, "nosferatuneo_da")?;
+    let (_, marks) = wound(&mut shell, guid, 500.0, 1, sword);
+    assert_eq!(count(&marks, "skeleton"), 0);
+    let mut struck_dead = false;
+    for _ in 0..12 {
+        let guid = make(&mut shell, &mut clock, "zombu")?;
+        for _ in 0..3 {
+            let (_, marks) = wound(&mut shell, guid, 24.0, 1, sword);
+            assert_eq!(count(&marks, "zombu_head") + count(&marks, "blood"), 0);
+            let zombie = runtime_of(&mut shell).world_state.actor(guid);
+            let zombie = zombie.context("The zombie is gone")?;
+            assert_eq!(zombie.flags2 & THING_AF2_ISBEHEADED, 0);
+            struck_dead = zombie.flags & re_game::sim::THING_AF_DEAD != 0;
+            if struck_dead {
+                break;
+            }
+        }
+        if struck_dead {
+            break;
+        }
+    }
+    assert!(struck_dead);
     Ok(())
 }
 

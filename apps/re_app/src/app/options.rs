@@ -26,7 +26,7 @@ const DETAIL_KEYS: [&str; 10] = [
 #[derive(Default)]
 pub(crate) struct Options {
     base: Settings,
-    user: Settings,
+    pub(crate) user: Settings,
     // Advanced is nested inside Display. Its OK only commits to the parent.
     snapshots: Vec<Settings>,
     pub(crate) drag: Option<String>,

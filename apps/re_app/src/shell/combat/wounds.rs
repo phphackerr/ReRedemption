@@ -93,6 +93,11 @@ impl WindowShell {
         })
     }
 
+    /// The player may not want to see any blood: then there are no pieces and no bones either.
+    fn bloodless(&self) -> bool {
+        self.options.checked("opgpbloodon")
+    }
+
     fn chance(&mut self) -> f32 {
         self.script_runtime
             .as_mut()
@@ -116,12 +121,12 @@ impl WindowShell {
             }
         }
         if body.flags & KEEPS_WHOLE == 0 && matches!(hurt.by, HurtBy::Blow { .. } | HurtBy::Blast) {
-            let max_health = self
+            let health = self
                 .script_runtime
                 .as_ref()
                 .and_then(|runtime| runtime.world_state.actor(hurt.actor_guid))
-                .map_or(0.0, |actor| f32::from_bits(actor.max_health_bits));
-            if self.chance() * max_health < hurt.damage * 2.0 && body.metadata.gib_kind != 0 {
+                .map_or(0.0, |actor| f32::from_bits(actor.health_bits));
+            if self.chance() * health < hurt.damage * 2.0 && body.metadata.gib_kind != 0 {
                 self.throw_pieces(
                     hurt.actor_guid,
                     &[(piece_name(&body, 0), HEAD_TAG)],
@@ -208,7 +213,7 @@ impl WindowShell {
     }
 
     fn spill_blood(&mut self, hurt: &ActorHurt, body: &Body) {
-        if body.flags & NO_BLOOD != 0 {
+        if body.flags & NO_BLOOD != 0 || self.bloodless() {
             return;
         }
         let bone = match hurt.by {
@@ -301,6 +306,9 @@ impl WindowShell {
 
     /// Pieces of a body fly from it, each from a tagged bone or else from any.
     pub(crate) fn throw_pieces(&mut self, guid: i32, pieces: &[(String, i32)], owner_guid: i32) {
+        if self.bloodless() {
+            return;
+        }
         let bones = self.model_bone_count(guid);
         let now = re_core::clock::now();
         let mut updates = Vec::new();
@@ -386,7 +394,12 @@ impl WindowShell {
 
     /// A vampire's flesh turns to smoke, and its bones fall as it would have.
     fn leave_bones(&mut self, actor_guid: i32, body: &Body, motion_mode: i32) -> bool {
-        if body.is_player || !body.vampire || body.bones == 0 || body.flags & LEAVES_NO_BONES != 0 {
+        if body.is_player
+            || !body.vampire
+            || body.bones == 0
+            || body.flags & LEAVES_NO_BONES != 0
+            || self.bloodless()
+        {
             return false;
         }
         let template_name = format!("skeleton_{}", body.metadata.appearance);
@@ -421,7 +434,8 @@ impl WindowShell {
         true
     }
 
-    /// The head of an actor flies off, and blood springs from the neck.
+    /// The head of an actor flies off, and blood springs from the neck. Without any blood the
+    /// blow just kills.
     fn take_head_off(&mut self, hurt: &ActorHurt, body: &Body) {
         let actor_guid = hurt.actor_guid;
         let beheaded = self
@@ -429,14 +443,22 @@ impl WindowShell {
             .as_ref()
             .and_then(|runtime| runtime.world_state.actor(actor_guid))
             .is_none_or(|actor| actor.flags2 & THING_AF2_ISBEHEADED != 0);
+        if beheaded {
+            return;
+        }
+        if self.bloodless() {
+            if let Some(runtime) = self.script_runtime.as_mut() {
+                let effects = runtime.strike_dead(actor_guid, hurt.attacker_guid);
+                self.apply_window_script_effects("struck_dead", effects);
+            }
+            return;
+        }
         let head = format!("{}_head", body.template_name);
-        if beheaded
-            || !matches!(
-                self.render_build_cache
-                    .thing_template_metadata(&self.provider, &head),
-                Ok(Some(_))
-            )
-        {
+        if !matches!(
+            self.render_build_cache
+                .thing_template_metadata(&self.provider, &head),
+            Ok(Some(_))
+        ) {
             return;
         }
         self.throw_pieces(actor_guid, &[(head, HEAD_TAG)], 0);

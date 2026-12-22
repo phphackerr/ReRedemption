@@ -578,6 +578,37 @@ impl GameRuntime {
         new_world_commands
     }
 
+    /// A blow that ends an actor at once, whatever health it had.
+    pub fn strike_dead(&mut self, actor_guid: i32, killer_guid: i32) -> ScriptEffects {
+        let mut effects = ScriptEffects::default();
+        let Some(actor) = self.world_state.actor(actor_guid) else {
+            return effects;
+        };
+        let (old_health_bits, old_flags) = (actor.health_bits, actor.flags);
+        if old_flags & (THING_AF_INVUL | THING_AF_DEAD) != 0 {
+            return effects;
+        }
+        self.world_state
+            .apply_command(&crate::RuntimeWorldCommand::ActorSetHealth {
+                actor_guid,
+                old_health_bits,
+                new_health_bits: 0.0f32.to_bits(),
+            });
+        self.seed_actor_health_bits(actor_guid, 0.0f32.to_bits());
+        self.note_actor_hurt(
+            actor_guid,
+            old_health_bits,
+            0.0f32.to_bits(),
+            0.0,
+            0,
+            killer_guid,
+        );
+        self.tell_what_hurt(actor_guid, HurtBy::Blow { weapon_flags: 0 });
+        effects.new_world_commands +=
+            1 + self.lay_actor_dead(actor_guid, old_flags, killer_guid, &mut effects);
+        effects
+    }
+
     /// A human that has no blood left dies of it, whatever health it had. No one counts as
     /// its killer. Vampires live on, and so do actors that do not bleed.
     pub(crate) fn kill_actor_bled_dry(&mut self, actor_guid: i32) -> Option<CombatReport> {
@@ -641,7 +672,7 @@ impl GameRuntime {
     ) {
         let killed = health_crossed_death_threshold(old_health_bits, new_health_bits);
         let was_alive = f32::from_bits(old_health_bits) >= 1.0;
-        if damage > 0.0 && (killed || was_alive) {
+        if killed || (damage > 0.0 && was_alive) {
             let hurt = ActorHurt {
                 actor_guid,
                 damage,
