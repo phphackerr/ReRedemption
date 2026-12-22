@@ -127,6 +127,9 @@ impl RuntimeCodexHost {
             self.thing_current_frames_by_guid.remove(&thing_guid);
             self.thing_goal_frames_by_guid.remove(&thing_guid);
         } else {
+            self.thing_positions_by_guid
+                .entry(thing_guid)
+                .or_insert(positions[0]);
             self.thing_frame_positions_by_guid
                 .entry(thing_guid)
                 .or_insert(positions);
@@ -147,6 +150,9 @@ impl RuntimeCodexHost {
         if thing_guid == 0 || aux_vectors.is_empty() {
             self.thing_frame_aux_vectors_by_guid.remove(&thing_guid);
         } else {
+            self.thing_orientations_by_guid
+                .entry(thing_guid)
+                .or_insert(aux_vectors[0]);
             self.thing_frame_aux_vectors_by_guid
                 .entry(thing_guid)
                 .or_insert(aux_vectors);
@@ -154,32 +160,15 @@ impl RuntimeCodexHost {
     }
 
     pub(crate) fn seed_thing_position_bits(&mut self, thing_guid: i32, position: [u32; 3]) {
-        if thing_guid == 0 {
-            return;
-        }
-        let positions = self
-            .thing_frame_positions_by_guid
-            .entry(thing_guid)
-            .or_default();
-        if let Some(first) = positions.first_mut() {
-            *first = position;
-        } else {
-            positions.push(position);
+        if thing_guid != 0 {
+            self.thing_positions_by_guid.insert(thing_guid, position);
         }
     }
 
     pub(crate) fn seed_thing_orientation_bits(&mut self, thing_guid: i32, orientation: [u32; 3]) {
-        if thing_guid == 0 {
-            return;
-        }
-        let aux_vectors = self
-            .thing_frame_aux_vectors_by_guid
-            .entry(thing_guid)
-            .or_default();
-        if let Some(first) = aux_vectors.first_mut() {
-            *first = orientation;
-        } else {
-            aux_vectors.push(orientation);
+        if thing_guid != 0 {
+            self.thing_orientations_by_guid
+                .insert(thing_guid, orientation);
         }
     }
 
@@ -1263,20 +1252,10 @@ impl RuntimeCodexHost {
         // (the owner's 3x4 matrix is copied). Preserve that state immediately so
         // host calls made later in the same script callback observe the spawned
         // thing at the owner's position and orientation.
-        if let Some(position) = self
-            .thing_frame_positions_by_guid
-            .get(&owner_guid)
-            .and_then(|positions| positions.first())
-            .copied()
-        {
+        if let Some(position) = self.thing_positions_by_guid.get(&owner_guid).copied() {
             self.seed_thing_position_bits(spawned_guid, position);
         }
-        if let Some(orientation) = self
-            .thing_frame_aux_vectors_by_guid
-            .get(&owner_guid)
-            .and_then(|orientations| orientations.first())
-            .copied()
-        {
+        if let Some(orientation) = self.thing_orientations_by_guid.get(&owner_guid).copied() {
             self.seed_thing_orientation_bits(spawned_guid, orientation);
         }
         self.world_commands.push(RuntimeWorldCommand::ThingSpawn {
@@ -1681,48 +1660,29 @@ impl RuntimeCodexHost {
     }
 
     pub(crate) fn thing_get_frame_position(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
-        if args.len() != 2 {
-            return CodexNativeOutcome::Fault;
-        }
-        let thing_guid = receiver_guid(args).unwrap_or(0);
-        let Some(frame_index) = int_arg(args, 1) else {
+        Self::frame_value(&self.thing_frame_positions_by_guid, args)
+    }
+
+    /// What a thing has for one of its frames: nothing but zeros for a frame it does not have.
+    fn frame_value(
+        frames: &BTreeMap<i32, Vec<[u32; 3]>>,
+        args: &[CodexHostValue],
+    ) -> CodexNativeOutcome {
+        let Some(frame) = int_arg(args, 1).filter(|_| args.len() == 2) else {
             return CodexNativeOutcome::Fault;
         };
-        let position = self
-            .thing_frame_positions_by_guid
-            .get(&thing_guid)
-            .and_then(|positions| {
-                usize::try_from(frame_index)
-                    .ok()
-                    .and_then(|index| positions.get(index).copied())
-                    .or_else(|| positions.first().copied())
-            })
-            .unwrap_or([0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
-        CodexNativeOutcome::Returned(CodexHostValue::FloatArray3(position))
+        let own = frames.get(&receiver_guid(args).unwrap_or(0));
+        let value = own
+            .zip(usize::try_from(frame).ok())
+            .and_then(|(own, frame)| own.get(frame).copied());
+        CodexNativeOutcome::Returned(CodexHostValue::FloatArray3(value.unwrap_or_default()))
     }
 
     pub(crate) fn thing_get_frame_orientation(
         &self,
         args: &[CodexHostValue],
     ) -> CodexNativeOutcome {
-        if args.len() != 2 {
-            return CodexNativeOutcome::Fault;
-        }
-        let thing_guid = receiver_guid(args).unwrap_or(0);
-        let Some(frame_index) = int_arg(args, 1) else {
-            return CodexNativeOutcome::Fault;
-        };
-        let orientation = self
-            .thing_frame_aux_vectors_by_guid
-            .get(&thing_guid)
-            .and_then(|orientations| {
-                usize::try_from(frame_index)
-                    .ok()
-                    .and_then(|index| orientations.get(index).copied())
-                    .or_else(|| orientations.first().copied())
-            })
-            .unwrap_or([0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
-        CodexNativeOutcome::Returned(CodexHostValue::FloatArray3(orientation))
+        Self::frame_value(&self.thing_frame_aux_vectors_by_guid, args)
     }
 
     pub(crate) fn thing_get_num_frames(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
@@ -1795,53 +1755,32 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     }
 
+    /// Gives a thing without frames some, all of them where it is now.
     pub(crate) fn thing_allocate_frames(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
-        if args.len() != 2 {
-            return CodexNativeOutcome::Fault;
-        }
-        let thing_guid = receiver_guid(args).unwrap_or(0);
-        let Some(num_frames) = int_arg(args, 1) else {
+        let Some(num_frames) = int_arg(args, 1).filter(|_| args.len() == 2) else {
             return CodexNativeOutcome::Fault;
         };
-        if thing_guid == 0 || num_frames < 0 {
+        let thing_guid = receiver_guid(args).unwrap_or(0);
+        let has_some = self.thing_frame_positions_by_guid.contains_key(&thing_guid);
+        if thing_guid == 0 || has_some || !(2..=512).contains(&num_frames) {
             return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         }
-
-        let old_frame_count = self
-            .thing_frame_positions_by_guid
-            .get(&thing_guid)
-            .map_or(0, Vec::len);
-        let new_frame_count = usize::try_from(num_frames).unwrap_or(usize::MAX);
-        let origin = self
-            .thing_frame_positions_by_guid
-            .get(&thing_guid)
-            .and_then(|positions| positions.first().copied())
-            .unwrap_or([0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
-        let positions = self
-            .thing_frame_positions_by_guid
-            .entry(thing_guid)
-            .or_default();
-        positions.resize(new_frame_count, origin);
-        let origin_orientation = self
-            .thing_frame_aux_vectors_by_guid
-            .get(&thing_guid)
-            .and_then(|orientations| orientations.first().copied())
-            .unwrap_or([0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
-        let orientations = self
-            .thing_frame_aux_vectors_by_guid
-            .entry(thing_guid)
-            .or_default();
-        orientations.resize(new_frame_count, origin_orientation);
-        self.thing_current_frames_by_guid
-            .entry(thing_guid)
-            .or_insert(0);
-        self.thing_goal_frames_by_guid
-            .entry(thing_guid)
-            .or_insert(0);
+        let place = |places: &BTreeMap<i32, [u32; 3]>| {
+            let place = places.get(&thing_guid).copied().unwrap_or_default();
+            vec![place; num_frames as usize]
+        };
+        let positions = place(&self.thing_positions_by_guid);
+        let orientations = place(&self.thing_orientations_by_guid);
+        self.thing_frame_positions_by_guid
+            .insert(thing_guid, positions);
+        self.thing_frame_aux_vectors_by_guid
+            .insert(thing_guid, orientations);
+        self.thing_current_frames_by_guid.insert(thing_guid, 0);
+        self.thing_goal_frames_by_guid.insert(thing_guid, 0);
         self.world_commands
             .push(RuntimeWorldCommand::ThingAllocateFrames {
                 thing_guid,
-                old_frame_count: i32::try_from(old_frame_count).unwrap_or(i32::MAX),
+                old_frame_count: 0,
                 new_frame_count: num_frames,
             });
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
@@ -1851,38 +1790,23 @@ impl RuntimeCodexHost {
         &mut self,
         args: &[CodexHostValue],
     ) -> CodexNativeOutcome {
-        if args.len() != 3 {
+        let (Some(frame_num), Some(position_array), Some(position_bits), 3) = (
+            int_arg(args, 1),
+            nullable_handle_arg(args, 2),
+            float_array3_arg(args, 2),
+            args.len(),
+        ) else {
             return CodexNativeOutcome::Fault;
-        }
+        };
         let thing_guid = receiver_guid(args).unwrap_or(0);
-        let Some(frame_num) = int_arg(args, 1) else {
-            return CodexNativeOutcome::Fault;
+        let frames = self.thing_frame_positions_by_guid.get_mut(&thing_guid);
+        let frame = frames
+            .zip(usize::try_from(frame_num).ok())
+            .and_then(|(frames, frame)| frames.get_mut(frame));
+        let (Some(frame), Some(value)) = (frame, position_bits) else {
+            return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         };
-        let Some(position_array) = nullable_handle_arg(args, 2) else {
-            return CodexNativeOutcome::Fault;
-        };
-        let Some(position_bits) = float_array3_arg(args, 2) else {
-            return CodexNativeOutcome::Fault;
-        };
-        if thing_guid != 0 && frame_num >= 0 && position_array.is_some() {
-            if let Ok(frame_index) = usize::try_from(frame_num) {
-                let positions = self
-                    .thing_frame_positions_by_guid
-                    .entry(thing_guid)
-                    .or_default();
-                if positions.len() <= frame_index {
-                    positions.resize(
-                        frame_index + 1,
-                        [0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()],
-                    );
-                }
-                if let Some(position_bits) = position_bits
-                    && let Some(position) = positions.get_mut(frame_index)
-                {
-                    *position = position_bits;
-                }
-            }
-        }
+        *frame = value;
         self.world_commands
             .push(RuntimeWorldCommand::ThingSetFramePosition {
                 thing_guid,
@@ -1890,47 +1814,30 @@ impl RuntimeCodexHost {
                 position_array,
                 position_bits,
             });
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(
-            thing_guid != 0 && frame_num >= 0 && position_array.is_some(),
-        ))
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     }
 
     pub(crate) fn thing_set_frame_orientation(
         &mut self,
         args: &[CodexHostValue],
     ) -> CodexNativeOutcome {
-        if args.len() != 3 {
+        let (Some(frame_num), Some(orientation_array), Some(orientation_bits), 3) = (
+            int_arg(args, 1),
+            nullable_handle_arg(args, 2),
+            float_array3_arg(args, 2),
+            args.len(),
+        ) else {
             return CodexNativeOutcome::Fault;
-        }
+        };
         let thing_guid = receiver_guid(args).unwrap_or(0);
-        let Some(frame_num) = int_arg(args, 1) else {
-            return CodexNativeOutcome::Fault;
+        let frames = self.thing_frame_aux_vectors_by_guid.get_mut(&thing_guid);
+        let frame = frames
+            .zip(usize::try_from(frame_num).ok())
+            .and_then(|(frames, frame)| frames.get_mut(frame));
+        let (Some(frame), Some(value)) = (frame, orientation_bits) else {
+            return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         };
-        let Some(orientation_array) = nullable_handle_arg(args, 2) else {
-            return CodexNativeOutcome::Fault;
-        };
-        let Some(orientation_bits) = float_array3_arg(args, 2) else {
-            return CodexNativeOutcome::Fault;
-        };
-        if thing_guid != 0 && frame_num >= 0 && orientation_array.is_some() {
-            if let Ok(frame_index) = usize::try_from(frame_num) {
-                let orientations = self
-                    .thing_frame_aux_vectors_by_guid
-                    .entry(thing_guid)
-                    .or_default();
-                if orientations.len() <= frame_index {
-                    orientations.resize(
-                        frame_index + 1,
-                        [0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()],
-                    );
-                }
-                if let Some(orientation_bits) = orientation_bits
-                    && let Some(orientation) = orientations.get_mut(frame_index)
-                {
-                    *orientation = orientation_bits;
-                }
-            }
-        }
+        *frame = value;
         self.world_commands
             .push(RuntimeWorldCommand::ThingSetFrameOrientation {
                 thing_guid,
@@ -1938,9 +1845,7 @@ impl RuntimeCodexHost {
                 orientation_array,
                 orientation_bits,
             });
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(
-            thing_guid != 0 && frame_num >= 0 && orientation_array.is_some(),
-        ))
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     }
 
     pub(crate) fn thing_get_position(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
@@ -1949,9 +1854,9 @@ impl RuntimeCodexHost {
         }
         let thing_guid = receiver_guid(args).unwrap_or(0);
         let position = self
-            .thing_frame_positions_by_guid
+            .thing_positions_by_guid
             .get(&thing_guid)
-            .and_then(|positions| positions.first().copied())
+            .copied()
             .unwrap_or([0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
         CodexNativeOutcome::Returned(CodexHostValue::FloatArray3(position))
     }
@@ -1962,9 +1867,9 @@ impl RuntimeCodexHost {
         }
         let thing_guid = receiver_guid(args).unwrap_or(0);
         let orientation = self
-            .thing_frame_aux_vectors_by_guid
+            .thing_orientations_by_guid
             .get(&thing_guid)
-            .and_then(|orientations| orientations.first().copied())
+            .copied()
             .unwrap_or([0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
         CodexNativeOutcome::Returned(CodexHostValue::FloatArray3(orientation))
     }

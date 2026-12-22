@@ -536,15 +536,11 @@ pub(crate) fn remove_item_from_inventory_also_clears_held_owner() {
     assert_eq!(host.actor_held_item(22), 0);
     assert_eq!(host.item_flags_by_guid.get(&105), Some(&0x40));
     assert_eq!(
-        host.thing_frame_positions_by_guid
-            .get(&105)
-            .and_then(|positions| positions.first().copied()),
+        host.thing_positions_by_guid.get(&105).copied(),
         Some(owner_position)
     );
     assert_eq!(
-        host.thing_frame_aux_vectors_by_guid
-            .get(&105)
-            .and_then(|orientations| orientations.first().copied()),
+        host.thing_orientations_by_guid.get(&105).copied(),
         Some(owner_orientation)
     );
     let commands = host.world_commands();

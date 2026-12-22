@@ -1566,14 +1566,14 @@ impl RuntimeCodexHost {
             });
         }
         let owner_position = self
-            .thing_frame_positions_by_guid
+            .thing_positions_by_guid
             .get(&actor_guid)
-            .and_then(|positions| positions.first().copied())
+            .copied()
             .unwrap_or([0.0f32.to_bits(); 3]);
         let owner_orientation = self
-            .thing_frame_aux_vectors_by_guid
+            .thing_orientations_by_guid
             .get(&actor_guid)
-            .and_then(|orientations| orientations.first().copied())
+            .copied()
             .unwrap_or([0.0f32.to_bits(); 3]);
         self.seed_remove_inventory_item(item_guid);
         self.seed_thing_position_bits(item_guid, owner_position);

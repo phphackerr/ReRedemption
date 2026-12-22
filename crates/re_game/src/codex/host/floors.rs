@@ -73,8 +73,7 @@ impl RuntimeCodexHost {
         if !self.thing_kinds_by_guid.contains_key(&guid) {
             return "***ERR:Bad Thing***".into();
         }
-        let places = self.thing_frame_positions_by_guid.get(&guid);
-        let place = places.and_then(|places| places.first());
+        let place = self.thing_positions_by_guid.get(&guid);
         let floor = place.and_then(|place| self.floors.material_at(place.map(f32::from_bits)));
         match floor {
             None => "***ERR:No Floor***".into(),

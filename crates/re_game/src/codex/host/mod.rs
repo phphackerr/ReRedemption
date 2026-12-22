@@ -195,6 +195,9 @@ pub struct RuntimeCodexHost {
     thing_template_defaults: BTreeMap<String, ThingTemplateMetadata>,
     projectile_owner_by_guid: BTreeMap<i32, i32>,
     thing_description_ids_by_guid: BTreeMap<i32, Option<u32>>,
+    /// Where things are now, which is not where their frames are.
+    thing_positions_by_guid: BTreeMap<i32, [u32; 3]>,
+    thing_orientations_by_guid: BTreeMap<i32, [u32; 3]>,
     thing_frame_positions_by_guid: BTreeMap<i32, Vec<[u32; 3]>>,
     thing_frame_aux_vectors_by_guid: BTreeMap<i32, Vec<[u32; 3]>>,
     thing_velocity_bits_by_guid: BTreeMap<i32, [u32; 3]>,

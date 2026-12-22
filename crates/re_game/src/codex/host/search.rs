@@ -186,9 +186,7 @@ impl RuntimeCodexHost {
         let bits =
             |of: &BTreeMap<i32, u32>| of.get(&guid).map_or(0.0, |&bits| f32::from_bits(bits));
         let (Some(at), Some(&shape)) = (
-            self.thing_frame_positions_by_guid
-                .get(&guid)
-                .and_then(|places| places.first()),
+            self.thing_positions_by_guid.get(&guid),
             self.thing_collide_type_by_guid.get(&guid),
         ) else {
             return false;

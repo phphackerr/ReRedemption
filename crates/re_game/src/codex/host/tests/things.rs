@@ -176,17 +176,11 @@ pub(crate) fn spawn_thing_inherits_owner_transform_immediately_like_matrix_copy(
         CodexNativeOutcome::Returned(CodexHostValue::Int(1))
     );
     assert_eq!(
-        host.thing_frame_positions_by_guid
-            .get(&1)
-            .and_then(|positions| positions.first())
-            .copied(),
+        host.thing_positions_by_guid.get(&1).copied(),
         Some(owner_position)
     );
     assert_eq!(
-        host.thing_frame_aux_vectors_by_guid
-            .get(&1)
-            .and_then(|orientations| orientations.first())
-            .copied(),
+        host.thing_orientations_by_guid.get(&1).copied(),
         Some(owner_orientation)
     );
 }
@@ -524,4 +518,24 @@ pub(crate) fn a_saved_override_and_shape_come_back_without_taking_guids() {
         command,
         RuntimeWorldCommand::ActorShapeShift { actor_guid: 7, .. }
     )));
+}
+
+#[test]
+fn frames_stay_where_they_are_as_a_thing_moves() {
+    let place = |x: f32| [x, 0.0, 0.0].map(f32::to_bits);
+    let given = |x| CodexNativeOutcome::Returned(CodexHostValue::FloatArray3(place(x)));
+    let int = CodexHostValue::Int;
+    let mut host = RuntimeCodexHost::new(test_catalog(Vec::new()));
+    host.set_thing_frame_positions(5, vec![place(1.0), place(2.0)]);
+    host.seed_thing_position_bits(5, place(9.0));
+    assert_eq!(host.thing_get_position(&[int(5)]), given(9.0));
+    assert_eq!(host.thing_get_frame_position(&[int(5), int(0)]), given(1.0));
+    assert_eq!(host.thing_get_frame_position(&[int(5), int(2)]), given(0.0));
+
+    // Only what has no frames can be given some, and they start out where it is.
+    let answer = |yes| CodexNativeOutcome::Returned(CodexHostValue::Boolean(yes));
+    assert_eq!(host.thing_allocate_frames(&[int(5), int(3)]), answer(false));
+    host.seed_thing_position_bits(6, place(4.0));
+    assert_eq!(host.thing_allocate_frames(&[int(6), int(2)]), answer(true));
+    assert_eq!(host.thing_get_frame_position(&[int(6), int(1)]), given(4.0));
 }
