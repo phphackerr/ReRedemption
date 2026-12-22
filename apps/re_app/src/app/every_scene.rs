@@ -1138,3 +1138,60 @@ fn wounds_and_deaths_look_their_part() -> Result<()> {
     assert!(golem.is_none_or(|golem| golem.removed));
     Ok(())
 }
+
+/// A staked vampire stays as the stake left it until someone pulls the stake out.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn a_stake_holds_a_vampire_until_it_is_pulled_out() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    shell.run_game_command("god", &["on".into()])?;
+    let leader = runtime_of(&mut shell).current_player_guid();
+    let motion = |shell: &mut WindowShell, guid: i32| runtime_of(shell).actor_motion_set_mode(guid);
+    let since = runtime_of(&mut shell)
+        .world_state
+        .things
+        .keys()
+        .next_back()
+        .map_or(0, |guid| guid + 1);
+    shell.run_game_command("addthing", &["nosferatuneo_da".into()])?;
+    live(&mut shell, &mut clock, 1);
+    let runtime = runtime_of(&mut shell);
+    let guids = runtime
+        .world_state
+        .things
+        .range(since..)
+        .map(|(&guid, _)| guid)
+        .collect::<Vec<_>>();
+    let guid = guids
+        .into_iter()
+        .find(|&guid| runtime.world_state.actor(guid).is_some())
+        .context("Nobody came")?;
+    let effects = runtime_of(&mut shell).apply_stake_actor(guid).1;
+    shell.apply_window_script_effects("stake", effects);
+    live(&mut shell, &mut clock, 8);
+    assert_eq!(motion(&mut shell, guid), Some(MOTION_STAKED));
+
+    shell.pull_stake(leader, guid);
+    let place = runtime_of(&mut shell).actor_position(guid).unwrap();
+    let before = shell.player.as_ref().unwrap().controller.position;
+    let apart = glam::Vec2::new(place[0] - before[0], place[1] - before[1]).length();
+    assert!((apart - 60.0).abs() < 1.0, "{apart}");
+    shell.advance_actor_conditions();
+    assert_eq!(motion(&mut shell, guid), Some(MOTION_UNSTAKED));
+    let now = re_core::clock::now();
+    for guid in [leader, guid] {
+        assert!(shell.combat.action_recovery_until[&guid] > now);
+    }
+    live(&mut shell, &mut clock, 6);
+    assert_eq!(motion(&mut shell, guid), Some(MOTION_STAND));
+
+    shell.run_game_command("stakeme", &[])?;
+    live(&mut shell, &mut clock, 15);
+    assert_eq!(motion(&mut shell, leader), Some(MOTION_STAKED));
+    // It works itself out in the end.
+    live(&mut shell, &mut clock, 10);
+    assert_eq!(motion(&mut shell, leader), Some(MOTION_STAND));
+    Ok(())
+}

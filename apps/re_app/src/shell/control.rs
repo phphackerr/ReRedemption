@@ -1881,13 +1881,7 @@ impl WindowShell {
                     self.game_control.move_target = None;
                     self.game_control.pending_unstake = None;
                     self.game_control.pending_feed_target = None;
-                    let effects = self
-                        .script_runtime
-                        .as_mut()
-                        .map(|runtime| runtime.unstake_actor(target.actor_guid));
-                    if let Some(effects) = effects {
-                        self.apply_window_script_effects("combat_unstake", effects);
-                    }
+                    self.pull_stake(player_guid, target.actor_guid);
                 } else {
                     self.game_control.move_target = Some(target.position);
                     self.game_control.pending_unstake = Some(WindowPendingUnstake {
@@ -2230,13 +2224,7 @@ impl WindowShell {
                 return;
             }
             self.game_control.reset();
-            let effects = self
-                .script_runtime
-                .as_mut()
-                .map(|runtime| runtime.unstake_actor(pending.target_guid));
-            if let Some(effects) = effects {
-                self.apply_window_script_effects("combat_unstake", effects);
-            }
+            self.pull_stake(player_guid, pending.target_guid);
             return;
         }
 

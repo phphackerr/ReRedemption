@@ -79,7 +79,7 @@ impl GameRuntime {
         self.apply_stake_actor(target_guid)
     }
 
-    pub(crate) fn apply_stake_actor(&mut self, target_guid: i32) -> (bool, ScriptEffects) {
+    pub fn apply_stake_actor(&mut self, target_guid: i32) -> (bool, ScriptEffects) {
         let mut effects = ScriptEffects::default();
         let Some(actor) = self.world_state.actor(target_guid) else {
             return (false, effects);
@@ -101,6 +101,7 @@ impl GameRuntime {
         self.seed_actor_flags(target_guid, new_flags, false);
         self.actor_staked_at
             .insert(target_guid, re_core::clock::now());
+        self.actor_moments.push((target_guid, ActorMoment::Staked));
         self.world_state
             .apply_command(&crate::RuntimeWorldCommand::ActorStopAction {
                 actor_guid: target_guid,
@@ -160,6 +161,7 @@ impl GameRuntime {
             actor.stopped_action = false;
         }
         self.actor_staked_at.remove(&actor_guid);
+        self.actor_moments.push((actor_guid, ActorMoment::Unstaked));
         effects.new_world_commands += 1;
 
         if let Some(session_index) = self.sessions.iter().position(|session| {

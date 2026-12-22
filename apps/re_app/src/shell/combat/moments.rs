@@ -47,11 +47,13 @@ impl WindowShell {
                 self.tell_of_actor("RPG_NEWRANKGAINED", actor_guid, RANK_MESSAGE_COLOR);
                 self.consume_ui_foley_rng("newrank");
             }
+            ActorMoment::Staked => self.show_staked(actor_guid),
+            ActorMoment::Unstaked => self.show_unstaked(actor_guid),
         }
     }
 
     /// An actor cries out, whatever else goes on.
-    fn actor_cries(&mut self, actor_guid: i32, voice: &str) {
+    pub(crate) fn actor_cries(&mut self, actor_guid: i32, voice: &str) {
         let _ = self.consume_thing_foley_rng(actor_guid, voice);
     }
 

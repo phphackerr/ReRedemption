@@ -168,11 +168,10 @@ impl WindowShell {
         let Some(runtime) = &self.script_runtime else {
             return false;
         };
-        if runtime
-            .world_state
-            .actor(actor_guid)
-            .is_none_or(|actor| actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 != 0)
-            || runtime.actor_in_feeding(actor_guid)
+        if runtime.world_state.actor(actor_guid).is_none_or(|actor| {
+            actor.flags & THING_AF_STAKED != 0
+                || actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 != 0
+        }) || runtime.actor_in_feeding(actor_guid)
         {
             return false;
         }

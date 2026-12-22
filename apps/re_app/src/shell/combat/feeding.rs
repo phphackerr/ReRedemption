@@ -355,7 +355,7 @@ impl WindowShell {
         if victim_guid == self.current_player() {
             self.game_control.reset();
         }
-        self.hold_victim_at(victim_guid, held_at, victim_forward);
+        self.hold_actor_at(victim_guid, held_at, victim_forward);
         let Some(runtime) = self.script_runtime.as_mut() else {
             return;
         };
@@ -394,19 +394,19 @@ impl WindowShell {
         self.apply_window_script_effects("feed_start", effects);
     }
 
-    fn hold_victim_at(&mut self, victim_guid: i32, place: [f32; 3], forward: glam::Vec2) {
-        if victim_guid == self.current_player()
+    pub(crate) fn hold_actor_at(&mut self, actor_guid: i32, place: [f32; 3], forward: glam::Vec2) {
+        if actor_guid == self.current_player()
             && let Some(player) = &mut self.player
         {
             player.controller.position = place;
             let ahead = [place[0] + forward.x, place[1] + forward.y, place[2]];
-            self.face_actor_towards_position(victim_guid, ahead);
+            self.face_actor_towards_position(actor_guid, ahead);
             return;
         }
         let updates = self
             .script_runtime
             .as_mut()
-            .map(|runtime| runtime.stand_actor_at(victim_guid, place, forward))
+            .map(|runtime| runtime.stand_actor_at(actor_guid, place, forward))
             .unwrap_or_default();
         self.apply_script_render_updates(&updates);
     }

@@ -274,7 +274,7 @@ impl GameRuntime {
         updates
     }
 
-    fn actor_motion_set_mode(&self, actor_guid: i32) -> Option<i32> {
+    pub fn actor_motion_set_mode(&self, actor_guid: i32) -> Option<i32> {
         self.world_state
             .thing(actor_guid)
             .and_then(|thing| thing.motion)

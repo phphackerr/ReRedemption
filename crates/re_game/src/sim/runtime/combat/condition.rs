@@ -42,6 +42,8 @@ pub enum ActorMoment {
     NearFrenzy,
     LowBlood,
     NewRank,
+    Staked,
+    Unstaked,
 }
 
 /// An actor was given some of its health back.
