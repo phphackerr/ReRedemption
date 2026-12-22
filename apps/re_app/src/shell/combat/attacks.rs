@@ -1107,6 +1107,9 @@ impl WindowShell {
                     .is_some_and(|expires_at| now < *expires_at)
                     && !self.combat.pending_attacks.contains_key(&source.actor_guid)
                     && !self
+                        .active_discipline_casts
+                        .contains_key(&source.actor_guid)
+                    && !self
                         .combat
                         .last_actor_attacks
                         .get(&source.actor_guid)
@@ -1118,6 +1121,19 @@ impl WindowShell {
         self.combat
             .last_actor_attacks
             .insert(source.actor_guid, now);
+        if self.enemy_puts_off_strike(&source, now) {
+            if !self
+                .active_discipline_casts
+                .contains_key(&source.actor_guid)
+                && let Some(wait) = source.decision_cooldown.checked_sub(AFTER_ITEM_INTERVAL)
+                && let Some(last) = now.checked_sub(wait)
+            {
+                self.combat
+                    .last_actor_attacks
+                    .insert(source.actor_guid, last);
+            }
+            return;
+        }
         self.start_pending_npc_attack(source, now);
     }
 
@@ -1125,6 +1141,8 @@ impl WindowShell {
         self.cancel_actor_discipline_cast(source.actor_guid, "attack_started");
         if let Some(script_runtime) = &mut self.script_runtime {
             script_runtime.note_actor_struck(source.actor_guid);
+            let effects = script_runtime.call_guards_to_fight(source.actor_guid);
+            self.apply_window_script_effects("guards_join", effects);
         }
         let target_position = if source.player_target {
             self.player_position_for_interaction()

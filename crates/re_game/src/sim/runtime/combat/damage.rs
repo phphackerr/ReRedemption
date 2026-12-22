@@ -513,6 +513,7 @@ impl GameRuntime {
                     0,
                 );
             }
+            self.tell_of_attacker(target.actor_guid, killer_guid);
             if !health_crossed_death_threshold(old_health_bits, new_health.to_bits()) {
                 self.react_to_damage(target.actor_guid, killer_guid, damage, &mut effects);
             }

@@ -27,7 +27,7 @@ impl GameRuntime {
             })
             .collect::<BTreeSet<_>>();
         self.actor_next_item_blood_at
-            .retain(|guid, _| actor_guids.contains(guid));
+            .retain(|guid, _| actor_guids.contains(guid) || !roster.contains(guid));
         let Some(leader_position) = self.actor_position(current_player_guid) else {
             return tick;
         };

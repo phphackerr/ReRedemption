@@ -1451,6 +1451,8 @@ pub fn load_script_runtime(
         actor_party_skip_follow_once: BTreeSet::new(),
         actor_next_ai_support_at: BTreeMap::new(),
         actor_next_item_blood_at: BTreeMap::new(),
+        enemy_next_discipline_at: BTreeMap::new(),
+        heard_attackers: Vec::new(),
         actor_wanted_until: BTreeMap::new(),
         actor_enemy_move_destinations: BTreeMap::new(),
         actor_next_enemy_move_at: BTreeMap::new(),

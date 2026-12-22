@@ -67,6 +67,12 @@ pub(crate) const NPC_NAV_WAYPOINT_REACHED: f32 = 18.0;
 
 pub(crate) const NPC_DAMAGE_ALERT_RADIUS: f32 = 2000.0;
 
+/// How far off guards join the fight of another.
+pub(crate) const FIGHT_ALERT_RADIUS: f32 = 500.0;
+
+/// How far off an enemy counts who is on its side and who is against it.
+pub(crate) const ODDS_RADIUS: f32 = 512.0;
+
 pub(crate) const NPC_AFRAID_ALERT_RADIUS: f32 = 1500.0;
 
 /// How far off others notice someone being drunk from.
@@ -224,6 +230,17 @@ pub(crate) const AIMAIN_FLAG_NOENEMYCOMBAT: i32 = 0x0004_0000;
 
 pub(crate) const AIMAIN_FLAG_NOPARTYCOMBAT: i32 = 0x0008_0000;
 
+/// Enemies use no disciplines in a fight.
+pub(crate) const AIMAIN_FLAG_NOENEMYCAST: i32 = 0x0010_0000;
+
+pub(crate) const AIMAIN_FLAG_NOENEMYCASTHEAL: i32 = 0x0040_0000;
+
+pub(crate) const AIMAIN_FLAG_NOENEMYCASTBUFF: i32 = 0x0100_0000;
+
+pub(crate) const AIMAIN_FLAG_NOENEMYCASTDAMAGE: i32 = 0x0400_0000;
+
+pub(crate) const AIMAIN_FLAG_NOENEMYCASTOTHER: i32 = 0x1000_0000;
+
 /// Stands for the place among a scene's things of one made in play, which has none.
 pub(crate) const MADE_THING_INDEX: usize = usize::MAX;
 pub const AI_MODE_RAW_PARTY: i32 = 1;
@@ -323,6 +340,9 @@ pub(crate) const ENEMY_SEARCH_INTERVAL: Duration = Duration::from_millis(500);
 
 /// How long an enemy waits to see whether it may search again.
 pub(crate) const ENEMY_SEARCH_DISABLED_INTERVAL: Duration = Duration::from_millis(1000);
+
+/// How soon an enemy thinks again after using an item.
+pub const AFTER_ITEM_INTERVAL: Duration = Duration::from_millis(500);
 
 /// An enemy without a target goes back to its place from farther than this.
 pub(crate) const HOME_REACH: f32 = 40.0;

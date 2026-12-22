@@ -416,6 +416,44 @@ fn who_is_summoned_fights_for_the_summoner() -> Result<()> {
     Ok(())
 }
 
+/// A vampire who finds the leader uses the disciplines it has.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn enemies_use_their_disciplines() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let leader = runtime.current_player_guid();
+    let at = runtime.thing_position(leader).context("Nowhere")?;
+    // Somewhere the leader is seen from.
+    let collision = &shell.player.as_ref().context("No player")?.collision;
+    let foe_at = (0..16).find_map(|turn| {
+        let (y, x) = (turn as f32 * std::f32::consts::TAU / 16.0).sin_cos();
+        let there = [at[0] + x * 200.0, at[1] + y * 200.0, at[2]];
+        let ways = collision.find_ground_path(at, there, 24.0, 90.0, 18.0, 64.0);
+        ways.map(|_| there)
+    });
+    let foe_at = foe_at.context("no room")?;
+    let foe = runtime.spawn_unowned_nex_thing(leader, "tremereneo_da", foe_at, [0.0; 3]);
+    shell.apply_script_render_updates(&foe.render_updates);
+    let foe = foe.projectile_guid.context("no foe")?;
+    let start = format!("discipline_cast_start actor={foe} ");
+    let casts = |shell: &WindowShell| {
+        let lines = shell.console.runtime.output().iter();
+        let casts = lines.filter(|line| line.text.starts_with(&start));
+        casts.count()
+    };
+    let cast = (0..60).any(|_| {
+        live(&mut shell, &mut clock, 1);
+        casts(&shell) != 0
+    });
+    let runtime = shell.script_runtime.as_ref().unwrap();
+    let state = runtime.world_state.actor(foe);
+    assert!(cast, "it uses none: {state:?}");
+    Ok(())
+}
+
 /// `SCENE_LOG` is a folder the record goes to; `SCENE_PART` ("2/8") names the share of the
 /// scenes to play, so several can run at once.
 #[cfg(target_os = "windows")]

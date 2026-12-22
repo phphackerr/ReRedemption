@@ -633,6 +633,10 @@ pub struct GameRuntime {
     pub(crate) actor_party_skip_follow_once: BTreeSet<i32>,
     pub(crate) actor_next_ai_support_at: BTreeMap<i32, Instant>,
     pub(crate) actor_next_item_blood_at: BTreeMap<i32, Instant>,
+    /// When an enemy may next use its disciplines of each kind.
+    pub(crate) enemy_next_discipline_at: BTreeMap<(i32, DisciplineUse), Instant>,
+    /// Actors that heard of a wound, each with whoever dealt it.
+    pub(crate) heard_attackers: Vec<(i32, i32)>,
     pub(crate) actor_wanted_until: BTreeMap<i32, Instant>,
     pub(crate) actor_enemy_move_destinations: BTreeMap<i32, [f32; 3]>,
     pub(crate) actor_next_enemy_move_at: BTreeMap<i32, Instant>,
@@ -1146,6 +1150,15 @@ pub struct ActorAiProfile {
     pub high_damage_percent: f32,
     pub low_blood_percent: f32,
     pub discipline_heal_rate_ms: i32,
+    /// How often the actor strengthens itself, and how likely it is to when it may.
+    pub discipline_buff_rate_ms: i32,
+    pub discipline_buff_percent: f32,
+    /// How often the actor harms its target by disciplines, and how likely it is to.
+    pub discipline_damage_rate_ms: i32,
+    pub discipline_damage_percent: f32,
+    /// How often the actor feeds on its target, and how likely it is to.
+    pub discipline_feed_rate_ms: i32,
+    pub discipline_feed_percent: f32,
     pub item_heal_rate_ms: i32,
     pub item_blood_rate_ms: i32,
     /// How long at most the actor drinks from one victim beyond the shortest while.
@@ -1215,6 +1228,12 @@ impl ActorAiProfile {
             high_damage_percent: f32::from_bits(ai.high_damage_percent_bits),
             low_blood_percent: f32::from_bits(ai.low_blood_percent_bits),
             discipline_heal_rate_ms: ai.discipline_heal_rate_ms,
+            discipline_buff_rate_ms: ai.discipline_buff_rate_ms,
+            discipline_buff_percent: f32::from_bits(ai.discipline_buff_percent_bits),
+            discipline_damage_rate_ms: ai.discipline_damage_rate_ms,
+            discipline_damage_percent: f32::from_bits(ai.discipline_damage_percent_bits),
+            discipline_feed_rate_ms: ai.discipline_feed_rate_ms,
+            discipline_feed_percent: f32::from_bits(ai.discipline_feed_percent_bits),
             item_heal_rate_ms: ai.item_heal_rate_ms,
             item_blood_rate_ms: ai.item_blood_rate_ms,
             feed_duration_ms: ai.feed_duration_ms,
@@ -1233,7 +1252,7 @@ pub struct ActorTargetAcquireReport {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct FrenziedDisciplineRequest {
+pub struct TargetedDisciplineRequest {
     pub source_session_index: usize,
     pub actor_guid: i32,
     pub target_guid: i32,
@@ -1243,7 +1262,7 @@ pub struct FrenziedDisciplineRequest {
 #[derive(Debug, Default)]
 pub struct FrenziedTick {
     pub effects: ScriptEffects,
-    pub discipline_requests: Vec<FrenziedDisciplineRequest>,
+    pub discipline_requests: Vec<TargetedDisciplineRequest>,
 }
 
 #[derive(Debug, Clone)]
@@ -2191,6 +2210,8 @@ impl GameRuntime {
             actor_party_skip_follow_once: BTreeSet::new(),
             actor_next_ai_support_at: BTreeMap::new(),
             actor_next_item_blood_at: BTreeMap::new(),
+            enemy_next_discipline_at: BTreeMap::new(),
+            heard_attackers: Vec::new(),
             actor_wanted_until: BTreeMap::new(),
             actor_enemy_move_destinations: BTreeMap::new(),
             actor_next_enemy_move_at: BTreeMap::new(),

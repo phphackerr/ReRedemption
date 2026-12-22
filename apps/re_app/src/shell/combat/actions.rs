@@ -761,6 +761,7 @@ impl WindowShell {
             )
             .chain(self.combat.flinching_actors(re_core::clock::now()))
             .collect::<BTreeSet<_>>();
+        self.advance_enemy_disciplines(&pending_attack_actors);
         let discipline_casting_actors = self
             .active_discipline_casts
             .keys()

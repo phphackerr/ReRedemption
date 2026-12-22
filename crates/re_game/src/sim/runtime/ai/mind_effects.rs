@@ -966,7 +966,7 @@ impl GameRuntime {
                 && let Some((source_session_index, metadata)) =
                     self.actor_ai_discipline_cast_metadata_of_type(actor_guid, 6)
             {
-                tick.discipline_requests.push(FrenziedDisciplineRequest {
+                tick.discipline_requests.push(TargetedDisciplineRequest {
                     source_session_index,
                     actor_guid,
                     target_guid,

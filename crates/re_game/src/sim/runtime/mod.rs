@@ -21,6 +21,7 @@ mod world;
 pub use advancement::*;
 #[allow(unused_imports)]
 pub(crate) use ai::*;
+pub use ai::{DisciplineUse, EnemyAct, EnemyChoice, ThinkingEnemy};
 #[allow(unused_imports)]
 pub use combat::*;
 #[allow(unused_imports)]

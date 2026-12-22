@@ -225,6 +225,8 @@ impl GameRuntime {
         self.actor_party_skip_follow_once.remove(&actor_guid);
         self.actor_next_ai_support_at.remove(&actor_guid);
         self.actor_next_item_blood_at.remove(&actor_guid);
+        self.enemy_next_discipline_at
+            .retain(|&(guid, _), _| guid != actor_guid);
         self.npc_chase_locomotion.remove(&actor_guid);
         self.party_chase_locomotion.remove(&actor_guid);
         self.party_follow_locomotion.remove(&actor_guid);

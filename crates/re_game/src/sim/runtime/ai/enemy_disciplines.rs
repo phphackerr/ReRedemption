@@ -1,0 +1,680 @@
+//! What enemies do in a fight besides striking: disciplines, healing and blood.
+
+use super::*;
+
+/// What an actor uses a discipline for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DisciplineUse {
+    Heal,
+    Strengthen,
+    Summon,
+    Conceal,
+    Sense,
+    Feed,
+    Harm,
+}
+
+impl DisciplineUse {
+    const ALL: [Self; 7] = [
+        Self::Heal,
+        Self::Strengthen,
+        Self::Summon,
+        Self::Conceal,
+        Self::Sense,
+        Self::Feed,
+        Self::Harm,
+    ];
+
+    /// Whether disciplines of a type, as their definitions tell it, are for this.
+    fn is_of_type(self, discipline_type: u32) -> bool {
+        match self {
+            Self::Heal => discipline_type == 1,
+            Self::Strengthen => discipline_type == 2,
+            Self::Summon => discipline_type == 3,
+            Self::Conceal => discipline_type == 4,
+            Self::Sense => discipline_type == 5,
+            Self::Feed => discipline_type == 6,
+            Self::Harm => discipline_type >= 10,
+        }
+    }
+
+    /// The flag by which scripts keep enemies from it.
+    fn forbidding_flag(self) -> i32 {
+        match self {
+            Self::Heal => AIMAIN_FLAG_NOENEMYCASTHEAL,
+            Self::Strengthen => AIMAIN_FLAG_NOENEMYCASTBUFF,
+            Self::Harm => AIMAIN_FLAG_NOENEMYCASTDAMAGE,
+            Self::Summon | Self::Conceal | Self::Sense | Self::Feed => AIMAIN_FLAG_NOENEMYCASTOTHER,
+        }
+    }
+
+    fn is_at_target(self) -> bool {
+        matches!(self, Self::Feed | Self::Harm)
+    }
+}
+
+/// One of the things an enemy thinks of doing, in the order it does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EnemyChoice {
+    HealingItem,
+    BloodItem,
+    /// A discipline, thought of only so often of the times it could be.
+    Discipline(DisciplineUse, f32),
+}
+
+/// What came of a choice.
+#[derive(Debug)]
+pub enum EnemyAct {
+    Nothing,
+    UsedItem(ScriptEffects),
+    Cast(TargetedDisciplineRequest),
+}
+
+/// An enemy whose turn it is to think of a discipline before it goes on after its target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThinkingEnemy {
+    pub actor_guid: i32,
+    pub target_guid: i32,
+    /// Whether it sees its target, rather than having lost it to a disguise.
+    pub sees_target: bool,
+}
+
+/// How one side stands against another, from 1 for the far stronger to 7 for the far weaker.
+/// 0 is for having no one against it.
+pub(crate) fn fight_odds(friends: i32, enemies: i32) -> i32 {
+    if enemies == 0 {
+        return 0;
+    }
+    let share = friends as f32 / enemies as f32;
+    match share {
+        _ if share > 3.0 => 1,
+        _ if share > 2.0 => 2,
+        _ if share > 1.0 => 3,
+        _ if share > 0.9 => 4,
+        _ if share > 0.8 => 5,
+        _ if share > 0.5 => 6,
+        _ => 7,
+    }
+}
+
+/// What an actor's strength loses by the share it has left, with a loss for each step down.
+fn worn_strength(share: f32, losses: [i32; 5]) -> i32 {
+    let [light, some, half, much, most] = losses;
+    match share {
+        _ if share >= 0.95 => 0,
+        _ if share > 0.9 => light,
+        _ if share > 0.75 => some,
+        _ if share > 0.5 => half,
+        _ if share > 0.25 => much,
+        _ => most,
+    }
+}
+
+/// How an enemy fares when it thinks of what to do.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EnemyCondition {
+    pub(crate) low_health: bool,
+    pub(crate) very_low_health: bool,
+    pub(crate) low_blood: bool,
+    pub(crate) vampire: bool,
+    pub(crate) odds: i32,
+    pub(crate) target_age: Duration,
+}
+
+impl EnemyCondition {
+    pub(crate) fn choices(self) -> Vec<EnemyChoice> {
+        use DisciplineUse::*;
+        let mut choices = Vec::new();
+        let mut think = |wanted: bool, choice: EnemyChoice| {
+            if wanted {
+                choices.push(choice);
+            }
+        };
+        let sure = |used| EnemyChoice::Discipline(used, 1.0);
+        let newer_than = |ms| self.target_age < Duration::from_millis(ms);
+        think(self.low_health, EnemyChoice::HealingItem);
+        think(self.low_health, sure(Heal));
+        think(self.low_health, sure(Conceal));
+        think(
+            self.very_low_health || self.low_blood,
+            EnemyChoice::BloodItem,
+        );
+        let losing = self.odds > 1 && self.very_low_health;
+        think(losing, EnemyChoice::HealingItem);
+        think(losing, sure(Heal));
+        think(self.odds > 2 && self.very_low_health, sure(Conceal));
+        if self.odds > 3 || !self.low_blood {
+            think(self.odds > 2 && newer_than(2000), sure(Strengthen));
+            think(self.odds > 3 && newer_than(8000), sure(Conceal));
+            think(self.odds > 4 && newer_than(5000), sure(Summon));
+            think(self.odds < 2 && self.low_blood, sure(Feed));
+            think(
+                self.vampire && self.low_blood,
+                EnemyChoice::Discipline(Feed, 0.15),
+            );
+            think(self.vampire, EnemyChoice::Discipline(Feed, 0.05));
+            think(self.odds > 1, sure(Harm));
+        }
+        choices
+    }
+}
+
+impl GameRuntime {
+    /// How strong an actor is in a fight.
+    fn fight_strength(&self, actor_guid: i32) -> i32 {
+        let Some(host) = self
+            .sessions
+            .first()
+            .map(|session| session.session.script_runtime.host())
+        else {
+            return 0;
+        };
+        let stat = |stat| {
+            host.actor_stat_bits_if_known(actor_guid, stat)
+                .map_or(0.0, f32::from_bits)
+        };
+        let Some(actor) = self.world_state.actor(actor_guid) else {
+            return 0;
+        };
+        let max_health = f32::from_bits(actor.max_health_bits);
+        let mut strength = (stat(0) + stat(1) + stat(2) + stat(29) + stat(30) + max_health) as i32;
+        let weapon = self.actor_attack_profile(actor_guid, None, 0.0, 0.0, Duration::ZERO);
+        strength += weapon.damage as i32;
+        strength = (strength as f32 + weapon.weapon_accuracy) as i32;
+        let archetype = host.actor_archetype(actor_guid).unwrap_or(0);
+        let generation = stat(9);
+        if archetype == 0 && generation <= 13.0 {
+            strength = (strength as f32 + (14.0 - generation) * 50.0) as i32;
+        }
+        strength += host
+            .actor_disciplines(actor_guid)
+            .iter()
+            .map(|discipline| (discipline.state.level + 1) * 10)
+            .sum::<i32>();
+        let health_share = f32::from_bits(actor.health_bits) / max_health;
+        strength += worn_strength(health_share, [-25, -50, -100, -150, -200]);
+        let blood_share = match archetype {
+            0 => (stat(6) + 1.0) / (stat(16) + 1.0),
+            2 => (stat(17) + 1.0) / (stat(18) + 1.0),
+            _ => health_share,
+        };
+        strength + worn_strength(blood_share, [-20, -50, -75, -100, -150])
+    }
+
+    /// How the fight around an actor stands for it.
+    pub(crate) fn odds_around(&self, actor_guid: i32) -> i32 {
+        let Some(position) = self.actor_position(actor_guid) else {
+            return 0;
+        };
+        let (mut friends, mut enemies) = (0, 0);
+        for (&guid, actor) in &self.world_state.actors {
+            let takes_part = runtime_actor_alive_for_combat(actor)
+                && actor.ai_mode_raw != Some(AI_MODE_RAW_PET)
+                && self
+                    .world_state
+                    .thing(guid)
+                    .is_none_or(|thing| thing.has_collision_shape())
+                && self
+                    .actor_position(guid)
+                    .is_some_and(|other| interaction_distance(position, other) <= ODDS_RADIUS);
+            if !takes_part {
+                continue;
+            }
+            let strength = self.fight_strength(guid);
+            if self.actors_allied(actor_guid, guid) {
+                friends += strength;
+            } else {
+                enemies += strength;
+            }
+        }
+        fight_odds(friends, enemies)
+    }
+
+    fn discipline_due(&self, actor_guid: i32, used: DisciplineUse, now: Instant) -> bool {
+        let next = match used {
+            DisciplineUse::Heal => self.actor_next_ai_support_at.get(&actor_guid),
+            _ => self.enemy_next_discipline_at.get(&(actor_guid, used)),
+        };
+        next.is_none_or(|next| now >= *next)
+    }
+
+    fn put_discipline_off(&mut self, actor_guid: i32, used: DisciplineUse, until: Instant) {
+        match used {
+            DisciplineUse::Heal => self.actor_next_ai_support_at.insert(actor_guid, until),
+            _ => self
+                .enemy_next_discipline_at
+                .insert((actor_guid, used), until),
+        };
+    }
+
+    /// What an enemy thinks of doing before it strikes the target it sees, first things first.
+    pub fn enemy_choices(&self, actor_guid: i32, now: Instant) -> Vec<EnemyChoice> {
+        let Some((actor, profile)) = self
+            .world_state
+            .actor(actor_guid)
+            .zip(self.actor_ai_profiles.get(&actor_guid))
+        else {
+            return Vec::new();
+        };
+        let has_disciplines = self.sessions.iter().any(|session| {
+            let host = session.session.script_runtime.host();
+            !host.actor_disciplines(actor_guid).is_empty()
+        });
+        if !has_disciplines
+            || self.ai_main_flags() & AIMAIN_FLAG_NOENEMYCAST != 0
+            || !DisciplineUse::ALL
+                .iter()
+                .any(|&used| self.discipline_due(actor_guid, used, now))
+        {
+            return Vec::new();
+        }
+        let health = f32::from_bits(actor.health_bits);
+        let max_health = f32::from_bits(actor.max_health_bits);
+        let resource = self.actor_resource_state(actor_guid);
+        EnemyCondition {
+            low_health: health <= profile.low_health_percent * max_health,
+            very_low_health: health <= profile.very_low_health_percent * max_health,
+            low_blood: resource
+                .is_none_or(|(_, _, blood, max)| blood <= max * profile.low_blood_percent),
+            vampire: resource.is_none_or(|(archetype, ..)| archetype == 0),
+            odds: self.odds_around(actor_guid),
+            target_age: actor
+                .target_since
+                .map_or(Duration::MAX, |since| now.saturating_duration_since(since)),
+        }
+        .choices()
+    }
+
+    /// Tries one of the things an enemy thought of. A cast is left to the caller, who tells of
+    /// its start by [`Self::note_enemy_discipline`].
+    pub fn try_enemy_choice(
+        &mut self,
+        actor_guid: i32,
+        target_guid: i32,
+        choice: EnemyChoice,
+        now: Instant,
+    ) -> EnemyAct {
+        let request = match choice {
+            EnemyChoice::HealingItem => return self.enemy_uses_healing_item(actor_guid, now),
+            EnemyChoice::BloodItem => return self.enemy_uses_blood_item(actor_guid, now),
+            EnemyChoice::Discipline(used, chance) => {
+                if chance < 1.0 && self.game_random.next_unit() >= chance {
+                    return EnemyAct::Nothing;
+                }
+                self.enemy_discipline(actor_guid, target_guid, used, now)
+            }
+        };
+        request.map_or(EnemyAct::Nothing, EnemyAct::Cast)
+    }
+
+    fn enemy_uses_healing_item(&mut self, actor_guid: i32, now: Instant) -> EnemyAct {
+        if !self.discipline_due(actor_guid, DisciplineUse::Heal, now) {
+            return EnemyAct::Nothing;
+        }
+        let (used, effects) = self.try_use_healing_item(actor_guid, now);
+        if !used {
+            return EnemyAct::Nothing;
+        }
+        let rate = self
+            .actor_ai_profiles
+            .get(&actor_guid)
+            .map_or(0, |profile| profile.item_heal_rate_ms);
+        self.actor_next_ai_support_at
+            .insert(actor_guid, now + duration_from_millis_i32(rate));
+        self.actor_next_enemy_move_at
+            .insert(actor_guid, now + AFTER_ITEM_INTERVAL);
+        EnemyAct::UsedItem(effects)
+    }
+
+    fn enemy_uses_blood_item(&mut self, actor_guid: i32, now: Instant) -> EnemyAct {
+        let due = self
+            .actor_next_item_blood_at
+            .get(&actor_guid)
+            .is_none_or(|next| now >= *next);
+        let Some((archetype, ..)) = self.actor_resource_state(actor_guid).filter(|_| due) else {
+            return EnemyAct::Nothing;
+        };
+        let (used, effects) = self.try_use_blood_item(actor_guid, archetype, now);
+        if !used {
+            return EnemyAct::Nothing;
+        }
+        let rate = self
+            .actor_ai_profiles
+            .get(&actor_guid)
+            .map_or(0, |profile| profile.item_blood_rate_ms);
+        self.actor_next_item_blood_at
+            .insert(actor_guid, now + duration_from_millis_i32(rate));
+        self.actor_next_enemy_move_at
+            .insert(actor_guid, now + AFTER_ITEM_INTERVAL);
+        EnemyAct::UsedItem(effects)
+    }
+
+    /// The discipline an enemy uses for something, if it may now and is of a mind to.
+    pub(crate) fn enemy_discipline(
+        &mut self,
+        actor_guid: i32,
+        target_guid: i32,
+        used: DisciplineUse,
+        now: Instant,
+    ) -> Option<TargetedDisciplineRequest> {
+        if self.ai_main_flags() & used.forbidding_flag() != 0
+            || !self.discipline_due(actor_guid, used, now)
+        {
+            return None;
+        }
+        let profile = self.actor_ai_profiles.get(&actor_guid)?;
+        let (chance, rate) = match used {
+            DisciplineUse::Strengthen => (
+                profile.discipline_buff_percent,
+                profile.discipline_buff_rate_ms,
+            ),
+            DisciplineUse::Harm => (
+                profile.discipline_damage_percent,
+                profile.discipline_damage_rate_ms,
+            ),
+            DisciplineUse::Feed => (
+                profile.discipline_feed_percent,
+                profile.discipline_feed_rate_ms,
+            ),
+            _ => return self.pick_enemy_discipline(actor_guid, target_guid, used, now),
+        };
+        if chance <= self.game_random.next_unit() {
+            // Having thought better of it, it does not think of it again for a while.
+            let share = match used {
+                DisciplineUse::Strengthen => self.game_random.next_unit() * 0.25 + 1.0,
+                _ => self.game_random.next_unit(),
+            };
+            let wait = duration_from_millis_i32(rate).mul_f32(share);
+            self.put_discipline_off(actor_guid, used, now + wait);
+            return None;
+        }
+        self.pick_enemy_discipline(actor_guid, target_guid, used, now)
+    }
+
+    /// One of the disciplines an actor has for something: any it can pay for that reaches the
+    /// target.
+    pub(crate) fn pick_enemy_discipline(
+        &self,
+        actor_guid: i32,
+        target_guid: i32,
+        used: DisciplineUse,
+        now: Instant,
+    ) -> Option<TargetedDisciplineRequest> {
+        let target_guid = if used.is_at_target() { target_guid } else { 0 };
+        let distance = if target_guid == 0 {
+            0.0
+        } else {
+            let from = glam::Vec3::from_array(self.actor_position(actor_guid)?);
+            from.distance(glam::Vec3::from_array(self.actor_position(target_guid)?))
+        };
+        let (source_session_index, mut fitting) =
+            self.sessions
+                .iter()
+                .enumerate()
+                .find_map(|(index, session)| {
+                    let host = session.session.script_runtime.host();
+                    let casts = host
+                        .actor_owned_discipline_casts(actor_guid, |kind| used.is_of_type(kind))
+                        .collect::<Vec<_>>();
+                    (!casts.is_empty()).then_some((index, casts))
+                })?;
+        fitting.retain(|cast| {
+            cast.resource_sufficient != Some(false)
+                && (target_guid == 0 || distance <= f32::from_bits(cast.max_distance_bits))
+        });
+        let count = u32::try_from(fitting.len())
+            .ok()
+            .filter(|count| *count > 0)?;
+        let picked = self.game_time_ms_at(now) % count;
+        Some(TargetedDisciplineRequest {
+            source_session_index,
+            actor_guid,
+            target_guid,
+            metadata: fitting.swap_remove(picked as usize),
+        })
+    }
+
+    /// An enemy has begun to use a discipline: it uses none of the kind for a while, and guards
+    /// around come to help it against whom it harms.
+    pub fn note_enemy_discipline(
+        &mut self,
+        actor_guid: i32,
+        used: DisciplineUse,
+        now: Instant,
+    ) -> ScriptEffects {
+        let Some(profile) = self.actor_ai_profiles.get(&actor_guid) else {
+            return ScriptEffects::default();
+        };
+        let rate = match used {
+            DisciplineUse::Heal => profile.discipline_heal_rate_ms,
+            DisciplineUse::Strengthen => profile.discipline_buff_rate_ms,
+            DisciplineUse::Harm => profile.discipline_damage_rate_ms,
+            DisciplineUse::Feed => profile.discipline_feed_rate_ms,
+            DisciplineUse::Conceal => 20_000,
+            DisciplineUse::Summon | DisciplineUse::Sense => 45_000,
+        };
+        self.put_discipline_off(actor_guid, used, now + duration_from_millis_i32(rate));
+        self.actor_enemy_move_destinations.remove(&actor_guid);
+        self.actor_nav_paths.remove(&actor_guid);
+        if used.is_at_target() {
+            self.call_guards_to_fight(actor_guid)
+        } else {
+            ScriptEffects::default()
+        }
+    }
+
+    /// Guards near a guard that attacks someone, and with no one to fight themselves, join it.
+    pub fn call_guards_to_fight(&mut self, actor_guid: i32) -> ScriptEffects {
+        let mut effects = ScriptEffects::default();
+        let is_guard = |runtime: &Self, guid| {
+            runtime
+                .actor_ai_profiles
+                .get(&guid)
+                .is_some_and(|profile| profile.search_style == 1)
+        };
+        let Some(foe_guid) = self
+            .world_state
+            .actor(actor_guid)
+            .and_then(|actor| actor.target_guid)
+            .filter(|guid| self.world_state.actor(*guid).is_some())
+        else {
+            return effects;
+        };
+        if !is_guard(self, actor_guid)
+            || self.ai_main_flags() & AIMAIN_FLAG_BLOCK_EVENT_REACTION != 0
+        {
+            return effects;
+        }
+        let Some(position) = self.actor_position(actor_guid) else {
+            return effects;
+        };
+        let guards = self
+            .world_state
+            .actors
+            .values()
+            .filter(|actor| {
+                actor.guid != actor_guid
+                    && actor.guid != foe_guid
+                    && actor.target_guid.is_none()
+                    && runtime_actor_alive_for_combat(actor)
+                    && !self.world_state.players.contains_key(&actor.guid)
+                    && is_guard(self, actor.guid)
+                    && self
+                        .actor_position(actor.guid)
+                        .is_some_and(|at| interaction_distance(position, at) <= FIGHT_ALERT_RADIUS)
+            })
+            .map(|actor| (actor.guid, actor.ai_mode_raw))
+            .collect::<Vec<_>>();
+        for (guard_guid, mode) in guards {
+            let Some(profile) = self.actor_ai_profiles.get(&guard_guid) else {
+                continue;
+            };
+            let mode = mode.unwrap_or(profile.initial_mode_raw);
+            self.turn_actor_on(
+                guard_guid,
+                foe_guid,
+                Some((mode, AI_MODE_RAW_ENEMY)),
+                &mut effects,
+            );
+        }
+        effects
+    }
+
+    /// The enemies whose turn it is to go on after a target out of their reach, or who have
+    /// lost sight of one that hides itself.
+    pub fn enemies_thinking(
+        &self,
+        now: Instant,
+        occupied: &BTreeSet<i32>,
+        in_reach: &BTreeSet<i32>,
+        swinging: &BTreeSet<i32>,
+        casting: &BTreeSet<i32>,
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> Vec<ThinkingEnemy> {
+        self.world_state
+            .actors
+            .values()
+            .filter(|actor| actor.ai_mode_raw == Some(AI_MODE_RAW_ENEMY))
+            .filter(|actor| !occupied.contains(&actor.guid) && !casting.contains(&actor.guid))
+            .filter(|actor| !self.world_state.players.contains_key(&actor.guid))
+            .filter_map(|actor| {
+                let (actor_guid, target_guid) = (actor.guid, actor.target_guid?);
+                let perceived = self.actor_can_perceive_target(
+                    actor_guid,
+                    target_guid,
+                    swinging.contains(&target_guid),
+                    casting.contains(&target_guid),
+                );
+                let due = self
+                    .actor_next_enemy_move_at
+                    .get(&actor_guid)
+                    .is_none_or(|next| now >= *next);
+                let thinks = if perceived {
+                    due && !in_reach.contains(&actor_guid)
+                        && self.sees_place_of(actor_guid, target_guid, collision)
+                } else {
+                    self.actor_position(target_guid).is_some()
+                };
+                (thinks && self.enemy_may_act(actor_guid, now, collision)).then_some(
+                    ThinkingEnemy {
+                        actor_guid,
+                        target_guid,
+                        sees_target: perceived,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    fn sees_place_of(
+        &self,
+        actor_guid: i32,
+        target_guid: i32,
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> bool {
+        let places = self
+            .actor_position(actor_guid)
+            .zip(self.actor_position(target_guid));
+        places.is_some_and(|(from, to)| {
+            collision.is_none_or(|collision| {
+                self.actor_in_sight(actor_guid, from, target_guid, to, collision)
+            })
+        })
+    }
+
+    fn enemy_may_act(
+        &self,
+        actor_guid: i32,
+        now: Instant,
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> bool {
+        self.world_state
+            .actor(actor_guid)
+            .is_some_and(runtime_actor_alive_for_combat)
+            && self.ai_dispatch_update_allowed_in_world(actor_guid, collision)
+            && !self.actor_is_busy(actor_guid, now)
+            && self.actor_action_permission(actor_guid) != ActorActionPermission::Blocked
+    }
+
+    /// Whether an enemy about to strike its target may think of something else to do first.
+    pub fn enemy_thinks_before_striking(
+        &self,
+        actor_guid: i32,
+        target_guid: i32,
+        now: Instant,
+        swinging: &BTreeSet<i32>,
+        casting: &BTreeSet<i32>,
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> bool {
+        self.world_state
+            .actor(actor_guid)
+            .is_some_and(|actor| actor.ai_mode_raw == Some(AI_MODE_RAW_ENEMY))
+            && self.actor_can_perceive_target(
+                actor_guid,
+                target_guid,
+                swinging.contains(&target_guid),
+                casting.contains(&target_guid),
+            )
+            && self.sees_place_of(actor_guid, target_guid, collision)
+            && self.enemy_may_act(actor_guid, now, collision)
+    }
+
+    /// Enemies hear of one of theirs being hurt, and those who cannot see by whom may try to.
+    pub(crate) fn tell_of_attacker(&mut self, victim_guid: i32, attacker_guid: i32) {
+        let is_player = |guid| self.world_state.players.contains_key(&guid);
+        if attacker_guid == 0
+            || is_player(victim_guid)
+            || self.world_state.actor(attacker_guid).is_none()
+        {
+            return;
+        }
+        let Some(position) = self.actor_position(victim_guid) else {
+            return;
+        };
+        let hearing = self
+            .actor_ai_profiles
+            .keys()
+            .copied()
+            .filter(|&guid| guid != victim_guid && guid != attacker_guid && !is_player(guid))
+            .filter(|&guid| {
+                self.world_state
+                    .actor(guid)
+                    .is_some_and(runtime_actor_alive_for_combat)
+                    && self.actor_position(guid).is_some_and(|at| {
+                        interaction_distance(position, at) <= NPC_DAMAGE_ALERT_RADIUS
+                    })
+            })
+            .map(|guid| (guid, attacker_guid))
+            .collect::<Vec<_>>();
+        self.heard_attackers.extend(hearing);
+    }
+
+    /// The disciplines by which enemies that heard of an attacker they cannot see try to, however
+    /// lately they used one.
+    pub fn enemies_seeking_attackers(
+        &mut self,
+        now: Instant,
+        swinging: &BTreeSet<i32>,
+        casting: &BTreeSet<i32>,
+    ) -> Vec<TargetedDisciplineRequest> {
+        let heard = std::mem::take(&mut self.heard_attackers);
+        if self.ai_main_flags() & AIMAIN_FLAG_NOENEMYCASTOTHER != 0 {
+            return Vec::new();
+        }
+        heard
+            .into_iter()
+            .filter(|&(guid, attacker_guid)| {
+                !casting.contains(&guid)
+                    && !swinging.contains(&guid)
+                    && !self.actor_is_busy(guid, now)
+                    && !self.actor_can_perceive_target(
+                        guid,
+                        attacker_guid,
+                        swinging.contains(&attacker_guid),
+                        casting.contains(&attacker_guid),
+                    )
+            })
+            .filter_map(|(guid, _)| self.pick_enemy_discipline(guid, 0, DisciplineUse::Sense, now))
+            .collect()
+    }
+}

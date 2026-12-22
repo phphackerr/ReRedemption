@@ -2,6 +2,7 @@ use crate::*;
 
 mod actions;
 mod attacks;
+mod enemy_disciplines;
 mod feeding;
 mod foley;
 mod game_over;

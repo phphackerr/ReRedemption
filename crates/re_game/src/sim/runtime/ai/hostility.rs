@@ -711,6 +711,10 @@ impl GameRuntime {
                 player_guid,
                 player_position,
             );
+            if discipline_casting_actors.contains(&actor_guid) {
+                self.actor_enemy_move_destinations.remove(&actor_guid);
+                continue;
+            }
             if target.is_none() && current_mode == AI_MODE_RAW_GUARD {
                 if !dispatch_allowed {
                     continue;
@@ -1523,7 +1527,7 @@ impl GameRuntime {
 
     /// Sets an actor on a new foe, changing its AI mode from one to another if asked. An attack
     /// it was told to make on someone else is forgotten, unless the user controls it.
-    fn turn_actor_on(
+    pub(crate) fn turn_actor_on(
         &mut self,
         actor_guid: i32,
         foe_guid: i32,

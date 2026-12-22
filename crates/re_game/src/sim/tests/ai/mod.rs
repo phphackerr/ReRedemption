@@ -3,6 +3,7 @@
 use super::*;
 
 mod dispatch;
+mod enemy_disciplines;
 mod hostility;
 mod mind_effects;
 mod party_ai;

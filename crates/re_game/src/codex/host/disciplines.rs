@@ -497,21 +497,33 @@ impl RuntimeCodexHost {
         }
     }
 
-    pub(crate) fn actor_owned_discipline_of_type(
+    /// The casts of the actor's own disciplines whose types are wanted.
+    pub(crate) fn actor_owned_discipline_casts(
         &self,
         actor_guid: i32,
-        discipline_type: u32,
-    ) -> Option<(u32, i32, &DisciplineDefinition)> {
+        wanted: impl Fn(u32) -> bool,
+    ) -> impl Iterator<Item = RuntimeActorDisciplineCastMetadata> {
         self.actor_disciplines(actor_guid)
             .iter()
-            .filter(|discipline| discipline.state.level >= 0)
-            .find_map(|discipline| {
-                let definition = self.discipline_definition(&discipline.state.name)?;
-                (definition.discipline_type == discipline_type).then_some((
-                    discipline.name,
-                    discipline.state.level,
-                    definition,
-                ))
+            .filter_map(move |discipline| {
+                let level = discipline.state.level;
+                let level_index = usize::try_from(level).ok().filter(|index| *index < 5)?;
+                let definition = self
+                    .discipline_definition(&discipline.state.name)
+                    .filter(|definition| wanted(definition.discipline_type))?;
+                let (resource_stat, resource_cost_bits, resource_sufficient) =
+                    self.actor_discipline_resource_metadata(actor_guid, level_index, definition);
+                Some(RuntimeActorDisciplineCastMetadata {
+                    discipline_name: discipline.name,
+                    level,
+                    flags: definition.flags,
+                    motion_mode: 0x91 + definition.cast_animation as i32,
+                    max_distance_bits: definition.max_distance.to_bits(),
+                    resource_stat,
+                    resource_cost_bits,
+                    resource_sufficient,
+                    recast_time_ms: definition.recast_times_ms[level_index],
+                })
             })
     }
 
@@ -520,22 +532,8 @@ impl RuntimeCodexHost {
         actor_guid: i32,
         discipline_type: u32,
     ) -> Option<RuntimeActorDisciplineCastMetadata> {
-        let (discipline_name, level, definition) =
-            self.actor_owned_discipline_of_type(actor_guid, discipline_type)?;
-        let level_index = usize::try_from(level).ok().filter(|index| *index < 5)?;
-        let (resource_stat, resource_cost_bits, resource_sufficient) =
-            self.actor_discipline_resource_metadata(actor_guid, level_index, definition);
-        Some(RuntimeActorDisciplineCastMetadata {
-            discipline_name,
-            level,
-            flags: definition.flags,
-            motion_mode: 0x91 + definition.cast_animation as i32,
-            max_distance_bits: definition.max_distance.to_bits(),
-            resource_stat,
-            resource_cost_bits,
-            resource_sufficient,
-            recast_time_ms: definition.recast_times_ms[level_index],
-        })
+        self.actor_owned_discipline_casts(actor_guid, |kind| kind == discipline_type)
+            .next()
     }
 
     pub(crate) fn player_get_discipline_state(
