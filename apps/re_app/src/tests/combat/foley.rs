@@ -157,3 +157,16 @@ pub(crate) fn a_wound_sounds_by_its_damage_type() {
     );
     assert_eq!(names(10, false), None);
 }
+
+#[test]
+fn everyone_dies_as_fits_the_wound() {
+    for (staked, damage, damage_type, motion_mode) in [
+        (true, 50.0, 5, MOTION_DEATHSTAKED),
+        (false, 20.0, 5, MOTION_DEATHQUICK),
+        (false, 19.0, 5, MOTION_DEATHSUNLIGHT),
+        (false, 10.0, 6, MOTION_DEATHSUNLIGHT),
+        (false, 10.0, 1, MOTION_DEATHSLOW),
+    ] {
+        assert_eq!(death_motion(staked, damage, damage_type), motion_mode);
+    }
+}

@@ -444,6 +444,12 @@ pub struct ThingTemplateMetadata {
     pub container_flags: i32,
     pub container_health_bits: u32,
     pub hit_sound_class: i32,
+    /// How long a thing of the template stays in the world, or zero for good.
+    pub lifetime_ms: u32,
+    /// Which skin of its model a thing of the template wears.
+    pub appearance: u32,
+    /// Which pieces an actor of the template breaks into, or zero for none.
+    pub gib_kind: u8,
     pub linear_velocity_bits: [u32; 3],
     pub rotational_velocity_bits: [u32; 3],
     pub projectile_flags: u32,
@@ -685,6 +691,9 @@ pub(crate) fn thing_template_metadata_from_templates(
         container_health_bits: container_health.to_bits(),
         hit_sound_class: modifier_payload_i32_value(&flattened, MOD_THING_HIT_SOUND_CLASS)
             .unwrap_or(0),
+        lifetime_ms: modifier_payload_u32_value(&flattened, MOD_THING_LIFETIME_MS).unwrap_or(0),
+        appearance: modifier_payload_u32_value(&flattened, MOD_THING_APPEARANCE_INDEX).unwrap_or(0),
+        gib_kind: modifier_payload_u32_value(&flattened, MOD_ACTOR_GIB_KIND).unwrap_or(0) as u8,
         linear_velocity_bits: modifier_payload_vec3_value(&flattened, MOD_THING_VELOCITY)
             .filter(|values| values.iter().all(|value| value.is_finite()))
             .unwrap_or([0.0; 3])
@@ -2674,15 +2683,13 @@ impl RenderSceneBuildCache {
     pub fn template_files(
         &mut self,
         provider: &AssetProvider,
-    ) -> Result<Vec<NotTemplateFile>, DataError> {
-        if self.template_files.is_none() {
-            self.template_files = Some(crate::templates::load_default_template_files(provider)?);
+    ) -> Result<Arc<Vec<NotTemplateFile>>, DataError> {
+        if let Some(files) = &self.template_files {
+            return Ok(files.clone());
         }
-        Ok(self
-            .template_files
-            .as_ref()
-            .expect("template files initialized")
-            .clone())
+        let files = Arc::new(crate::templates::load_default_template_files(provider)?);
+        self.template_files = Some(files.clone());
+        Ok(files)
     }
 
     pub fn thing_template_metadata(

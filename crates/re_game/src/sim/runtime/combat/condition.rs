@@ -374,4 +374,44 @@ impl GameRuntime {
         }
         self.actor_moments.push((player_guid, ActorMoment::NewRank));
     }
+
+    /// An actor loses its head. Half the time that is its death; else it goes on without,
+    /// in fear of whoever struck the blow for good.
+    pub fn behead(&mut self, actor_guid: i32, attacker_guid: i32) -> ScriptEffects {
+        const LASTS_MS: i32 = 100_000;
+        let mut effects = ScriptEffects::default();
+        let Some(actor) = self.world_state.actor(actor_guid) else {
+            return effects;
+        };
+        let max_health = f32::from_bits(actor.max_health_bits);
+        let flags2 = actor.flags2 | THING_AF2_ISBEHEADED;
+        let damage = if self.next_game_random_unit() >= 0.5 {
+            max_health * 10.0
+        } else {
+            self.apply_afraid_transition(
+                actor_guid,
+                attacker_guid,
+                re_core::clock::now(),
+                true,
+                &mut effects,
+            );
+            if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+                actor.ai_mode_locked = true;
+            }
+            max_health * 0.2
+        };
+        if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+            actor.flags2 = flags2;
+        }
+        self.seed_actor_flags(actor_guid, flags2, true);
+        if let Some(session) = self.sessions.first_mut() {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .add_actor_effect_by_value(actor_guid, "ef_beheaded", damage.to_bits(), LASTS_MS);
+            self.collect_new_world_command_effects(0, &mut effects, 0);
+        }
+        effects
+    }
 }

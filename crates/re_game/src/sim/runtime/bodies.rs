@@ -84,6 +84,26 @@ impl GameRuntime {
         self.fading_things.push((thing_guid, fade_ms));
     }
 
+    /// Has a body fade at once, leaving nothing of it to be found.
+    pub fn dissolve_body(&mut self, actor_guid: i32, fade_ms: f32) -> ScriptRenderUpdate {
+        self.body_fade_times.remove(&actor_guid);
+        self.fade_thing(actor_guid, fade_ms)
+    }
+
+    /// Takes a thing from the world.
+    pub fn take_thing_away(&mut self, thing_guid: i32) -> ScriptEffects {
+        let mut effects = ScriptEffects::default();
+        if let Some(session) = self.sessions.first_mut() {
+            session
+                .session
+                .script_runtime
+                .host_mut()
+                .queue_thing_remove(thing_guid);
+            self.collect_new_world_command_effects(0, &mut effects, 0);
+        }
+        effects
+    }
+
     fn fade_thing(&mut self, thing_guid: i32, fade_ms: f32) -> ScriptRenderUpdate {
         let (alpha_bits, ramp_time_bits) = (0.0f32.to_bits(), fade_ms.to_bits());
         self.world_state

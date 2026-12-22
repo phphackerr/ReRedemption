@@ -406,17 +406,22 @@ impl WindowShell {
         )
     }
 
-    pub(crate) fn play_actor_death_motion(&mut self, actor_guid: i32) -> bool {
+    /// Lays an actor down with a motion of dying. Returns the motion it took.
+    pub(crate) fn play_actor_death_motion(&mut self, actor_guid: i32, motion_mode: i32) -> i32 {
         if self.death_ends_feeding(actor_guid) {
-            return true;
+            return MOTION_DEATH_DRAINED;
         }
+        let motion_mode = [motion_mode, MOTION_DEATHSLOW, MOTION_DEATHQUICK]
+            .into_iter()
+            .find(|&mode| self.actor_has_motion(actor_guid, mode))
+            .unwrap_or(MOTION_DEATHSLOW);
         self.cancel_actor_idle(actor_guid, "reaction");
         self.combat
             .pending_motion_restores
             .retain(|restore| restore.actor_guid != actor_guid);
         self.combat.flinch_ends_at.remove(&actor_guid);
-        self.play_actor_reaction_clip(actor_guid, MOTION_DEATHQUICK)
-            .0
+        self.play_actor_reaction_clip(actor_guid, motion_mode);
+        motion_mode
     }
 
     /// Makes an actor flinch from a wound. The flinch breaks off the blow or the cast the
@@ -1051,9 +1056,6 @@ impl WindowShell {
         for tick in report.ticks {
             let moved_drawables =
                 self.apply_script_render_updates(&tick.combat_report.render_updates);
-            if tick.combat_report.killed {
-                self.play_actor_death_motion(tick.combat_report.target.actor_guid);
-            }
             self.console.runtime.print(format!(
                 "actor_effect_tick actor={} effect_guid={} effect={} damage={:.1} health={:.1}->{:.1} killed={} new_commands={} render_updates={} moved_drawables={}",
                 tick.actor_guid,

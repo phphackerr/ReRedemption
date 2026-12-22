@@ -642,8 +642,8 @@ impl WindowShell {
                     None,
                 )
             };
-            if report.killed {
-                self.play_actor_death_motion(report.target.actor_guid);
+            if let Some(runtime) = &mut self.script_runtime {
+                runtime.tell_what_hurt(report.target.actor_guid, HurtBy::Blast);
             }
             if self
                 .script_runtime

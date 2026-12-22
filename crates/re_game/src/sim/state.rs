@@ -1293,13 +1293,32 @@ pub struct PartySelfPreservationTick {
     pub discipline_requests: Vec<PartyDisciplineRequest>,
 }
 
-/// A wound an actor took, for the sounds it draws from them.
+/// What dealt a wound.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum HurtBy {
+    /// An effect, a script or anything else.
+    #[default]
+    Other,
+    /// A blow with a weapon of these attack flags.
+    Blow { weapon_flags: u32 },
+    /// A shot that struck here.
+    Shot { at: [f32; 3] },
+    /// An explosion.
+    Blast,
+    /// One who drank it dry.
+    Drinking,
+}
+
+/// A wound an actor took, for how it sounds and looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ActorHurt {
     pub actor_guid: i32,
     pub damage: f32,
     pub damage_type: i32,
     pub killed: bool,
+    /// Who dealt it, or zero.
+    pub attacker_guid: i32,
+    pub by: HurtBy,
 }
 
 #[derive(Debug, Clone)]

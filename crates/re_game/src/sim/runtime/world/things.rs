@@ -338,6 +338,32 @@ impl GameRuntime {
         }
     }
 
+    /// Has a thing stay where another's bone is until one of them goes. Returns what that
+    /// changes on screen.
+    pub fn fasten_thing(&mut self, parent_guid: i32, child_guid: i32, bone: i32) -> ScriptEffects {
+        const GOES_WITH_PARENT: i32 = 0x1;
+        const TURNS_WITH_PARENT: i32 = 0x8000;
+        let mut effects = ScriptEffects::default();
+        if let Some(session) = self.sessions.first_mut() {
+            let host = session.session.script_runtime.host_mut();
+            host.thing_attach(&[
+                crate::CodexHostValue::Int(parent_guid),
+                crate::CodexHostValue::Int(child_guid),
+                crate::CodexHostValue::Int(bone),
+                crate::CodexHostValue::Null,
+                crate::CodexHostValue::Int(GOES_WITH_PARENT | TURNS_WITH_PARENT),
+            ]);
+            self.collect_new_world_command_effects(0, &mut effects, 0);
+        }
+        effects
+    }
+
+    /// Has a thing leave the world `lifetime_ms` from now.
+    pub fn limit_thing_life(&mut self, thing_guid: i32, lifetime_ms: u32) {
+        let now_ms = self.game_time_ms_at(re_core::clock::now());
+        self.seed_thing_expire_time(thing_guid, now_ms.wrapping_add(lifetime_ms) as i32);
+    }
+
     pub fn thing_foley_name(&self, thing_guid: i32) -> Option<String> {
         let handle = self
             .world_state

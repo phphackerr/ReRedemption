@@ -343,6 +343,24 @@ impl WindowShell {
         else {
             return false;
         };
+        self.set_shown_model(thing_guid, &model_name, loaded)
+    }
+
+    /// Shows an actor with another model of the same kind, such as one without its head.
+    pub(crate) fn show_model_variant(&mut self, thing_guid: i32, variant: &str) -> bool {
+        let Some(shown) = self.scene_plan.as_ref().and_then(|plan| {
+            let index = model_drawable_index_for_guid(plan, u32::try_from(thing_guid).ok()?)?;
+            Some(plan.drawables.get(index)?.model_name.clone())
+        }) else {
+            return false;
+        };
+        let stem = shown
+            .rsplit_once('.')
+            .map_or(shown.as_str(), |(stem, _)| stem);
+        self.set_shown_model(thing_guid, &format!("{stem}_{variant}.nod"), false)
+    }
+
+    fn set_shown_model(&mut self, thing_guid: i32, model_name: &str, loaded: bool) -> bool {
         let Ok(thing_guid_u32) = u32::try_from(thing_guid) else {
             return false;
         };
@@ -351,7 +369,7 @@ impl WindowShell {
         };
         let skip_animation_drawable_index = model_drawable_index_for_guid(plan, thing_guid_u32);
         let drawn = skip_animation_drawable_index.and_then(|index| plan.drawables.get(index));
-        if loaded && drawn.is_none_or(|drawn| drawn.model_name.eq_ignore_ascii_case(&model_name)) {
+        if loaded && drawn.is_none_or(|drawn| drawn.model_name.eq_ignore_ascii_case(model_name)) {
             return false;
         }
         let Ok(replaced) = re_scene::replace_model_drawable_in_render_scene_plan_with_cache(
@@ -359,7 +377,7 @@ impl WindowShell {
             plan,
             &mut self.render_build_cache,
             thing_guid_u32,
-            &model_name,
+            model_name,
         ) else {
             return false;
         };

@@ -641,7 +641,7 @@ impl GameRuntime {
                 new_health_bits,
                 damage_bits,
                 damage_type,
-                ..
+                damager_guid,
             } = *command
             {
                 self.note_actor_hurt(
@@ -650,6 +650,7 @@ impl GameRuntime {
                     new_health_bits,
                     f32::from_bits(damage_bits),
                     damage_type,
+                    damager_guid,
                 );
             }
         }
@@ -663,7 +664,7 @@ impl GameRuntime {
                 && health_crossed_death_threshold(old_health_bits, new_health_bits)
             {
                 let lost = f32::from_bits(old_health_bits) - f32::from_bits(new_health_bits);
-                self.note_actor_hurt(actor_guid, old_health_bits, new_health_bits, lost, 0);
+                self.note_actor_hurt(actor_guid, old_health_bits, new_health_bits, lost, 0, 0);
             }
         }
         for damage_event in actor_damage_events_from_world_commands(&new_commands) {

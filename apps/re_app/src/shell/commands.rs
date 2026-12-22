@@ -529,78 +529,9 @@ impl WindowShell {
             }
             "throwgib" => {
                 let template = first()?;
-                let metadata = self
-                    .render_build_cache
-                    .thing_template_metadata(&self.provider, template)?
-                    .context("Unknown gib template")?;
-                let game = self.script_runtime.as_mut().context("No game")?;
+                let game = self.script_runtime.as_ref().context("No game")?;
                 let id = game.current_player_guid();
-                let animation = self.scene_plan.as_ref().and_then(|plan| {
-                    plan.drawables
-                        .iter()
-                        .filter(|d| d.thing_guid == id as u32)
-                        .find_map(|d| d.animation.as_ref())
-                });
-                let bone = animation.and_then(|anim| {
-                    anim.tags
-                        .iter()
-                        .find(|tag| tag.tag_id == Some(19))
-                        .map(|tag| tag.bone_index as usize)
-                        .or_else(|| {
-                            (!anim.bones.is_empty())
-                                .then(|| game.next_random_i15() as usize % anim.bones.len())
-                        })
-                });
-                let pos = bone
-                    .and_then(|bone| {
-                        self.scene_renderer
-                            .as_mut()?
-                            .model_bone_world_matrix_for_thing_guid(id as u32, bone)
-                    })
-                    .map(|matrix| re_scene::mat34_transform_point(matrix, [0.; 3]))
-                    .or_else(|| game.thing_position(id))
-                    .context("Missing player position")?;
-                let report = game.spawn_unowned_nex_thing(id, template, pos, [0.; 3]);
-                let guid = report.projectile_guid.context("Cannot spawn gib")?;
-                self.apply_script_render_updates(&report.render_updates);
-                if let Some(game) = self.script_runtime.as_mut()
-                    && game
-                        .world_state
-                        .thing(guid)
-                        .is_some_and(|t| t.move_type == 3)
-                {
-                    let mut direction = glam::Vec3::from_array(std::array::from_fn(|_| {
-                        game.next_game_random_unit() * 2. - 1.
-                    }))
-                    .normalize_or_zero();
-                    direction.z = direction.z.abs();
-                    let base =
-                        glam::Vec3::from_array(metadata.linear_velocity_bits.map(f32::from_bits));
-                    let velocity = (base + direction * 20.).to_array();
-                    game.seed_thing_velocity(guid, velocity);
-                    if let Some(stats) = self
-                        .render_build_cache
-                        .projectile_template_combat_stats(&self.provider, template)?
-                    {
-                        if let Some(thing) = game.world_state.things.get_mut(&guid) {
-                            thing.owner_guid = Some(id);
-                        }
-                        game.seed_thing_physics_flags(guid, stats.physics_flags as i32);
-                        let source = WindowProjectileSource::from_script_template(
-                            id,
-                            template.to_owned(),
-                            stats,
-                        );
-                        self.track_projectile(
-                            source,
-                            guid,
-                            pos,
-                            velocity,
-                            direction.to_array(),
-                            re_core::clock::now(),
-                        );
-                    }
-                }
+                self.throw_pieces(id, &[(template.to_owned(), HEAD_TAG)], id);
             }
             "roomtype" => {
                 let audio = self.audio.as_mut().context("Audio is disabled")?;

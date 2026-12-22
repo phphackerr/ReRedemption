@@ -452,7 +452,9 @@ impl GameRuntime {
                 0.0f32.to_bits(),
                 old_health,
                 0,
+                feeder_guid,
             );
+            self.tell_what_hurt(victim_guid, HurtBy::Drinking);
             new_world_commands =
                 1 + self.lay_actor_dead(victim_guid, old_flags, feeder_guid, &mut effects);
         }

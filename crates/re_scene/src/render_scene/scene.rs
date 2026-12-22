@@ -37,6 +37,8 @@ pub(crate) const MOD_THING_HIT_SOUND_CLASS: u32 = 0x6e;
 pub(crate) const MOD_CONTAINER_HEALTH: u32 = 0x74;
 
 pub(crate) const MOD_THING_APPEARANCE_INDEX: u32 = 0x76;
+/// Which pieces an actor breaks into.
+pub(crate) const MOD_ACTOR_GIB_KIND: u32 = 0xf6;
 
 pub(crate) const MOD_THING_LIFETIME_MS: u32 = 0x53;
 
@@ -200,7 +202,7 @@ pub struct RenderSceneVisualPlan {
 
 #[derive(Debug, Default)]
 pub struct RenderSceneBuildCache {
-    pub(crate) template_files: Option<Vec<NotTemplateFile>>,
+    pub(crate) template_files: Option<Arc<Vec<NotTemplateFile>>>,
     pub(crate) thing_template_metadata_catalog: Option<Vec<(String, ThingTemplateMetadata)>>,
     pub(crate) actor_ai_catalog: Option<std::sync::Arc<Vec<RenderSceneActorAiPlan>>>,
     pub(crate) item_template_metadata_catalog: Option<Vec<(String, ThingTemplateMetadata)>>,

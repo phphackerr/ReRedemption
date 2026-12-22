@@ -181,8 +181,13 @@ impl WindowShell {
         {
             script_runtime.clear_actor_combat_target(source.player_guid);
         }
-        if report.killed {
-            self.play_actor_death_motion(report.target.actor_guid);
+        if let Some(runtime) = &mut self.script_runtime {
+            runtime.tell_what_hurt(
+                report.target.actor_guid,
+                HurtBy::Shot {
+                    at: impact.position,
+                },
+            );
         }
         let moved_drawables = self.apply_script_render_updates(&report.render_updates);
         self.console.runtime.print(format!(
@@ -326,8 +331,13 @@ impl WindowShell {
             if let Some(player) = &mut self.player {
                 player.health = new_player_health;
             }
-            if report.killed {
-                self.play_actor_death_motion(player_guid);
+            if let Some(runtime) = &mut self.script_runtime {
+                runtime.tell_what_hurt(
+                    player_guid,
+                    HurtBy::Shot {
+                        at: impact.position,
+                    },
+                );
             }
             let moved_drawables = self.apply_script_render_updates(&report.render_updates);
             self.console.runtime.print(format!(
@@ -439,8 +449,13 @@ impl WindowShell {
             runtime.projectile_actor_hit_sound_class(report.target.actor_guid, report.damage)
         });
         let _ = self.consume_projectile_hit_foley_rng(&impact, hit_sound_class);
-        if report.killed {
-            self.play_actor_death_motion(report.target.actor_guid);
+        if let Some(runtime) = &mut self.script_runtime {
+            runtime.tell_what_hurt(
+                report.target.actor_guid,
+                HurtBy::Shot {
+                    at: impact.position,
+                },
+            );
         }
         let moved_drawables = self.apply_script_render_updates(&report.render_updates);
         self.console.runtime.print(format!(
@@ -552,8 +567,13 @@ impl WindowShell {
             runtime.projectile_actor_hit_sound_class(report.target.actor_guid, report.damage)
         });
         let _ = self.consume_projectile_hit_foley_rng(&impact, hit_sound_class);
-        if report.killed {
-            self.play_actor_death_motion(report.target.actor_guid);
+        if let Some(runtime) = &mut self.script_runtime {
+            runtime.tell_what_hurt(
+                report.target.actor_guid,
+                HurtBy::Shot {
+                    at: impact.position,
+                },
+            );
         }
         if self
             .script_runtime

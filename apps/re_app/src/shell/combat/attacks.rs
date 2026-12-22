@@ -949,8 +949,13 @@ impl WindowShell {
         {
             script_runtime.clear_actor_combat_target(source.player_guid);
         }
-        if report.killed {
-            self.play_actor_death_motion(report.target.actor_guid);
+        if let Some(runtime) = &mut self.script_runtime {
+            runtime.tell_what_hurt(
+                report.target.actor_guid,
+                HurtBy::Blow {
+                    weapon_flags: source.weapon_attack_flags,
+                },
+            );
         }
         let moved_drawables = self.apply_script_render_updates(&projectile_report.render_updates)
             + self.apply_script_render_updates(&report.render_updates);
@@ -1683,8 +1688,15 @@ impl WindowShell {
             if let Some(player) = &mut self.player {
                 player.health = new_player_health;
             }
-            if killed && player_guid != 0 {
-                self.play_actor_death_motion(player_guid);
+            if player_guid != 0
+                && let Some(runtime) = &mut self.script_runtime
+            {
+                runtime.tell_what_hurt(
+                    player_guid,
+                    HurtBy::Blow {
+                        weapon_flags: source.weapon_attack_flags,
+                    },
+                );
             }
             let moved_drawables = self
                 .apply_script_render_updates(&projectile_report.render_updates)
@@ -1940,8 +1952,13 @@ impl WindowShell {
             source.actor_guid,
             Some((report.target.actor_guid, report.damage)),
         );
-        if report.killed {
-            self.play_actor_death_motion(report.target.actor_guid);
+        if let Some(runtime) = &mut self.script_runtime {
+            runtime.tell_what_hurt(
+                report.target.actor_guid,
+                HurtBy::Blow {
+                    weapon_flags: source.weapon_attack_flags,
+                },
+            );
         }
         let moved_drawables = self.apply_script_render_updates(&projectile_report.render_updates)
             + self.apply_script_render_updates(&report.render_updates);

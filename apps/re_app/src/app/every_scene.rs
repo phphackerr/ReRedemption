@@ -1043,3 +1043,98 @@ fn frenzy_and_rank_change_the_leader() -> Result<()> {
     assert!(!frenzied(&mut shell));
     Ok(())
 }
+
+/// Wounds bleed, spark and burn, monsters lose pieces and heads, and everyone dies as fits the
+/// wound.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn wounds_and_deaths_look_their_part() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    shell.run_game_command("god", &["on".into()])?;
+    let leader = runtime_of(&mut shell).current_player_guid();
+    let next = |shell: &mut WindowShell| {
+        let things = &runtime_of(shell).world_state.things;
+        things.keys().next_back().map_or(0, |guid| guid + 1)
+    };
+    // What has been made since and is still there.
+    let there = |shell: &mut WindowShell, since: i32| {
+        let runtime = runtime_of(shell);
+        let things = runtime.world_state.things.range(since..);
+        let guids = things
+            .filter(|(_, thing)| !thing.removed && thing.flags & THING_FLAG_REMOVE == 0)
+            .map(|(&guid, _)| guid)
+            .collect::<Vec<_>>();
+        guids
+            .into_iter()
+            .filter_map(|guid| Some((guid, runtime.thing_template_name(guid)?.to_lowercase())))
+            .collect::<Vec<_>>()
+    };
+    let count = |things: &[(i32, String)], name: &str| {
+        things.iter().filter(|(_, it)| it.starts_with(name)).count()
+    };
+    let sword = HurtBy::Blow { weapon_flags: 0x40 };
+    let make = |shell: &mut WindowShell, clock: &mut Instant, template: &str| -> Result<i32> {
+        let since = next(shell);
+        shell.run_game_command("addthing", &[template.into()])?;
+        live(shell, clock, 1);
+        let made = there(shell, since);
+        let made = made.iter().find(|(_, name)| name == template);
+        Ok(made.context("Nobody came")?.0)
+    };
+    // Returns what a wound leaves around.
+    let wound = |shell: &mut WindowShell, guid: i32, damage: f32, kind: i32, by: HurtBy| {
+        let since = next(shell);
+        let runtime = runtime_of(shell);
+        let target = runtime.actor_target_for_guid(guid, [0.0; 3]).unwrap();
+        runtime.damage_actor(target, damage, kind, leader, None);
+        runtime.tell_what_hurt(guid, by);
+        let begun = Instant::now();
+        shell.play_actor_hurts();
+        println!("took {:?}", begun.elapsed());
+        (since, there(shell, since))
+    };
+
+    let guid = make(&mut shell, &mut clock, "zombu")?;
+    let (since, marks) = wound(&mut shell, guid, 1.0, 1, HurtBy::Other);
+    assert_eq!(count(&marks, "blood0"), 1);
+    live(&mut shell, &mut clock, 1);
+    assert_eq!(count(&there(&mut shell, since), "blood0"), 0);
+    let (_, marks) = wound(&mut shell, guid, 10.0, 3, HurtBy::Other);
+    assert!(count(&marks, "syssfx_electricsparks") > 0);
+    let (since, marks) = wound(&mut shell, guid, 10.0, 4, HurtBy::Other);
+    assert_eq!(count(&marks, "syssfx_firedynalight"), 1);
+    live(&mut shell, &mut clock, 1);
+    assert_eq!(count(&there(&mut shell, since), "syssfx_fire"), 0);
+
+    // A few blows with a sword take its head off sooner or later.
+    let mut heads = 0;
+    for _ in 0..12 {
+        let guid = make(&mut shell, &mut clock, "zombu")?;
+        for _ in 0..3 {
+            heads += count(&wound(&mut shell, guid, 24.0, 1, sword).1, "zombu_head");
+        }
+        let headless = runtime_of(&mut shell).world_state.actor(guid).cloned();
+        let headless = headless.is_some_and(|actor| actor.flags2 & THING_AF2_ISBEHEADED != 0);
+        assert_eq!(headless, heads > 0);
+        if headless {
+            break;
+        }
+    }
+    assert_eq!(heads, 1);
+
+    let guid = make(&mut shell, &mut clock, "nosferatuneo_da")?;
+    let (since, marks) = wound(&mut shell, guid, 500.0, 1, sword);
+    assert_eq!(count(&marks, "skeleton_4"), 1);
+    assert!(count(&marks, "vampdeathsmoke") > 0);
+    live(&mut shell, &mut clock, 7);
+    assert_eq!(count(&there(&mut shell, since), "skeleton_4"), 0);
+
+    let guid = make(&mut shell, &mut clock, "golem")?;
+    let (_, marks) = wound(&mut shell, guid, 500.0, 1, sword);
+    assert!(count(&marks, "gib_4_") >= 16);
+    let golem = runtime_of(&mut shell).world_state.thing(guid);
+    assert!(golem.is_none_or(|golem| golem.removed));
+    Ok(())
+}

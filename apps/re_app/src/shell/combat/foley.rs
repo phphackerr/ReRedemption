@@ -630,26 +630,36 @@ impl WindowShell {
                     0xffffffff,
                 );
             }
-            if !hurt.killed {
-                let silent = self
-                    .combat
-                    .actor_flinched_at
-                    .get(&hurt.actor_guid)
-                    .is_some_and(|&at| now.saturating_duration_since(at) <= FLINCH_SILENCE);
-                if silent || hurt.damage <= 1.0 {
-                    continue;
-                }
+            self.heed_hurt(&hurt, now);
+            if hurt.killed {
+                self.show_death(&hurt);
+            } else {
+                self.show_wound(&hurt);
             }
-            for mode_name in hurt_foley_mode_names(hurt.damage_type, hurt.killed)
-                .into_iter()
-                .flatten()
-            {
-                let _ = self.consume_thing_foley_rng(hurt.actor_guid, &mode_name);
+        }
+    }
+
+    /// Sounds a wound and makes the actor flinch from it.
+    fn heed_hurt(&mut self, hurt: &ActorHurt, now: Instant) {
+        if !hurt.killed {
+            let silent = self
+                .combat
+                .actor_flinched_at
+                .get(&hurt.actor_guid)
+                .is_some_and(|&at| now.saturating_duration_since(at) <= FLINCH_SILENCE);
+            if silent || hurt.damage <= 1.0 {
+                return;
             }
-            if !hurt.killed && self.actor_flinches(hurt.actor_guid, hurt.damage, now) {
-                self.combat.actor_flinched_at.insert(hurt.actor_guid, now);
-                self.play_actor_flinch(hurt.actor_guid, now);
-            }
+        }
+        for mode_name in hurt_foley_mode_names(hurt.damage_type, hurt.killed)
+            .into_iter()
+            .flatten()
+        {
+            let _ = self.consume_thing_foley_rng(hurt.actor_guid, &mode_name);
+        }
+        if !hurt.killed && self.actor_flinches(hurt.actor_guid, hurt.damage, now) {
+            self.combat.actor_flinched_at.insert(hurt.actor_guid, now);
+            self.play_actor_flinch(hurt.actor_guid, now);
         }
     }
 

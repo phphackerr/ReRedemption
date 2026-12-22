@@ -1812,7 +1812,7 @@ fn player_template_move_speeds_fall_back_to_walking_for_running() {
     }];
     let provider = AssetProvider::new();
     let mut cache = RenderSceneBuildCache {
-        template_files: Some(files),
+        template_files: Some(files.into()),
         ..RenderSceneBuildCache::default()
     };
     assert_eq!(

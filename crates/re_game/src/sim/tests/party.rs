@@ -974,10 +974,10 @@ pub(crate) fn killing_an_actor_earns_its_experience_for_the_living_party() {
 pub(crate) fn a_wound_is_kept_once_until_its_actor_is_dead() {
     let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
     let bits = f32::to_bits;
-    runtime.note_actor_hurt(20, bits(30.0), bits(20.0), 10.0, 1);
-    runtime.note_actor_hurt(20, bits(20.0), bits(20.0), 0.0, 1);
-    runtime.note_actor_hurt(20, bits(20.0), bits(0.0), 25.0, 4);
-    runtime.note_actor_hurt(20, bits(0.0), bits(0.0), 25.0, 4);
+    runtime.note_actor_hurt(20, bits(30.0), bits(20.0), 10.0, 1, 0);
+    runtime.note_actor_hurt(20, bits(20.0), bits(20.0), 0.0, 1, 0);
+    runtime.note_actor_hurt(20, bits(20.0), bits(0.0), 25.0, 4, 0);
+    runtime.note_actor_hurt(20, bits(0.0), bits(0.0), 25.0, 4, 0);
     assert_eq!(
         runtime.take_actor_hurts(),
         vec![
@@ -986,12 +986,16 @@ pub(crate) fn a_wound_is_kept_once_until_its_actor_is_dead() {
                 damage: 10.0,
                 damage_type: 1,
                 killed: false,
+                attacker_guid: 0,
+                by: HurtBy::Other,
             },
             ActorHurt {
                 actor_guid: 20,
                 damage: 25.0,
                 damage_type: 4,
                 killed: true,
+                attacker_guid: 0,
+                by: HurtBy::Other,
             },
         ]
     );

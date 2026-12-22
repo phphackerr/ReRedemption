@@ -494,6 +494,7 @@ impl GameRuntime {
                 new_health.to_bits(),
                 damage,
                 damage_type,
+                killer_guid,
             );
         }
 
@@ -606,7 +607,14 @@ impl GameRuntime {
                 new_health_bits: 0.0f32.to_bits(),
             });
         self.seed_actor_health_bits(actor_guid, 0.0f32.to_bits());
-        self.note_actor_hurt(actor_guid, old_health_bits, 0.0f32.to_bits(), old_health, 0);
+        self.note_actor_hurt(
+            actor_guid,
+            old_health_bits,
+            0.0f32.to_bits(),
+            old_health,
+            0,
+            0,
+        );
         let mut effects = ScriptEffects::default();
         let new_world_commands = 1 + self.lay_actor_dead(actor_guid, old_flags, 0, &mut effects);
         Some(CombatReport {
@@ -629,6 +637,7 @@ impl GameRuntime {
         new_health_bits: u32,
         damage: f32,
         damage_type: i32,
+        attacker_guid: i32,
     ) {
         let killed = health_crossed_death_threshold(old_health_bits, new_health_bits);
         let was_alive = f32::from_bits(old_health_bits) >= 1.0;
@@ -638,10 +647,27 @@ impl GameRuntime {
                 damage,
                 damage_type,
                 killed,
+                attacker_guid,
+                by: HurtBy::Other,
             };
             self.actor_hurts.push(hurt);
             self.unsettled_hurts.push(hurt);
         }
+    }
+
+    /// Notes what dealt the last wound an actor took.
+    pub fn tell_what_hurt(&mut self, actor_guid: i32, by: HurtBy) {
+        let last = |hurts: &mut Vec<ActorHurt>| {
+            if let Some(hurt) = hurts
+                .iter_mut()
+                .rev()
+                .find(|hurt| hurt.actor_guid == actor_guid)
+            {
+                hurt.by = by;
+            }
+        };
+        last(&mut self.actor_hurts);
+        last(&mut self.unsettled_hurts);
     }
 
     pub fn take_actor_hurts(&mut self) -> Vec<ActorHurt> {
