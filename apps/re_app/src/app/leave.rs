@@ -10,6 +10,7 @@ impl WindowShell {
         self.clear_moving_foley();
         if let Some(audio) = &mut self.audio {
             audio.stop_conversation_voice();
+            audio.stop_spoken_voice();
             audio.stop_read_text();
             audio.stop_music();
             audio.stop_ambient();
@@ -73,6 +74,8 @@ impl WindowShell {
         self.conversation_choices = None;
         self.conversation_subtitles = Default::default();
         self.conversation_lipsync = None;
+        self.spoken_lipsync = None;
+        self.spoken_text_until = None;
         self.scene_title = None;
         self.message_log.clear();
 

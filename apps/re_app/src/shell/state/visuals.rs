@@ -217,6 +217,10 @@ pub(crate) struct WindowShell {
     /// The lines spoken so far in the running conversation.
     pub(crate) conversation_subtitles: re_ui::ConversationSubtitles,
     pub(crate) conversation_lipsync: Option<WindowConversationLipsyncState>,
+    /// Who speaks a line outside a conversation, and how their mouth goes with it.
+    pub(crate) spoken_lipsync: Option<WindowConversationLipsyncState>,
+    /// Until when the text of a line spoken outside a conversation shows.
+    pub(crate) spoken_text_until: Option<Instant>,
     pub(crate) camera: Option<re_scene::SceneDebugCamera>,
     pub(crate) camera_path: Option<WindowActiveCameraPath>,
     /// The cutscene camera a script holds, if any.

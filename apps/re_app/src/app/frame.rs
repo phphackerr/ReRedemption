@@ -278,6 +278,7 @@ impl WindowShell {
                 .and_then(|position| conversation_lipsync_sample(position, &state.shape_timeline));
             (state.speaker_guid, sample)
         });
+        self.update_spoken_line(game_now);
         // Torch lights move to where their flames burn before the scene animates, so the
         // shadows they cast follow them in the same frame.
         if let (Some(particle_runtime), Some(scene_renderer)) =

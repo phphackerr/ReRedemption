@@ -17,6 +17,8 @@ pub struct AudioRuntime {
     background_lowered: bool,
     read_text: Option<rodio::Player>,
     conversation_voice: Option<rodio::Player>,
+    /// A line someone speaks outside a conversation.
+    spoken_voice: Option<rodio::Player>,
 }
 
 /// Music or ambience: the player it loops in, and how loud it was asked to be.
@@ -223,6 +225,7 @@ impl AudioRuntime {
             background_lowered: false,
             read_text: None,
             conversation_voice: None,
+            spoken_voice: None,
         })
     }
 
@@ -232,6 +235,46 @@ impl AudioRuntime {
         path: &str,
         volume: f32,
     ) -> Result<()> {
+        let player = self.voice_player(provider, path, volume)?;
+        if let Some(old) = self.conversation_voice.replace(player) {
+            old.stop();
+        }
+        Ok(())
+    }
+
+    /// Speaks a line outside a conversation; one still being spoken goes on beside it.
+    pub fn play_spoken_voice(
+        &mut self,
+        provider: &re_assets::AssetProvider,
+        path: &str,
+        volume: f32,
+    ) -> Result<()> {
+        let player = self.voice_player(provider, path, volume)?;
+        if let Some(old) = self.spoken_voice.replace(player) {
+            old.detach();
+        }
+        Ok(())
+    }
+
+    pub fn spoken_voice_position(&self) -> Option<Duration> {
+        self.spoken_voice
+            .as_ref()
+            .filter(|player| !player.empty())
+            .map(rodio::Player::get_pos)
+    }
+
+    pub fn stop_spoken_voice(&mut self) {
+        if let Some(player) = self.spoken_voice.take() {
+            player.stop();
+        }
+    }
+
+    fn voice_player(
+        &self,
+        provider: &re_assets::AssetProvider,
+        path: &str,
+        volume: f32,
+    ) -> Result<rodio::Player> {
         let blob = Self::open_streamed_audio_asset(provider, path)?;
         if blob.bytes.is_empty() {
             bail!("audio asset is empty: {}", blob.resolved_path);
@@ -245,15 +288,11 @@ impl AudioRuntime {
             .with_data(std::io::Cursor::new(blob.bytes))
             .with_hint(hint)
             .build()
-            .with_context(|| format!("decoding conversation audio asset {}", blob.resolved_path))?;
-        if let Some(old) = self.conversation_voice.take() {
-            old.stop();
-        }
+            .with_context(|| format!("decoding voice asset {}", blob.resolved_path))?;
         let player = rodio::Player::connect_new(self.device_sink.mixer());
         player.set_volume(self.effects_gain * volume.clamp(0.0, 1.0));
         player.append(decoder);
-        self.conversation_voice = Some(player);
-        Ok(())
+        Ok(player)
     }
 
     pub fn conversation_voice_position(&self) -> Option<Duration> {
@@ -715,5 +754,15 @@ mod tests {
         assert_eq!(background_volume(0.8, false), 0.8);
         assert_eq!(background_volume(0.8, true), 0.4);
         assert_eq!(background_volume(1.5, true), 0.5);
+    }
+
+    #[test]
+    #[ignore = "set GAME_DATA to a local game installation"]
+    fn a_line_is_found_by_its_name_alone() {
+        let mut provider = re_assets::AssetProvider::new();
+        re_assets::mount_default_game_data(&mut provider, std::env::var("GAME_DATA").unwrap())
+            .unwrap();
+        let blob = AudioRuntime::open_streamed_audio_asset(&provider, "Christof_5_1_113").unwrap();
+        assert!(!blob.bytes.is_empty());
     }
 }

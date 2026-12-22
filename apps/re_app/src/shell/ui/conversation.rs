@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How long the text of a line spoken outside a conversation stays after its last word.
+const SPOKEN_TEXT_LINGERS: Duration = Duration::from_millis(1250);
+
 impl WindowShell {
     /// Where the conversation's boxes sit.
     pub(crate) fn conversation_layout(&self) -> &re_ui::ConversationLayout {
@@ -24,6 +27,86 @@ impl WindowShell {
         let width = self.conversation_layout().subtitle_box[2] as i32;
         if let Some(font) = self.rollover_large_font.as_ref() {
             self.conversation_subtitles.push(&line, font, width);
+        }
+    }
+
+    /// Has someone speak a line outside a conversation. Its text shows when the player wants to
+    /// read what is said or it cannot be heard.
+    pub(crate) fn speak_line(&mut self, speaker_guid: i32, voice_id: &str, percent: u32) {
+        let key = voice_id.to_ascii_lowercase();
+        let audio_name = self
+            .voice_catalog
+            .get(&key)
+            .map_or(voice_id, String::as_str);
+        let spoken = self.audio.as_mut().is_some_and(|audio| {
+            audio
+                .play_spoken_voice(&self.provider, audio_name, percent as f32 * 0.01)
+                .inspect_err(|error| {
+                    eprintln!("audio_voice failed voice={voice_id} sound={audio_name}: {error:#}");
+                })
+                .is_ok()
+        });
+        self.quiet_spoken_mouth();
+        self.spoken_lipsync = self
+            .voice_lipsync_catalog
+            .get(&key)
+            .filter(|timeline| spoken && timeline.len() >= 2 && speaker_guid > 0)
+            .map(|timeline| WindowConversationLipsyncState {
+                speaker_guid,
+                shape_timeline: timeline.clone(),
+            });
+        if self.conversation_ui_open || (spoken && !self.options.checked("opgpsubtitling")) {
+            return;
+        }
+        let Some(text) = self
+            .voice_subtitle_catalog
+            .get(&key)
+            .filter(|text| !text.trim().is_empty())
+        else {
+            return;
+        };
+        let words = text.split_whitespace().count() as u64;
+        let width = self.conversation_layout().subtitle_box[2] as i32;
+        self.conversation_subtitles.clear();
+        if let Some(font) = self.rollover_large_font.as_ref() {
+            self.conversation_subtitles.push(text, font, width);
+        }
+        self.spoken_text_until = Some(
+            re_core::clock::now() + Duration::from_millis(words * 350 + 500) + SPOKEN_TEXT_LINGERS,
+        );
+    }
+
+    /// Moves the mouth of whoever speaks outside a conversation, and takes the text of the line
+    /// away a little after it ends.
+    pub(crate) fn update_spoken_line(&mut self, now: Instant) {
+        let position = self
+            .audio
+            .as_ref()
+            .and_then(AudioRuntime::spoken_voice_position);
+        if position.is_some() && self.spoken_text_until.is_some() {
+            self.spoken_text_until = Some(now + SPOKEN_TEXT_LINGERS);
+        }
+        if self.spoken_text_until.is_some_and(|until| now >= until) {
+            self.spoken_text_until = None;
+            self.conversation_subtitles.clear();
+        }
+        let Some(state) = &self.spoken_lipsync else {
+            return;
+        };
+        let sample = position
+            .and_then(|position| conversation_lipsync_sample(position, &state.shape_timeline));
+        if sample.is_none() {
+            self.quiet_spoken_mouth();
+        } else if let Some(scene_renderer) = self.scene_renderer.as_mut() {
+            scene_renderer.set_model_lipsync_for_thing_guid(state.speaker_guid as u32, sample);
+        }
+    }
+
+    fn quiet_spoken_mouth(&mut self) {
+        if let Some(state) = self.spoken_lipsync.take()
+            && let Some(scene_renderer) = self.scene_renderer.as_mut()
+        {
+            scene_renderer.set_model_lipsync_for_thing_guid(state.speaker_guid as u32, None);
         }
     }
 
@@ -76,7 +159,7 @@ impl WindowShell {
 
     /// What the conversation's boxes show this frame.
     pub(crate) fn conversation_overlay_frame(&self) -> Option<re_ui::ConversationOverlayFrame> {
-        if !self.conversation_ui_open {
+        if !self.conversation_ui_open && self.spoken_text_until.is_none() {
             return None;
         }
         let Some(font) = self.rollover_large_font.as_ref() else {
