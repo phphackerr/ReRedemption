@@ -22,4 +22,3 @@ pub(crate) use motion_channels::*;
 pub(crate) use projectiles::*;
 #[allow(unused_imports)]
 pub(crate) use special_actions::*;
-pub(crate) use weapons::*;

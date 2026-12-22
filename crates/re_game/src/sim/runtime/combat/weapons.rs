@@ -138,37 +138,6 @@ impl GameRuntime {
             })
     }
 
-    pub fn direct_weapon_hit_roll(
-        &mut self,
-        attacker_guid: i32,
-        target_guid: i32,
-        weapon_damage_rating: f32,
-        weapon_attack_flags: u32,
-        damage_type: i32,
-    ) -> (i32, f32, bool, ScriptEffects) {
-        // Projectile-hit resolution uses the projectile-style offense/defense
-        // margin, but rolls damage from the weapon/attacker.
-        let hit_margin = self.projectile_attack_margin(attacker_guid, target_guid);
-        if hit_margin <= 0 {
-            return (hit_margin, 0.0, false, ScriptEffects::default());
-        }
-
-        let damage =
-            self.melee_weapon_damage(attacker_guid, weapon_damage_rating, weapon_attack_flags);
-        let damage =
-            self.melee_damage_with_criticals(target_guid, weapon_attack_flags, hit_margin, damage);
-        let (staked, mut effects) =
-            self.try_stake_actor(target_guid, weapon_attack_flags, hit_margin);
-        if staked {
-            return (hit_margin, 0.0, true, effects);
-        }
-
-        let (damage, soak_effects) =
-            self.melee_damage_after_soak(target_guid, attacker_guid, damage_type, damage);
-        Self::merge_script_effects(&mut effects, soak_effects);
-        (hit_margin, damage, false, effects)
-    }
-
     pub(crate) fn dispatch_weapon_hit(
         &mut self,
         class_name: &str,

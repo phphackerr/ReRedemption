@@ -756,15 +756,4 @@ impl GameRuntime {
                 });
         }
     }
-
-    pub fn dispatch_direct_weapon_hit_zero_damage(
-        &mut self,
-        class_name: &str,
-        damager_guid: i32,
-        damaged_guid: i32,
-    ) -> ScriptEffects {
-        let mut effects = ScriptEffects::default();
-        self.dispatch_weapon_hit(class_name, damager_guid, damaged_guid, 0.0, &mut effects, 0);
-        effects
-    }
 }

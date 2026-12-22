@@ -930,7 +930,7 @@ impl GameRuntime {
             PLAYER_ATTACK_RANGE,
             PLAYER_ATTACK_COOLDOWN,
         );
-        if attack_profile.weapon_attack_flags & 5 != 5
+        if attack_profile.weapon_attack_flags & 1 == 0
             || attack_profile.projectile_template_name.is_none()
         {
             return None;

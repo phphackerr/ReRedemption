@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// A weapon's attack sends off a projectile; any other lands a blow.
+pub(super) const WEAPON_SHOOTS: u32 = 1;
+
 impl WindowShell {
     pub(crate) fn advance_actor_combat_targets(&mut self) {
         let Some(player_position) = self.player_position_for_interaction() else {
@@ -630,101 +633,16 @@ impl WindowShell {
             ));
             return;
         };
-        if source.weapon_attack_flags & 4 != 0 && source.weapon_attack_flags & 1 == 0 {
-            let release_range = source.range_far.unwrap_or(source.range);
-            let release_distance = self
-                .script_runtime
-                .as_ref()
-                .and_then(|runtime| {
-                    runtime.actor_body_planar_clearance(
-                        source.player_guid,
-                        attacker_position,
-                        target.actor_guid,
-                        target.position,
-                    )
-                })
-                .unwrap_or(target.distance);
-            if let Some(reason) =
-                attack_range_failure_reason(release_distance, source.min_range, release_range)
-            {
-                self.console.runtime.print(format!(
-                    "combat_attack_whiff actor={} target={} kind=player reason={} distance={:.1} range={:.1} elapsed_ms={}",
-                    source.player_guid,
-                    target.actor_guid,
-                    reason,
-                    release_distance,
-                    source.range,
-                    now.duration_since(started_at).as_millis(),
-                ));
-                return;
-            }
+        if !self.player_shot_ammo_ready(
+            &source,
+            target.actor_guid,
+            target.distance,
+            started_at,
+            now,
+        ) {
+            return;
         }
-        if source.weapon_attack_flags & 4 != 0 {
-            if !self.player_shot_ammo_ready(
-                &source,
-                target.actor_guid,
-                target.distance,
-                started_at,
-                now,
-            ) {
-                return;
-            }
-            if source.weapon_attack_flags & 1 == 0 {
-                if self.strike_container(&source, target.actor_guid) {
-                    return;
-                }
-                let outcome = self.resolve_direct_weapon_hit(
-                    source.player_guid,
-                    target.clone(),
-                    source.damage,
-                    source.weapon_attack_flags,
-                    source.damage_type,
-                    source.weapon_script_class_name.as_deref(),
-                );
-                if source.weapon_attack_flags & 0x20 != 0
-                    && let Some(runtime) = &mut self.script_runtime
-                {
-                    let _ = runtime.consume_active_weapon_item_charge(source.player_guid, 1);
-                }
-                match outcome {
-                    WindowDirectWeaponHitOutcome::Miss(hit_margin) => {
-                        self.print_combat_attack_whiff(
-                            source.player_guid,
-                            target.actor_guid,
-                            "player",
-                            "direct_miss",
-                            Some(target.distance),
-                            source.range,
-                            started_at,
-                            now,
-                        );
-                        self.console.runtime.print(format!(
-                            "combat_direct_weapon actor={} target={} kind=player hit_margin={} result=miss",
-                            source.player_guid, target.actor_guid, hit_margin
-                        ));
-                    }
-                    WindowDirectWeaponHitOutcome::Staked(hit_margin) => {
-                        self.console.runtime.print(format!(
-                            "combat_direct_weapon actor={} target={} kind=player hit_margin={} result=stake",
-                            source.player_guid, target.actor_guid, hit_margin
-                        ));
-                    }
-                    WindowDirectWeaponHitOutcome::Hit { hit_margin, report } => {
-                        self.console.runtime.print(format!(
-                            "combat_direct_weapon actor={} target={} kind=player hit_margin={} damage={:.1} health={:.1}->{:.1} killed={}",
-                            source.player_guid,
-                            report.target.actor_guid,
-                            hit_margin,
-                            report.damage,
-                            report.old_health,
-                            report.new_health,
-                            report.killed,
-                        ));
-                    }
-                }
-                self.emit_pending_console_output();
-                return;
-            }
+        if source.weapon_attack_flags & WEAPON_SHOOTS != 0 {
             let projectile_target_position = self
                 .script_runtime
                 .as_ref()
@@ -958,6 +876,42 @@ impl WindowShell {
         self.console_print_script_sequence_events(&report.sequence_events);
         self.apply_script_sequence_events(&report.sequence_events);
         self.emit_pending_console_output();
+    }
+
+    /// The same for a weapon the AI uses.
+    fn ai_shot_ammo_ready(
+        &mut self,
+        source: &NpcCombatSource,
+        distance: f32,
+        started_at: Instant,
+        now: Instant,
+    ) -> bool {
+        let Some(runtime) = &mut self.script_runtime else {
+            return false;
+        };
+        let (ammo_ready, reloaded_ammo_guid) =
+            runtime.weapon_projectile_ammo_ready(source.actor_guid, source.attack_mode);
+        let weapon = runtime.actor_active_weapon_item(source.actor_guid);
+        if let Some(ammo_guid) = reloaded_ammo_guid {
+            let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
+        }
+        if ammo_ready {
+            return true;
+        }
+        if let Some((weapon_guid, _)) = weapon {
+            let _ = self.consume_thing_foley_rng(weapon_guid, WEAPON_OUT_OF_AMMO_FOLEY_MODE);
+        }
+        self.print_combat_attack_whiff(
+            source.actor_guid,
+            source.target_guid,
+            "ai",
+            "out_of_ammo",
+            Some(distance),
+            source.range,
+            started_at,
+            now,
+        );
+        false
     }
 
     /// Reloads the weapon if it needs it; with no ammo left the shot fails with the
@@ -1356,24 +1310,6 @@ impl WindowShell {
                     player_position,
                 )
                 .unwrap_or(center_distance);
-            if source.weapon_attack_flags & 4 != 0 && source.weapon_attack_flags & 1 == 0 {
-                let release_range = source.range_far.unwrap_or(source.range);
-                if let Some(reason) =
-                    attack_range_failure_reason(distance, source.min_range, release_range)
-                {
-                    self.print_combat_attack_whiff(
-                        source.actor_guid,
-                        source.target_guid,
-                        "ai",
-                        reason,
-                        Some(distance),
-                        source.range,
-                        started_at,
-                        now,
-                    );
-                    return;
-                }
-            }
             let Some((old_player_health, player_max_health)) = self
                 .player
                 .as_ref()
@@ -1381,105 +1317,10 @@ impl WindowShell {
             else {
                 return;
             };
-            if player_guid != 0 && source.weapon_attack_flags & 4 != 0 {
-                let (ammo_ready, reloaded_ammo_guid) = self
-                    .script_runtime
-                    .as_mut()
-                    .map(|runtime| {
-                        runtime.weapon_projectile_ammo_ready(source.actor_guid, source.attack_mode)
-                    })
-                    .unwrap_or((false, None));
-                if let Some(ammo_guid) = reloaded_ammo_guid {
-                    let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
-                }
-                if !ammo_ready {
-                    let weapon_guid = self
-                        .script_runtime
-                        .as_ref()
-                        .and_then(|runtime| runtime.actor_active_weapon_item(source.actor_guid))
-                        .map(|(guid, _)| guid);
-                    if let Some(weapon_guid) = weapon_guid {
-                        let _ = self
-                            .consume_thing_foley_rng(weapon_guid, WEAPON_OUT_OF_AMMO_FOLEY_MODE);
-                    }
-                    self.print_combat_attack_whiff(
-                        source.actor_guid,
-                        source.target_guid,
-                        "ai",
-                        "out_of_ammo",
-                        Some(distance),
-                        source.range,
-                        started_at,
-                        now,
-                    );
-                    return;
-                }
-                if source.weapon_attack_flags & 1 == 0 {
-                    let target = CombatTarget {
-                        actor_guid: player_guid,
-                        thing_handle: u32::try_from(player_guid).unwrap_or(0),
-                        thing_index: 0,
-                        position: player_position,
-                        distance,
-                        health: old_player_health,
-                        flags: self
-                            .script_runtime
-                            .as_ref()
-                            .and_then(|runtime| runtime.world_state.actor(player_guid))
-                            .map_or(0, |actor| actor.flags),
-                    };
-                    let outcome = self.resolve_direct_weapon_hit(
-                        source.actor_guid,
-                        target,
-                        source.damage,
-                        source.weapon_attack_flags,
-                        source.damage_type,
-                        source.weapon_script_class_name.as_deref(),
-                    );
-                    if source.weapon_attack_flags & 0x20 != 0
-                        && let Some(runtime) = &mut self.script_runtime
-                    {
-                        let _ = runtime.consume_active_weapon_item_charge(source.actor_guid, 1);
-                    }
-                    match outcome {
-                        WindowDirectWeaponHitOutcome::Miss(hit_margin) => {
-                            self.print_combat_attack_whiff(
-                                source.actor_guid,
-                                source.target_guid,
-                                "ai",
-                                "direct_miss",
-                                Some(distance),
-                                source.range,
-                                started_at,
-                                now,
-                            );
-                            self.console.runtime.print(format!(
-                                "combat_direct_weapon actor={} target=player:{} kind=ai hit_margin={} result=miss",
-                                source.actor_guid, player_guid, hit_margin
-                            ));
-                        }
-                        WindowDirectWeaponHitOutcome::Staked(hit_margin) => {
-                            self.console.runtime.print(format!(
-                                "combat_direct_weapon actor={} target=player:{} kind=ai hit_margin={} result=stake",
-                                source.actor_guid, player_guid, hit_margin
-                            ));
-                        }
-                        WindowDirectWeaponHitOutcome::Hit { hit_margin, report } => {
-                            self.console.runtime.print(format!(
-                                "combat_direct_weapon actor={} target=player:{} kind=ai hit_margin={} damage={:.1} health={:.1}->{:.1} killed={}",
-                                source.actor_guid,
-                                player_guid,
-                                hit_margin,
-                                report.damage,
-                                report.old_health,
-                                report.new_health,
-                                report.killed,
-                            ));
-                        }
-                    }
-                    self.emit_pending_console_output();
-                    return;
-                }
+            if !self.ai_shot_ammo_ready(&source, distance, started_at, now) {
+                return;
+            }
+            if player_guid != 0 && source.weapon_attack_flags & WEAPON_SHOOTS != 0 {
                 let projectile_target_position = self
                     .script_runtime
                     .as_ref()
@@ -1790,118 +1631,10 @@ impl WindowShell {
             return;
         };
         let target_distance = target.distance;
-        let target_clearance = script_runtime
-            .actor_body_planar_clearance(
-                source.actor_guid,
-                actor_position,
-                source.target_guid,
-                target.position,
-            )
-            .unwrap_or(target_distance);
-        if source.weapon_attack_flags & 4 != 0 && source.weapon_attack_flags & 1 == 0 {
-            let release_range = source.range_far.unwrap_or(source.range);
-            if let Some(reason) =
-                attack_range_failure_reason(target_clearance, source.min_range, release_range)
-            {
-                self.print_combat_attack_whiff(
-                    source.actor_guid,
-                    source.target_guid,
-                    "ai",
-                    reason,
-                    Some(target_clearance),
-                    source.range,
-                    started_at,
-                    now,
-                );
-                return;
-            }
+        if !self.ai_shot_ammo_ready(&source, target_distance, started_at, now) {
+            return;
         }
-        if source.weapon_attack_flags & 4 != 0 {
-            let (ammo_ready, reloaded_ammo_guid) = self
-                .script_runtime
-                .as_mut()
-                .map(|runtime| {
-                    runtime.weapon_projectile_ammo_ready(source.actor_guid, source.attack_mode)
-                })
-                .unwrap_or((false, None));
-            if let Some(ammo_guid) = reloaded_ammo_guid {
-                let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
-            }
-            if !ammo_ready {
-                let weapon_guid = self
-                    .script_runtime
-                    .as_ref()
-                    .and_then(|runtime| runtime.actor_active_weapon_item(source.actor_guid))
-                    .map(|(guid, _)| guid);
-                if let Some(weapon_guid) = weapon_guid {
-                    let _ =
-                        self.consume_thing_foley_rng(weapon_guid, WEAPON_OUT_OF_AMMO_FOLEY_MODE);
-                }
-                self.print_combat_attack_whiff(
-                    source.actor_guid,
-                    source.target_guid,
-                    "ai",
-                    "out_of_ammo",
-                    Some(target_distance),
-                    source.range,
-                    started_at,
-                    now,
-                );
-                return;
-            }
-            if source.weapon_attack_flags & 1 == 0 {
-                let outcome = self.resolve_direct_weapon_hit(
-                    source.actor_guid,
-                    target.clone(),
-                    source.damage,
-                    source.weapon_attack_flags,
-                    source.damage_type,
-                    source.weapon_script_class_name.as_deref(),
-                );
-                if source.weapon_attack_flags & 0x20 != 0
-                    && let Some(runtime) = &mut self.script_runtime
-                {
-                    let _ = runtime.consume_active_weapon_item_charge(source.actor_guid, 1);
-                }
-                match outcome {
-                    WindowDirectWeaponHitOutcome::Miss(hit_margin) => {
-                        self.print_combat_attack_whiff(
-                            source.actor_guid,
-                            target.actor_guid,
-                            "ai",
-                            "direct_miss",
-                            Some(target_distance),
-                            source.range,
-                            started_at,
-                            now,
-                        );
-                        self.console.runtime.print(format!(
-                            "combat_direct_weapon actor={} target={} kind=ai hit_margin={} result=miss",
-                            source.actor_guid, target.actor_guid, hit_margin
-                        ));
-                    }
-                    WindowDirectWeaponHitOutcome::Staked(hit_margin) => {
-                        self.console.runtime.print(format!(
-                            "combat_direct_weapon actor={} target={} kind=ai hit_margin={} result=stake",
-                            source.actor_guid, target.actor_guid, hit_margin
-                        ));
-                    }
-                    WindowDirectWeaponHitOutcome::Hit { hit_margin, report } => {
-                        self.console.runtime.print(format!(
-                            "combat_direct_weapon actor={} target={} kind=ai hit_margin={} damage={:.1} health={:.1}->{:.1} killed={}",
-                            source.actor_guid,
-                            report.target.actor_guid,
-                            hit_margin,
-                            report.damage,
-                            report.old_health,
-                            report.new_health,
-                            report.killed,
-                        ));
-                    }
-                }
-                self.emit_pending_console_output();
-                return;
-            }
+        if source.weapon_attack_flags & WEAPON_SHOOTS != 0 {
             let projectile_target_position = self
                 .script_runtime
                 .as_ref()

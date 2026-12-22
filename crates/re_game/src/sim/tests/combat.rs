@@ -1659,28 +1659,6 @@ pub(crate) fn projectile_hit_margin_matches_offense_defense_roll() {
 }
 
 #[test]
-pub(crate) fn direct_weapon_hit_uses_projectile_margin_then_weapon_damage_rng() {
-    let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
-    let mut expected = re_core::rng::Random::default();
-    let offense_roll = expected.next_unit();
-    let defense_roll = expected.next_unit();
-    let expected_margin =
-        game_projectile_hit_margin(offense_roll, defense_roll, 0.0, 50.0, 0.0, 0.0, 0.0);
-    if expected_margin > 0 {
-        // 10 damage with NO STR BONUS is one d10 draw plus the remainder draw.
-        let _ = expected.next_unit();
-        let _ = expected.next_unit();
-    }
-
-    let (hit_margin, _damage, staked, effects) =
-        runtime.direct_weapon_hit_roll(10, 20, 10.0, 0x10000, 0);
-    assert_eq!(hit_margin, expected_margin);
-    assert!(!staked);
-    assert_eq!(effects.new_world_commands, 0);
-    assert_eq!(runtime.next_game_random_unit(), expected.next_unit());
-}
-
-#[test]
 pub(crate) fn projectile_actor_hit_foley_prefers_secondary_then_visible_armor_on_blocked_damage() {
     let mut world = crate::RuntimeWorldState::default();
     world.seed_thing_kind(10, crate::RuntimeThingKind::Actor);

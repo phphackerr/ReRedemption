@@ -29,47 +29,6 @@ pub(crate) fn arrow_mesh_uses_event_eight_and_resets_only_on_weapon_change() {
 }
 
 #[test]
-pub(crate) fn direct_weapon_miss_dispatches_ai_hostile_event_three() {
-    let mut world_state = re_game::RuntimeWorldState::default();
-    world_state.seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
-    world_state.seed_actor_health_profile_bits(7, 100.0f32.to_bits(), 100.0f32.to_bits());
-    world_state.seed_actor_ai_mode(5, Some(AI_MODE_RAW_ENEMYSEARCH));
-
-    let mut runtime = GameRuntime::from_world_state(world_state);
-    let mut profile = test_actor_ai_profile();
-    profile.initial_mode_raw = AI_MODE_RAW_ENEMYSEARCH;
-    profile.low_health_percent = 0.15;
-    runtime.actor_ai_profiles.insert(5, profile);
-
-    let mut shell = WindowShell {
-        script_runtime: Some(runtime),
-        ..WindowShell::default()
-    };
-    let outcome = shell.resolve_direct_weapon_hit(
-        7,
-        CombatTarget {
-            actor_guid: 5,
-            thing_handle: 5,
-            thing_index: 0,
-            position: [0.0; 3],
-            distance: 0.0,
-            health: 100.0,
-            flags: 0,
-        },
-        10.0,
-        0x04,
-        DAMAGE_TYPE_NORMAL,
-        None,
-    );
-
-    assert!(matches!(outcome, WindowDirectWeaponHitOutcome::Miss(_)));
-    let runtime = shell.script_runtime.as_ref().expect("runtime");
-    let target = runtime.world_state.actor(5).expect("target actor");
-    assert_eq!(target.target_guid, Some(7));
-    assert_eq!(target.ai_mode_raw, Some(AI_MODE_RAW_ENEMY));
-}
-
-#[test]
 pub(crate) fn synthetic_player_initial_weapon_prefers_worn_starting_item_over_default() {
     let worn_weapon = re_scene::RenderSceneStartingItemPlan {
         actor_guid: PLAYER_VISUAL_THING_GUID,
