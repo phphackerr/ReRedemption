@@ -22,7 +22,7 @@ use codex::host::scan_codex_host_abi;
 pub use codex::host::{
     ChronicleFlags, GuidCounter, LocationFlags, RuntimeBuySellEvent, RuntimeCodexHost,
     RuntimeConversationEvent, RuntimePurchaseFailure, RuntimeQuestState, RuntimeThingKind,
-    RuntimeWorldCommand, load_game_script_runtime,
+    RuntimeWorldCommand, ScriptCallLog, load_game_script_runtime,
 };
 pub use codex::host::{CodexHost, CodexHostValue, CodexNativeCall, CodexNativeOutcome};
 #[allow(unused_imports)]
@@ -73,6 +73,7 @@ use re_assets::{
 };
 use re_codex::bytecode::scan_codex_bytecode;
 use re_codex::frame::scan_codex_vm_frame;
+pub use re_codex::runtime_source::CALLBACKS as SCRIPT_CALLBACKS;
 use re_codex::runtime_source::scan_codex_runtime_source;
 use re_codex::table::scan_codex_vm_table;
 pub use re_codex::{CodexScriptExit, CodexScriptInvocation};

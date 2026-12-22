@@ -111,7 +111,8 @@ impl CodexSceneSession {
             .collect()
     }
 
-    pub(crate) fn invoke_callbacks_with_args(
+    /// Calls `callback_name` on every script of the scene that has it.
+    pub fn invoke_callbacks_with_args(
         &mut self,
         callback_name: &str,
         args: &[CodexHostValue],

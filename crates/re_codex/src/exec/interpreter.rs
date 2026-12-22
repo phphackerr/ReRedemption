@@ -1351,6 +1351,18 @@ impl<H: CodexHost> CodexScriptRuntime<H> {
             self.static_fields = result.static_fields.clone();
             self.next_object_id = result.next_object_id;
         }
+        if !matches!(
+            result.exit,
+            ExecutionExit::ReturnedVoid | ExecutionExit::ReturnedValue
+        ) {
+            self.host.script_broke_off(
+                &format!("{class_name}.{method_name}{descriptor}"),
+                &format!(
+                    "{:?} at {}, op {:#04x}",
+                    result.exit, result.pc, result.opcode
+                ),
+            );
+        }
         Some(CodexScriptInvocation {
             exit: script_exit_from_execution(result.exit),
             steps: result.steps,

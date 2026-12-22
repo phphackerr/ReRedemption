@@ -131,12 +131,17 @@ impl GuidCounter {
     }
 }
 
+/// What scripts asked of the game, one line for each call. See `RuntimeCodexHost::listen`.
+pub type ScriptCallLog = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeCodexHost {
     stub: StubCodexHost,
     game_random: SharedRandom,
     /// What scripts draw from when they roll dice of their own.
     script_random: re_core::rng::SharedFastRandom,
+    /// What scripts ask and are told, if anyone listens.
+    listener: Option<ScriptCallLog>,
     quest_log: QuestLog,
     quest_definitions: BTreeMap<String, QuestDefinition>,
     timers: BTreeMap<(i32, i32), RuntimeTimerState>,
@@ -340,7 +345,9 @@ impl CodexHost for RuntimeCodexHost {
             self.fault_calls += 1;
             return CodexNativeOutcome::Fault;
         }
-        if let Some(outcome) = self.call_real(call) {
+        let outcome = self.call_real(call);
+        self.tell_listener(call, outcome);
+        if let Some(outcome) = outcome {
             if outcome == CodexNativeOutcome::Fault {
                 self.fault_calls += 1;
             } else {
@@ -433,6 +440,12 @@ impl CodexHost for RuntimeCodexHost {
 
     fn intern_string(&mut self, value: String) -> Option<u32> {
         Some(self.intern_host_string(value))
+    }
+
+    fn script_broke_off(&mut self, method: &str, how: &str) {
+        if let Some(log) = &self.listener {
+            log.lock().unwrap().push(format!("B\t{method}\t{how}"));
+        }
     }
 
     fn next_script_random(&mut self) -> f64 {
@@ -616,6 +629,43 @@ pub(crate) fn test_script_runtime(
 }
 
 impl RuntimeCodexHost {
+    /// Writes every call scripts make from now on into `log`, with the texts they pass and what
+    /// they are told. Copies of this host write to the same log.
+    pub fn listen(&mut self, log: ScriptCallLog) {
+        self.listener = Some(log);
+    }
+
+    fn tell_listener(&self, call: CodexNativeCall<'_>, outcome: Option<CodexNativeOutcome>) {
+        let Some(log) = &self.listener else {
+            return;
+        };
+        let text = |value: CodexHostValue| match value {
+            CodexHostValue::Object(handle) => self
+                .string_value(handle)
+                .map_or_else(|| "object".to_owned(), |text| format!("{text:?}")),
+            CodexHostValue::Int(value) => value.to_string(),
+            CodexHostValue::Boolean(value) => value.to_string(),
+            CodexHostValue::FloatBits(bits) => format!("{:?}", f32::from_bits(bits)),
+            CodexHostValue::FloatArray3(bits) | CodexHostValue::FloatArray3Handle(_, bits) => {
+                format!("{:?}", bits.map(f32::from_bits))
+            }
+            value => format!("{value:?}"),
+        };
+        let args = call.args.iter().map(|&arg| text(arg)).collect::<Vec<_>>();
+        let told = match outcome {
+            Some(CodexNativeOutcome::Returned(value)) => text(value),
+            Some(outcome) => format!("{outcome:?}"),
+            None => "not known to the game".to_owned(),
+        };
+        log.lock().unwrap().push(format!(
+            "C\t{}.{}{}\t{}\t{told}",
+            call.class_name,
+            call.method_name,
+            call.descriptor,
+            args.join("\t")
+        ));
+    }
+
     pub(crate) fn replace_script_events(
         &mut self,
         script: i32,

@@ -390,6 +390,9 @@ pub trait CodexHost {
         None
     }
 
+    /// Told of a script method that could not be run to its end.
+    fn script_broke_off(&mut self, _method: &str, _how: &str) {}
+
     /// The next number of the stream scripts draw from, from 0 up to but not including 1.
     fn next_script_random(&mut self) -> f64 {
         0.5

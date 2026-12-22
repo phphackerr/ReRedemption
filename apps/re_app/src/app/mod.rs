@@ -4,6 +4,8 @@ mod clicks;
 pub(crate) mod credits;
 pub(crate) mod cursor;
 mod dialogs;
+#[cfg(test)]
+mod every_scene;
 mod frame;
 mod hotkeys;
 mod keyboard;
