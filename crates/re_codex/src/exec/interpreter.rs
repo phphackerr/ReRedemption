@@ -3,6 +3,8 @@
 use super::*;
 
 pub(crate) const MAX_STRUCTURAL_INLINE_DEPTH: u8 = 8;
+/// A method that has run this long is caught in a loop with no way out.
+pub(crate) const MAX_METHOD_STEPS: u32 = 1_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodexScriptExit {

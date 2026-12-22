@@ -141,9 +141,7 @@ pub(crate) fn execute_code_with_native_host_context(
         pc: 0,
         steps: 0,
         native_stub_invokes: 0,
-        max_steps: (method.code.len() as u32)
-            .saturating_mul(4)
-            .saturating_add(8),
+        max_steps: MAX_METHOD_STEPS,
     };
     for (index, value) in initial_state.locals.into_iter().enumerate() {
         if let Some(local) = frame.locals.get_mut(index) {
