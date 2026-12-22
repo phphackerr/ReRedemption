@@ -235,7 +235,7 @@ fn enemies_who_hear_of_an_unseen_attacker_try_to_see_it() {
 }
 
 /// The vampire of a fight as one of the party of someone else, in one of the party's modes.
-fn companion(known: &[&str], mode: i32) -> (GameRuntime, Instant) {
+pub(super) fn companion(known: &[&str], mode: i32) -> (GameRuntime, Instant) {
     const LEADER: i32 = 901;
     let (mut runtime, now) = fight(known);
     let world = &mut runtime.world_state;

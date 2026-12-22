@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod companion_shots;
 mod dispatch;
 mod fight_disciplines;
 mod hostility;

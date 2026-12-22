@@ -1453,6 +1453,8 @@ pub fn load_script_runtime(
         actor_next_item_blood_at: BTreeMap::new(),
         companion_orders: CompanionOrders::default(),
         companion_next_thought_at: BTreeMap::new(),
+        companions_out_of_ammo: BTreeMap::new(),
+        shot_side_steps: BTreeMap::new(),
         actor_next_discipline_at: BTreeMap::new(),
         heard_attackers: Vec::new(),
         actor_wanted_until: BTreeMap::new(),

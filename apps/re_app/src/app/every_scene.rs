@@ -455,26 +455,16 @@ fn enemies_use_their_disciplines() -> Result<()> {
     Ok(())
 }
 
-/// A companion with someone to fight uses the disciplines it has, and strikes too.
+/// The leader in the mines with a companion.
 #[cfg(target_os = "windows")]
-#[test]
-#[ignore = "GAME_DATA and a Windows GPU"]
-fn companions_use_their_disciplines() -> Result<()> {
+fn in_the_mines_with_a_companion(clock: &mut Instant) -> Result<WindowShell> {
     let root = PathBuf::from(std::env::var("GAME_DATA")?);
     let mut provider = re_assets::AssetProvider::new();
     re_assets::mount_default_game_data(&mut provider, &root)?;
-    let mut clock = Instant::now();
-    let provider = Arc::new(provider);
-    let mut before = with_wilhem(&provider, hidden_renderer()?)?;
-    before.remember_departure(&new_place("prague.nsc", "OldTown"));
-    let runtime = before.script_runtime.as_ref().context("No runtime")?;
-    before.persistent_rpg_state.capture_from_runtime(runtime);
-    let mut shell = WindowShell {
-        renderer: before.renderer.take(),
-        provider,
-        persistent_rpg_state: before.persistent_rpg_state,
-        ..Default::default()
-    };
+    let mut shell = with_wilhem(&Arc::new(provider), hidden_renderer()?)?;
+    shell.remember_departure(&new_place("prague.nsc", "OldTown"));
+    let runtime = shell.script_runtime.as_ref().context("No runtime")?;
+    shell.persistent_rpg_state.capture_from_runtime(runtime);
     let mines = WindowLoadRequest::ChronicleScene {
         chronicle: "prague.nsc".into(),
         location: "SilverMinesNight".into(),
@@ -482,7 +472,17 @@ fn companions_use_their_disciplines() -> Result<()> {
         entrance: None,
     };
     shell.try_scene_request(mines, None, None)?;
-    live(&mut shell, &mut clock, 1);
+    live(&mut shell, clock, 1);
+    Ok(shell)
+}
+
+/// A companion with someone to fight uses the disciplines it has, and strikes too.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn companions_use_their_disciplines() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_companion(&mut clock)?;
     let runtime = shell.script_runtime.as_mut().unwrap();
     let leader = runtime.current_player_guid();
     let party = runtime.world_state.players.keys().copied();
@@ -519,6 +519,101 @@ fn companions_use_their_disciplines() -> Result<()> {
         did(&shell, "discipline_cast_end") && did(&shell, "combat_attack_start")
     });
     assert!(both, "it only does one of them");
+    Ok(())
+}
+
+/// A companion from another scene walks after the leader, steps aside when the leader is in the
+/// way of its shot, shoots as one shoots a crossbow, and puts that away when the bolts are gone.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn companions_see_to_their_shots() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_companion(&mut clock)?;
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let leader = runtime.current_player_guid();
+    let party = runtime.world_state.players.keys().copied();
+    let companion = party.filter(|&guid| guid != leader).last();
+    let companion = companion.context("no companion")?;
+    let collision = shell.player.as_ref().map(|player| &player.collision);
+    let mut updates = runtime.teleport_party_near_endpoint(leader, leader, collision);
+    let near = runtime.thing_position(companion).context("Nowhere")?;
+    // The leader stands between them, along the tunnel.
+    let place = |x: f32| [near[0] - x, near[1], near[2]];
+    let mut spawn = |runtime: &mut re_game::sim::GameRuntime, name: &str, x: f32| {
+        let made = runtime.spawn_unowned_nex_thing(leader, name, place(x), [0.0; 3]);
+        updates.extend(made.render_updates);
+        made.projectile_guid.with_context(|| format!("no {name}"))
+    };
+    let foe = spawn(runtime, "tremereneo_da", 260.0)?;
+    let crossbow = spawn(runtime, "crossBow", 0.0)?;
+    let mut effects = runtime.pickup_world_item(crossbow, companion);
+    updates.append(&mut effects.render_updates);
+    let mut change = ScriptEffects::default();
+    assert!(runtime.change_actor_weapon(companion, crossbow, &mut change));
+    updates.append(&mut change.render_updates);
+    let effects = &mut Default::default();
+    assert!(runtime.set_actor_attack_target(companion, foe, 0, effects, 0));
+    shell.apply_script_render_updates(&updates);
+    shell.player.as_mut().unwrap().controller.position = place(100.0);
+    let stands = |shell: &WindowShell| {
+        let runtime = shell.script_runtime.as_ref();
+        runtime.and_then(|runtime| runtime.thing_position(companion))
+    };
+    let said = |shell: &WindowShell, start: &str| {
+        let mut lines = shell.console.runtime.output().iter();
+        lines.find_map(|line| Some(line.text.strip_prefix(start)?.to_owned()))
+    };
+    let shot = format!("combat_projectile_fire actor={companion} target={foe} ");
+    let shoots = (0..20).any(|_| {
+        live(&mut shell, &mut clock, 1);
+        said(&shell, &shot).is_some()
+    });
+    assert!(shoots, "it does not shoot");
+    let now = stands(&shell).context("Nowhere")?;
+    assert!((now[1] - near[1]).abs() > 15.0, "{near:?} {now:?}");
+    let swing = said(&shell, &format!("combat_attack_start actor={companion} "));
+    let swing = swing.context("no attack")?;
+    assert!(swing.contains(" motion_mode=73 "), "{swing}");
+
+    let runtime = runtime_of(&mut shell);
+    runtime.weapon_attack_ammo_current.insert((crossbow, 0), 0);
+    let shots = |shell: &WindowShell| {
+        let lines = shell.console.runtime.output().iter();
+        lines.filter(|line| line.text.starts_with(&shot)).count()
+    };
+    live(&mut shell, &mut clock, 2);
+    let fired = shots(&shell);
+    live(&mut shell, &mut clock, 3);
+    assert_eq!(shots(&shell), fired);
+    let runtime = runtime_of(&mut shell);
+    let in_hand = |runtime: &GameRuntime| Some(runtime.actor_active_weapon_item(companion)?.0);
+    assert_eq!(in_hand(runtime), Some(crossbow));
+    let made = runtime.spawn_unowned_nex_thing(leader, "broadsword", near, [0.0; 3]);
+    let sword = made.projectile_guid.context("no sword")?;
+    shell.apply_script_render_updates(&made.render_updates);
+    let taken = runtime_of(&mut shell).pickup_world_item(sword, companion);
+    shell.apply_window_script_effects("pickup", taken);
+    live(&mut shell, &mut clock, 3);
+    assert_eq!(in_hand(runtime_of(&mut shell)), Some(sword));
+
+    // With the fight over it goes after the leader.
+    runtime_of(&mut shell).clear_actor_combat_target(companion);
+    let from = stands(&shell).context("Nowhere")?;
+    shell.player.as_mut().unwrap().controller.position = place(-400.0);
+    for _ in 0..60 {
+        clock += Duration::from_millis(50);
+        re_core::clock::tick(clock);
+        shell.tell_where_the_player_stands();
+        shell.advance_party_follow_locomotion(0.05);
+    }
+    let to = stands(&shell).context("Nowhere")?;
+    assert!(to[0] - from[0] > 100.0, "{from:?} {to:?}");
+    // What is drawn goes along.
+    let plan = shell.scene_plan.as_ref().context("no plan")?;
+    let mut drawn = plan.instances.iter();
+    let drawn = drawn.find(|instance| instance.thing_guid == companion as u32);
+    assert_eq!(drawn.and_then(|drawn| drawn.first_frame_position), Some(to));
     Ok(())
 }
 

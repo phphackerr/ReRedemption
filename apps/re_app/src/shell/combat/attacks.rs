@@ -351,20 +351,18 @@ impl WindowShell {
             if companion && casts(self) {
                 continue;
             }
+            // It settles on each strike before it makes one.
+            let source = if companion {
+                match self.companion_strike(source, now) {
+                    Some(source) => source,
+                    None => continue,
+                }
+            } else {
+                source
+            };
             self.combat
                 .last_actor_attacks
                 .insert(source.player_guid, now);
-            if self.companion_puts_off_strike(&source, now) {
-                if !casts(self)
-                    && let Some(wait) = source.cooldown.checked_sub(AFTER_ITEM_INTERVAL)
-                    && let Some(last) = now.checked_sub(wait)
-                {
-                    self.combat
-                        .last_actor_attacks
-                        .insert(source.player_guid, last);
-                }
-                continue;
-            }
             self.start_pending_player_attack(source, now);
         }
     }
@@ -1101,12 +1099,27 @@ impl WindowShell {
         self.combat
             .last_actor_attacks
             .insert(source.actor_guid, now);
-        if self.enemy_puts_off_strike(&source, now) {
+        let is_pet = self.script_runtime.as_mut().is_some_and(|runtime| {
+            runtime.end_side_step(source.actor_guid);
+            runtime.is_pet(source.actor_guid)
+        });
+        let wait = if self.enemy_puts_off_strike(&source, now) {
+            Some(AFTER_ITEM_INTERVAL)
+        } else if is_pet {
+            self.steps_aside_for_shot(
+                (source.actor_guid, source.target_guid),
+                (source.weapon_attack_flags, source.motion_mode),
+                now,
+            )
+        } else {
+            None
+        };
+        if let Some(wait) = wait {
             if !self
                 .active_discipline_casts
                 .contains_key(&source.actor_guid)
-                && let Some(wait) = source.decision_cooldown.checked_sub(AFTER_ITEM_INTERVAL)
-                && let Some(last) = now.checked_sub(wait)
+                && let Some(waited) = source.decision_cooldown.checked_sub(wait)
+                && let Some(last) = now.checked_sub(waited)
             {
                 self.combat
                     .last_actor_attacks

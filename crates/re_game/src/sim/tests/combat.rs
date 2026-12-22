@@ -2281,7 +2281,6 @@ pub(crate) fn weapon_projectile_ammo_consumption_shares_modes_and_auto_reloads_s
     runtime.weapon_combat_stats.insert(
         "testgun".to_owned(),
         re_scene::WeaponTemplateCombatStats {
-            has_second_attack: true,
             template_name: "testgun".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2311,6 +2310,7 @@ pub(crate) fn weapon_projectile_ammo_consumption_shares_modes_and_auto_reloads_s
             selected_accuracy: None,
             attack_mode: 0,
             attack_flags: 0,
+            has_second_attack: true,
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,
@@ -2416,7 +2416,6 @@ pub(crate) fn weapon_projectile_ammo_consumption_skips_non_player_owner() {
     runtime.weapon_combat_stats.insert(
         "npcgun".to_owned(),
         re_scene::WeaponTemplateCombatStats {
-            has_second_attack: true,
             template_name: "npcgun".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2446,6 +2445,7 @@ pub(crate) fn weapon_projectile_ammo_consumption_skips_non_player_owner() {
             selected_accuracy: None,
             attack_mode: 0,
             attack_flags: 0,
+            has_second_attack: true,
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,
@@ -2468,7 +2468,6 @@ pub(crate) fn player_attack_approach_radius_uses_active_weapon_range() {
     runtime.weapon_combat_stats.insert(
         "shortsword".to_owned(),
         re_scene::WeaponTemplateCombatStats {
-            has_second_attack: true,
             template_name: "shortsword".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2498,6 +2497,7 @@ pub(crate) fn player_attack_approach_radius_uses_active_weapon_range() {
             selected_accuracy: Some(0.0),
             attack_mode: 0,
             attack_flags: 0,
+            has_second_attack: true,
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,
@@ -2562,7 +2562,6 @@ fn runtime_with_test_weapon(modes: [re_scene::WeaponAttackModeCombatStats; 2]) -
     runtime.weapon_combat_stats.insert(
         "testbow".to_owned(),
         re_scene::WeaponTemplateCombatStats {
-            has_second_attack: true,
             template_name: "testbow".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2592,6 +2591,7 @@ fn runtime_with_test_weapon(modes: [re_scene::WeaponAttackModeCombatStats; 2]) -
             selected_accuracy: None,
             attack_mode: 0,
             attack_flags: 0,
+            has_second_attack: true,
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,
@@ -2724,7 +2724,6 @@ fn a_blow_at_a_moving_target_must_land_from_closer_in() {
     runtime.weapon_combat_stats.insert(
         "claw".to_owned(),
         re_scene::WeaponTemplateCombatStats {
-            has_second_attack: true,
             template_name: "claw".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2754,6 +2753,7 @@ fn a_blow_at_a_moving_target_must_land_from_closer_in() {
             selected_accuracy: None,
             attack_mode: 0,
             attack_flags: 0,
+            has_second_attack: true,
             special_action_type: 0,
             special_action_value: 200.0,
             special_action_probability: 0.5,

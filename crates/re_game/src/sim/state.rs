@@ -637,6 +637,10 @@ pub struct GameRuntime {
     pub companion_orders: CompanionOrders,
     /// When companions in a fight next think of what to do, and against whom they fight.
     pub(crate) companion_next_thought_at: BTreeMap<i32, (i32, Instant)>,
+    /// Companions with nothing to shoot, and when they next say so.
+    pub(crate) companions_out_of_ammo: BTreeMap<i32, Instant>,
+    /// Where companions and pets step for a clear shot, and at whom.
+    pub(crate) shot_side_steps: BTreeMap<i32, (i32, [f32; 3])>,
     /// When an actor may next use its disciplines of each kind.
     pub(crate) actor_next_discipline_at: BTreeMap<(i32, DisciplineUse), Instant>,
     /// Actors that heard of a wound, each with whoever dealt it.
@@ -2216,6 +2220,8 @@ impl GameRuntime {
             actor_next_item_blood_at: BTreeMap::new(),
             companion_orders: CompanionOrders::default(),
             companion_next_thought_at: BTreeMap::new(),
+            companions_out_of_ammo: BTreeMap::new(),
+            shot_side_steps: BTreeMap::new(),
             actor_next_discipline_at: BTreeMap::new(),
             heard_attackers: Vec::new(),
             actor_wanted_until: BTreeMap::new(),

@@ -544,6 +544,7 @@ impl GameRuntime {
         ] {
             destinations.remove(&actor_guid);
         }
+        self.shot_side_steps.remove(&actor_guid);
     }
 
     pub(crate) fn consume_world_move_stop(&mut self) -> Option<Vec<ActorMotionUpdate>> {
@@ -605,6 +606,7 @@ impl GameRuntime {
         self.actor_pedwander_destinations.clear();
         self.actor_pedfly_destinations.clear();
         self.actor_enemy_move_destinations.clear();
+        self.shot_side_steps.clear();
         self.actor_guard_move_destinations.clear();
         self.actor_guard_move_running.clear();
 

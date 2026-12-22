@@ -1062,8 +1062,9 @@ impl GameRuntime {
                 );
             }
 
-            let Some(destination) = self.actor_enemy_move_destinations.get(&actor_guid).copied()
-            else {
+            let side_step = self.side_step_goal(actor_guid, target_guid);
+            let order = self.actor_enemy_move_destinations.get(&actor_guid);
+            let Some(destination) = side_step.or(order.copied()) else {
                 continue;
             };
             let Some((session_index, thing_handle, thing_index, render_actor_position)) =
@@ -1076,11 +1077,12 @@ impl GameRuntime {
                 glam::Vec3::from_array(destination) - glam::Vec3::from_array(actor_position);
             let planar_distance = glam::Vec2::new(delta.x, delta.y).length();
             if !planar_distance.is_finite() || planar_distance <= 1.0 {
+                self.shot_side_steps.remove(&actor_guid);
                 self.actor_enemy_move_destinations.remove(&actor_guid);
                 self.actor_nav_paths.remove(&actor_guid);
                 continue;
             }
-            let run = ai_profile.move_flags & 1 != 0;
+            let run = side_step.is_none() && ai_profile.move_flags & 1 != 0;
             let base_speed = if run {
                 ai_profile.run_speed
             } else {
@@ -1249,7 +1251,9 @@ impl GameRuntime {
                 PLAYER_ATTACK_RANGE,
                 PLAYER_ATTACK_COOLDOWN,
             );
+            let side_step = self.side_step_goal(actor_guid, target_guid);
             let run = match self.actor_attack_approach_running.get(&actor_guid).copied() {
+                _ if side_step.is_some() => false,
                 Some((saved_target_guid, run)) if saved_target_guid == target_guid => run,
                 _ => {
                     let run = attack_approach_uses_run(actor_position, target.position);
@@ -1271,20 +1275,26 @@ impl GameRuntime {
                 .filter(|speed| speed.is_finite() && *speed > 0.0)
                 .unwrap_or(NPC_CHASE_SPEED);
             let speed = base_speed * self.actor_move_speed_multiplier(actor_guid);
-            let Some(desired_to) = actor_attack_approach_destination(
-                actor_position,
-                target.position,
-                attack_profile.range,
-                speed,
-                dt,
-            ) else {
+            let goal = side_step.unwrap_or(target.position);
+            let reach = if side_step.is_some() {
+                1.0
+            } else {
+                attack_profile.range
+            };
+            if side_step.is_some() && interaction_distance(actor_position, goal) <= reach {
+                self.shot_side_steps.remove(&actor_guid);
+                continue;
+            }
+            let Some(desired_to) =
+                actor_attack_approach_destination(actor_position, goal, reach, speed, dt)
+            else {
                 continue;
             };
             let to = self.resolve_actor_ground_move(
                 actor_guid,
                 actor_position,
                 desired_to,
-                target.position,
+                goal,
                 collision,
             );
             if interaction_distance(actor_position, to) <= 0.0001 {

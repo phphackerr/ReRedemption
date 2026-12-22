@@ -702,6 +702,123 @@ impl GameRuntime {
         effects
     }
 
+    /// Puts a weapon the actor carries in its hand, and the one it had there away. Tells whether
+    /// it did: there may be no room, or something against it.
+    pub fn change_actor_weapon(
+        &mut self,
+        actor_guid: i32,
+        weapon_guid: i32,
+        effects: &mut ScriptEffects,
+    ) -> bool {
+        const HAND_SLOT: u32 = 8;
+
+        if !self.item_equipment_compatible(actor_guid, weapon_guid) {
+            return false;
+        }
+        let placed = self
+            .sessions
+            .iter()
+            .enumerate()
+            .find_map(|(index, session)| {
+                let host = session.session.script_runtime.host();
+                Some((index, host.item_inventory_placement(weapon_guid)?))
+            });
+        let Some((session, place)) = placed else {
+            return false;
+        };
+        let old_guid = self
+            .world_state
+            .actor(actor_guid)
+            .and_then(|actor| actor.current_weapon_guid)
+            .filter(|&guid| guid != weapon_guid && self.item_is_worn(guid));
+        self.take_from_inventory(actor_guid, weapon_guid, effects);
+        if let Some(old_guid) = old_guid
+            && !self.put_worn_item_away(session, actor_guid, old_guid, effects)
+        {
+            let restored = self.restore_displaced_inventory_item(
+                session,
+                actor_guid,
+                weapon_guid,
+                place,
+                false,
+            );
+            Self::merge_script_effects(effects, restored);
+            return false;
+        }
+        let hand = crate::RuntimeInventoryPlacement {
+            slot_code: HAND_SLOT,
+            grid_x: Some(0),
+            grid_y: Some(0),
+        };
+        let worn =
+            self.restore_displaced_inventory_item(session, actor_guid, weapon_guid, hand, true);
+        Self::merge_script_effects(effects, worn);
+        if self.item_is_worn(weapon_guid) {
+            return true;
+        }
+        // Something is against it: all goes back to where it was.
+        self.take_from_inventory(actor_guid, weapon_guid, effects);
+        if let Some(old_guid) = old_guid {
+            self.take_from_inventory(actor_guid, old_guid, effects);
+            let restored =
+                self.restore_displaced_inventory_item(session, actor_guid, old_guid, hand, true);
+            Self::merge_script_effects(effects, restored);
+        }
+        let restored =
+            self.restore_displaced_inventory_item(session, actor_guid, weapon_guid, place, false);
+        Self::merge_script_effects(effects, restored);
+        false
+    }
+
+    fn take_from_inventory(
+        &mut self,
+        actor_guid: i32,
+        item_guid: i32,
+        effects: &mut ScriptEffects,
+    ) {
+        self.world_state
+            .apply_command(&crate::RuntimeWorldCommand::ActorRemoveFromInventory {
+                actor_guid,
+                item_guid,
+            });
+        self.seed_remove_inventory_item(item_guid);
+        effects.new_world_commands += 1;
+    }
+
+    /// Takes off what an actor wears and finds it room among the things the actor carries.
+    fn put_worn_item_away(
+        &mut self,
+        session: usize,
+        actor_guid: i32,
+        item_guid: i32,
+        effects: &mut ScriptEffects,
+    ) -> bool {
+        let host = self.sessions[session].session.script_runtime.host();
+        let Some(place) = host.item_inventory_placement(item_guid) else {
+            return false;
+        };
+        let off = self.set_item_worn_state(item_guid, actor_guid, false);
+        Self::merge_script_effects(effects, off);
+        if self.item_is_worn(item_guid) {
+            return false;
+        }
+        self.take_from_inventory(actor_guid, item_guid, effects);
+        let host = self.sessions[session].session.script_runtime.host_mut();
+        let (place, worn) =
+            match host.accept_detached_item_for_nonlocal_actor(actor_guid, item_guid) {
+                Some(crate::RuntimeItemAcceptance::Inventory(place)) => (place, false),
+                Some(crate::RuntimeItemAcceptance::Held) => {
+                    self.hold_item_from_inventory(actor_guid, item_guid, effects);
+                    return true;
+                }
+                None => (place, true),
+            };
+        let kept =
+            self.restore_displaced_inventory_item(session, actor_guid, item_guid, place, worn);
+        Self::merge_script_effects(effects, kept);
+        !worn
+    }
+
     pub fn actor_equipped_weapon_template_name(&self, actor_guid: i32) -> Option<String> {
         if let Some(template_name) = self.actor_shape_shift_weapon_templates.get(&actor_guid) {
             return template_name.clone();

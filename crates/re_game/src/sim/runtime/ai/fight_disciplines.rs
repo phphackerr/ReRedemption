@@ -313,7 +313,7 @@ impl GameRuntime {
     }
 
     /// The mode of a player character in the party.
-    fn party_mode(&self, actor_guid: i32) -> Option<i32> {
+    pub(crate) fn party_mode(&self, actor_guid: i32) -> Option<i32> {
         let player = self.world_state.players.get(&actor_guid)?;
         player.in_party.then_some(player.party_mode)
     }
@@ -757,7 +757,12 @@ impl GameRuntime {
             .filter(|&guid| guid != 0 && guid != leader_guid && self.party_mode(guid).is_some())
             .filter_map(|guid| {
                 let actor = self.world_state.actor(guid)?;
-                let target_guid = actor.action_attack?.target_guid;
+                // One with nothing to shoot has given up its attack, but not the fight.
+                let target_guid = match actor.action_attack {
+                    Some(action) => action.target_guid,
+                    None if self.companions_out_of_ammo.contains_key(&guid) => actor.target_guid?,
+                    None => return None,
+                };
                 (actor.ai_mode_raw == Some(AI_MODE_RAW_PARTY) && target_guid != 0)
                     .then_some((guid, target_guid))
             })

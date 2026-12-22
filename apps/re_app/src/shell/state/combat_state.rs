@@ -10,6 +10,8 @@ pub(crate) struct WindowCombatState {
     /// The controlled player whose ordered attack has been swung: the order is good for one
     /// attack, and ends once the player has recovered from it.
     pub(crate) swung_player: Option<i32>,
+    /// Whom each companion that has settled on a strike is to strike as soon as it can.
+    pub(crate) settled_strikes: BTreeMap<i32, i32>,
     pub(crate) active_projectiles: Vec<WindowActiveProjectile>,
     pub(crate) active_explosions: Vec<WindowActiveExplosion>,
     pub(crate) active_nex_things: Vec<WindowActiveNexThing>,

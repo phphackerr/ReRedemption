@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod companion_shots;
 mod dispatch;
 mod fight_disciplines;
 mod hostility;
@@ -10,6 +11,7 @@ mod party_ai;
 mod pedestrians;
 mod pets;
 
+pub use companion_shots::*;
 pub use fight_disciplines::*;
 
 #[allow(unused_imports)]

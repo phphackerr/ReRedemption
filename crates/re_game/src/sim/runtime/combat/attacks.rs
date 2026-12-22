@@ -854,7 +854,7 @@ impl GameRuntime {
         sources
     }
 
-    pub(crate) fn active_player_combat_source(
+    pub fn active_player_combat_source(
         &self,
         player_guid: i32,
         actor_position: [f32; 3],

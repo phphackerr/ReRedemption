@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The colour in which a companion says it has nothing to shoot.
+const OUT_OF_AMMO_MESSAGE_COLOR: u32 = 0xffff_ff00;
+
 impl WindowShell {
     fn swinging_actors(&self) -> BTreeSet<i32> {
         self.combat.pending_attacks.keys().copied().collect()
@@ -65,39 +68,127 @@ impl WindowShell {
             .collect::<BTreeSet<_>>();
         for (companion_guid, target_guid) in runtime.fighting_companions() {
             if !in_reach.contains(&companion_guid) && !occupied.contains(&companion_guid) {
-                self.companion_does_other_than_strike(companion_guid, target_guid, now);
+                self.companion_settles_on_strike((companion_guid, target_guid), None, now);
             }
         }
     }
 
-    /// Whether a companion about to strike does something else instead.
-    pub(crate) fn companion_puts_off_strike(
+    /// The strike a companion with its foe in reach makes now, if it has settled on one.
+    pub(crate) fn companion_strike(
         &mut self,
-        source: &PlayerCombatSource,
+        source: PlayerCombatSource,
         now: Instant,
-    ) -> bool {
-        let fighter = (source.player_guid, source.target.actor_guid);
-        let companions = self
-            .script_runtime
-            .as_ref()
-            .map(GameRuntime::fighting_companions)
-            .unwrap_or_default();
-        companions.contains(&fighter)
-            && self.companion_does_other_than_strike(fighter.0, fighter.1, now)
+    ) -> Option<PlayerCombatSource> {
+        let (companion, target) = (source.player_guid, source.target.actor_guid);
+        let runtime = self.script_runtime.as_ref()?;
+        if !runtime.fighting_companions().contains(&(companion, target)) {
+            return Some(source);
+        }
+        let mut strike = Some(source);
+        if self.combat.settled_strikes.get(&companion) != Some(&target) {
+            let shot = strike
+                .as_ref()
+                .map(|source| (source.weapon_attack_flags, source.motion_mode));
+            if !self.companion_settles_on_strike((companion, target), shot, now) {
+                return None;
+            }
+            // The attack it has chosen may not reach as far.
+            let runtime = self.script_runtime.as_ref()?;
+            let position = runtime.actor_position(companion)?;
+            strike = runtime.active_player_combat_source(companion, position);
+        }
+        if strike.is_some() {
+            self.combat.settled_strikes.remove(&companion);
+        }
+        strike
     }
 
-    fn companion_does_other_than_strike(
+    /// Lets a companion think of what to do about its foe. Tells whether it is to strike, with
+    /// whichever of its weapon's attacks chance chooses, as soon as the foe is in reach. `shot`
+    /// has the weapon's flags and the motion of its attack when the foe is in reach already.
+    fn companion_settles_on_strike(
         &mut self,
-        actor_guid: i32,
-        target_guid: i32,
+        (actor_guid, target_guid): (i32, i32),
+        shot: Option<(u32, i32)>,
         now: Instant,
     ) -> bool {
         let collision = self.player.as_ref().map(|player| &player.collision);
         let thinks = !self.active_discipline_casts.contains_key(&actor_guid)
             && self.script_runtime.as_mut().is_some_and(|runtime| {
-                runtime.companion_thinks(actor_guid, target_guid, now, collision)
+                let thinks = runtime.companion_thinks(actor_guid, target_guid, now, collision);
+                if thinks {
+                    runtime.end_side_step(actor_guid);
+                }
+                thinks
             });
-        thinks && self.does_other_than_strike(actor_guid, target_guid, now)
+        if !thinks {
+            return false;
+        }
+        self.combat.settled_strikes.remove(&actor_guid);
+        if self.does_other_than_strike(actor_guid, target_guid, now)
+            || !self.companion_weapon_ready(actor_guid, now)
+            || shot.is_some_and(|shot| {
+                self.steps_aside_for_shot((actor_guid, target_guid), shot, now)
+                    .is_some()
+            })
+        {
+            return false;
+        }
+        if let Some(runtime) = &mut self.script_runtime {
+            let mode = runtime.ai_attack_mode(actor_guid) as u32;
+            runtime.select_actor_weapon_attack_mode(actor_guid, mode);
+        }
+        self.combat.settled_strikes.insert(actor_guid, target_guid);
+        true
+    }
+
+    /// Whether a companion has a weapon to strike with. It loads it, or takes another.
+    fn companion_weapon_ready(&mut self, actor_guid: i32, now: Instant) -> bool {
+        let Some(runtime) = &mut self.script_runtime else {
+            return false;
+        };
+        match runtime.ready_companion_weapon(actor_guid, now) {
+            CompanionWeapon::Ready { ammo_guid } => {
+                if let Some(ammo_guid) = ammo_guid {
+                    let _ = self.consume_thing_foley_rng(ammo_guid, ITEM_USE_FOLEY_MODE);
+                }
+                true
+            }
+            CompanionWeapon::Changed(effects) => {
+                self.apply_window_script_effects("companion_weapon", effects);
+                false
+            }
+            CompanionWeapon::Empty { remarks } => {
+                if remarks {
+                    let name = runtime.player_name(actor_guid).unwrap_or_default();
+                    let text = self
+                        .localized_rollover_string("RPG_OUTOFAMMO")
+                        .replace("%A", &name);
+                    self.push_status_message(&text, OUT_OF_AMMO_MESSAGE_COLOR);
+                }
+                false
+            }
+        }
+    }
+
+    /// Lets a companion or a pet with someone in the way of its shot step aside. Tells how long
+    /// it is until it tries again.
+    pub(crate) fn steps_aside_for_shot(
+        &mut self,
+        (actor_guid, target_guid): (i32, i32),
+        (weapon_flags, motion_mode): (u32, i32),
+        now: Instant,
+    ) -> Option<Duration> {
+        if weapon_flags & WEAPON_SHOOTS == 0 {
+            return None;
+        }
+        let position = self.script_runtime.as_ref()?.actor_position(actor_guid)?;
+        let from = self.shot_start(actor_guid, motion_mode, position);
+        let collision = self.player.as_ref().map(|player| &player.collision);
+        let runtime = self.script_runtime.as_mut()?;
+        runtime
+            .shot_is_blocked(actor_guid, target_guid, from)
+            .then(|| runtime.step_aside_for_shot(actor_guid, target_guid, now, collision))
     }
 
     /// Whether an enemy about to strike does something else instead.
