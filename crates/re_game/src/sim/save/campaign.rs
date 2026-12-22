@@ -2,6 +2,31 @@
 use super::*;
 use re_save::nsg::{Exit, Location, SavedLocation};
 
+/// No chronicle leads to the first entrance of its first place: a save with that never knew.
+fn chronicle_state(saved: &re_save::nsg::ChronicleState) -> crate::ChronicleState {
+    let place = |place: [u32; 2]| (place != [0; 2]).then(|| place.map(|n| n as i32).into());
+    crate::ChronicleState {
+        script: saved.script.clone(),
+        portal: place(saved.portal),
+        revive: place(saved.revive),
+        weather: saved.weather.clone(),
+    }
+}
+
+/// The state as a save keeps it.
+pub(super) fn saved_state(state: crate::ChronicleState) -> re_save::nsg::ChronicleState {
+    let place = |place: Option<(i32, i32)>| {
+        let (place, entrance) = place.unwrap_or_default();
+        [place as u32, entrance as u32]
+    };
+    re_save::nsg::ChronicleState {
+        portal: place(state.portal),
+        revive: place(state.revive),
+        script: state.script,
+        weather: state.weather,
+    }
+}
+
 impl SaveGame {
     pub fn new_game(info: &re_scene::ChronicleInfo, player: &str) -> Result<Self> {
         let mut locations = Vec::new();
@@ -63,6 +88,7 @@ impl SaveGame {
     pub fn exits(&self) -> Result<SequenceExitState> {
         let mut state = SequenceExitState {
             chronicle_flags: crate::ChronicleFlags::from_words(self.campaign.chronicle_flags()),
+            chronicle: crate::ChronicleMemory::new(chronicle_state(&self.campaign.state())),
             ..Default::default()
         };
         for location in &self.campaign.locations {

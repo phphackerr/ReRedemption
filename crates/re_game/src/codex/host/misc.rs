@@ -532,7 +532,8 @@ impl RuntimeCodexHost {
         let Some(entrance) = int_arg(args, 1) else {
             return CodexNativeOutcome::Fault;
         };
-        self.revive_location = Some((location, entrance));
+        let place = Some((location, entrance));
+        self.chronicle.change(|state| state.revive = place);
         self.world_commands
             .push(RuntimeWorldCommand::SequenceSetReviveLocation { location, entrance });
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
@@ -554,7 +555,8 @@ impl RuntimeCodexHost {
         if !self.sequence_location_names_by_num.contains_key(&location) {
             return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         }
-        self.portal_location = Some((location, entrance));
+        let place = Some((location, entrance));
+        self.chronicle.change(|state| state.portal = place);
         self.world_commands
             .push(RuntimeWorldCommand::SequenceSetPortalLocation { location, entrance });
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))

@@ -1370,6 +1370,9 @@ pub(crate) fn print_scene_plan(args: &Args, scene_path: &str) -> Result<()> {
                     describe_runtime_string(host, scene),
                     entrance_num
                 ),
+                re_game::RuntimeWorldCommand::WeatherChanged => {
+                    println!("codex_scene_world_weather_changed")
+                }
                 re_game::RuntimeWorldCommand::SequenceSetReviveLocation { location, entrance } => {
                     println!(
                         "codex_scene_world_sequence_set_revive location={} entrance={}",

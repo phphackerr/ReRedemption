@@ -1656,6 +1656,8 @@ impl RuntimeWorldState {
                     entrance_num,
                 });
             }
+            // The chronicle remembers the weather, and scripts show it.
+            RuntimeWorldCommand::WeatherChanged => {}
             RuntimeWorldCommand::SequenceSetReviveLocation { location, entrance } => {
                 self.sequence.revive_location = Some((location, entrance));
             }

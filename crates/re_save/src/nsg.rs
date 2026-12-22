@@ -285,6 +285,20 @@ pub struct CampaignUpdate<'a> {
     pub party: Vec<MemberChange>,
     pub quests: Vec<Quest>,
     pub chronicle_flags: [u32; 32],
+    pub state: ChronicleState,
+}
+
+/// What a chronicle keeps beside its flags.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChronicleState {
+    /// The class of the chronicle's own script.
+    pub script: Option<String>,
+    /// The place Walk the Abyss leads to and one of its entrances.
+    pub portal: [u32; 2],
+    /// The place the fallen come back at, likewise.
+    pub revive: [u32; 2],
+    /// What falls from the sky.
+    pub weather: String,
 }
 
 #[derive(Clone, Debug)]
@@ -667,8 +681,9 @@ impl NsgFile {
             field_0: 1,
             field_4: 0x10000,
             current: 0,
-            travel_fields: [0; 4],
-            travel_name: Name::default(),
+            portal: [0; 2],
+            revive: [0; 2],
+            weather: Name::default(),
             locations: locs,
             metafile: Name::new(metafile),
             chronicle_flags: [0; 32],
@@ -710,6 +725,16 @@ impl NsgFile {
     /// What scripts remember of the chronicle, a bit each.
     pub fn chronicle_flags(&self) -> &[u32; 32] {
         &self.data.chronicle_flags
+    }
+
+    pub fn state(&self) -> ChronicleState {
+        let scripts = &self.data.scripts;
+        ChronicleState {
+            script: scripts.first().map(|(name, _)| name.text()),
+            portal: self.data.portal,
+            revive: self.data.revive,
+            weather: self.data.weather.text(),
+        }
     }
 
     /// The guid the next effect takes.
@@ -756,6 +781,22 @@ impl NsgFile {
         data.current = changes.current as u32;
         data.gold = changes.gold;
         data.chronicle_flags = changes.chronicle_flags;
+        let state = &changes.state;
+        (data.portal, data.revive) = (state.portal, state.revive);
+        set_name(&mut data.weather, &state.weather);
+        if let Some(name) = &state.script
+            && data.scripts.is_empty()
+        {
+            let class_name = Name::new(name);
+            let script = thing::Script {
+                class_name,
+                guid: 0,
+                flags: 1,
+                variables: Vec::new(),
+                data: Vec::new(),
+            };
+            data.scripts.push((class_name, script));
+        }
         for (saved, new) in data.locations.iter_mut().zip(&changes.locations) {
             set_name(&mut saved.scene, &new.scene);
             saved.flags = new.flags;
@@ -1188,6 +1229,7 @@ mod tests {
             party: vec![MemberChange::Keep],
             quests: vec![quest],
             chronicle_flags: flags,
+            state: Default::default(),
         };
         let updated = file.updated(changes).unwrap();
         let saved = parse_nsg(&updated.main_bytes()).unwrap();
@@ -1275,6 +1317,7 @@ mod tests {
             })],
             quests: Vec::new(),
             chronicle_flags: [0; 32],
+            state: Default::default(),
         };
         let on = file
             .updated(update(
@@ -1345,6 +1388,7 @@ mod tests {
                 })],
                 quests: Vec::new(),
                 chronicle_flags: [0; 32],
+                state: Default::default(),
             });
             parse_nsg(&made.unwrap().main_bytes()).unwrap()
         };
@@ -1384,6 +1428,7 @@ mod tests {
                 ],
                 quests: Vec::new(),
                 chronicle_flags: [0; 32],
+                state: Default::default(),
             })
             .unwrap();
         let saved = parse_nsg(&updated.main_bytes()).unwrap();
@@ -1420,6 +1465,7 @@ mod tests {
                 ],
                 quests: Vec::new(),
                 chronicle_flags: [0; 32],
+                state: Default::default(),
             })
             .unwrap();
         let effect_guids: Vec<_> = again.campaign().party[1]
@@ -1453,6 +1499,7 @@ mod tests {
                     party: vec![MemberChange::Keep, MemberChange::Update(moved)],
                     quests: Vec::new(),
                     chronicle_flags: [0; 32],
+                    state: Default::default(),
                 })
                 .unwrap()
                 .main_bytes(),
@@ -1501,6 +1548,7 @@ mod tests {
             party,
             quests: Vec::new(),
             chronicle_flags: [0; 32],
+            state: Default::default(),
         };
         let three = file
             .updated(update(
@@ -1575,6 +1623,7 @@ mod tests {
                     party: save.party.iter().map(|_| MemberChange::Keep).collect(),
                     quests: save.quests.clone(),
                     chronicle_flags: *save.chronicle_flags(),
+                    state: save.state(),
                 })
                 .unwrap();
             let written = same.main_bytes();

@@ -274,7 +274,7 @@ pub(crate) fn sequence_teleporter_methods_create_linked_endpoints_and_activate_b
     host.register_thing_kind(22, RuntimeThingKind::Actor);
     host.register_thing_kind(23, RuntimeThingKind::Player);
     host.set_sequence_current_location(7);
-    host.portal_location = Some((1, 9));
+    host.chronicle.change(|state| state.portal = Some((1, 9)));
     host.seed_thing_template_defaults(
         "tele_in",
         ThingTemplateMetadata {
@@ -516,7 +516,7 @@ pub(crate) fn teleporter_create_replaces_unprotected_creator_slot() {
     )]));
     host.register_thing_kind(22, RuntimeThingKind::Actor);
     host.set_sequence_current_location(7);
-    host.portal_location = Some((1, 9));
+    host.chronicle.change(|state| state.portal = Some((1, 9)));
     for name in ["tele_in", "tele_out"] {
         host.seed_thing_template_defaults(
             name,
@@ -629,7 +629,7 @@ pub(crate) fn teleporter_create_replaces_other_party_players_slot() {
     host.party_roster_explicit = true;
     host.party_player_guids = vec![22, 23];
     host.set_sequence_current_location(7);
-    host.portal_location = Some((1, 9));
+    host.chronicle.change(|state| state.portal = Some((1, 9)));
     for name in ["tele_in", "tele_out"] {
         host.seed_thing_template_defaults(
             name,
@@ -691,7 +691,7 @@ pub(crate) fn teleporter_create_does_not_share_nonparty_player_slot() {
     host.party_roster_explicit = true;
     host.party_player_guids = vec![23];
     host.set_sequence_current_location(7);
-    host.portal_location = Some((1, 9));
+    host.chronicle.change(|state| state.portal = Some((1, 9)));
     for name in ["tele_in", "tele_out"] {
         host.seed_thing_template_defaults(
             name,

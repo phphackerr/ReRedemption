@@ -22,6 +22,10 @@ pub struct ChronicleInfo {
     pub locations: Vec<ChronicleLocation>,
     pub exits: Vec<ChronicleExit>,
     pub script_class: Option<String>,
+    /// The place Walk the Abyss leads to, and which of its entrances.
+    pub portal: Option<(String, i32)>,
+    /// The place the fallen come back at, and which of its entrances.
+    pub revive: Option<(String, i32)>,
     pub metafile_name: Option<String>,
     pub player_template: Option<String>,
     /// The chronicle's own tables of texts, whose words come before any other table's.
@@ -212,6 +216,22 @@ pub fn resolve_chronicle_exit_target(
         })
 }
 
+impl ChronicleInfo {
+    /// A place and its entrance as the game numbers them.
+    pub fn numbered(&self, place: Option<&(String, i32)>) -> Option<(i32, i32)> {
+        let (name, entrance) = place?;
+        let mut names = self.locations.iter().map(|location| &location.name);
+        let index = names.position(|other| other.eq_ignore_ascii_case(name))?;
+        Some((i32::try_from(index).ok()?, *entrance))
+    }
+}
+
+/// The place a line names after its first word, and the entrance after that.
+fn place(tokens: &[String]) -> (String, i32) {
+    let entrance = tokens.get(2).and_then(|token| token.parse().ok());
+    (tokens[1].clone(), entrance.unwrap_or(0))
+}
+
 fn parse_chronicle_info(name: String, resolved_path: String, bytes: &[u8]) -> ChronicleInfo {
     let text = String::from_utf8_lossy(bytes);
     let mut chronicle = ChronicleInfo {
@@ -264,6 +284,9 @@ fn parse_chronicle_info(name: String, resolved_path: String, bytes: &[u8]) -> Ch
             "script" if tokens.len() == 2 => {
                 chronicle.script_class = Some(tokens[1].clone());
             }
+            // The entrance may be left out.
+            "portal" if tokens.len() >= 2 => chronicle.portal = Some(place(&tokens)),
+            "reviveloc" if tokens.len() >= 2 => chronicle.revive = Some(place(&tokens)),
             "metafile" if tokens.len() == 2 => {
                 chronicle.metafile_name = Some(tokens[1].clone());
             }

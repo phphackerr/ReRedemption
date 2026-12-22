@@ -84,6 +84,50 @@ impl LocationFlags {
     }
 }
 
+/// A place of the chronicle by its number, and one of its entrances.
+pub type Place = (i32, i32);
+
+/// What else a chronicle keeps from scene to scene.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChronicleState {
+    /// The class of the chronicle's own script.
+    pub script: Option<String>,
+    /// Where Walk the Abyss leads.
+    pub portal: Option<Place>,
+    /// Where the fallen come back.
+    pub revive: Option<Place>,
+    /// What falls from the sky, empty when nothing does.
+    pub weather: String,
+}
+
+/// One state serves every script of the chronicle. A clone is the same state.
+#[derive(Debug, Clone, Default)]
+pub struct ChronicleMemory(Arc<Mutex<ChronicleState>>);
+
+impl ChronicleMemory {
+    pub fn new(state: ChronicleState) -> Self {
+        Self(Arc::new(Mutex::new(state)))
+    }
+
+    /// Says how the chronicle begins. What play has made of it stays.
+    pub fn learn(&self, start: &ChronicleState) {
+        self.change(|state| {
+            state.script.clone_from(&start.script);
+            state.portal = state.portal.or(start.portal);
+            state.revive = state.revive.or(start.revive);
+        });
+    }
+
+    pub fn get(&self) -> ChronicleState {
+        let state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        state.clone()
+    }
+
+    pub fn change(&self, change: impl FnOnce(&mut ChronicleState)) {
+        change(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +142,26 @@ mod tests {
         assert_eq!(flags.get("HAVEN"), Some(0x18));
         assert_eq!(flags.change("Haven", 0, 0x10), Some(8));
         assert_eq!(flags.change("Nowhere", 8, 0), None);
+    }
+
+    #[test]
+    fn play_outlives_how_the_chronicle_begins() {
+        let memory = ChronicleMemory::default();
+        let start = ChronicleState {
+            script: Some("ViennaChronicle".into()),
+            portal: Some((4, 15)),
+            ..Default::default()
+        };
+        memory.learn(&start);
+        assert_eq!(memory.get(), start);
+        memory.clone().change(|state| {
+            state.portal = Some((2, 1));
+            state.weather = "snow".into();
+        });
+        memory.learn(&start);
+        let state = memory.get();
+        assert_eq!((state.portal, state.revive), (Some((2, 1)), None));
+        assert_eq!(state.weather, "snow");
     }
 
     #[test]

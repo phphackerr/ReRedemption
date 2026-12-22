@@ -39,7 +39,7 @@ pub(crate) fn sequence_portal_location_matches_location_validation_and_getter() 
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(false))
     );
-    assert!(host.portal_location.is_none());
+    assert!(host.chronicle.get().portal.is_none());
 
     assert_eq!(
         host.call_native(CodexNativeCall {
@@ -51,7 +51,7 @@ pub(crate) fn sequence_portal_location_matches_location_validation_and_getter() 
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     );
-    assert_eq!(host.portal_location, Some((1, 7)));
+    assert_eq!(host.chronicle.get().portal, Some((1, 7)));
     assert_eq!(
         host.call_native(CodexNativeCall {
             class_name: "CodexSequence",

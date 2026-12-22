@@ -984,6 +984,7 @@ pub enum RuntimeWorldCommand {
         scene: Option<u32>,
         entrance_num: i32,
     },
+    WeatherChanged,
     SequenceSetReviveLocation {
         location: i32,
         entrance: i32,

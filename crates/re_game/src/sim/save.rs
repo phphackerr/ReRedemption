@@ -307,6 +307,7 @@ impl SaveGame {
             locations: self.travel(exits),
             quests: self.journal(runtime)?,
             chronicle_flags: exits.chronicle_flags.words(),
+            state: campaign::saved_state(exits.chronicle.get()),
         })?;
         let old = self.worlds.get(&current);
         let mut ids = if old.is_some() {

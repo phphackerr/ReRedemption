@@ -2168,6 +2168,11 @@ impl RuntimeCodexHost {
     }
 
     /// Gives the scripts the flags of the chronicle they belong to.
+    /// The scripts of every scene layer are to be given the same memory.
+    pub(crate) fn share_chronicle(&mut self, memory: &ChronicleMemory) {
+        self.chronicle = memory.clone();
+    }
+
     pub(crate) fn share_chronicle_flags(&mut self, flags: &ChronicleFlags) {
         self.chronicle_flags = flags.clone();
     }

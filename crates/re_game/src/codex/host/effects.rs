@@ -1489,7 +1489,12 @@ impl RuntimeCodexHost {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;
         }
-        self.weather_effect = optional_handle_arg(args, 0);
+        // A longer name would not fit.
+        let name = optional_handle_arg(args, 0).and_then(|handle| self.string_value(handle));
+        let name = name.unwrap_or_default().chars().take(31).collect();
+        self.chronicle.change(|state| state.weather = name);
+        self.world_commands
+            .push(RuntimeWorldCommand::WeatherChanged);
         CodexNativeOutcome::Returned(CodexHostValue::Void)
     }
 }

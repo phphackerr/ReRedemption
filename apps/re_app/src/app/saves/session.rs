@@ -43,7 +43,7 @@ impl WindowShell {
 
     /// The game as it is now, called `title`. The campaign in memory is brought up to date rather than copied;
     /// if that fails it is left as it was.
-    pub(super) fn snapshot_slot(&mut self, title: Option<&str>) -> Result<SaveGame> {
+    pub(in crate::app) fn snapshot_slot(&mut self, title: Option<&str>) -> Result<SaveGame> {
         let mut kept = self.saves.loaded.take();
         let result = self.snapshot_into(&mut kept, title);
         if result.is_err() {

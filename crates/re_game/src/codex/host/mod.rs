@@ -36,7 +36,7 @@ mod types;
 
 pub(crate) use args::*;
 pub(crate) use catalog::*;
-pub use flags::{ChronicleFlags, LocationFlags};
+pub use flags::{ChronicleFlags, ChronicleMemory, ChronicleState, LocationFlags};
 pub use types::*;
 
 const CODEX_GAME_NATIVE_METHOD_COUNT: usize = 447;
@@ -317,8 +317,7 @@ pub struct RuntimeCodexHost {
     player_discipline_states_by_guid: BTreeMap<(i32, Option<u32>), bool>,
     party_player_guids: Vec<i32>,
     party_roster_explicit: bool,
-    portal_location: Option<(i32, i32)>,
-    revive_location: Option<(i32, i32)>,
+    chronicle: ChronicleMemory,
     next_sound_guid: i32,
     next_camera_effect_guid: i32,
     /// The counter effects take their guids from.
@@ -327,7 +326,6 @@ pub struct RuntimeCodexHost {
     /// string in every scene layer that knows it.
     string_handles: GuidCounter,
     ai_main_flags: i32,
-    weather_effect: Option<u32>,
     /// The music and the ambience playing now, the same for every layer of a scene.
     playing: std::sync::Arc<std::sync::Mutex<Playing>>,
     voice_duration_seconds_by_id: BTreeMap<String, u32>,

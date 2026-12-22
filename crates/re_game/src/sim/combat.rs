@@ -1505,6 +1505,12 @@ pub fn load_script_runtime(
                 .instantiate_template_thing_script(class_name, thing_handle);
         }
     }
+    // The chronicle's own script hears of the scene after everything in it.
+    if let Some(class_name) = sequence_context.and_then(|c| c.chronicle.script.as_deref())
+        && let Some(last) = runtime.sessions.last_mut()
+    {
+        last.session.instantiate_thing_script(class_name, 0, true);
+    }
     runtime.share_effects_given_at_start();
     for (&item_guid, state) in &persistent_rpg_state.item_states {
         runtime.restore_item_state(item_guid, state);
@@ -1553,10 +1559,13 @@ pub(crate) fn configure_codex_sequence_host(
         for exit in &sequence_context.exit_defaults {
             host.seed_sequence_exit_default(&exit.location, exit.exit_num, exit.closed);
         }
+        let memory = &sequence_exit_state.chronicle;
+        memory.learn(&sequence_context.chronicle);
     }
     sequence_exit_state.seed_codex_host(host);
     host.share_chronicle_flags(&sequence_exit_state.chronicle_flags);
     host.share_location_flags(&sequence_exit_state.location_flags);
+    host.share_chronicle(&sequence_exit_state.chronicle);
 }
 
 pub(crate) fn build_interactables_from_plan(

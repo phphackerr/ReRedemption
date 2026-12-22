@@ -94,8 +94,11 @@ pub struct Campaign {
     pub field_0: u32,
     pub field_4: u32,
     pub current: u32,
-    pub travel_fields: [u32; 4],
-    pub travel_name: Name,
+    /// Where Walk the Abyss leads: a place's number and one of its entrances.
+    pub portal: [u32; 2],
+    /// Where the fallen come back, likewise.
+    pub revive: [u32; 2],
+    pub weather: Name,
     pub locations: Vec<Location>,
     pub metafile: Name,
     /// What scripts remember of the chronicle, a bit each.
@@ -171,8 +174,9 @@ impl Campaign {
         let field_4 = input.u32()?;
         let count = input.u32()? as usize;
         let current = input.u32()?;
-        let travel_fields = input.words()?;
-        let travel_name = input.name()?;
+        let portal = input.words()?;
+        let revive = input.words()?;
+        let weather = input.name()?;
         if count > 128 {
             return Err(SaveError("Invalid location count"));
         }
@@ -279,8 +283,9 @@ impl Campaign {
             field_0,
             field_4,
             current,
-            travel_fields,
-            travel_name,
+            portal,
+            revive,
+            weather,
             locations,
             metafile,
             chronicle_flags,
@@ -314,8 +319,9 @@ impl Campaign {
             self.locations.len() as u32,
             self.current,
         ]);
-        out.words(&self.travel_fields);
-        out.name(&self.travel_name);
+        out.words(&self.portal);
+        out.words(&self.revive);
+        out.name(&self.weather);
         for l in &self.locations {
             out.u32(l.flags);
             out.bytes(&l.name[..]);

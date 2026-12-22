@@ -217,6 +217,8 @@ fn the_party_goes_from_chronicle_to_chronicle() -> Result<()> {
 /// Lets everyone fight and walk for a while.
 #[cfg(target_os = "windows")]
 fn live(shell: &mut WindowShell, clock: &mut Instant, seconds: usize) {
+    // What a scene started while it loaded counts from then.
+    *clock = (*clock).max(Instant::now());
     for _ in 0..seconds * 20 {
         *clock += Duration::from_millis(50);
         re_core::clock::tick(*clock);
@@ -499,5 +501,44 @@ fn every_scene_plays() -> Result<()> {
         gpu.device().poll(wgpu::PollType::wait_indefinitely())?;
     }
     std::fs::write(out.join(format!("scenes{part}.txt")), record)?;
+    Ok(())
+}
+
+/// The chronicle's own script has it snow wherever the sky is open over Vienna, and a save
+/// keeps the weather. A new chronicle starts with a clear sky.
+#[test]
+#[ignore = "Needs game data and a display"]
+fn it_snows_in_vienna() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = with_wilhem(&Arc::new(provider), hidden_renderer()?)?;
+    let mut clock = Instant::now();
+    let mut falls = |shell: &mut WindowShell, chronicle: &str, location: &str| -> Result<_> {
+        let request = WindowLoadRequest::Chronicle {
+            chronicle: chronicle.into(),
+            location: Some(location.into()),
+            entrance: None,
+        };
+        shell.try_scene_request(request, None, None)?;
+        live(shell, &mut clock, 1);
+        let runtime = shell.script_runtime.as_ref().context("nothing runs")?;
+        let things = runtime.world_state.things.iter();
+        let falling = things
+            .filter(|(_, thing)| thing.in_world)
+            .filter_map(|(&guid, _)| runtime.thing_template_name(guid))
+            .filter(|name| ["snow", "drizzle"].contains(&name.as_str()))
+            .collect::<Vec<_>>();
+        Ok(falling)
+    };
+    for location in ["OutterStradt", "InnerStradt"] {
+        assert_eq!(falls(&mut shell, "vienna.nsc", location)?, ["snow"]);
+    }
+    let saved = shell.snapshot_slot(None)?.campaign.state();
+    assert_eq!(saved.script.as_deref(), Some("ViennaChronicle"));
+    assert_eq!(saved.weather, "snow");
+    assert_eq!(saved.portal[1], 15);
+    assert_ne!(saved.portal[0], 0);
+    assert_eq!(falls(&mut shell, "london.nsc", "WestLondon")?, ["drizzle"]);
     Ok(())
 }

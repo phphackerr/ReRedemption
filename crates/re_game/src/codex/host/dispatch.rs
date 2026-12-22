@@ -277,13 +277,13 @@ impl RuntimeCodexHost {
                 CodexHostValue::Int(self.nss_index),
             )),
             ("CodexSequence", "GetReviveLocation", "()I") => Some(CodexNativeOutcome::Returned(
-                CodexHostValue::Int(self.revive_location.map_or(0, |(location, _)| location)),
+                CodexHostValue::Int(self.chronicle.get().revive.unwrap_or_default().0),
             )),
             ("CodexSequence", "SetReviveLocation", "(II)Z") => {
                 Some(self.sequence_set_revive_location(call.args))
             }
             ("CodexSequence", "GetPortalLocation", "()I") => Some(CodexNativeOutcome::Returned(
-                CodexHostValue::Int(self.portal_location.map_or(0, |(location, _)| location)),
+                CodexHostValue::Int(self.chronicle.get().portal.unwrap_or_default().0),
             )),
             ("CodexSequence", "SetPortalLocation", "(II)Z") => {
                 Some(self.sequence_set_portal_location(call.args))
@@ -817,9 +817,11 @@ impl RuntimeCodexHost {
             )),
             ("Codex", "AISetMainFlags", "(I)I") => Some(self.set_ai_main_flags(call.args)),
             ("Codex", "AIClearMainFlags", "(I)I") => Some(self.clear_ai_main_flags(call.args)),
-            ("Codex", "GetWeatherEffect", "()Ljava/lang/String;") => Some(
-                CodexNativeOutcome::Returned(optional_object_value(self.weather_effect)),
-            ),
+            ("Codex", "GetWeatherEffect", "()Ljava/lang/String;") => {
+                let handle = self.intern_host_string(self.chronicle.get().weather);
+                let name = CodexHostValue::Object(handle);
+                Some(CodexNativeOutcome::Returned(name))
+            }
             ("Codex", "SetWeatherEffect", "(Ljava/lang/String;)V") => {
                 Some(self.set_weather_effect(call.args))
             }

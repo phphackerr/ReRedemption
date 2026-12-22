@@ -205,6 +205,7 @@ pub(crate) fn runtime_dispatch_records_story_commands() {
 pub(crate) fn runtime_dispatch_tracks_world_state() {
     let mut host = RuntimeCodexHost::new(world_state_test_catalog());
     host.register_thing_kind(22, RuntimeThingKind::Actor);
+    host.register_string(42, "snow");
     assert_eq!(
         host.call_native(CodexNativeCall {
             class_name: "Codex",

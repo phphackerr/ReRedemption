@@ -435,7 +435,7 @@ impl RuntimeCodexHost {
             return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         }
 
-        let (in_location, portal_entrance) = self.portal_location.unwrap_or((0, 0));
+        let (in_location, portal_entrance) = self.chronicle.get().portal.unwrap_or_default();
         let out_location = self.current_location;
         let Some(in_guid) = self.spawn_unowned_thing_from_template(&in_name) else {
             return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));

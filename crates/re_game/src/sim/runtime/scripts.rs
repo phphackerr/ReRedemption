@@ -731,6 +731,31 @@ impl GameRuntime {
         }
     }
 
+    /// Tells every script of the scene that has `callback`, which takes nothing.
+    pub(crate) fn dispatch_to_all(
+        &mut self,
+        callback: &str,
+        effects: &mut ScriptEffects,
+        depth: usize,
+    ) {
+        if depth > 8 {
+            return;
+        }
+        for session_index in 0..self.sessions.len() {
+            let session = &mut self.sessions[session_index].session;
+            if session
+                .invoke_all_callbacks_with_default_args(callback)
+                .is_empty()
+            {
+                continue;
+            }
+            effects
+                .sequence_events
+                .extend(self.sequence_events_for_recent_world_commands(session_index, &[]));
+            self.collect_new_world_command_effects(session_index, effects, depth);
+        }
+    }
+
     pub(crate) fn instantiate_spawned_template_script(
         &mut self,
         session_index: usize,

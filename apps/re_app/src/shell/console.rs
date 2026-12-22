@@ -136,12 +136,19 @@ pub(crate) fn build_window_script_sequence_context(
             closed,
         })
         .collect();
+    let start = re_game::ChronicleState {
+        portal: chronicle.numbered(chronicle.portal.as_ref()),
+        revive: chronicle.numbered(chronicle.revive.as_ref()),
+        script: chronicle.script_class.clone(),
+        weather: String::new(),
+    };
     Ok(Some(ScriptSequenceContext {
         player_template: chronicle.player_template.clone(),
         current_location_index,
         location_names,
         location_flags,
         exit_defaults,
+        chronicle: start,
     }))
 }
 

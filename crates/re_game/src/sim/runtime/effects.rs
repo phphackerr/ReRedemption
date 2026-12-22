@@ -753,6 +753,9 @@ impl GameRuntime {
                     self.dispatch_actor_awakened(actor_guid, target_guid, effects, depth + 1);
                     self.actor_awakened.insert(actor_guid);
                 }
+                crate::RuntimeWorldCommand::WeatherChanged => {
+                    self.dispatch_to_all("weatherchanged", effects, depth + 1);
+                }
                 crate::RuntimeWorldCommand::SequenceOpenExit { location, exit_num } => {
                     self.share_exit_state(session_index, location, exit_num, false);
                     self.dispatch_exit_state_changed(effects, depth + 1)
