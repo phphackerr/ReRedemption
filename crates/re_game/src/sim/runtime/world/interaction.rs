@@ -911,6 +911,41 @@ impl GameRuntime {
         if target_state_known && previous_target != next_target {
             self.mark_ai_update_due(actor_guid, re_core::clock::now());
         }
+        if next_target.is_some() {
+            self.set_pets_on(actor_guid, target_guid);
+        }
+    }
+
+    /// Pets go for whatever their master goes for, unless they are out of their minds.
+    fn set_pets_on(&mut self, master_guid: i32, target_guid: i32) {
+        let Some(pets) = self.actor_pet_master_slots.get(&master_guid).copied() else {
+            return;
+        };
+        for pet_guid in pets {
+            let minds = pet_guid != 0
+                && pet_guid != target_guid
+                && self.world_state.actor(pet_guid).is_some_and(|pet| {
+                    pet.target_guid != Some(target_guid)
+                        && !pet.ai_mode_locked
+                        && !matches!(
+                            pet.ai_mode_raw,
+                            Some(
+                                AI_MODE_RAW_FRENZIED
+                                    | AI_MODE_RAW_MESMERIZED
+                                    | AI_MODE_RAW_DAZED
+                                    | AI_MODE_RAW_AFRAID
+                            )
+                        )
+                });
+            if minds {
+                self.world_state
+                    .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
+                        actor_guid: pet_guid,
+                        target_guid,
+                    });
+                self.seed_actor_target(pet_guid, target_guid);
+            }
+        }
     }
 
     pub(crate) fn nearest_interaction(

@@ -170,6 +170,7 @@ impl GameRuntime {
                     .get(&thing_handle)
                     .and_then(|orientations| orientations.first().copied())
             })
+            .or_else(|| self.thing_orientation(actor_guid))
     }
 
     pub fn actor_planar_forward(&self, actor_guid: i32) -> Option<glam::Vec2> {

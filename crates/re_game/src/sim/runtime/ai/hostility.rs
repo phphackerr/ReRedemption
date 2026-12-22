@@ -542,7 +542,7 @@ impl GameRuntime {
             .filter(|actor| {
                 matches!(
                     actor.ai_mode_raw,
-                    Some(AI_MODE_RAW_ENEMY | AI_MODE_RAW_GUARD)
+                    Some(AI_MODE_RAW_ENEMY | AI_MODE_RAW_GUARD | AI_MODE_RAW_PET)
                 )
             })
             .filter(|actor| !self.has_active_actor_move_animation(actor.guid))

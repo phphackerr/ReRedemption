@@ -973,7 +973,7 @@ impl GameRuntime {
             let template_name = thing
                 .template_name
                 .and_then(|handle| self.resolve_optional_string_handle(Some(handle)))
-                .or_else(|| self.actor_weapon_templates.get(&actor_guid).cloned())?;
+                .or_else(|| self.actor_template_weapon(actor_guid))?;
             return Some((item_guid, template_name));
         }
         for &item_guid in &actor.inventory {
@@ -997,7 +997,7 @@ impl GameRuntime {
             let template_name = thing
                 .template_name
                 .and_then(|handle| self.resolve_optional_string_handle(Some(handle)))
-                .or_else(|| self.actor_weapon_templates.get(&actor_guid).cloned())?;
+                .or_else(|| self.actor_template_weapon(actor_guid))?;
             return Some((item_guid, template_name));
         }
         None

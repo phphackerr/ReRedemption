@@ -802,6 +802,11 @@ impl WindowShell {
         if let (Some(runtime), Some(player)) = (&mut self.script_runtime, &self.player) {
             runtime.resolve_pending_move_near(Some(&player.collision));
         }
+        let told = self
+            .script_runtime
+            .as_ref()
+            .map(|runtime| runtime.told_by_guid(updates));
+        let updates = told.as_deref().unwrap_or(updates);
         self.add_spawned_model_things(updates);
         for update in updates {
             self.apply_particle_control_update(update);

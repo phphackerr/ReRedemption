@@ -795,10 +795,28 @@ pub(crate) fn load_window_plan_pipeline(
         );
     }
     let actor_weapon_templates = build_window_actor_weapon_templates(&plan.actor_weapons);
-    let actor_ai_profiles = build_window_actor_ai_profiles(&plan.actor_ai);
     let template_ai = render_build_cache
         .actor_ai_catalog(provider)
         .with_context(|| format!("reading how actors behave for {loaded_path}"))?;
+    // Those who came along behave as their templates say, like those the scene has.
+    let came = synthetic_player_plan
+        .iter()
+        .map(|leader| (leader.actor_guid, &leader.template_name));
+    let along = persistent_rpg_state.saved_companions.iter();
+    for (guid, name) in came.chain(along.map(|companion| (companion.guid, &companion.name))) {
+        let ai = template_ai.iter().find(|ai| {
+            let template = ai.actor_template_name.as_deref();
+            template.is_some_and(|template| template.eq_ignore_ascii_case(name.trim()))
+        });
+        if let Some(ai) = ai
+            && plan.actor_ai.iter().all(|known| known.thing_guid != guid)
+        {
+            let mut ai = ai.clone();
+            ai.thing_guid = guid;
+            plan.actor_ai.push(ai);
+        }
+    }
+    let actor_ai_profiles = build_window_actor_ai_profiles(&plan.actor_ai);
     let actor_mind_flags = build_window_actor_mind_flags(&plan.actor_ai);
     let actor_health_bits = build_actor_health_bits(&plan.instances);
     let thing_motion_tags = build_window_thing_motion_tags(&plan);

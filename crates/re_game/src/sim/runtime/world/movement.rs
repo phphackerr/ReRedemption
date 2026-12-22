@@ -364,7 +364,52 @@ impl GameRuntime {
         &self,
         actor_guid: i32,
     ) -> Option<(usize, u32, usize, [f32; 3])> {
-        self.thing_render_position(actor_guid)
+        self.thing_render_position(actor_guid).or_else(|| {
+            if !self.dynamic_things.contains(&actor_guid) {
+                return None;
+            }
+            let handle = u32::try_from(actor_guid).ok()?;
+            let mut placed = self.render_positions.keys();
+            let layer = placed.find_map(|&(layer, thing)| (thing == handle).then_some(layer));
+            Some((
+                layer.unwrap_or(0),
+                handle,
+                MADE_THING_INDEX,
+                self.thing_position(actor_guid)?,
+            ))
+        })
+    }
+
+    /// `updates` as the renderer takes them: what was made in play has no place among the
+    /// scene's things and is told to stand and face the way it does now.
+    pub fn told_by_guid(&self, updates: &[ScriptRenderUpdate]) -> Vec<ScriptRenderUpdate> {
+        let mut told = Vec::with_capacity(updates.len());
+        for update in updates {
+            let thing_handle = match *update {
+                ScriptRenderUpdate::Translate {
+                    thing_index: MADE_THING_INDEX,
+                    thing_handle,
+                    ..
+                }
+                | ScriptRenderUpdate::RotatePivot {
+                    thing_index: MADE_THING_INDEX,
+                    thing_handle,
+                    ..
+                } => thing_handle,
+                _ => {
+                    told.push(update.clone());
+                    continue;
+                }
+            };
+            let thing_guid = thing_handle as i32;
+            if let Some(to) = self.thing_position(thing_guid) {
+                told.push(ScriptRenderUpdate::DynamicModelSetPosition { thing_guid, to });
+            }
+            if let Some(to) = self.thing_orientation(thing_guid) {
+                told.push(ScriptRenderUpdate::DynamicModelSetOrientation { thing_guid, to });
+            }
+        }
+        told
     }
 
     /// The model an actor is drawn with and where the actor stands, for each actor drawn

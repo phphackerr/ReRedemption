@@ -214,6 +214,123 @@ fn the_party_goes_from_chronicle_to_chronicle() -> Result<()> {
     Ok(())
 }
 
+/// Lets everyone fight and walk for a while.
+#[cfg(target_os = "windows")]
+fn live(shell: &mut WindowShell, clock: &mut Instant, seconds: usize) {
+    for _ in 0..seconds * 20 {
+        *clock += Duration::from_millis(50);
+        re_core::clock::tick(*clock);
+        shell.tell_where_the_player_stands();
+        let runtime = shell.script_runtime.as_mut().unwrap();
+        let collision = shell.player.as_ref().map(|player| &player.collision);
+        runtime.advance_timers(collision);
+        shell.advance_actor_discipline_casts();
+        shell.advance_actor_combat_targets();
+        shell.advance_pending_combat_attacks();
+        shell.advance_pending_motion_restores();
+        shell.advance_pet_locomotion(0.05);
+        shell.advance_npc_chase(0.05);
+        shell.advance_party_chase(0.05);
+        shell.advance_npc_combat();
+        shell.advance_actor_effects();
+    }
+}
+/// A soul called by the leader is on the leader's side and fights those who are not, and all
+/// of it still holds once the game is saved and loaded.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn who_is_summoned_fights_for_the_summoner() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = WindowShell {
+        renderer: Some(hidden_renderer()?),
+        provider: Arc::new(provider),
+        ..Default::default()
+    };
+    let request = WindowLoadRequest::ChronicleScene {
+        chronicle: "prague.nsc".into(),
+        location: "SilverMinesNight".into(),
+        scene: "SIMN_7_1.nsd".into(),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+    let mut clock = Instant::now();
+    live(&mut shell, &mut clock, 1);
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let leader = runtime.current_player_guid();
+    let before: BTreeSet<i32> = runtime.world_state.actors.keys().copied().collect();
+    let scripts = &mut runtime.sessions[0].session.script_runtime;
+    let name = scripts.register_host_string("test", "SummonSoul");
+    let cast = (0..50).any(|_| {
+        let cast = runtime.invoke_discipline_cast(0, leader, 0, None, Some(name), 4, 0);
+        let done = cast.map(|(invocation, _)| invocation.return_value);
+        matches!(done, Ok(Some(CodexHostValue::Int(1))))
+    });
+    assert!(cast, "nobody comes");
+    let mut actors = runtime.world_state.actors.keys().copied();
+    let soul = actors.find(|guid| !before.contains(guid));
+    let soul = soul.context("no soul")?;
+    let at = runtime.thing_position(leader).context("Nowhere")?;
+    // Somewhere the leader sees.
+    let collision = &shell.player.as_ref().context("No player")?.collision;
+    let foe_at = (0..16).find_map(|turn| {
+        let (y, x) = (turn as f32 * std::f32::consts::TAU / 16.0).sin_cos();
+        let there = [at[0] + x * 200.0, at[1] + y * 200.0, at[2]];
+        let ways = collision.find_ground_path(at, there, 24.0, 90.0, 18.0, 64.0);
+        ways.map(|_| there)
+    });
+    let foe_at = foe_at.context("no room")?;
+    let foe = runtime.spawn_unowned_nex_thing(leader, "szlachta", foe_at, [0.0; 3]);
+    shell.apply_script_render_updates(&foe.render_updates);
+    let foe = foe.projectile_guid.context("no foe")?;
+    // Whose side one is on, how it thinks, whom it fights, how it feels and where it stands.
+    let state = |shell: &WindowShell, guid: i32| {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        let actor = runtime.world_state.actor(guid).unwrap();
+        (
+            runtime.actor_team(guid),
+            actor.ai_mode_raw,
+            actor.target_guid,
+            f32::from_bits(actor.health_bits),
+            runtime.thing_position(guid),
+        )
+    };
+    let (side, mode, ..) = state(&shell, soul);
+    assert_eq!((side, mode), (state(&shell, leader).0, Some(2)));
+    let whole = state(&shell, foe).3;
+    let hurt = (0..20).any(|_| {
+        live(&mut shell, &mut clock, 1);
+        state(&shell, foe).3 < whole
+    });
+    assert!(hurt, "the soul does not fight");
+    assert_eq!(state(&shell, soul).2, Some(foe));
+    let before = [leader, soul, foe].map(|guid| state(&shell, guid));
+    let temp = tempfile::tempdir()?;
+    shell.game_data = temp.path().to_owned();
+    shell.save_slot(1, None)?;
+    shell.load_slot(1)?;
+    let after = [leader, soul, foe].map(|guid| state(&shell, guid));
+    for (before, after) in before.iter().zip(&after) {
+        assert_eq!((before.0, before.3), (after.0, after.3));
+        let [there, here] = [before.4, after.4].map(|at| glam::Vec3::from(at.unwrap()));
+        assert!(there.distance(here) < 1.0, "{there} became {here}");
+    }
+    // An enemy forgets its fight and looks around anew; a pet stays a pet.
+    assert_eq!(after[1].1, Some(2));
+    let done = (0..40).any(|_| {
+        live(&mut shell, &mut clock, 1);
+        state(&shell, foe).3 <= 0.0
+    });
+    assert!(
+        done,
+        "after a load the soul fights no more: {:?}",
+        state(&shell, soul)
+    );
+    Ok(())
+}
+
 /// `SCENE_LOG` is a folder the record goes to; `SCENE_PART` ("2/8") names the share of the
 /// scenes to play, so several can run at once.
 #[cfg(target_os = "windows")]

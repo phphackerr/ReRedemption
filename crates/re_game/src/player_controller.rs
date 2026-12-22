@@ -1059,7 +1059,7 @@ impl WorldCollisionMesh {
             .max_by(|a, b| a.z.total_cmp(&b.z))
     }
 
-    pub(crate) fn find_ground_path(
+    pub fn find_ground_path(
         &self,
         from: [f32; 3],
         to: [f32; 3],

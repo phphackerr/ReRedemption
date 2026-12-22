@@ -95,7 +95,10 @@ impl GameRuntime {
         let (thing_index, position) =
             if let Some((_session_index, session, position)) = session_target {
                 (
-                    render_thing_index_for_session(session, thing_handle)?,
+                    render_thing_index_for_session(session, thing_handle).or_else(|| {
+                        let made = self.dynamic_things.contains(&actor.guid);
+                        made.then_some(MADE_THING_INDEX)
+                    })?,
                     position,
                 )
             } else {
@@ -700,10 +703,11 @@ impl GameRuntime {
                 break_distance: Some(break_distance),
             });
         }
-        // An enemy that loses sight of its target goes after it as a guard does.
+        // An enemy that loses sight of its target goes after it as a guard does, and a pet
+        // fights on for as long as its target lives.
         let keeps_after = matches!(
             actor.ai_mode_raw,
-            Some(AI_MODE_RAW_ENEMY | AI_MODE_RAW_GUARD)
+            Some(AI_MODE_RAW_ENEMY | AI_MODE_RAW_GUARD | AI_MODE_RAW_PET)
         );
         if !keeps_after
             && collision.is_some_and(|collision| {

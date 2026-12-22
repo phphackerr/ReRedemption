@@ -221,6 +221,8 @@ pub(crate) const AIMAIN_FLAG_NOENEMYCOMBAT: i32 = 0x0004_0000;
 
 pub(crate) const AIMAIN_FLAG_NOPARTYCOMBAT: i32 = 0x0008_0000;
 
+/// Stands for the place among a scene's things of one made in play, which has none.
+pub(crate) const MADE_THING_INDEX: usize = usize::MAX;
 pub const AI_MODE_RAW_PARTY: i32 = 1;
 
 pub(crate) const AI_MODE_RAW_PET: i32 = 2;

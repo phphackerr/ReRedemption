@@ -122,7 +122,20 @@ impl GameRuntime {
             };
             return Some(template_name);
         }
-        self.actor_weapon_templates.get(&actor_guid).cloned()
+        self.actor_template_weapon(actor_guid)
+    }
+
+    /// What the actor's template has it fight with when it holds nothing else.
+    pub(crate) fn actor_template_weapon(&self, actor_guid: i32) -> Option<String> {
+        self.actor_weapon_templates
+            .get(&actor_guid)
+            .cloned()
+            .or_else(|| {
+                self.sessions.iter().find_map(|session| {
+                    let host = session.session.script_runtime.host();
+                    host.template_unarmed_weapon(host.thing_template_name(actor_guid)?)
+                })
+            })
     }
 
     pub fn direct_weapon_hit_roll(
