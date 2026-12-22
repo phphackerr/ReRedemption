@@ -308,6 +308,7 @@ pub(crate) struct WindowShell {
     /// reaches it and kept while its highlight fades out.
     pub(crate) model_rollover_colors: BTreeMap<i32, [u8; 3]>,
     pub(crate) removed_dynamic_model_guids: BTreeSet<i32>,
+    pub(crate) scene_changes: SceneChanges,
     pub(crate) thing_lights: WindowThingLights,
     pub(crate) surface_marks: WindowMarks,
     pub(crate) dynamic_model_attachments: BTreeMap<i32, WindowDynamicModelAttachment>,

@@ -145,6 +145,13 @@ impl WindowShell {
 
     /// Has an actor fall, and shows what is left of it.
     pub(crate) fn show_death(&mut self, hurt: &ActorHurt) {
+        // What flies off first shows together with the rest.
+        self.hold_scene_changes();
+        self.show_what_is_left(hurt);
+        self.settle_scene_changes();
+    }
+
+    fn show_what_is_left(&mut self, hurt: &ActorHurt) {
         let actor_guid = hurt.actor_guid;
         let body = self.body_of(actor_guid);
         if let Some(body) = &body
@@ -410,6 +417,8 @@ impl WindowShell {
         ) {
             return false;
         }
+        // The bones have to be there to fall.
+        self.release_scene_changes();
         let Some(bones_guid) =
             self.fasten_new_thing(actor_guid, &template_name, None, Some(BONES_MS))
         else {
@@ -461,8 +470,12 @@ impl WindowShell {
         ) {
             return;
         }
+        // The head goes and the body is without it at once.
+        self.hold_scene_changes();
         self.throw_pieces(actor_guid, &[(head, HEAD_TAG)], 0);
+        self.release_scene_changes();
         self.show_model_variant(actor_guid, "nohead");
+        self.settle_scene_changes();
         if let Some(runtime) = self.script_runtime.as_mut() {
             let effects = runtime.behead(actor_guid, hurt.attacker_guid);
             self.apply_window_script_effects("beheaded", effects);

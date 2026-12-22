@@ -34,7 +34,33 @@ pub(crate) fn script_motion_render_speed(speed_fps: f32) -> f32 {
     }
 }
 
+/// Models that joined the scene and wait to be drawn all at once.
+#[derive(Default)]
+pub(crate) struct SceneChanges {
+    held: bool,
+    waiting: bool,
+}
+
 impl WindowShell {
+    /// Has models that join the scene wait, as each time the scene goes to the graphics card
+    /// again. They show with the first one after `release_scene_changes`, with a model that
+    /// changes, or when settled.
+    pub(crate) fn hold_scene_changes(&mut self) {
+        self.scene_changes.held = true;
+    }
+
+    pub(crate) fn release_scene_changes(&mut self) {
+        self.scene_changes.held = false;
+    }
+
+    /// Shows the changes that still wait.
+    pub(crate) fn settle_scene_changes(&mut self) {
+        self.release_scene_changes();
+        if self.scene_changes.waiting {
+            self.rebuild_scene_renderer_from_retained_plan();
+        }
+    }
+
     pub(crate) fn rebuild_scene_renderer_from_retained_plan_skipping_animation(
         &mut self,
         skip_animation_drawable_index: Option<usize>,
@@ -49,6 +75,11 @@ impl WindowShell {
         &mut self,
         skip_animation_drawable_indices: &[usize],
     ) -> bool {
+        self.scene_changes.waiting =
+            self.scene_changes.held && skip_animation_drawable_indices.is_empty();
+        if self.scene_changes.waiting {
+            return true;
+        }
         let hidden_thing_indices = self
             .scene_renderer
             .as_ref()
