@@ -746,10 +746,7 @@ pub(crate) fn guard_loses_invalid_saved_target_and_returns_base_mode_immediately
     runtime
         .actor_guard_return_mode
         .insert(20, AI_MODE_RAW_PEDWANDER);
-    let wall = crate::WorldCollisionMesh::from_indexed_vertices(
-        &[[50.0, -20.0, 20.0], [50.0, 20.0, 20.0], [50.0, -20.0, 80.0]],
-        &[0, 1, 2],
-    );
+    let wall = super::super::combat::sight_wall([-1.0, 0.0, 0.0, -50.0], -20.0, 80.0);
 
     runtime.advance_npc_chase(
         5,
@@ -790,10 +787,7 @@ pub(crate) fn enemy_lost_visibility_enters_guard_with_one_second_deadline() {
     profile.initial_mode_raw = AI_MODE_RAW_PEDWANDER;
     runtime.actor_ai_profiles.insert(20, profile);
     runtime.render_positions.insert((0, 20), [0.0, 0.0, 0.0]);
-    let wall = crate::WorldCollisionMesh::from_indexed_vertices(
-        &[[50.0, -20.0, 20.0], [50.0, 20.0, 20.0], [50.0, -20.0, 80.0]],
-        &[0, 1, 2],
-    );
+    let wall = super::super::combat::sight_wall([-1.0, 0.0, 0.0, -50.0], -20.0, 80.0);
     let before = Instant::now();
 
     runtime.advance_npc_chase(
@@ -858,10 +852,7 @@ pub(crate) fn ai_dispatch_pause_blocks_guard_target_validation_without_clearing_
     runtime
         .actor_next_guard_update_at
         .insert(20, saved_deadline);
-    let wall = crate::WorldCollisionMesh::from_indexed_vertices(
-        &[[50.0, -20.0, 20.0], [50.0, 20.0, 20.0], [50.0, -20.0, 80.0]],
-        &[0, 1, 2],
-    );
+    let wall = super::super::combat::sight_wall([-1.0, 0.0, 0.0, -50.0], -20.0, 80.0);
 
     runtime.advance_npc_chase(
         5,
@@ -914,10 +905,7 @@ pub(crate) fn guard_action_recovery_copies_exact_deadline_before_target_validati
         .insert(20, Instant::now() + Duration::from_secs(10));
     let recovery_deadline = Instant::now() + Duration::from_secs(2);
     runtime.sync_actor_action_recovery_deadlines(BTreeMap::from([(20, recovery_deadline)]));
-    let wall = crate::WorldCollisionMesh::from_indexed_vertices(
-        &[[50.0, -20.0, 20.0], [50.0, 20.0, 20.0], [50.0, -20.0, 80.0]],
-        &[0, 1, 2],
-    );
+    let wall = super::super::combat::sight_wall([-1.0, 0.0, 0.0, -50.0], -20.0, 80.0);
 
     runtime.advance_npc_chase(
         5,
@@ -1186,10 +1174,7 @@ pub(crate) fn idle_enemy_search_requires_initial_line_of_sight() {
         .actor_ai_profiles
         .insert(20, test_actor_ai_profile());
     runtime.render_positions.insert((0, 20), [0.0, 0.0, 0.0]);
-    let collision = crate::WorldCollisionMesh::from_indexed_vertices(
-        &[[50.0, -20.0, 20.0], [50.0, 20.0, 20.0], [50.0, -20.0, 80.0]],
-        &[0, 1, 2],
-    );
+    let collision = super::super::combat::sight_wall([-1.0, 0.0, 0.0, -50.0], -20.0, 80.0);
 
     let (reports, effects) = runtime.acquire_idle_enemy_targets(
         5,

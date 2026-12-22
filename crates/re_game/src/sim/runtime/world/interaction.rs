@@ -258,6 +258,46 @@ impl GameRuntime {
         )
     }
 
+    /// Whether nothing stands between an actor's eyes and the middle of another one.
+    pub(crate) fn actor_in_sight(
+        &self,
+        actor_guid: i32,
+        actor_position: [f32; 3],
+        target_guid: i32,
+        target_position: [f32; 3],
+        collision: &crate::WorldCollisionMesh,
+    ) -> bool {
+        let raised = |guid: i32, position: [f32; 3], share: f32| {
+            let height = self.thing_top_height(guid);
+            [position[0], position[1], position[2] + height * share]
+        };
+        let eyes = raised(actor_guid, actor_position, 0.7);
+        let middle = raised(target_guid, target_position, 0.5);
+        if collision.hides(eyes, middle) {
+            return false;
+        }
+        let way = glam::Vec3::from_array(middle) - glam::Vec3::from_array(eyes);
+        let Some(direction) = way.try_normalize() else {
+            return true;
+        };
+        let ray = ScreenRay {
+            origin: glam::Vec3::from_array(eyes),
+            direction,
+            max_distance: way.length(),
+        };
+        !self
+            .world_state
+            .things
+            .values()
+            .filter(|thing| thing.flags & THING_FLAG_BLOCKS_SIGHT != 0)
+            .filter(|thing| thing.guid != actor_guid && thing.guid != target_guid)
+            .filter_map(|thing| Some((thing.guid, self.thing_position(thing.guid)?)))
+            .any(|(guid, position)| {
+                self.ray_distance_to_runtime_thing(ray, guid, position)
+                    .is_some()
+            })
+    }
+
     pub fn actor_can_perceive_target(
         &self,
         actor_guid: i32,

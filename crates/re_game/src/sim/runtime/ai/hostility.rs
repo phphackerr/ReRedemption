@@ -271,10 +271,12 @@ impl GameRuntime {
                 continue;
             }
             if collision.is_some_and(|collision| {
-                !world_segment_visible_for_combat(
+                !self.actor_in_sight(
+                    actor_guid,
+                    actor_position,
+                    target_guid,
+                    target_position,
                     collision,
-                    combat_line_of_sight_sample(actor_position),
-                    combat_line_of_sight_sample(target_position),
                 )
             }) {
                 continue;
@@ -449,10 +451,12 @@ impl GameRuntime {
                         return None;
                     }
                     if collision.is_some_and(|collision| {
-                        !world_segment_visible_for_combat(
+                        !self.actor_in_sight(
+                            actor_guid,
+                            actor_position,
+                            target_guid,
+                            target.position,
                             collision,
-                            combat_line_of_sight_sample(actor_position),
-                            combat_line_of_sight_sample(target.position),
                         )
                     }) {
                         return None;
@@ -654,10 +658,12 @@ impl GameRuntime {
                 pending_attack_actors.contains(&target_guid),
                 discipline_casting_actors.contains(&target_guid),
             ) && !collision.is_some_and(|collision| {
-                !world_segment_visible_for_combat(
+                !self.actor_in_sight(
+                    actor_guid,
+                    actor_position,
+                    target_guid,
+                    target_position,
                     collision,
-                    combat_line_of_sight_sample(actor_position),
-                    combat_line_of_sight_sample(target_position),
                 )
             });
 

@@ -249,23 +249,6 @@ pub(crate) fn world_position_visible_from_camera(
     world_segment_visible_with_padding(collision, origin, glam::Vec3::from_array(position), 18.0)
 }
 
-pub(crate) fn combat_line_of_sight_sample(position: [f32; 3]) -> [f32; 3] {
-    [position[0], position[1], position[2] + 48.0]
-}
-
-pub(crate) fn world_segment_visible_for_combat(
-    collision: &crate::WorldCollisionMesh,
-    from: [f32; 3],
-    to: [f32; 3],
-) -> bool {
-    world_segment_visible_with_padding(
-        collision,
-        glam::Vec3::from_array(from),
-        glam::Vec3::from_array(to),
-        24.0,
-    )
-}
-
 pub(crate) fn rollover_world_occlusion_clear(
     collision: &crate::WorldCollisionMesh,
     origin: glam::Vec3,

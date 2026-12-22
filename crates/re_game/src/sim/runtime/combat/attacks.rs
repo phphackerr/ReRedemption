@@ -594,7 +594,13 @@ impl GameRuntime {
             });
         };
         if collision.is_some_and(|collision| {
-            !self.combat_target_reachable(player_guid, player_position, target.position, collision)
+            !self.combat_target_reachable(
+                player_guid,
+                player_position,
+                target_guid,
+                target.position,
+                collision,
+            )
         }) {
             self.clear_actor_combat_target(player_guid);
             return Some(ActorTargetClearReport {
@@ -695,7 +701,13 @@ impl GameRuntime {
             });
         }
         if collision.is_some_and(|collision| {
-            !self.combat_target_reachable(actor_guid, actor_position, target_position, collision)
+            !self.combat_target_reachable(
+                actor_guid,
+                actor_position,
+                target_guid,
+                target_position,
+                collision,
+            )
         }) {
             return Some(ActorTargetClearReport {
                 actor_guid,
@@ -712,14 +724,11 @@ impl GameRuntime {
         &self,
         actor_guid: i32,
         from: [f32; 3],
+        target_guid: i32,
         to: [f32; 3],
         collision: &crate::WorldCollisionMesh,
     ) -> bool {
-        if world_segment_visible_for_combat(
-            collision,
-            combat_line_of_sight_sample(from),
-            combat_line_of_sight_sample(to),
-        ) {
+        if self.actor_in_sight(actor_guid, from, target_guid, to, collision) {
             return true;
         }
         let shape = actor_pick_shape_from_render_bounds(

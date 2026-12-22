@@ -230,6 +230,7 @@ pub struct WorldCollisionMesh {
     /// The plane `[nx, ny, nz, d]` each source triangle stops a view from the front of; `None`
     /// for one that is seen past.
     triangle_view_planes: Vec<Option<[f32; 4]>>,
+    triangle_polished: Vec<bool>,
     /// The floors a walk is routed over.
     walk_graph: WalkGraph,
     /// The triangles that can be walked on, in mesh order; `None` when the level does not say.
@@ -333,6 +334,7 @@ impl WorldCollisionMesh {
             game_sector_topology: Vec::new(),
             triangle_path_nodes: Vec::new(),
             triangle_view_planes: Vec::new(),
+            triangle_polished: Vec::new(),
             walk_graph: WalkGraph::default(),
             walk_floors: None,
             grid,
@@ -364,6 +366,46 @@ impl WorldCollisionMesh {
         self.triangle_view_planes = triangle_view_planes;
     }
 
+    /// Which source triangles (in the order the mesh was built from) belong to polished
+    /// surfaces, which hide nobody.
+    pub fn set_polished(&mut self, triangle_polished: Vec<bool>) {
+        self.triangle_polished = triangle_polished;
+    }
+
+    /// Whether a surface facing `from` hides `to` from it.
+    pub fn hides(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        let way = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+        let length = dot3(way, way).sqrt();
+        if !(length >= 0.1 && length.is_finite()) {
+            return false;
+        }
+        let direction = way.map(|value| value / length);
+        self.triangles_along(from, direction, length, 0.0)
+            .any(|(_, triangle)| {
+                let polished = self.triangle_polished.get(triangle.source_index);
+                polished != Some(&true)
+                    && self
+                        .distance_seen(from, direction, triangle)
+                        .is_some_and(|distance| distance <= length)
+            })
+    }
+
+    /// How far along `direction` from `origin` a triangle is seen, if it faces the origin and
+    /// a view does not pass through it.
+    fn distance_seen(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        triangle: &CollisionTriangle,
+    ) -> Option<f32> {
+        let [x, y, z, d] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
+        let normal = [x, y, z];
+        if dot3(origin, normal) - d < -0.00001 || dot3(direction, normal) >= 0.0 {
+            return None;
+        }
+        ray_triangle_distance(origin, direction, triangle)
+    }
+
     /// How far along `direction` from `origin` the nearest surface facing it stands, up to
     /// `max_distance`. Surfaces seen from behind and those a view passes through are no
     /// hindrance.
@@ -392,12 +434,9 @@ impl WorldCollisionMesh {
         let direction = direction.map(|value| value / length);
         self.triangles_along(origin, direction, max_distance, 0.0)
             .filter_map(|(triangle_index, triangle)| {
-                let [x, y, z, d] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
+                let distance = self.distance_seen(origin, direction, triangle)?;
+                let [x, y, z, _] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
                 let normal = [x, y, z];
-                if dot3(origin, normal) - d < -0.00001 || dot3(direction, normal) >= 0.0 {
-                    return None;
-                }
-                let distance = ray_triangle_distance(origin, direction, triangle)?;
                 (distance <= max_distance).then_some(WorldRayHit {
                     position: [
                         origin[0] + direction[0] * distance,

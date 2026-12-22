@@ -1460,10 +1460,12 @@ impl GameRuntime {
             return false;
         }
         !collision.is_some_and(|collision| {
-            !world_segment_visible_for_combat(
+            !self.actor_in_sight(
+                actor_guid,
+                actor_position,
+                target_guid,
+                target_position,
                 collision,
-                combat_line_of_sight_sample(actor_position),
-                combat_line_of_sight_sample(target_position),
             )
         })
     }
@@ -1500,10 +1502,12 @@ impl GameRuntime {
             return false;
         }
         !collision.is_some_and(|collision| {
-            !world_segment_visible_for_combat(
+            !self.actor_in_sight(
+                actor_guid,
+                actor_position,
+                target_guid,
+                target_position,
                 collision,
-                combat_line_of_sight_sample(actor_position),
-                combat_line_of_sight_sample(target_position),
             )
         })
     }

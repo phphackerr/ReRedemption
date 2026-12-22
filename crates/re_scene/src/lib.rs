@@ -55,7 +55,7 @@ pub use particle_runtime::{
 };
 pub use render_scene::{
     ACTOR_DEFAULT_EXPERIENCE, ActorStart, ActorTemplateOverlayRenderProfile,
-    ITEM_EFFECT_SLOT_COUNT, LEVEL_BATCH_SEEN_PAST, LEVEL_BATCH_WALKED_ON,
+    ITEM_EFFECT_SLOT_COUNT, LEVEL_BATCH_POLISHED, LEVEL_BATCH_SEEN_PAST, LEVEL_BATCH_WALKED_ON,
     PlayerTemplateRuntimePlan, ProjectileTemplateCombatStats, RenderGlobalLightPlan,
     RenderLevelBatch, RenderLevelBatchPlan, RenderLevelGeometry, RenderLevelLightmapBinding,
     RenderLevelLightmapRef, RenderLevelLightmapTexture, RenderLevelMaterialPassSource,

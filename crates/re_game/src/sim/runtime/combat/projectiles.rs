@@ -8,24 +8,8 @@ impl GameRuntime {
         actor_guid: i32,
         base_position: [f32; 3],
     ) -> [f32; 3] {
-        let Some(thing) = self.world_state.thing(actor_guid) else {
-            return base_position;
-        };
-        let radius = f32::from_bits(thing.collide_radius_bits);
-        let height = f32::from_bits(thing.collide_height_bits);
-        let aim_height = if thing.collide_type == THING_COLLIDE_CYL {
-            height
-        } else {
-            radius
-        };
-        if !aim_height.is_finite() || aim_height <= 0.0 {
-            return base_position;
-        }
-        [
-            base_position[0],
-            base_position[1],
-            base_position[2] + aim_height * 0.5,
-        ]
+        let [x, y, z] = base_position;
+        [x, y, z + self.thing_top_height(actor_guid) * 0.5]
     }
 
     pub fn weapon_projectile_ammo_ready(

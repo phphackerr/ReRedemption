@@ -174,6 +174,8 @@ pub struct RenderLevelPolygon {
 pub const LEVEL_BATCH_SEEN_PAST: u32 = 4;
 /// Marks a level batch whose surfaces can be walked on.
 pub const LEVEL_BATCH_WALKED_ON: u32 = 0x1000;
+/// Marks a level batch of polished surfaces. They stop a view, but nobody hides behind them.
+pub const LEVEL_BATCH_POLISHED: u32 = 0x6000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderLevelBatch {

@@ -461,18 +461,65 @@ pub(crate) fn melee_mode_does_not_use_projectile_line_of_sight_gate() {
     assert_eq!(0 & 1, 0);
 }
 
-#[test]
-pub(crate) fn combat_line_of_sight_rejects_world_occluder() {
-    let wall = crate::WorldCollisionMesh::from_indexed_vertices(
-        &[[50.0, -20.0, 20.0], [50.0, 20.0, 20.0], [50.0, -20.0, 80.0]],
-        &[0, 1, 2],
+/// A wall across the x axis from `bottom` to `top`, facing the way its plane says.
+pub(crate) fn sight_wall(plane: [f32; 4], bottom: f32, top: f32) -> crate::WorldCollisionMesh {
+    let x = plane[0] * plane[3];
+    let mut wall = crate::WorldCollisionMesh::from_indexed_vertices(
+        &[
+            [x, -20.0, bottom],
+            [x, 20.0, bottom],
+            [x, 20.0, top],
+            [x, -20.0, top],
+        ],
+        &[0, 1, 2, 0, 2, 3],
     );
-    let empty = crate::WorldCollisionMesh::from_indexed_vertices(&[], &[]);
-    let from = combat_line_of_sight_sample([0.0, 0.0, 0.0]);
-    let to = combat_line_of_sight_sample([100.0, 0.0, 0.0]);
+    wall.set_view_planes(vec![Some(plane); 2]);
+    wall
+}
 
-    assert!(!world_segment_visible_for_combat(&wall, from, to));
-    assert!(world_segment_visible_for_combat(&empty, from, to));
+#[test]
+pub(crate) fn sight_goes_from_the_eyes_to_the_middle_of_the_other() {
+    let (rat, man, blocker) = (5_i32, 7_i32, 9_i32);
+    let (rat_at, man_at) = ([0.0, 0.0, 0.0], [100.0, 0.0, 0.0]);
+    let mut world_state = crate::RuntimeWorldState::default();
+    let mut stand = |guid, height: f32| {
+        world_state.seed_thing_collision_profile(
+            guid,
+            THING_COLLIDE_CYL,
+            20.0f32.to_bits(),
+            height.to_bits(),
+        );
+    };
+    stand(rat, 40.0);
+    stand(man, 100.0);
+    stand(blocker, 100.0);
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    runtime
+        .render_positions
+        .insert((0, blocker as u32), [50.0, 0.0, 0.0]);
+
+    // The rat's eyes are at 28, the man's middle at 50: they meet the wall's place at 39.
+    let wall = |z: f32| sight_wall([-1.0, 0.0, 0.0, -50.0], z, z + 60.0);
+    let sees = |runtime: &GameRuntime, mesh: &crate::WorldCollisionMesh| {
+        runtime.actor_in_sight(rat, rat_at, man, man_at, mesh)
+    };
+    assert!(!sees(&runtime, &wall(30.0)));
+    // Under a low ceiling the rat still sees out of its hole.
+    assert!(sees(&runtime, &wall(45.0)));
+    // The back of a wall hides nobody, and neither does a polished one.
+    assert!(sees(
+        &runtime,
+        &sight_wall([1.0, 0.0, 0.0, 50.0], 30.0, 90.0)
+    ));
+    let mut polished = wall(30.0);
+    polished.set_polished(vec![true; 2]);
+    assert!(sees(&runtime, &polished));
+
+    // Things hide what is behind them only when they are made to.
+    let open = wall(500.0);
+    assert!(sees(&runtime, &open));
+    runtime.world_state.things.get_mut(&blocker).unwrap().flags |= THING_FLAG_BLOCKS_SIGHT;
+    assert!(!sees(&runtime, &open));
 }
 
 #[test]
@@ -1859,10 +1906,7 @@ pub(crate) fn actor_combat_target_prune_clears_target_when_wall_has_no_ground_ro
     runtime.actor_ai_profiles.insert(5, test_actor_ai_profile());
     runtime.render_positions.insert((0, 5), [0.0, 0.0, 0.0]);
     runtime.render_positions.insert((0, 7), [100.0, 0.0, 0.0]);
-    let collision = crate::WorldCollisionMesh::from_indexed_vertices(
-        &[[50.0, -20.0, 20.0], [50.0, 20.0, 20.0], [50.0, -20.0, 80.0]],
-        &[0, 1, 2],
-    );
+    let collision = sight_wall([-1.0, 0.0, 0.0, -50.0], -20.0, 80.0);
 
     let reports = runtime.prune_invalid_actor_combat_targets(0, [0.0; 3], Some(&collision));
 

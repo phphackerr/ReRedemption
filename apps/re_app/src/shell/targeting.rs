@@ -580,11 +580,13 @@ pub(crate) fn build_world_collision_mesh_from_upload(
         let mut triangle_path_nodes = vec![None; triangle_count];
         let mut triangle_view_planes = vec![None; triangle_count];
         let mut triangle_walked_on = vec![false; triangle_count];
+        let mut triangle_polished = vec![false; triangle_count];
         for batch in &level.geometry.batches {
             if batch.flags & re_scene::LEVEL_BATCH_SEEN_PAST != 0 {
                 continue;
             }
             let walked_on = batch.flags & re_scene::LEVEL_BATCH_WALKED_ON != 0;
+            let polished = batch.flags & re_scene::LEVEL_BATCH_POLISHED != 0;
             let first_polygon = batch.first_polygon as usize;
             let polygons = level
                 .geometry
@@ -599,9 +601,11 @@ pub(crate) fn build_world_collision_mesh_from_upload(
                     .min(triangle_view_planes.len());
                 triangle_view_planes[first_triangle.min(end)..end].fill(Some(polygon.plane));
                 triangle_walked_on[first_triangle.min(end)..end].fill(walked_on);
+                triangle_polished[first_triangle.min(end)..end].fill(polished);
             }
         }
         collision.set_view_planes(triangle_view_planes);
+        collision.set_polished(triangle_polished);
         collision.set_walk_floors(&triangle_walked_on);
         for polygon in &level.geometry.polygons {
             if polygon.path_node_index_raw == u32::MAX {
