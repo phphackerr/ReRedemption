@@ -394,6 +394,8 @@ pub(crate) struct WindowModelScaleRamp {
     pub(crate) command: re_game::RuntimeScaleState,
     pub(crate) start_scale: [f32; 3],
     pub(crate) current_scale: [f32; 3],
+    /// The scale of the last frame.
+    pub(crate) shown_scale: [f32; 3],
     pub(crate) started_at: Instant,
 }
 

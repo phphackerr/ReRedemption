@@ -116,25 +116,17 @@ impl WindowShell {
         now: Instant,
     ) -> Option<[f32; 3]> {
         let target_scale = model_scale_target(command)?;
-        let current_scale = self
+        // A model grows from the size it was last drawn at: a size asked for since then, even
+        // one to be taken at once, never comes to be.
+        let shown_scale = self
             .model_scale_ramps
             .get(&thing_guid)
-            .and_then(|entry| {
-                let target = model_scale_target(entry.command)?;
-                Some(model_scale_ramp_value(
-                    entry.start_scale,
-                    target,
-                    f32::from_bits(entry.command.ramp_time_bits),
-                    now.saturating_duration_since(entry.started_at)
-                        .as_secs_f32(),
-                ))
-            })
-            .unwrap_or([1.0; 3]);
+            .map_or([1.0; 3], |entry| entry.shown_scale);
         let ramp_seconds = f32::from_bits(command.ramp_time_bits);
         let current_scale = if !ramp_seconds.is_finite() || ramp_seconds <= 0.0 {
             target_scale
         } else {
-            current_scale
+            shown_scale
         };
         self.model_scale_ramps.insert(
             thing_guid,
@@ -142,6 +134,7 @@ impl WindowShell {
                 command,
                 start_scale: current_scale,
                 current_scale,
+                shown_scale,
                 started_at: now,
             },
         );
@@ -200,6 +193,7 @@ impl WindowShell {
                 now.saturating_duration_since(entry.started_at)
                     .as_secs_f32(),
             );
+            entry.shown_scale = entry.current_scale;
             if let Ok(guid_u32) = u32::try_from(guid) {
                 gpu_updates.push((guid_u32, entry.current_scale));
             }

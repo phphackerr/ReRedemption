@@ -791,3 +791,48 @@ pub(crate) fn explosion_damages_cylinder_actor_and_container_with_falloff() {
         Some(80.0)
     );
 }
+
+#[test]
+pub(crate) fn the_model_of_an_explosion_fades_in_from_faint_and_grows_from_its_own_size() {
+    let started_at = Instant::now();
+    let step = |time_ms, command: &str, arguments: &[&str]| re_formats::ExplosionEvent {
+        time_ms,
+        command: command.to_owned(),
+        arguments: arguments.iter().map(|&word| word.to_owned()).collect(),
+    };
+    let mut world_state = re_game::RuntimeWorldState::default();
+    world_state.apply_command(&re_game::RuntimeWorldCommand::ThingSpawn {
+        owner_guid: 5,
+        spawned_guid: 70,
+        template_name: None,
+        near_distance_bits: None,
+        near_flags: None,
+    });
+    let mut shell = WindowShell {
+        script_runtime: Some(GameRuntime::from_world_state(world_state)),
+        ..WindowShell::default()
+    };
+    for event in [
+        step(1, "MODELALPHA", &["INSTANT", "0.1"]),
+        step(1, "MODELALPHA", &["RAMP", "1.0", "100"]),
+        step(1, "MODELSCALE", &["INSTANT", "0.1"]),
+        step(1, "MODELSCALE", &["RAMP", "25.0", "600"]),
+    ] {
+        shell.change_explosion_model(70, &event, started_at);
+    }
+    let after = |shell: &mut WindowShell, ms| {
+        let now = started_at + Duration::from_millis(ms);
+        shell.sync_runtime_model_alpha(now);
+        shell.sync_runtime_model_scale(now);
+        (
+            shell.model_alpha_ramps[&70].current_alpha,
+            shell.model_scale_ramps[&70].current_scale[0],
+        )
+    };
+    let (alpha, scale) = after(&mut shell, 0);
+    assert!((alpha - 0.1).abs() < 0.001 && (scale - 1.0).abs() < 0.001);
+    let (alpha, scale) = after(&mut shell, 50);
+    assert!((alpha - 0.55).abs() < 0.001 && (scale - 3.0).abs() < 0.001);
+    let (alpha, scale) = after(&mut shell, 700);
+    assert!((alpha - 1.0).abs() < 0.001 && (scale - 25.0).abs() < 0.001);
+}

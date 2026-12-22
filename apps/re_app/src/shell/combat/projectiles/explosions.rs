@@ -83,6 +83,38 @@ pub(crate) fn apply_explosion_set_damage(
     }
 }
 
+/// The fading or growing of its model that a step of an explosion's script asks for.
+pub(crate) fn explosion_model_command(
+    thing_guid: i32,
+    event: &re_formats::ExplosionEvent,
+) -> Option<re_game::RuntimeWorldCommand> {
+    use re_formats::ExplosionCommandType as Step;
+    let [way, value, rest @ ..] = event.arguments.as_slice() else {
+        return None;
+    };
+    let value = value.parse::<f32>().ok()?;
+    let time_ms = match re_formats::explosion_tween_mode_for_name(way) {
+        re_formats::ExplosionTweenMode::Instant => 0,
+        re_formats::ExplosionTweenMode::Ramp => parse_nex_atoi(rest.first()?),
+        _ => return None,
+    };
+    match re_formats::explosion_command_type_for_name(&event.command) {
+        Step::ModelAlpha => Some(re_game::RuntimeWorldCommand::ThingSetAlpha {
+            thing_guid,
+            alpha_bits: value.to_bits(),
+            ramp_time_bits: (time_ms as f32).to_bits(),
+        }),
+        Step::ModelScale => Some(re_game::RuntimeWorldCommand::ThingSetScale {
+            thing_guid,
+            scale_bits: Some(value.to_bits()),
+            scale_array: None,
+            scale_vector_bits: None,
+            ramp_time_bits: (time_ms as f32 * 0.001).to_bits(),
+        }),
+        _ => None,
+    }
+}
+
 pub(crate) fn runtime_thing_position_for_explosion(
     runtime: &GameRuntime,
     thing: &re_game::RuntimeThingState,
@@ -375,6 +407,10 @@ impl WindowShell {
                     re_formats::ExplosionCommandType::ApplyDamage => {
                         self.apply_active_explosion_damage(&explosion, now);
                     }
+                    re_formats::ExplosionCommandType::ModelAlpha
+                    | re_formats::ExplosionCommandType::ModelScale => {
+                        self.change_explosion_model(explosion.explosion_guid, &event, now);
+                    }
                     _ => self.change_explosion_light(explosion.explosion_guid, &event, now),
                 }
             }
@@ -390,6 +426,37 @@ impl WindowShell {
         }
         active.extend(std::mem::take(&mut self.combat.active_explosions));
         self.combat.active_explosions = active;
+    }
+
+    /// Lets a step of an explosion's script fade or grow the model of the explosion.
+    pub(crate) fn change_explosion_model(
+        &mut self,
+        thing_guid: i32,
+        event: &re_formats::ExplosionEvent,
+        now: Instant,
+    ) {
+        let Some(command) = explosion_model_command(thing_guid, event) else {
+            return;
+        };
+        let Some(runtime) = &mut self.script_runtime else {
+            return;
+        };
+        runtime.world_state.apply_command(&command);
+        let Some(thing) = runtime.world_state.thing(thing_guid) else {
+            return;
+        };
+        match command {
+            re_game::RuntimeWorldCommand::ThingSetAlpha { .. } => {
+                if let Some(alpha) = thing.alpha {
+                    self.start_runtime_model_alpha_ramp(thing_guid, alpha, now);
+                }
+            }
+            _ => {
+                if let Some(scale) = thing.scale {
+                    self.start_runtime_model_scale_ramp(thing_guid, scale, now);
+                }
+            }
+        }
     }
 
     pub(crate) fn execute_active_explosion_create(
