@@ -874,6 +874,7 @@ pub(crate) fn healing_item_selection<F>(
     world_state: &crate::RuntimeWorldState,
     actor_guid: i32,
     actor_is_player: bool,
+    belt_only: bool,
     game_time_ms: u32,
     effect_type_for_name: F,
 ) -> Option<i32>
@@ -884,6 +885,7 @@ where
         world_state,
         actor_guid,
         actor_is_player,
+        belt_only,
         game_time_ms,
         effect_type_for_name,
         |effect_type, _| matches!(effect_type, 9 | 10),
@@ -894,6 +896,7 @@ pub(crate) fn blood_item_selection<F>(
     world_state: &crate::RuntimeWorldState,
     actor_guid: i32,
     actor_is_player: bool,
+    belt_only: bool,
     actor_archetype: u8,
     game_time_ms: u32,
     effect_type_for_name: F,
@@ -906,6 +909,7 @@ where
         world_state,
         actor_guid,
         actor_is_player,
+        belt_only,
         game_time_ms,
         effect_type_for_name,
         move |effect_type, subtype| matches!(effect_type, 1 | 2 | 3) && subtype == resource_subtype,
@@ -1011,6 +1015,7 @@ pub(crate) fn ai_item_selection<F, P>(
     world_state: &crate::RuntimeWorldState,
     actor_guid: i32,
     actor_is_player: bool,
+    belt_only: bool,
     game_time_ms: u32,
     mut effect_type_for_name: F,
     mut effect_matches: P,
@@ -1021,13 +1026,11 @@ where
 {
     // AI item selection. The inventory, belt restriction, weighting, and
     // time-modulo choice are shared by all nonzero item-selection modes.
-    const AIMAIN_FLAG_PLAYER_AI_BELT_ITEMS: i32 = 0x200;
     const ITEM_FLAG_AI_IGNORE: i32 = 0x0001_0000;
     const INVENTORY_SLOT_BELT: u32 = 0x200;
 
     let actor = world_state.actor(actor_guid)?;
-    let belt_only =
-        actor_is_player && world_state.ai_main_flags & AIMAIN_FLAG_PLAYER_AI_BELT_ITEMS != 0;
+    let belt_only = actor_is_player && belt_only;
     let mut candidates = Vec::new();
 
     for &item_guid in &actor.inventory {

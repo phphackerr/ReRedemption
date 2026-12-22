@@ -3,14 +3,14 @@
 use super::*;
 
 mod dispatch;
-mod enemy_disciplines;
+mod fight_disciplines;
 mod hostility;
 mod mind_effects;
 mod party_ai;
 mod pedestrians;
 mod pets;
 
-pub use enemy_disciplines::*;
+pub use fight_disciplines::*;
 
 #[allow(unused_imports)]
 pub(crate) use dispatch::*;

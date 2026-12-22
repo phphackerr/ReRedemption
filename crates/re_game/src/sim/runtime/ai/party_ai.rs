@@ -154,15 +154,11 @@ impl GameRuntime {
                 continue;
             }
 
-            if support_ready
-                && let Some((source_session_index, metadata)) =
-                    self.actor_ai_discipline_cast_metadata_of_type(actor_guid, 1)
-                && metadata.resource_sufficient != Some(false)
-            {
+            if let Some(request) = self.fight_discipline(actor_guid, 0, DisciplineUse::Heal, now) {
                 tick.discipline_requests.push(PartyDisciplineRequest {
-                    source_session_index,
+                    source_session_index: request.source_session_index,
                     actor_guid,
-                    metadata,
+                    metadata: request.metadata,
                 });
                 continue;
             }

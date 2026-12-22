@@ -404,7 +404,7 @@ impl RuntimeCodexHost {
     /// Gives an actor a level of a discipline, or opens it to be learned with a level of -1.
     /// The first level of one opens the next of its group. `None` when there is no such
     /// discipline.
-    pub(crate) fn set_actor_discipline_level(
+    pub fn set_actor_discipline_level(
         &mut self,
         actor_guid: i32,
         discipline_name: &str,
@@ -497,12 +497,13 @@ impl RuntimeCodexHost {
         }
     }
 
-    /// The casts of the actor's own disciplines whose types are wanted.
+    /// The casts of the actor's own disciplines whose types are wanted, and whether each is in
+    /// a quick slot.
     pub(crate) fn actor_owned_discipline_casts(
         &self,
         actor_guid: i32,
         wanted: impl Fn(u32) -> bool,
-    ) -> impl Iterator<Item = RuntimeActorDisciplineCastMetadata> {
+    ) -> impl Iterator<Item = (bool, RuntimeActorDisciplineCastMetadata)> {
         self.actor_disciplines(actor_guid)
             .iter()
             .filter_map(move |discipline| {
@@ -513,7 +514,7 @@ impl RuntimeCodexHost {
                     .filter(|definition| wanted(definition.discipline_type))?;
                 let (resource_stat, resource_cost_bits, resource_sufficient) =
                     self.actor_discipline_resource_metadata(actor_guid, level_index, definition);
-                Some(RuntimeActorDisciplineCastMetadata {
+                let cast = RuntimeActorDisciplineCastMetadata {
                     discipline_name: discipline.name,
                     level,
                     flags: definition.flags,
@@ -523,7 +524,8 @@ impl RuntimeCodexHost {
                     resource_cost_bits,
                     resource_sufficient,
                     recast_time_ms: definition.recast_times_ms[level_index],
-                })
+                };
+                Some((discipline.state.slot != -1, cast))
             })
     }
 
@@ -534,6 +536,7 @@ impl RuntimeCodexHost {
     ) -> Option<RuntimeActorDisciplineCastMetadata> {
         self.actor_owned_discipline_casts(actor_guid, |kind| kind == discipline_type)
             .next()
+            .map(|(_, cast)| cast)
     }
 
     pub(crate) fn player_get_discipline_state(

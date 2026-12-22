@@ -149,6 +149,17 @@ impl Options {
             _ => false,
         }
     }
+    /// What the controls page lets companions do of their own accord.
+    pub(crate) fn companion_orders(&self) -> re_game::sim::CompanionOrders {
+        re_game::sim::CompanionOrders {
+            only_quick_disciplines: self.checked("opconquickdisc"),
+            only_quick_items: self.checked("opconquickitems"),
+            heal: self.checked("opconhealing"),
+            strengthen: self.checked("opconbuff"),
+            harm: self.checked("opcondamage"),
+            other: self.checked("opconspecial"),
+        }
+    }
     fn toggle(&mut self, element: &Element) {
         let name = element.name.to_ascii_lowercase();
         let checked = element.attributes.contains_key("radiogroup") || !self.checked(&name);
@@ -666,6 +677,7 @@ impl WindowShell {
                         .checked("opconcameraslew")
                         .then(re_input::AutoSlew::default);
                     self.repeat_attack = self.options.checked("opconrepeatattack");
+                    self.companion_orders = self.options.companion_orders();
                 }
                 if page == Display && self.options.detail_changed(&previous) {
                     self.warn_about_restart();
@@ -910,6 +922,7 @@ element scrollbar name=opdaModelLODScroll pos=0,0 size=100,10 slider=cursor quan
         opts.toggle(&layout.elements[0]);
         assert!(opts.checked("opdabilinear"));
         assert!(!opts.checked("opdatrilinear"));
+        assert_eq!(opts.companion_orders(), Default::default());
         let e = &layout.elements[2];
         let t = thumb(&layout, e).unwrap();
         let f = slider_value(e, t, [37., 5.]);

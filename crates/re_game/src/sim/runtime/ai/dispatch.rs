@@ -4,10 +4,11 @@ use super::*;
 
 impl GameRuntime {
     pub(crate) fn ai_main_flags(&self) -> i32 {
+        let flags = self.world_state.ai_main_flags | self.companion_orders.flags();
         if self.console_switches.contains("ai_disabled") {
-            self.world_state.ai_main_flags | AIMAIN_FLAG_PAUSED
+            flags | AIMAIN_FLAG_PAUSED
         } else {
-            self.world_state.ai_main_flags
+            flags
         }
     }
 
@@ -225,7 +226,8 @@ impl GameRuntime {
         self.actor_party_skip_follow_once.remove(&actor_guid);
         self.actor_next_ai_support_at.remove(&actor_guid);
         self.actor_next_item_blood_at.remove(&actor_guid);
-        self.enemy_next_discipline_at
+        self.companion_next_thought_at.remove(&actor_guid);
+        self.actor_next_discipline_at
             .retain(|&(guid, _), _| guid != actor_guid);
         self.npc_chase_locomotion.remove(&actor_guid);
         self.party_chase_locomotion.remove(&actor_guid);

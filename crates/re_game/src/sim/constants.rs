@@ -241,6 +241,26 @@ pub(crate) const AIMAIN_FLAG_NOENEMYCASTDAMAGE: i32 = 0x0400_0000;
 
 pub(crate) const AIMAIN_FLAG_NOENEMYCASTOTHER: i32 = 0x1000_0000;
 
+/// Companions use no disciplines in a fight.
+pub(crate) const AIMAIN_FLAG_NOPARTYCAST: i32 = 0x0020_0000;
+
+pub(crate) const AIMAIN_FLAG_NOPARTYCASTHEAL: i32 = 0x0080_0000;
+
+pub(crate) const AIMAIN_FLAG_NOPARTYCASTBUFF: i32 = 0x0200_0000;
+
+pub(crate) const AIMAIN_FLAG_NOPARTYCASTDAMAGE: i32 = 0x0800_0000;
+
+pub(crate) const AIMAIN_FLAG_NOPARTYCASTOTHER: i32 = 0x2000_0000;
+
+/// Companions use none but the disciplines in their quick slots.
+pub(crate) const AIMAIN_FLAG_PARTYQUICKDISCIPLINES: i32 = 0x0000_0100;
+
+/// Companions use none but the items on their belts.
+pub(crate) const AIMAIN_FLAG_PARTYQUICKITEMS: i32 = 0x0000_0200;
+
+/// The blood a companion keeps when it strengthens itself.
+pub(crate) const COMPANION_BLOOD_RESERVE: f32 = 30.0;
+
 /// Stands for the place among a scene's things of one made in play, which has none.
 pub(crate) const MADE_THING_INDEX: usize = usize::MAX;
 pub const AI_MODE_RAW_PARTY: i32 = 1;

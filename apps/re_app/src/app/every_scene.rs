@@ -234,6 +234,7 @@ fn live(shell: &mut WindowShell, clock: &mut Instant, seconds: usize) {
         shell.advance_pet_locomotion(0.05);
         shell.advance_npc_chase(0.05);
         shell.advance_party_chase(0.05);
+        shell.advance_player_combat();
         shell.advance_npc_combat();
         shell.advance_actor_effects();
     }
@@ -451,6 +452,73 @@ fn enemies_use_their_disciplines() -> Result<()> {
     let runtime = shell.script_runtime.as_ref().unwrap();
     let state = runtime.world_state.actor(foe);
     assert!(cast, "it uses none: {state:?}");
+    Ok(())
+}
+
+/// A companion with someone to fight uses the disciplines it has, and strikes too.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn companions_use_their_disciplines() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut clock = Instant::now();
+    let provider = Arc::new(provider);
+    let mut before = with_wilhem(&provider, hidden_renderer()?)?;
+    before.remember_departure(&new_place("prague.nsc", "OldTown"));
+    let runtime = before.script_runtime.as_ref().context("No runtime")?;
+    before.persistent_rpg_state.capture_from_runtime(runtime);
+    let mut shell = WindowShell {
+        renderer: before.renderer.take(),
+        provider,
+        persistent_rpg_state: before.persistent_rpg_state,
+        ..Default::default()
+    };
+    let mines = WindowLoadRequest::ChronicleScene {
+        chronicle: "prague.nsc".into(),
+        location: "SilverMinesNight".into(),
+        scene: "SIMN_7_1.nsd".into(),
+        entrance: None,
+    };
+    shell.try_scene_request(mines, None, None)?;
+    live(&mut shell, &mut clock, 1);
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let leader = runtime.current_player_guid();
+    let party = runtime.world_state.players.keys().copied();
+    let companion = party.filter(|&guid| guid != leader).last();
+    let companion = companion.context("no companion")?;
+    let at = runtime.thing_position(leader).context("Nowhere")?;
+    let collision = shell.player.as_ref().map(|player| &player.collision);
+    let moved = runtime.teleport_party_near_endpoint(leader, leader, collision);
+    let mut updates = moved;
+    let foes = [60.0, 120.0, 180.0, 240.0].map(|x| {
+        let foe_at = [at[0] + x, at[1], at[2]];
+        let foe = runtime.spawn_unowned_nex_thing(leader, "tremereneo_da", foe_at, [0.0; 3]);
+        updates.extend(foe.render_updates);
+        foe.projectile_guid
+    });
+    for session in &mut runtime.sessions {
+        let host = session.session.script_runtime.host_mut();
+        for name in ["Potence", "Awe", "BloodHealing"] {
+            host.set_actor_discipline_level(companion, name, 1);
+        }
+    }
+    let foe = foes[0].context("no foe")?;
+    let effects = &mut ScriptEffects::default();
+    let fights = runtime.set_actor_attack_target(companion, foe, 0, effects, 0);
+    assert!(fights, "it will not fight");
+    shell.apply_script_render_updates(&updates);
+    let did = |shell: &WindowShell, what: &str| {
+        let start = format!("{what} actor={companion} ");
+        let mut lines = shell.console.runtime.output().iter();
+        lines.any(|line| line.text.starts_with(&start))
+    };
+    let both = (0..60).any(|_| {
+        live(&mut shell, &mut clock, 1);
+        did(&shell, "discipline_cast_end") && did(&shell, "combat_attack_start")
+    });
+    assert!(both, "it only does one of them");
     Ok(())
 }
 

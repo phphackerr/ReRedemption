@@ -71,6 +71,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     if let Some(audio) = &mut audio {
         options.apply_audio(audio);
     }
+    let companion_orders = options.companion_orders();
     let mut app = WindowShell {
         options,
         provider: provider.into(),
@@ -92,6 +93,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         player_camera,
         player_camera_auto_slew,
         repeat_attack,
+        companion_orders,
         advancement_skin,
         frontend_menu_skin,
         quest_skin,
@@ -240,6 +242,8 @@ pub(crate) struct WindowShell {
     pub(crate) player_camera_auto_slew: Option<re_input::AutoSlew>,
     /// The game's RepeatAttack option: holding the button over an enemy strikes it again.
     pub(crate) repeat_attack: bool,
+    /// What the game's options let companions do of their own accord.
+    pub(crate) companion_orders: re_game::sim::CompanionOrders,
     pub(crate) player_camera_clock: f32,
     pub(crate) player_camera_last_frame: Option<Instant>,
     /// Where free look holds the cursor while it lasts.

@@ -376,7 +376,6 @@ pub(crate) fn status_hotspot_transfers_held_item_at_distance_boundary() {
 #[test]
 pub(crate) fn healing_item_selection_matches_belt_filter_weight_and_time_modulo() {
     let mut world = crate::RuntimeWorldState::default();
-    world.ai_main_flags = 0x200;
 
     let seed = |world: &mut crate::RuntimeWorldState,
                 item_guid: i32,
@@ -415,31 +414,30 @@ pub(crate) fn healing_item_selection_matches_belt_filter_weight_and_time_modulo(
         _ => None,
     };
     assert_eq!(
-        healing_item_selection(&world, 22, true, 0, resolve),
+        healing_item_selection(&world, 22, true, true, 0, resolve),
         Some(103)
     );
     assert_eq!(
-        healing_item_selection(&world, 22, true, 4, resolve),
+        healing_item_selection(&world, 22, true, true, 4, resolve),
         Some(103)
     );
     assert_eq!(
-        healing_item_selection(&world, 22, true, 5, resolve),
+        healing_item_selection(&world, 22, true, true, 5, resolve),
         Some(102)
     );
     assert_eq!(
-        healing_item_selection(&world, 22, true, 9, resolve),
+        healing_item_selection(&world, 22, true, true, 9, resolve),
         Some(102)
     );
     assert_eq!(
-        healing_item_selection(&world, 22, true, 10, resolve),
+        healing_item_selection(&world, 22, true, true, 10, resolve),
         Some(103)
     );
 
     // Without the player-only belt restriction, the main healing item is
     // also eligible and belt candidates retain their x5 weighting.
-    world.ai_main_flags = 0;
     assert_eq!(
-        healing_item_selection(&world, 22, true, 10, resolve),
+        healing_item_selection(&world, 22, true, false, 10, resolve),
         Some(101)
     );
 }
@@ -447,7 +445,6 @@ pub(crate) fn healing_item_selection_matches_belt_filter_weight_and_time_modulo(
 #[test]
 pub(crate) fn blood_item_selection_matches_resource_subtype_and_belt_weighting() {
     let mut world = crate::RuntimeWorldState::default();
-    world.ai_main_flags = 0x200;
 
     let seed = |world: &mut crate::RuntimeWorldState, item_guid: i32, effect_name: &str| {
         world.seed_starting_inventory_item(
@@ -483,11 +480,11 @@ pub(crate) fn blood_item_selection_matches_resource_subtype_and_belt_weighting()
     };
 
     assert_eq!(
-        blood_item_selection(&world, 22, true, 0, 0, resolve),
+        blood_item_selection(&world, 22, true, false, 0, 0, resolve),
         Some(202)
     );
     assert_eq!(
-        blood_item_selection(&world, 22, true, 2, 0, resolve),
+        blood_item_selection(&world, 22, true, false, 2, 0, resolve),
         Some(203)
     );
 }

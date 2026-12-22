@@ -1185,6 +1185,7 @@ impl GameRuntime {
             &self.world_state,
             actor_guid,
             actor_is_player,
+            self.ai_main_flags() & AIMAIN_FLAG_PARTYQUICKITEMS != 0,
             game_time_ms,
             |effect_name| self.effect_type_for_name(effect_name),
         )
@@ -1201,6 +1202,7 @@ impl GameRuntime {
             &self.world_state,
             actor_guid,
             actor_is_player,
+            self.ai_main_flags() & AIMAIN_FLAG_PARTYQUICKITEMS != 0,
             actor_archetype,
             game_time_ms,
             |effect_name| self.effect_type_for_name(effect_name),

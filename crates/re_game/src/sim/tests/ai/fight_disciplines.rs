@@ -1,4 +1,4 @@
-//! Tests: enemies using disciplines in a fight.
+//! Tests: enemies and companions using disciplines in a fight.
 
 use super::super::lasting_effects::{HUMAN, VAMPIRE, scene};
 use super::*;
@@ -53,19 +53,20 @@ fn fight(known: &[&str]) -> (GameRuntime, Instant) {
     (runtime, re_core::clock::now())
 }
 
-fn condition() -> EnemyCondition {
-    EnemyCondition {
+fn condition() -> FightCondition {
+    FightCondition {
         low_health: false,
         very_low_health: false,
         low_blood: false,
         vampire: true,
+        companion: false,
         odds: 1,
         target_age: Duration::from_secs(60),
     }
 }
 
-fn sure(used: DisciplineUse) -> EnemyChoice {
-    EnemyChoice::Discipline(used, 1.0)
+fn sure(used: DisciplineUse) -> FightChoice {
+    FightChoice::Discipline(used, 1.0)
 }
 
 #[test]
@@ -81,14 +82,14 @@ fn odds_go_by_how_strong_the_sides_are() {
 #[test]
 fn an_enemy_first_mends_itself_and_harms_last() {
     use DisciplineUse::*;
-    let now_and_then = EnemyChoice::Discipline(Feed, 0.05);
+    let now_and_then = FightChoice::Discipline(Feed, 0.05);
     assert_eq!(condition().choices(), [now_and_then]);
-    let even = EnemyCondition {
+    let even = FightCondition {
         odds: 3,
         ..condition()
     };
     assert_eq!(even.choices(), [now_and_then, sure(Harm)]);
-    let fresh = EnemyCondition {
+    let fresh = FightCondition {
         odds: 5,
         target_age: Duration::from_millis(1000),
         ..condition()
@@ -96,16 +97,16 @@ fn an_enemy_first_mends_itself_and_harms_last() {
     let all_out = [Strengthen, Conceal, Summon].map(sure);
     let expected = [&all_out[..], &[now_and_then, sure(Harm)]].concat();
     assert_eq!(fresh.choices(), expected);
-    let dying = EnemyCondition {
+    let dying = FightCondition {
         low_health: true,
         low_blood: true,
         ..condition()
     };
     let mending = [
-        EnemyChoice::HealingItem,
+        FightChoice::HealingItem,
         sure(Heal),
         sure(Conceal),
-        EnemyChoice::BloodItem,
+        FightChoice::BloodItem,
     ];
     assert_eq!(dying.choices(), mending);
 }
@@ -116,7 +117,7 @@ fn an_enemy_picks_what_it_can_pay_for_and_reach_with() {
     let (mut runtime, now) = fight(&known);
     let pick = |runtime: &GameRuntime, used, later| {
         let at = now + Duration::from_millis(later);
-        let request = runtime.pick_enemy_discipline(VAMPIRE, HUMAN, used, at)?;
+        let request = runtime.pick_discipline(VAMPIRE, HUMAN, used, at)?;
         let name = runtime.resolve_optional_string_handle(Some(request.metadata.discipline_name));
         Some((name.unwrap(), request.target_guid))
     };
@@ -150,17 +151,17 @@ fn a_discipline_is_used_only_so_often() {
     profile.discipline_buff_percent = 0.0;
     let may = |runtime: &mut GameRuntime, used, later| {
         let at = now + Duration::from_millis(later);
-        runtime.enemy_discipline(VAMPIRE, HUMAN, used, at).is_some()
+        runtime.fight_discipline(VAMPIRE, HUMAN, used, at).is_some()
     };
     assert!(may(&mut runtime, harm, 0));
-    runtime.note_enemy_discipline(VAMPIRE, harm, now);
+    runtime.note_fight_discipline(VAMPIRE, harm, now);
     assert!(!may(&mut runtime, harm, 3999));
     assert!(may(&mut runtime, harm, 4000));
     runtime.world_state.ai_main_flags |= AIMAIN_FLAG_NOENEMYCASTDAMAGE;
     assert!(!may(&mut runtime, harm, 4000));
     // One not of a mind to strengthen itself lets it be for its usual while and a bit more.
     assert!(!may(&mut runtime, DisciplineUse::Strengthen, 0));
-    let next = runtime.enemy_next_discipline_at[&(VAMPIRE, DisciplineUse::Strengthen)];
+    let next = runtime.actor_next_discipline_at[&(VAMPIRE, DisciplineUse::Strengthen)];
     let wait = (next - now).as_millis();
     assert!((20_000..=25_000).contains(&wait), "{wait}");
 }
@@ -204,7 +205,7 @@ fn guards_join_a_guard_that_harms_someone() {
             let profile = runtime.actor_ai_profiles.get_mut(&guid).unwrap();
             profile.search_style = i32::from(guards) as u32;
         }
-        runtime.note_enemy_discipline(VAMPIRE, DisciplineUse::Harm, now);
+        runtime.note_fight_discipline(VAMPIRE, DisciplineUse::Harm, now);
         assert_eq!(target(&runtime) == Some(HUMAN), joins, "{at} {guards}");
     }
     let mode = runtime.world_state.actor(OTHER).unwrap().ai_mode_raw;
@@ -221,7 +222,7 @@ fn enemies_who_hear_of_an_unseen_attacker_try_to_see_it() {
     let nobody = BTreeSet::new();
     let seekers = |runtime: &mut GameRuntime| {
         runtime.tell_of_attacker(VICTIM, HUMAN);
-        let requests = runtime.enemies_seeking_attackers(now, &nobody, &nobody);
+        let requests = runtime.seekers_of_attackers(now, &nobody, &nobody);
         requests
             .iter()
             .map(|request| request.actor_guid)
@@ -230,4 +231,164 @@ fn enemies_who_hear_of_an_unseen_attacker_try_to_see_it() {
     assert_eq!(seekers(&mut runtime), [0; 0]);
     runtime.world_state.actors.get_mut(&HUMAN).unwrap().flags |= THING_AF_STARTHIDDEN;
     assert_eq!(seekers(&mut runtime), [VAMPIRE]);
+}
+
+/// The vampire of a fight as one of the party of someone else, in one of the party's modes.
+fn companion(known: &[&str], mode: i32) -> (GameRuntime, Instant) {
+    const LEADER: i32 = 901;
+    let (mut runtime, now) = fight(known);
+    let world = &mut runtime.world_state;
+    world.seed_actor_health_profile_bits(LEADER, 100f32.to_bits(), 100f32.to_bits());
+    let current = crate::RuntimeWorldCommand::PlayerSetCurrent {
+        player_guid: LEADER,
+    };
+    world.apply_command(&current);
+    for player_guid in [LEADER, VAMPIRE] {
+        world.apply_command(&crate::RuntimeWorldCommand::PlayerAddToParty { player_guid });
+    }
+    world.players.get_mut(&VAMPIRE).unwrap().party_mode = mode;
+    world.seed_actor_ai_mode(VAMPIRE, Some(AI_MODE_RAW_PARTY));
+    runtime.seed_thing_position(LEADER, [0.0, 0.0, 0.0]);
+    let fights =
+        runtime.set_actor_attack_target(VAMPIRE, HUMAN, 0, &mut ScriptEffects::default(), 0);
+    assert!(fights);
+    (runtime, now)
+}
+
+#[test]
+fn companions_drink_more_often_and_look_after_themselves_by_their_mode() {
+    let sated = FightCondition {
+        companion: true,
+        ..condition()
+    };
+    let drink = |chance| FightChoice::Discipline(DisciplineUse::Feed, chance);
+    assert_eq!(sated.choices(), [drink(0.1)]);
+    let thirsty = FightCondition {
+        low_blood: true,
+        odds: 4,
+        ..sated
+    };
+    let expected = [
+        FightChoice::BloodItem,
+        drink(0.3),
+        drink(0.1),
+        sure(DisciplineUse::Harm),
+    ];
+    assert_eq!(thirsty.choices(), expected);
+    // At half its health one that attacks mends itself, and one that holds back does not.
+    for (mode, mends) in [(0, true), (1, true), (2, false)] {
+        let (mut runtime, now) = companion(&["Mending"], mode);
+        let actor = runtime.world_state.actors.get_mut(&VAMPIRE).unwrap();
+        actor.health_bits = (f32::from_bits(actor.max_health_bits) * 0.5).to_bits();
+        let profile = runtime.actor_ai_profiles.get_mut(&VAMPIRE).unwrap();
+        profile.low_health_percent = 0.5;
+        profile.very_low_health_percent = 0.1;
+        let choices = runtime.fight_choices(VAMPIRE, now);
+        let mend = sure(DisciplineUse::Heal);
+        assert_eq!(choices.contains(&mend), mends, "{mode}");
+    }
+}
+
+#[test]
+fn companions_do_what_the_player_lets_them() {
+    let (mut runtime, now) = companion(&["Bolt", "Mending", "Eyes"], 1);
+    runtime
+        .actor_ai_profiles
+        .get_mut(&VAMPIRE)
+        .unwrap()
+        .discipline_damage_percent = 1.0;
+    let may = |runtime: &mut GameRuntime, used| {
+        runtime
+            .fight_discipline(VAMPIRE, HUMAN, used, now)
+            .is_some()
+    };
+    let (harm, heal) = (DisciplineUse::Harm, DisciplineUse::Heal);
+    // What keeps enemies from it does not keep companions.
+    runtime.world_state.ai_main_flags = AIMAIN_FLAG_NOENEMYCAST | AIMAIN_FLAG_NOENEMYCASTDAMAGE;
+    assert!(may(&mut runtime, harm) && may(&mut runtime, heal));
+    assert!(!runtime.fight_choices(VAMPIRE, now).is_empty());
+    runtime.companion_orders.harm = false;
+    assert!(!may(&mut runtime, harm) && may(&mut runtime, heal));
+    runtime.companion_orders = CompanionOrders {
+        only_quick_disciplines: true,
+        ..Default::default()
+    };
+    assert!(!may(&mut runtime, harm) && !may(&mut runtime, heal));
+    for session in &mut runtime.sessions {
+        let host = session.session.script_runtime.host_mut();
+        assert!(host.assign_actor_discipline_hot_slot(VAMPIRE, "Bolt", 2));
+    }
+    assert!(may(&mut runtime, harm) && !may(&mut runtime, heal));
+    runtime.world_state.ai_main_flags = AIMAIN_FLAG_NOPARTYCAST;
+    assert_eq!(runtime.fight_choices(VAMPIRE, now), []);
+}
+
+#[test]
+fn companions_favour_the_disciplines_in_their_quick_slots() {
+    let (mut runtime, now) = companion(&["Bolt", "Curse"], 1);
+    runtime.apply_actor_base_stat_delta(VAMPIRE, 6, 50.0);
+    for session in &mut runtime.sessions {
+        let host = session.session.script_runtime.host_mut();
+        assert!(host.assign_actor_discipline_hot_slot(VAMPIRE, "Bolt", 0));
+    }
+    let bolts = (0..12)
+        .filter_map(|later| {
+            let at = now + Duration::from_millis(later);
+            runtime.pick_discipline(VAMPIRE, HUMAN, DisciplineUse::Harm, at)
+        })
+        .filter(|request| f32::from_bits(request.metadata.resource_cost_bits) == 2.0)
+        .count();
+    assert_eq!(bolts, 10);
+}
+
+#[test]
+fn companions_strengthen_themselves_only_with_blood_to_spare() {
+    // The discipline takes 2, and 25, 30 or 43 are to be left by the mode.
+    for (mode, blood, may) in [
+        (0, 27.0, true),
+        (1, 27.0, false),
+        (1, 32.0, true),
+        (2, 44.0, false),
+        (2, 46.0, true),
+    ] {
+        let (mut runtime, now) = companion(&["Might"], mode);
+        runtime.apply_actor_base_stat_delta(VAMPIRE, 6, blood - 50.0);
+        let profile = runtime.actor_ai_profiles.get_mut(&VAMPIRE).unwrap();
+        profile.discipline_buff_percent = 2.0;
+        let used = DisciplineUse::Strengthen;
+        let request = runtime.fight_discipline(VAMPIRE, HUMAN, used, now);
+        assert_eq!(request.is_some(), may, "{mode} {blood}");
+    }
+}
+
+#[test]
+fn a_companion_thinks_at_its_own_pace_and_of_each_new_foe_at_once() {
+    let (mut runtime, now) = companion(&["Bolt"], 1);
+    assert_eq!(runtime.fighting_companions(), [(VAMPIRE, HUMAN)]);
+    let profile = runtime.actor_ai_profiles.get_mut(&VAMPIRE).unwrap();
+    profile.attack_rate_ms = 500;
+    let mut thinks = |against, later| {
+        let at = now + Duration::from_millis(later);
+        runtime.companion_thinks(VAMPIRE, against, at, None)
+    };
+    assert!(thinks(HUMAN, 0));
+    assert!(!thinks(HUMAN, 499));
+    assert!(thinks(901, 499));
+    assert!(thinks(901, 999));
+}
+
+#[test]
+fn the_party_hears_of_its_own_being_hurt_by_someone_unseen() {
+    let (mut runtime, now) = companion(&["Eyes"], 1);
+    runtime.world_state.actors.get_mut(&HUMAN).unwrap().flags |= THING_AF_STARTHIDDEN;
+    const STRANGER: i32 = 902;
+    let world = &mut runtime.world_state;
+    world.seed_actor_health_profile_bits(STRANGER, 100f32.to_bits(), 100f32.to_bits());
+    runtime.seed_thing_position(STRANGER, [50.0, 0.0, 0.0]);
+    let nobody = BTreeSet::new();
+    for (victim, seekers) in [(901, 1), (STRANGER, 0)] {
+        runtime.tell_of_attacker(victim, HUMAN);
+        let requests = runtime.seekers_of_attackers(now, &nobody, &nobody);
+        assert_eq!(requests.len(), seekers, "{victim}");
+    }
 }

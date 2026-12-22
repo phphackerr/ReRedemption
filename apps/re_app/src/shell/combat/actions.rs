@@ -761,7 +761,7 @@ impl WindowShell {
             )
             .chain(self.combat.flinching_actors(re_core::clock::now()))
             .collect::<BTreeSet<_>>();
-        self.advance_enemy_disciplines(&pending_attack_actors);
+        self.advance_fight_disciplines(&pending_attack_actors);
         let discipline_casting_actors = self
             .active_discipline_casts
             .keys()
@@ -976,6 +976,13 @@ impl WindowShell {
                     .attack_follow_through_actors(re_core::clock::now()),
             )
             .chain(self.combat.flinching_actors(re_core::clock::now()))
+            .collect::<BTreeSet<_>>();
+        self.advance_companion_disciplines(&pending_attack_actors);
+        // Whoever casts stays where it is.
+        let casting = self.active_discipline_casts.keys().copied();
+        let pending_attack_actors = pending_attack_actors
+            .into_iter()
+            .chain(casting)
             .collect::<BTreeSet<_>>();
         let tick = {
             let Some(script_runtime) = &mut self.script_runtime else {

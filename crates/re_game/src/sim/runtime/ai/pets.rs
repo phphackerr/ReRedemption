@@ -38,21 +38,10 @@ impl GameRuntime {
             if !hurt {
                 continue;
             }
-            if self
-                .actor_next_ai_support_at
-                .get(&actor_guid)
-                .is_some_and(|next| now < *next)
-            {
-                continue;
-            }
-            let Some((source_session_index, metadata)) =
-                self.actor_ai_discipline_cast_metadata_of_type(actor_guid, 1)
+            let Some(request) = self.fight_discipline(actor_guid, 0, DisciplineUse::Heal, now)
             else {
                 continue;
             };
-            if metadata.resource_sufficient == Some(false) {
-                continue;
-            }
 
             // The PET update tries a discipline before the follow helper. A
             // successful discipline action returns from the PET update, so consume
@@ -63,9 +52,9 @@ impl GameRuntime {
             self.actor_pet_destinations.remove(&actor_guid);
             self.actor_nav_paths.remove(&actor_guid);
             requests.push(PartyDisciplineRequest {
-                source_session_index,
+                source_session_index: request.source_session_index,
                 actor_guid,
-                metadata,
+                metadata: request.metadata,
             });
         }
         requests

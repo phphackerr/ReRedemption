@@ -29,6 +29,7 @@ impl WindowShell {
         let Some(script_runtime) = &mut self.script_runtime else {
             return;
         };
+        script_runtime.companion_orders = self.companion_orders;
         script_runtime.sync_actor_action_recovery_deadlines(actor_action_recovery_deadlines);
         let player_guid = script_runtime.current_player_guid();
         let pet_discipline_requests =
@@ -333,9 +334,34 @@ impl WindowShell {
             {
                 continue;
             }
+            // A companion strikes no sooner than its own cast is over, while an order of the
+            // player's ends one.
+            let companion = self
+                .script_runtime
+                .as_ref()
+                .is_some_and(|runtime| runtime.current_player_guid() != source.player_guid);
+            let casts = |shell: &Self| {
+                shell
+                    .active_discipline_casts
+                    .contains_key(&source.player_guid)
+            };
+            if companion && casts(self) {
+                continue;
+            }
             self.combat
                 .last_actor_attacks
                 .insert(source.player_guid, now);
+            if self.companion_puts_off_strike(&source, now) {
+                if !casts(self)
+                    && let Some(wait) = source.cooldown.checked_sub(AFTER_ITEM_INTERVAL)
+                    && let Some(last) = now.checked_sub(wait)
+                {
+                    self.combat
+                        .last_actor_attacks
+                        .insert(source.player_guid, last);
+                }
+                continue;
+            }
             self.start_pending_player_attack(source, now);
         }
     }
