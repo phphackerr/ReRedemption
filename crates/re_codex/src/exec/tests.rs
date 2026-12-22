@@ -20,7 +20,7 @@ fn method(code: &[u8], descriptor: &str, max_stack: u16, max_locals: u16) -> Jav
         max_locals,
         code_size: code.len() as u32,
         code: code.to_vec(),
-        exception_table_count: 0,
+        exception_table: Vec::new(),
         code_attribute_count: 0,
     }
 }
@@ -116,7 +116,7 @@ fn class_with_field_roundtrip_method() -> JavaClassFile {
             max_locals: 1,
             code_size: 10,
             code: vec![0x2a, 0x08, 0xb5, 0x00, 0x06, 0x2a, 0xb4, 0x00, 0x06, 0xac],
-            exception_table_count: 0,
+            exception_table: Vec::new(),
             code_attribute_count: 0,
         }],
         class_attribute_count: 0,
@@ -207,7 +207,7 @@ fn class_with_noop_constructor_call() -> JavaClassFile {
                 max_locals: 1,
                 code_size: 5,
                 code: vec![0x2a, 0xb7, 0x00, 0x0a, 0xb1],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -227,7 +227,7 @@ fn class_with_noop_constructor_call() -> JavaClassFile {
                 code: vec![
                     0xbb, 0x00, 0x01, 0x59, 0xb7, 0x00, 0x06, 0x4b, 0x10, 0x09, 0xac,
                 ],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
         ],
@@ -364,7 +364,7 @@ fn class_with_field_getter_call() -> JavaClassFile {
                 max_locals: 1,
                 code_size: 5,
                 code: vec![0x2a, 0xb4, 0x00, 0x06, 0xac],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -382,7 +382,7 @@ fn class_with_field_getter_call() -> JavaClassFile {
                 max_locals: 1,
                 code_size: 10,
                 code: vec![0x2a, 0x08, 0xb5, 0x00, 0x06, 0x2a, 0xb6, 0x00, 0x0a, 0xac],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -400,7 +400,7 @@ fn class_with_field_getter_call() -> JavaClassFile {
                 max_locals: 2,
                 code_size: 6,
                 code: vec![0x2a, 0x1b, 0xb5, 0x00, 0x06, 0xb1],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -420,7 +420,7 @@ fn class_with_field_getter_call() -> JavaClassFile {
                 code: vec![
                     0x2a, 0x10, 0x09, 0xb6, 0x00, 0x0e, 0x2a, 0xb4, 0x00, 0x06, 0xac,
                 ],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -438,7 +438,7 @@ fn class_with_field_getter_call() -> JavaClassFile {
                 max_locals: 1,
                 code_size: 5,
                 code: vec![0x2a, 0xb6, 0x00, 0x0a, 0xac],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -456,7 +456,7 @@ fn class_with_field_getter_call() -> JavaClassFile {
                 max_locals: 1,
                 code_size: 10,
                 code: vec![0x2a, 0x08, 0xb5, 0x00, 0x06, 0x2a, 0xb6, 0x00, 0x11, 0xac],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
         ],
@@ -576,7 +576,7 @@ fn class_with_static_field_calls() -> JavaClassFile {
                 max_locals: 1,
                 code_size: 5,
                 code: vec![0x1a, 0xb3, 0x00, 0x06, 0xb1],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -594,7 +594,7 @@ fn class_with_static_field_calls() -> JavaClassFile {
                 max_locals: 0,
                 code_size: 4,
                 code: vec![0xb2, 0x00, 0x06, 0xac],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -612,7 +612,7 @@ fn class_with_static_field_calls() -> JavaClassFile {
                 max_locals: 0,
                 code_size: 9,
                 code: vec![0x10, 0x0b, 0xb8, 0x00, 0x0a, 0xb8, 0x00, 0x0e, 0xac],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
         ],
@@ -687,7 +687,7 @@ fn class_with_default_array_field_read() -> JavaClassFile {
             max_locals: 1,
             code_size: 7,
             code: vec![0x2a, 0xb4, 0x00, 0x06, 0x03, 0x30, 0xae],
-            exception_table_count: 0,
+            exception_table: Vec::new(),
             code_attribute_count: 0,
         }],
         class_attribute_count: 0,
@@ -765,7 +765,7 @@ fn class_with_math_random_call() -> JavaClassFile {
             max_locals: 0,
             code_size: 4,
             code: vec![0xb8, 0x00, 0x08, 0xaf],
-            exception_table_count: 0,
+            exception_table: Vec::new(),
             code_attribute_count: 0,
         }],
         class_attribute_count: 0,
@@ -838,7 +838,7 @@ fn class_with_switch_inline_target() -> JavaClassFile {
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x13, 0x10, 0x07, 0xac, 0xbb, 0x00, 0x01,
                     0x57, 0x10, 0x09, 0xac,
                 ],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
             JavaClassMethod {
@@ -856,7 +856,7 @@ fn class_with_switch_inline_target() -> JavaClassFile {
                 max_locals: 0,
                 code_size: 5,
                 code: vec![0x04, 0xb8, 0x00, 0x06, 0xac],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             },
         ],
@@ -894,7 +894,7 @@ fn load_class() -> LoadedClass {
                 max_locals: 0,
                 code_size: 0,
                 code: Vec::new(),
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             }],
             class_attribute_count: 0,
@@ -966,7 +966,7 @@ fn caller_class() -> LoadedClass {
                 max_locals: 0,
                 code_size: 5,
                 code: vec![0x01, 0xb8, 0x00, 0x06, 0xac],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             }],
             class_attribute_count: 0,
@@ -1059,7 +1059,7 @@ fn add_to_inventory_runs_pickup_gate_before_mutation() {
                     max_locals: 4,
                     code_size: 2,
                     code: vec![if accepted { 0x04 } else { 0x03 }, 0xac],
-                    exception_table_count: 0,
+                    exception_table: Vec::new(),
                     code_attribute_count: 0,
                 }],
                 class_attribute_count: 0,
@@ -1090,6 +1090,8 @@ fn add_to_inventory_runs_pickup_gate_before_mutation() {
             steps: 0,
             native_stub_invokes: 0,
             max_steps: 1_000,
+            minds_errors: true,
+            thrown: None,
         };
         let outcome = execute_codex_actor_add_to_inventory(
             &mut context,
@@ -1179,7 +1181,7 @@ fn remove_worn_item_runs_unworn_gates_before_mutation() {
                     max_locals: 4,
                     code_size: 2,
                     code: vec![if accepted { 0x04 } else { 0x03 }, 0xac],
-                    exception_table_count: 0,
+                    exception_table: Vec::new(),
                     code_attribute_count: 0,
                 }],
                 class_attribute_count: 0,
@@ -1226,6 +1228,8 @@ fn remove_worn_item_runs_unworn_gates_before_mutation() {
             steps: 0,
             native_stub_invokes: 0,
             max_steps: 1_000,
+            minds_errors: true,
+            thrown: None,
         };
 
         let outcome = execute_codex_item_remove_from_inventory(
@@ -1286,6 +1290,8 @@ fn remove_worn_item_guards_run_before_unworn_callbacks() {
         steps: 0,
         native_stub_invokes: 0,
         max_steps: 1_000,
+        minds_errors: true,
+        thrown: None,
     };
 
     assert_eq!(
@@ -1380,7 +1386,7 @@ fn damage_actor_runs_damaged_filter_before_applying_health() {
                 max_locals: 6,
                 code_size: 6,
                 code: vec![0x25, 0x10, 0x0a, 0x86, 0x66, 0xae],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             }],
             class_attribute_count: 0,
@@ -1408,6 +1414,8 @@ fn damage_actor_runs_damaged_filter_before_applying_health() {
         steps: 0,
         native_stub_invokes: 0,
         max_steps: 1_000,
+        minds_errors: true,
+        thrown: None,
     };
     let outcome = execute_codex_actor_damage(
         &mut context,
@@ -1524,7 +1532,7 @@ fn damage_actor_runs_soaked_filter_before_applying_health() {
                 max_locals: 7,
                 code_size: 6,
                 code: vec![0x17, 0x05, 0x05, 0x86, 0x66, 0xae],
-                exception_table_count: 0,
+                exception_table: Vec::new(),
                 code_attribute_count: 0,
             }],
             class_attribute_count: 0,
@@ -1553,6 +1561,8 @@ fn damage_actor_runs_soaked_filter_before_applying_health() {
         steps: 0,
         native_stub_invokes: 0,
         max_steps: 1_000,
+        minds_errors: true,
+        thrown: None,
     };
     let outcome = execute_codex_actor_damage(
         &mut context,
@@ -1976,4 +1986,62 @@ fn numbers_are_written_as_java_writes_them() {
     assert_eq!(written, expected);
     assert_eq!(text(f32::NAN), "NaN");
     assert_eq!(text(f32::NEG_INFINITY), "-Infinity");
+}
+
+/// `StaticRoundtrip` calls a method that keeps its argument and then asks nothing for its
+/// length. `catches` says whether it minds.
+fn script_that_errs(catches: bool) -> CodexScriptRuntime<crate::StubCodexHost> {
+    let mut class = class_with_static_field_calls();
+    class.methods[0].code = vec![0x1a, 0xb3, 0x00, 0x06, 0x01, 0xbe, 0x57, 0xb1];
+    class.methods[0].code_size = 8;
+    if catches {
+        // What reads the kept value is also what is run after the error.
+        class.methods[2].exception_table = vec![JavaExceptionHandler {
+            start: 0,
+            end: 5,
+            handler: 5,
+            catches: 0,
+        }];
+        class.methods[2].max_stack = 2;
+    }
+    let catalog = CodexNativeCatalog::default();
+    CodexScriptRuntime::from_classes(vec![class], crate::StubCodexHost::new(catalog))
+}
+
+#[test]
+fn an_error_stops_a_script_but_not_what_it_did() {
+    let mut runtime = script_that_errs(false);
+    let done = runtime.invoke("Test", "StaticRoundtrip", "()I", &[]);
+    let done = done.unwrap();
+    assert_eq!(done.exit, CodexScriptExit::Threw(ScriptError::NullPointer));
+    assert_eq!(done.return_value, None);
+    let kept = runtime.invoke("Test", "GetS", "()I", &[]).unwrap();
+    assert_eq!(kept.return_value, Some(CodexHostValue::Int(11)));
+}
+
+#[test]
+fn a_script_goes_on_where_it_catches_an_error() {
+    let mut runtime = script_that_errs(true);
+    let done = runtime.invoke("Test", "StaticRoundtrip", "()I", &[]);
+    let done = done.unwrap();
+    assert_eq!(done.exit, CodexScriptExit::ReturnedValue);
+    assert_eq!(done.return_value, Some(CodexHostValue::Int(11)));
+}
+
+#[test]
+fn places_an_array_does_not_have_are_errors() {
+    // new int[2][at] = 1
+    let errs = |at: u8| {
+        let code = [0x05, 0xbc, 0x0a, 0x10, at, 0x04, 0x4f, 0xb1];
+        let method = method(&code, "()V", 3, 0);
+        let start = InitialState {
+            minds_errors: true,
+            ..InitialState::default()
+        };
+        execute_code_with_native_host_context(None, &method, start, None, None, true, 0).exit
+    };
+    assert_eq!(errs(1), ExecutionExit::ReturnedVoid);
+    let beyond = |at| ExecutionExit::Threw(ScriptError::ArrayIndex(at));
+    assert_eq!(errs(2), beyond(2));
+    assert_eq!(errs(0xff), beyond(-1));
 }

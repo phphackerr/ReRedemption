@@ -13,6 +13,8 @@ pub enum CodexScriptExit {
     NeedsHostBoundary,
     Unsupported,
     StepLimit,
+    /// The script ran into an error of its own, and nothing in it catches that.
+    Threw(ScriptError),
     Fault,
 }
 
@@ -56,7 +58,18 @@ pub enum ExecutionExit {
     NeedsHostBoundary,
     Unsupported,
     StepLimit,
+    Threw(ScriptError),
     Fault,
+}
+
+impl ExecutionExit {
+    /// Whether what the script did up to here holds: also when an error of its own stopped it.
+    pub(crate) fn leaves_things_as_they_are(self) -> bool {
+        matches!(
+            self,
+            Self::ReturnedVoid | Self::ReturnedValue | Self::Threw(_)
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -108,6 +121,7 @@ pub(crate) fn execute_code(
             objects: BTreeMap::new(),
             static_fields: BTreeMap::new(),
             next_object_id: 2,
+            minds_errors: false,
         },
     )
 }
@@ -119,6 +133,7 @@ pub(crate) fn script_exit_from_execution(exit: ExecutionExit) -> CodexScriptExit
         ExecutionExit::NeedsHostBoundary => CodexScriptExit::NeedsHostBoundary,
         ExecutionExit::Unsupported => CodexScriptExit::Unsupported,
         ExecutionExit::StepLimit => CodexScriptExit::StepLimit,
+        ExecutionExit::Threw(error) => CodexScriptExit::Threw(error),
         ExecutionExit::Fault => CodexScriptExit::Fault,
     }
 }
@@ -314,6 +329,7 @@ pub(crate) fn execute_registered_script_callback(
     initial_state.objects = frame.objects.clone();
     initial_state.static_fields = frame.static_fields.clone();
     initial_state.next_object_id = frame.next_object_id;
+    initial_state.minds_errors = frame.minds_errors;
     let result = execute_code_with_native_host_context(
         Some(&loaded.class),
         &method,
@@ -323,10 +339,7 @@ pub(crate) fn execute_registered_script_callback(
         true,
         inline_depth.saturating_add(1),
     );
-    if !matches!(
-        result.exit,
-        ExecutionExit::ReturnedVoid | ExecutionExit::ReturnedValue
-    ) {
+    if !result.exit.leaves_things_as_they_are() {
         return None;
     }
     frame.heap = result.heap.clone();
@@ -359,6 +372,9 @@ pub(crate) struct VmFrame {
     pub(crate) steps: u32,
     pub(crate) native_stub_invokes: u32,
     pub(crate) max_steps: u32,
+    pub(crate) minds_errors: bool,
+    /// An error that came up in what the instruction at `pc` called.
+    pub(crate) thrown: Option<ScriptError>,
 }
 
 pub(crate) fn load_local(frame: &mut VmFrame, opcode: u8, index: usize) -> bool {
@@ -1325,6 +1341,7 @@ impl<H: CodexHost> CodexScriptRuntime<H> {
         initial_state.objects = self.objects.clone();
         initial_state.static_fields = self.static_fields.clone();
         initial_state.next_object_id = self.next_object_id;
+        initial_state.minds_errors = true;
         let mut native_host_context = NativeHostContext {
             classes: self.classes.as_ref(),
             class_map: self.class_map.as_ref(),
@@ -1342,10 +1359,7 @@ impl<H: CodexHost> CodexScriptRuntime<H> {
             true,
             0,
         );
-        if matches!(
-            result.exit,
-            ExecutionExit::ReturnedVoid | ExecutionExit::ReturnedValue
-        ) {
+        if result.exit.leaves_things_as_they_are() {
             self.heap = result.heap.clone();
             self.objects = result.objects.clone();
             self.static_fields = result.static_fields.clone();

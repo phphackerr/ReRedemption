@@ -19,6 +19,8 @@ pub(crate) struct InitialState {
     pub(crate) objects: BTreeMap<u32, VmObject>,
     pub(crate) static_fields: BTreeMap<String, VmValue>,
     pub(crate) next_object_id: u32,
+    /// Whether errors stop the script as they do in Java, or are passed over.
+    pub(crate) minds_errors: bool,
 }
 
 pub(crate) fn execute_code_with_initial_state(
@@ -42,10 +44,8 @@ pub(crate) fn initial_state_for_script_invoke(
     let mut state = InitialState::default();
     let mut arg_index = 0usize;
     if !method.static_method {
-        state.locals.push(host_value_to_vm_reference(
-            *args.get(arg_index)?,
-            CodexValueKind::Object,
-        )?);
+        let receiver = host_value_to_vm_reference(*args.get(arg_index)?)?;
+        state.locals.push(receiver);
         arg_index += 1;
     }
 
@@ -111,8 +111,7 @@ pub(crate) fn default_vm_value_for_descriptor(descriptor: &str) -> Option<VmValu
         SlotKind::Long => Some(VmValue::Long(0)),
         SlotKind::Float => Some(VmValue::Float(0.0)),
         SlotKind::Double => Some(VmValue::Double(0.0)),
-        SlotKind::Reference => Some(VmValue::Null),
-        SlotKind::Array => Some(VmValue::Unknown),
+        SlotKind::Reference | SlotKind::Array => Some(VmValue::Null),
     }
 }
 

@@ -30,7 +30,8 @@ pub use buy::{BuyCatalog, BuyCatalogItem, BuyItemSource, parse_buy};
 pub use classfile::{
     JAVA_ACC, JAVA_ACC_ABSTRACT, JAVA_ACC_INTERFACE, JAVA_ACC_STATIC, JAVA_CLASS_MAGIC,
     JavaClassError, JavaClassField, JavaClassFile, JavaClassMethod, JavaConstantPoolEntry,
-    JavaConstantPoolTag, java_class_name_at, java_constant_utf8_at, parse_java_classfile,
+    JavaConstantPoolTag, JavaExceptionHandler, java_class_name_at, java_constant_utf8_at,
+    parse_java_classfile,
 };
 pub use nad::{
     NAD_TAG_THROW_DEATH, NAD_TRACK_ROTATION, NAD_TRACK_SCALE, NAD_TRACK_TRANSLATION, NAD_VERSION_2,

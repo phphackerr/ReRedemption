@@ -1149,9 +1149,9 @@ pub(crate) fn run_scene_smoke(args: &Args) -> Result<()> {
                     | re_game::CodexScriptExit::ReturnedValue => returned_count += 1,
                     re_game::CodexScriptExit::NeedsHostBoundary => boundary_count += 1,
                     re_game::CodexScriptExit::Fault => fault_count += 1,
-                    re_game::CodexScriptExit::StepLimit | re_game::CodexScriptExit::Unsupported => {
-                        boundary_count += 1
-                    }
+                    re_game::CodexScriptExit::StepLimit
+                    | re_game::CodexScriptExit::Threw(_)
+                    | re_game::CodexScriptExit::Unsupported => boundary_count += 1,
                 }
             }
         }
@@ -1162,9 +1162,9 @@ pub(crate) fn run_scene_smoke(args: &Args) -> Result<()> {
                 | re_game::CodexScriptExit::ReturnedValue => returned_count += 1,
                 re_game::CodexScriptExit::NeedsHostBoundary => boundary_count += 1,
                 re_game::CodexScriptExit::Fault => fault_count += 1,
-                re_game::CodexScriptExit::StepLimit | re_game::CodexScriptExit::Unsupported => {
-                    boundary_count += 1
-                }
+                re_game::CodexScriptExit::StepLimit
+                | re_game::CodexScriptExit::Threw(_)
+                | re_game::CodexScriptExit::Unsupported => boundary_count += 1,
             }
         }
 

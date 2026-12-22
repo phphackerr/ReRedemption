@@ -30,6 +30,15 @@ pub(crate) fn execute_java_runtime_invoke(
         if !execute_string_buffer_invoke(&reference, frame) {
             return Some(false);
         }
+    } else if reference.target_name == "getMessage"
+        && reference.target_descriptor == "()Ljava/lang/String;"
+    {
+        let VmValue::Object(error) = frame.pop_reference()? else {
+            return Some(false);
+        };
+        let fields = frame.objects.get(&error).map(|error| &error.fields);
+        let message = fields.and_then(|fields| fields.get(ERROR_MESSAGE_FIELD));
+        frame.push(message.cloned().unwrap_or(VmValue::Null));
     } else if is_java_to_string_helper(&reference) {
         pop_java_invoke_locals(frame, &reference.target_descriptor, true)?;
         frame.push(VmValue::Unknown);
@@ -424,13 +433,16 @@ pub(crate) fn execute_java_inline_invoke(
             objects: frame.objects.clone(),
             static_fields: frame.static_fields.clone(),
             next_object_id: frame.next_object_id,
+            minds_errors: frame.minds_errors,
         },
         native_host_context.as_deref_mut(),
         class_lookup_context,
         true,
         inline_depth.saturating_add(1),
     );
+    let mut thrown = None;
     match result.exit {
+        ExecutionExit::Threw(error) => thrown = Some(error),
         ExecutionExit::ReturnedVoid => {
             if !target_method_returns_void(&target.method) {
                 return Some(false);
@@ -451,6 +463,11 @@ pub(crate) fn execute_java_inline_invoke(
     frame.objects = result.objects;
     frame.static_fields = result.static_fields;
     frame.next_object_id = result.next_object_id;
+    if thrown.is_some() {
+        // It comes up here too, at this very call.
+        frame.thrown = thrown;
+        return Some(true);
+    }
     if let Some(return_value) = return_value {
         frame.push(return_value);
     }

@@ -18,7 +18,7 @@ pub fn execute_synthetic_int_arithmetic() -> ExecutionResult {
         max_locals: 0,
         code_size: 4,
         code: vec![0x05, 0x06, 0x60, 0xac],
-        exception_table_count: 0,
+        exception_table: Vec::new(),
         code_attribute_count: 0,
     };
     execute_code(None, &method, &[])
@@ -40,7 +40,7 @@ pub fn execute_synthetic_branch() -> ExecutionResult {
         max_locals: 0,
         code_size: 8,
         code: vec![0x03, 0x99, 0x00, 0x05, 0x04, 0xac, 0x06, 0xac],
-        exception_table_count: 0,
+        exception_table: Vec::new(),
         code_attribute_count: 0,
     };
     execute_code(None, &method, &[])
@@ -62,7 +62,7 @@ pub fn execute_synthetic_float_conversion() -> ExecutionResult {
         max_locals: 0,
         code_size: 6,
         code: vec![0x08, 0x86, 0x0c, 0x6a, 0x8b, 0xac],
-        exception_table_count: 0,
+        exception_table: Vec::new(),
         code_attribute_count: 0,
     };
     execute_code(None, &method, &[])
@@ -86,7 +86,7 @@ pub fn execute_synthetic_array() -> ExecutionResult {
         code: vec![
             0x05, 0xbc, 0x0a, 0x4b, 0x2a, 0x03, 0x10, 0x2a, 0x4f, 0x2a, 0x03, 0x2e, 0xac,
         ],
-        exception_table_count: 0,
+        exception_table: Vec::new(),
         code_attribute_count: 0,
     };
     execute_code(None, &method, &[])

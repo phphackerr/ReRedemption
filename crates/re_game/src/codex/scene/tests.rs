@@ -23,7 +23,7 @@ fn callback_method(
         max_locals,
         code_size: code.len() as u32,
         code: code.to_vec(),
-        exception_table_count: 0,
+        exception_table: Vec::new(),
         code_attribute_count: 0,
     }
 }

@@ -67,6 +67,7 @@ pub(crate) fn script_return_value_to_host(
         ExecutionExit::NeedsHostBoundary
         | ExecutionExit::Unsupported
         | ExecutionExit::StepLimit
+        | ExecutionExit::Threw(_)
         | ExecutionExit::Fault => None,
     }
 }
@@ -85,9 +86,7 @@ pub(crate) fn host_value_to_vm_argument(
         CodexValueKind::Long => host_value_to_long(value).map(VmValue::Long),
         CodexValueKind::Float => host_value_to_float(value).map(VmValue::Float),
         CodexValueKind::Double => host_value_to_double(value).map(VmValue::Double),
-        CodexValueKind::Object | CodexValueKind::Array => {
-            host_value_to_vm_reference(value, value_type.kind?)
-        }
+        CodexValueKind::Object | CodexValueKind::Array => host_value_to_vm_reference(value),
     }
 }
 
@@ -142,6 +141,8 @@ pub(crate) fn execute_code_with_native_host_context(
         steps: 0,
         native_stub_invokes: 0,
         max_steps: MAX_METHOD_STEPS,
+        minds_errors: initial_state.minds_errors,
+        thrown: None,
     };
     for (index, value) in initial_state.locals.into_iter().enumerate() {
         if let Some(local) = frame.locals.get_mut(index) {
@@ -157,6 +158,19 @@ pub(crate) fn execute_code_with_native_host_context(
 
         let pc = frame.pc;
         let opcode = method.code[pc];
+        let mut error = frame.thrown.take();
+        if error.is_none() && frame.minds_errors {
+            error = error_ahead(class, method, &frame, pc, opcode);
+        }
+        if let Some(error) = error {
+            let Some(part) = catching_part(class, method, pc, error) else {
+                let exit = ExecutionExit::Threw(error);
+                return result_with_frame_state(exit, frame.steps, pc, opcode, &frame);
+            };
+            hand_over_error(native_host_context.as_deref_mut(), &mut frame, error);
+            frame.pc = part;
+            continue;
+        }
         match opcode {
             0x00 => frame.pc += 1,
             0x01 => {
@@ -1080,7 +1094,7 @@ pub(crate) fn push_native_host_return(
             )
         }
         CodexValueKind::Object | CodexValueKind::Array => {
-            let Some(value) = host_value_to_vm_reference(value, kind) else {
+            let Some(value) = host_value_to_vm_reference(value) else {
                 return false;
             };
             frame.push(value);
@@ -1130,12 +1144,8 @@ pub(crate) fn host_value_to_double(value: CodexHostValue) -> Option<f64> {
     }
 }
 
-pub(crate) fn host_value_to_vm_reference(
-    value: CodexHostValue,
-    expected_kind: CodexValueKind,
-) -> Option<VmValue> {
+pub(crate) fn host_value_to_vm_reference(value: CodexHostValue) -> Option<VmValue> {
     match value {
-        CodexHostValue::Null if expected_kind == CodexValueKind::Array => Some(VmValue::Unknown),
         CodexHostValue::Null => Some(VmValue::Null),
         CodexHostValue::Object(value) => Some(VmValue::Object(value)),
         CodexHostValue::Array(value) => Some(VmValue::Array(value)),

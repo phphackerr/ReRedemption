@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 mod classes;
+mod errors;
 mod frames;
 mod host_calls;
 mod interpreter;
@@ -22,6 +23,7 @@ mod objects;
 mod synthetic;
 
 pub use classes::*;
+pub use errors::*;
 pub(crate) use frames::*;
 pub use host_calls::*;
 pub use interpreter::*;

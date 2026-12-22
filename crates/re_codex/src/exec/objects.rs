@@ -140,13 +140,14 @@ pub(crate) fn initialize_class_of_static(
                 objects: frame.objects.clone(),
                 static_fields: frame.static_fields.clone(),
                 next_object_id: frame.next_object_id,
+                minds_errors: frame.minds_errors,
             },
             None,
             Some(lookup),
             true,
             0,
         );
-        if result.exit == ExecutionExit::ReturnedVoid {
+        if result.exit.leaves_things_as_they_are() {
             frame.heap = result.heap;
             frame.objects = result.objects;
             frame.static_fields = result.static_fields;

@@ -69,8 +69,18 @@ pub struct JavaClassMethod {
     pub max_locals: u16,
     pub code_size: u32,
     pub code: Vec<u8>,
-    pub exception_table_count: u32,
+    pub exception_table: Vec<JavaExceptionHandler>,
     pub code_attribute_count: u32,
+}
+
+/// A part of a method that is run after errors in another part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JavaExceptionHandler {
+    pub start: u16,
+    pub end: u16,
+    pub handler: u16,
+    /// The class of the errors it is for in the constant pool, 0 for any.
+    pub catches: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,7 +260,7 @@ fn read_method(
         max_locals: 0,
         code_size: 0,
         code: Vec::new(),
-        exception_table_count: 0,
+        exception_table: Vec::new(),
         code_attribute_count: 0,
     };
     method.constructor = method.name == "<init>";
@@ -287,10 +297,16 @@ fn read_code_attribute(
     method.has_code = true;
     method.code_size = code_length;
     let exception_count = reader.read_u2()?;
-    reader.skip(exception_count as usize * 8)?;
+    for _ in 0..exception_count {
+        method.exception_table.push(JavaExceptionHandler {
+            start: reader.read_u2()?,
+            end: reader.read_u2()?,
+            handler: reader.read_u2()?,
+            catches: reader.read_u2()?,
+        });
+    }
     let nested_attributes = reader.read_u2()?;
     skip_attributes(reader, nested_attributes)?;
-    method.exception_table_count = u32::from(exception_count);
     method.code_attribute_count = u32::from(nested_attributes);
     if reader.cursor() != attr_end {
         return Err(JavaClassError::InvalidClass);

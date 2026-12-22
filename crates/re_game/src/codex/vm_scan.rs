@@ -170,7 +170,7 @@ pub(crate) fn scan_codex_vm_exec(provider: &AssetProvider) -> Result<CodexVmExec
                 ExecutionExit::Fault => {
                     scan.stub_host_fault_method_count += 1;
                 }
-                ExecutionExit::StepLimit => {}
+                ExecutionExit::StepLimit | ExecutionExit::Threw(_) => {}
             }
 
             let structural_result = execute_method_with_structural_native_host(
@@ -220,6 +220,7 @@ pub(crate) fn scan_codex_vm_exec(provider: &AssetProvider) -> Result<CodexVmExec
                             structural_result.stack_depth;
                     }
                 }
+                ExecutionExit::Threw(_) => {}
                 ExecutionExit::StepLimit => {
                     scan.structural_host_step_limit_method_count += 1;
                 }
@@ -339,6 +340,7 @@ pub(crate) fn update_scan_from_result(
             }
         }
         ExecutionExit::Unsupported => scan.unsupported_method_count += 1,
+        ExecutionExit::Threw(_) => {}
         ExecutionExit::StepLimit => scan.step_limit_method_count += 1,
         ExecutionExit::Fault => scan.fault_method_count += 1,
     }
