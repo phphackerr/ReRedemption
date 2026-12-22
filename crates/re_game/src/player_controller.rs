@@ -233,6 +233,8 @@ pub struct WorldCollisionMesh {
     triangle_polished: Vec<bool>,
     /// The floors a walk is routed over.
     walk_graph: WalkGraph,
+    /// How large the floor of each path node is.
+    path_node_areas: Vec<f32>,
     /// The triangles that can be walked on, in mesh order; `None` when the level does not say.
     walk_floors: Option<Vec<usize>>,
     /// Which triangles lie near a spot.
@@ -254,6 +256,8 @@ pub enum WalkRoute {
 const WALK_FLOOR_RISE: f32 = 50.0;
 /// How far below its feet, on top of its radius.
 const WALK_FLOOR_DROP: f32 = 90.0;
+/// How far apart floors lying on one another may be.
+const FLOORS_LIE_TOGETHER: f32 = 1.0;
 /// How much lower than a walker's step up a floor may lie to be stepped down onto.
 const STEP_DOWN_ALLOWANCE: f32 = 10.0;
 
@@ -336,6 +340,7 @@ impl WorldCollisionMesh {
             triangle_view_planes: Vec::new(),
             triangle_polished: Vec::new(),
             walk_graph: WalkGraph::default(),
+            path_node_areas: Vec::new(),
             walk_floors: None,
             grid,
         }
@@ -498,6 +503,16 @@ impl WorldCollisionMesh {
         triangle_path_nodes: Vec<Option<u32>>,
         path_nodes: Vec<re_formats::NilPathNode>,
     ) {
+        self.path_node_areas = vec![0.0; path_nodes.len()];
+        for triangle in &self.triangles {
+            let node = triangle_path_nodes.get(triangle.source_index);
+            if let Some(&Some(node)) = node
+                && let Some(area) = self.path_node_areas.get_mut(node as usize)
+            {
+                let across = cross3(sub3(triangle.b, triangle.a), sub3(triangle.c, triangle.a));
+                *area += dot3(across, across).sqrt() * 0.5;
+            }
+        }
         self.triangle_path_nodes = triangle_path_nodes;
         self.walk_graph = WalkGraph::new(path_nodes);
     }
@@ -611,11 +626,37 @@ impl WorldCollisionMesh {
         )
     }
 
-    /// The path node of the floor under a walker, and the floor's height there.
+    /// The path node of the floor under a walker, and the floor's height there. Where floors
+    /// lie on one another, as the boards of a bridge do on the bridge, it is the widest one:
+    /// a walker keeps to the floor it is on for as long as that goes on, and the ways lead
+    /// from there.
     pub(crate) fn path_node_at(&self, position: [f32; 3], radius: f32) -> Option<(u32, f32)> {
         let floor = self.walker_floor(position, radius)?;
-        let source = self.triangles[floor.triangle_index].source_index;
-        Some(((*self.triangle_path_nodes.get(source)?)?, floor.z))
+        let node = |triangle_index: usize| {
+            let source = self.triangles[triangle_index].source_index;
+            *self.triangle_path_nodes.get(source)?
+        };
+        let width = |node: u32| self.path_node_areas.get(node as usize).copied();
+        let own = node(floor.triangle_index)?;
+        let [x, y, _] = position;
+        let widest = self
+            .grid
+            .at(x, y)
+            .filter(|&index| self.can_walk_on(index))
+            .filter(|&index| {
+                self.triangles[index]
+                    .plane_z_at_xy(x, y)
+                    .is_some_and(|z| (z - floor.z).abs() <= FLOORS_LIE_TOGETHER)
+            })
+            .filter_map(node)
+            .fold(own, |widest, node| {
+                if width(node) > width(widest) {
+                    node
+                } else {
+                    widest
+                }
+            });
+        Some((widest, floor.z))
     }
 
     /// Whether the level tells how its floors hang together.
@@ -1781,6 +1822,36 @@ mod tests {
             .expect("the lower floor");
         assert!(!mesh.can_walk_on(hit.triangle_index));
         assert!(mesh.walker_floor([150.0, 50.0, 0.0], 20.0).is_none());
+    }
+
+    #[test]
+    fn a_walker_on_a_board_of_a_bridge_walks_the_bridge() {
+        // The bridge, then a board lying on it, no way leading from the board.
+        let rect = |from: f32, to: f32, z: f32| {
+            [
+                [from, 0.0, z],
+                [to, 0.0, z],
+                [to, 100.0, z],
+                [from, 100.0, z],
+            ]
+        };
+        for vertices in [
+            [rect(0.0, 200.0, 0.0), rect(40.0, 60.0, 0.01)].concat(),
+            [rect(40.0, 60.0, 0.01), rect(0.0, 200.0, 0.0)].concat(),
+        ] {
+            let mut mesh = WorldCollisionMesh::from_indexed_vertices(
+                &vertices,
+                &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+            );
+            mesh.set_path_nodes(
+                vec![Some(0), Some(0), Some(1), Some(1)],
+                vec![re_formats::NilPathNode::default(); 2],
+            );
+            assert_eq!(
+                mesh.walk_route([50.0, 50.0, 0.01], [150.0, 50.0, 0.0], 20.0, true),
+                WalkRoute::Through(vec![[150.0, 50.0, 0.0]])
+            );
+        }
     }
 
     #[test]
