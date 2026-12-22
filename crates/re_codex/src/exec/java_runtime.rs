@@ -387,9 +387,6 @@ pub(crate) fn execute_java_inline_invoke(
     opcode: u8,
     inline_depth: u8,
 ) -> Option<bool> {
-    if inline_depth >= MAX_STRUCTURAL_INLINE_DEPTH {
-        return None;
-    }
     let current_class = current_class?;
     if opcode == 0xba {
         return None;
@@ -415,6 +412,13 @@ pub(crate) fn execute_java_inline_invoke(
     let static_invoke = opcode == 0xb8;
     if target.method.static_method != static_invoke {
         return None;
+    }
+    if inline_depth >= MAX_STRUCTURAL_INLINE_DEPTH {
+        if !frame.minds_errors {
+            return None;
+        }
+        frame.thrown = Some(ScriptError::StackOverflow);
+        return Some(true);
     }
     let Some(locals) = pop_java_invoke_locals(
         frame,

@@ -2045,3 +2045,22 @@ fn places_an_array_does_not_have_are_errors() {
     assert_eq!(errs(2), beyond(2));
     assert_eq!(errs(0xff), beyond(-1));
 }
+
+#[test]
+fn a_script_that_calls_itself_forever_is_stopped() {
+    let mut class = class_with_static_field_calls();
+    // SetS(value) calls SetS(value).
+    class.methods[0].code = vec![0x1a, 0xb8, 0x00, 0x0a, 0xb1];
+    let catalog = CodexNativeCatalog::default();
+    let host = crate::StubCodexHost::new(catalog);
+    let mut runtime = CodexScriptRuntime::from_classes(vec![class], host);
+    // With no more room than the main thread of a program has.
+    let done = std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || runtime.invoke("Test", "SetS", "(I)V", &[CodexHostValue::Int(1)]))
+        .unwrap()
+        .join()
+        .unwrap();
+    let error = CodexScriptExit::Threw(ScriptError::StackOverflow);
+    assert_eq!(done.unwrap().exit, error);
+}
