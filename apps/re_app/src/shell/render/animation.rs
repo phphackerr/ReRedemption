@@ -34,26 +34,6 @@ pub(crate) fn script_motion_render_speed(speed_fps: f32) -> f32 {
     }
 }
 
-pub(crate) fn retained_model_animation_snapshots(
-    snapshots: Vec<re_render::SceneModelAnimationSnapshot>,
-    skip_drawable_index: Option<usize>,
-) -> Vec<re_render::SceneModelAnimationSnapshot> {
-    snapshots
-        .into_iter()
-        .filter(|snapshot| Some(snapshot.drawable_index) != skip_drawable_index)
-        .collect()
-}
-
-pub(crate) fn retained_model_animation_snapshots_skipping(
-    snapshots: Vec<re_render::SceneModelAnimationSnapshot>,
-    skip_drawable_indices: &[usize],
-) -> Vec<re_render::SceneModelAnimationSnapshot> {
-    snapshots
-        .into_iter()
-        .filter(|snapshot| !skip_drawable_indices.contains(&snapshot.drawable_index))
-        .collect()
-}
-
 impl WindowShell {
     pub(crate) fn rebuild_scene_renderer_from_retained_plan_skipping_animation(
         &mut self,
@@ -69,18 +49,6 @@ impl WindowShell {
         &mut self,
         skip_animation_drawable_indices: &[usize],
     ) -> bool {
-        let animation_time_ms = self
-            .scene_renderer
-            .as_ref()
-            .map(re_render::SceneRenderPipeline::animation_time_ms)
-            .unwrap_or(0);
-        let model_animations = retained_model_animation_snapshots_skipping(
-            self.scene_renderer
-                .as_ref()
-                .map(re_render::SceneRenderPipeline::model_animation_snapshots)
-                .unwrap_or_default(),
-            skip_animation_drawable_indices,
-        );
         let hidden_thing_indices = self
             .scene_renderer
             .as_ref()
@@ -132,11 +100,14 @@ impl WindowShell {
             self.scene_upload = Some(upload);
             return false;
         }
-        let Ok(resources) = re_render::upload_scene_static_resources_with_bitmaps(
+        let Ok(resources) = re_render::upload_changed_scene_static_resources(
             renderer.device(),
             renderer.queue(),
             &upload,
             &bitmap_report.textures,
+            self.scene_renderer
+                .as_ref()
+                .map(re_render::SceneRenderPipeline::resources),
         ) else {
             self.console
                 .runtime
@@ -152,6 +123,7 @@ impl WindowShell {
                 renderer.queue(),
                 resources,
                 bounds,
+                skip_animation_drawable_indices,
             ),
             None => re_render::SceneRenderPipeline::new(
                 renderer.device(),
@@ -164,11 +136,6 @@ impl WindowShell {
         if let Some(runtime) = self.script_runtime.as_ref() {
             scene_renderer.set_random_stream(runtime.random_stream());
         }
-        scene_renderer.start_clips_played_once(animation_time_ms);
-        for animation in &model_animations {
-            let _ = scene_renderer.restore_model_animation_snapshot(renderer.queue(), animation);
-        }
-        let _ = scene_renderer.set_animation_time_ms(renderer.queue(), animation_time_ms, None);
         self.scene_upload = Some(upload);
         self.scene_bounds = bounds;
         self.scene_renderer = Some(scene_renderer);

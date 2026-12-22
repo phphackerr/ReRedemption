@@ -24,7 +24,8 @@ pub(crate) fn load_bitmap_textures_for_upload(
 ) -> BitmapTextureLoadReport {
     let mut report = BitmapTextureLoadReport::default();
     let mut seen = BTreeSet::<String>::new();
-    let mip_options = load_bitmap_mip_options(provider);
+    // Read when there is something to load: a changed scene mostly shows what it did before.
+    let mut mip_options = None;
 
     for request in &upload.textures {
         if request.semantic != re_scene::TextureSemantic::Bitmap {
@@ -60,15 +61,15 @@ pub(crate) fn load_bitmap_textures_for_upload(
                     texture.width,
                     texture.height,
                     &texture.rgba,
-                    mip_options,
+                    *mip_options.get_or_insert_with(|| load_bitmap_mip_options(provider)),
                 );
                 let upload_texture = re_render::BitmapTextureUpload {
                     name: request.name.clone(),
                     resolved_path: texture.resolved_path,
                     width: prepared.width,
                     height: prepared.height,
-                    mip_levels: prepared.mip_levels,
-                    rgba_pixels: prepared.rgba_pixels,
+                    mip_levels: prepared.mip_levels.into(),
+                    rgba_pixels: prepared.rgba_pixels.into(),
                     no_mip: false,
                     user_count: request.user_count,
                 };
@@ -1699,8 +1700,8 @@ where
                     resolved_path: asset.resolved_path,
                     width: prepared.width,
                     height: prepared.height,
-                    mip_levels: prepared.mip_levels,
-                    rgba_pixels: prepared.rgba_pixels,
+                    mip_levels: prepared.mip_levels.into(),
+                    rgba_pixels: prepared.rgba_pixels.into(),
                     no_mip: false,
                     user_count: texture.user_count,
                 };

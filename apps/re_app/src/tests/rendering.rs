@@ -661,34 +661,6 @@ pub(crate) fn surface_contact_rolls_back_unused_tick_velocity_delta() {
 }
 
 #[test]
-pub(crate) fn head_model_rebuild_preserves_body_animation_snapshot_with_same_guid() {
-    let snapshots = vec![
-        re_render::SceneModelAnimationSnapshot {
-            drawable_index: 3,
-            thing_guid: 5,
-            animation: re_scene::ModelAnimationUpload::default(),
-            animation_start_time_ms: 120,
-            animation_speed: 1.0,
-            looping: false,
-        },
-        re_render::SceneModelAnimationSnapshot {
-            drawable_index: 9,
-            thing_guid: 5,
-            animation: re_scene::ModelAnimationUpload::default(),
-            animation_start_time_ms: 120,
-            animation_speed: 1.0,
-            looping: true,
-        },
-    ];
-
-    let retained = retained_model_animation_snapshots(snapshots, Some(9));
-    assert_eq!(retained.len(), 1);
-    assert_eq!(retained[0].drawable_index, 3);
-    assert_eq!(retained[0].thing_guid, 5);
-    assert!(!retained[0].looping);
-}
-
-#[test]
 pub(crate) fn synthetic_model_rebuild_finds_drawable_without_scene_instance() {
     let mut plan = re_scene::RenderScenePlan::default();
     plan.drawables.push(re_scene::RenderSceneDrawable {
@@ -733,42 +705,6 @@ pub(crate) fn synthetic_model_rebuild_finds_drawable_without_scene_instance() {
         model_thing_index_for_guid(&plan, PLAYER_VISUAL_THING_GUID),
         Some(WINDOW_PLAYER_VISUAL_THING_INDEX)
     );
-}
-
-#[test]
-pub(crate) fn armor_model_rebuild_drops_body_and_head_animation_snapshots() {
-    let snapshots = vec![
-        re_render::SceneModelAnimationSnapshot {
-            drawable_index: 3,
-            thing_guid: 5,
-            animation: re_scene::ModelAnimationUpload::default(),
-            animation_start_time_ms: 120,
-            animation_speed: 1.0,
-            looping: true,
-        },
-        re_render::SceneModelAnimationSnapshot {
-            drawable_index: 9,
-            thing_guid: 5,
-            animation: re_scene::ModelAnimationUpload::default(),
-            animation_start_time_ms: 120,
-            animation_speed: 1.0,
-            looping: true,
-        },
-        re_render::SceneModelAnimationSnapshot {
-            drawable_index: 12,
-            thing_guid: 8,
-            animation: re_scene::ModelAnimationUpload::default(),
-            animation_start_time_ms: 40,
-            animation_speed: 1.0,
-            looping: false,
-        },
-    ];
-
-    let retained = retained_model_animation_snapshots_skipping(snapshots, &[3, 9]);
-    assert_eq!(retained.len(), 1);
-    assert_eq!(retained[0].drawable_index, 12);
-    assert_eq!(retained[0].thing_guid, 8);
-    assert!(!retained[0].looping);
 }
 
 #[test]

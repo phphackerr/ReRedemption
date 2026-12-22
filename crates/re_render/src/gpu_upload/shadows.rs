@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GpuSilhouetteShadowMask {
     pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
@@ -1196,18 +1196,18 @@ impl GpuSceneStaticResources {
         let model_indices = &self.model_indices;
         let mut updated = false;
         for shadow_index in &self.active_silhouette_shadow_indices {
-            if !force
-                && self
-                    .silhouette_shadow_last_update_ms
-                    .get(*shadow_index)
-                    .copied()
-                    .flatten()
-                    == Some(animation_time_ms)
-            {
+            let last_update_ms = self
+                .silhouette_shadow_last_update_ms
+                .get(*shadow_index)
+                .copied()
+                .flatten();
+            if !force && last_update_ms == Some(animation_time_ms) {
                 continue;
             }
             if let Some(shadow) = self.silhouette_shadows.get(*shadow_index) {
+                // A mask never drawn yet may hold another shadow's picture.
                 if !force
+                    && last_update_ms.is_some()
                     && let Some(ranges) = changed_model_vertex_ranges
                     && !silhouette_shadow_source_intersects_ranges(shadow, ranges)
                 {

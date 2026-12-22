@@ -80,6 +80,41 @@ pub(crate) fn model_animation_event_crossings(
     crossed
 }
 
+/// Gives the models of a changed scene the clips they played before the change, right where
+/// they were in them. The models that changed themselves, `changed`, start afresh.
+pub(crate) fn carry_model_animations(
+    fresh: &mut Vec<GpuModelAnimationDrawable>,
+    shown: &[GpuModelAnimationDrawable],
+    drawables: &[GpuModelDrawableInfo],
+    changed: &[usize],
+) {
+    for shown in shown {
+        let Some(drawable) = shown
+            .drawable_index
+            .filter(|index| !changed.contains(index))
+            .and_then(|index| drawables.get(index))
+            .filter(|drawable| drawable.vertex_count != 0)
+        else {
+            continue;
+        };
+        let mut carried = GpuModelAnimationDrawable {
+            vertex_base: drawable.vertex_base,
+            vertex_count: drawable.vertex_count,
+            parent_pose_drawable_index: drawable.parent_pose_drawable_index,
+            ..shown.clone()
+        };
+        let place = fresh
+            .iter_mut()
+            .find(|fresh| fresh.drawable_index == shown.drawable_index);
+        if let Some(place) = place {
+            preserve_active_model_animation_origin(&mut carried.animation, &place.animation);
+            *place = carried;
+        } else {
+            fresh.push(carried);
+        }
+    }
+}
+
 pub(crate) fn preserve_active_model_animation_origin(
     next: &mut ModelAnimationUpload,
     active: &ModelAnimationUpload,

@@ -105,6 +105,8 @@ pub struct SceneRenderPipeline {
     pub(crate) animation_last_time_ms: Option<u64>,
     /// The models posed for the current animation time, or `None` when all of them are.
     pub(crate) posed_model_drawables: Option<BTreeSet<usize>>,
+    /// The models that have not been posed since the scene was made or changed.
+    pub(crate) unposed_model_drawables: BTreeSet<usize>,
     /// The things whose models held still at the current animation time.
     pub(crate) frozen_model_thing_guids: Option<BTreeSet<u32>>,
     /// The lights of things changed since shadows last picked their lights.

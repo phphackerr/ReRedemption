@@ -841,19 +841,32 @@ impl SceneRenderPipeline {
         bounds: Option<SceneBounds>,
     ) -> Self {
         let pipeline_set = ScenePipelineSet::shared(device, surface_format);
-        Self::with_pipeline_set(device, queue, pipeline_set, resources, bounds)
+        Self::with_pipeline_set(device, queue, pipeline_set, resources, bounds, None)
     }
 
-    /// A renderer for a changed scene, drawn with the same shaders and pipelines.
+    /// What the scene is drawn with on the graphics card.
+    pub fn resources(&self) -> &GpuSceneStaticResources {
+        &self.resources
+    }
+
+    /// A renderer for a changed scene, drawn with the same shaders and pipelines. Its models
+    /// carry on with their clips, apart from the `changed_drawables`.
     pub fn rebuilt_with_resources(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         resources: GpuSceneStaticResources,
         bounds: Option<SceneBounds>,
+        changed_drawables: &[usize],
     ) -> Self {
-        let mut rebuilt =
-            Self::with_pipeline_set(device, queue, self.pipeline_set.clone(), resources, bounds);
+        let mut rebuilt = Self::with_pipeline_set(
+            device,
+            queue,
+            self.pipeline_set.clone(),
+            resources,
+            bounds,
+            Some(self),
+        );
         // A model changing in the dark does not light the screen up.
         rebuilt.set_screen_effects(queue, self.screen_effects.clone());
         // Nor do the lights of things go out for a moment.
@@ -869,6 +882,7 @@ impl SceneRenderPipeline {
         rebuilt
             .resources
             .relight_models_near_thing_lights(queue, &rebuilt.light_styles, None);
+        rebuilt.carry_animations_from(queue, self, changed_drawables);
         rebuilt
     }
 
@@ -878,6 +892,7 @@ impl SceneRenderPipeline {
         pipeline_set: ScenePipelineSet,
         resources: GpuSceneStaticResources,
         bounds: Option<SceneBounds>,
+        previous: Option<&Self>,
     ) -> Self {
         let draw_plan = build_scene_draw_pass_plan(&resources.blueprint);
         let visual = visual_uniform_params(&resources.blueprint.visual);
@@ -1021,7 +1036,15 @@ impl SceneRenderPipeline {
                 resource: outside_view_buffer.as_entire_binding(),
             }],
         });
-        let (fallback_texture, fallback_view) = create_fallback_texture(device, queue);
+        let (fallback_texture, fallback_view) = previous.map_or_else(
+            || create_fallback_texture(device, queue),
+            |previous| {
+                (
+                    previous._fallback_texture.clone(),
+                    previous.fallback_view.clone(),
+                )
+            },
+        );
         let (
             draw_bind_groups,
             fallback_bind_groups,
@@ -1033,6 +1056,7 @@ impl SceneRenderPipeline {
             &fallback_view,
             &resources,
             &draw_plan,
+            previous,
         );
         let shell_material_bind_groups = create_shell_material_bind_groups(
             device,
@@ -1047,14 +1071,10 @@ impl SceneRenderPipeline {
             &material_bind_group_layout,
             &fallback_view,
             &resources,
+            previous,
         );
-        let mut world_shadowblob_uniform_cache = vec![None; world_shadowblob_bind_groups.len()];
-        for (index, shadowblob) in resources.blueprint.world_shadowblobs.iter().enumerate() {
-            let Some(slot) = world_shadowblob_uniform_cache.get_mut(index) else {
-                break;
-            };
-            *slot = Some(world_shadowblob_params_uniform(shadowblob));
-        }
+        // What each slot holds is not known, so all in use are written below.
+        let world_shadowblob_uniform_cache = vec![None; world_shadowblob_bind_groups.len()];
         let silhouette_shadow_receiver_bind_groups = create_silhouette_shadow_receiver_bind_groups(
             device,
             &material_bind_group_layout,
@@ -1067,7 +1087,12 @@ impl SceneRenderPipeline {
             .filter_map(|(index, set)| set.has_animation().then_some(index))
             .collect::<Vec<_>>();
 
-        Self {
+        let unposed_model_drawables = resources
+            .model_animation_drawables
+            .iter()
+            .filter_map(|animation| animation.drawable_index)
+            .collect();
+        let mut scene = Self {
             pipeline_set,
             resources,
             draw_plan,
@@ -1138,6 +1163,7 @@ impl SceneRenderPipeline {
             hidden_layers: 0,
             animation_last_time_ms: None,
             posed_model_drawables: Some(BTreeSet::new()),
+            unposed_model_drawables,
             frozen_model_thing_guids: None,
             thing_lights_changed: false,
             last_animation_update_timing: SceneAnimationUpdateTiming::default(),
@@ -1157,7 +1183,9 @@ impl SceneRenderPipeline {
             fallback_bind_groups,
             fallback_base_textures,
             fallback_lightmap_textures,
-        }
+        };
+        scene.update_world_shadowblob_bind_groups(queue);
+        scene
     }
 
     pub fn stats(&self) -> SceneRenderPipelineStats {

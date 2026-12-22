@@ -1,5 +1,7 @@
 //! Material parameters, bind groups and textures.
 
+use std::sync::Arc;
+
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,13 +32,13 @@ pub struct BitmapTextureUpload {
     pub resolved_path: String,
     pub width: u16,
     pub height: u16,
-    pub rgba_pixels: Vec<u8>,
-    pub mip_levels: Vec<BitmapMipLevelUpload>,
+    pub rgba_pixels: Arc<[u8]>,
+    pub mip_levels: Arc<[BitmapMipLevelUpload]>,
     pub no_mip: bool,
     pub user_count: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GpuBitmapTexture {
     pub name: String,
     pub resolved_path: String,
@@ -57,14 +59,37 @@ pub fn upload_scene_static_resources_with_bitmaps(
     upload: &RenderSceneUpload,
     bitmap_textures: &[BitmapTextureUpload],
 ) -> Result<GpuSceneStaticResources, GpuUploadError> {
+    upload_changed_scene_static_resources(device, queue, upload, bitmap_textures, None)
+}
+
+/// Uploads a scene that was drawn with `previous` until something in it changed. The pictures
+/// already on the graphics card stay there.
+pub fn upload_changed_scene_static_resources(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    upload: &RenderSceneUpload,
+    bitmap_textures: &[BitmapTextureUpload],
+    previous: Option<&GpuSceneStaticResources>,
+) -> Result<GpuSceneStaticResources, GpuUploadError> {
     validate_lightmap_payloads(upload)?;
     validate_bitmap_payloads(bitmap_textures)?;
-    let blueprint = build_scene_resource_blueprint(upload);
-    let world_vertices = upload
-        .world
-        .as_ref()
-        .map(|world| world.vertices.clone())
-        .unwrap_or_default();
+    let models = || upload.sky.iter().chain(upload.drawables.iter());
+    let (blueprint, world_vertices, model_vertices) = std::thread::scope(|scope| {
+        let blueprint = scope.spawn(|| build_scene_resource_blueprint(upload));
+        let world_vertices = upload
+            .world
+            .as_ref()
+            .map(|world| world.vertices.clone())
+            .unwrap_or_default();
+        let mut model_vertices = Vec::<ModelUploadVertex>::with_capacity(
+            models().map(|drawable| drawable.vertices.len()).sum(),
+        );
+        for drawable in models() {
+            model_vertices.extend_from_slice(&drawable.vertices);
+        }
+        let blueprint = blueprint.join().expect("the scene's blueprint is built");
+        (blueprint, world_vertices, model_vertices)
+    });
     let world_vertex = upload.world.as_ref().and_then(|_| {
         create_buffer_init_if_not_empty(
             device,
@@ -82,12 +107,6 @@ pub fn upload_scene_static_resources_with_bitmaps(
         )
     });
 
-    let model_vertices = upload
-        .sky
-        .iter()
-        .chain(upload.drawables.iter())
-        .flat_map(|drawable| drawable.vertices.iter().copied())
-        .collect::<Vec<ModelUploadVertex>>();
     let mut model_light_style_vertices = Vec::new();
     let mut model_drawables = Vec::new();
     let mut model_lod_surfaces = Vec::new();
@@ -190,12 +209,11 @@ pub fn upload_scene_static_resources_with_bitmaps(
         vertex_base = vertex_base.saturating_add(drawable.vertices.len() as u32);
         index_base = index_base.saturating_add(drawable.indices.len() as u32);
     }
-    let model_indices = upload
-        .sky
-        .iter()
-        .chain(upload.drawables.iter())
-        .flat_map(|drawable| drawable.indices.iter().copied())
-        .collect::<Vec<u32>>();
+    let mut model_indices =
+        Vec::<u32>::with_capacity(models().map(|drawable| drawable.indices.len()).sum());
+    for drawable in models() {
+        model_indices.extend_from_slice(&drawable.indices);
+    }
 
     let model_vertex = create_buffer_init_if_not_empty(
         device,
@@ -226,6 +244,12 @@ pub fn upload_scene_static_resources_with_bitmaps(
         .iter()
         .enumerate()
         .map(|(index, shadow)| {
+            // The mask is drawn anew before the shadow is next seen.
+            if let Some(mask) =
+                previous.and_then(|previous| previous.silhouette_shadow_masks.get(index))
+            {
+                return mask.clone();
+            }
             let rgba = rasterize_silhouette_shadow_mask_from_model(
                 shadow,
                 &model_vertices,
@@ -241,6 +265,13 @@ pub fn upload_scene_static_resources_with_bitmaps(
             let name = format!("{}:lightmap:{}", world.level_name, lightmap.lightmap_index);
             let width = u32::from(lightmap.width);
             let height = u32::from(lightmap.height);
+            let kept = previous
+                .and_then(|previous| previous.lightmaps.get(lightmaps.len()))
+                .filter(|kept| (kept.width, kept.height) == (width, height) && kept.name == name);
+            if let Some(kept) = kept {
+                lightmaps.push(kept.clone());
+                continue;
+            }
             let size = wgpu::Extent3d {
                 width,
                 height,
@@ -284,9 +315,20 @@ pub fn upload_scene_static_resources_with_bitmaps(
         }
     }
 
+    let kept_bitmaps = previous
+        .into_iter()
+        .flat_map(|previous| &previous.bitmaps)
+        .map(|bitmap| (bitmap.name.as_str(), bitmap))
+        .collect::<BTreeMap<_, _>>();
     let bitmaps = bitmap_textures
         .iter()
-        .map(|bitmap| upload_bitmap_texture(device, queue, bitmap))
+        .map(|bitmap| match kept_bitmaps.get(bitmap.name.as_str()) {
+            Some(kept) if kept.shows(bitmap) => Ok(GpuBitmapTexture {
+                user_count: bitmap.user_count,
+                ..(*kept).clone()
+            }),
+            _ => upload_bitmap_texture(device, queue, bitmap),
+        })
         .collect::<Result<Vec<_>, GpuUploadError>>()?;
 
     let shadow_receivers_by_sector = shadow_receivers_by_sector(&blueprint.world_shadow_receivers);
@@ -361,6 +403,16 @@ pub fn upload_scene_static_resources_with_bitmaps(
         model_lipsync_samples: BTreeMap::new(),
         active_shadow_sectors: BTreeSet::new(),
     })
+}
+
+impl GpuBitmapTexture {
+    /// Whether this is the picture `bitmap` would become on the graphics card.
+    fn shows(&self, bitmap: &BitmapTextureUpload) -> bool {
+        self.resolved_path == bitmap.resolved_path
+            && (self.width, self.height) == (u32::from(bitmap.width), u32::from(bitmap.height))
+            && self.mip_level_count == bitmap.mip_level_count()
+            && self.no_mip == bitmap.no_mip
+    }
 }
 
 pub fn validate_bitmap_payloads(textures: &[BitmapTextureUpload]) -> Result<(), GpuUploadError> {

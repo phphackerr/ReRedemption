@@ -15,8 +15,9 @@ pub use gpu_upload::{
     BitmapMipLevelUpload, BitmapMipOptions, BitmapTextureUpload, GpuBitmapTexture,
     GpuLightmapTexture, GpuSceneBuffers, GpuSceneStaticResources, GpuUploadError,
     PreparedBitmapTexture, generate_bitmap_mip_levels, prepare_bitmap_texture_mips,
-    upload_scene_static_resources, upload_scene_static_resources_with_bitmaps,
-    validate_bitmap_payloads, validate_lightmap_payloads,
+    upload_changed_scene_static_resources, upload_scene_static_resources,
+    upload_scene_static_resources_with_bitmaps, validate_bitmap_payloads,
+    validate_lightmap_payloads,
 };
 pub use particle::{
     GpuParticleTexture, ParticleDrawItem, ParticleDrawPlan, ParticlePipelineKind,

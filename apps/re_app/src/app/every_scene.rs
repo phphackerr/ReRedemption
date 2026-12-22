@@ -1393,6 +1393,53 @@ fn marks_are_seen_on_the_walls() -> Result<()> {
     Ok(())
 }
 
+/// A scene drawn anew after a change shows what it did: the same poses, shadows and pictures.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn a_changed_scene_looks_as_it_did() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let config = re_render::OffscreenRenderConfig::default();
+    let renderer = pollster::block_on(re_render::HeadlessRenderer::new(config))?;
+    let (device, queue) = (renderer.device(), renderer.queue());
+    for name in ["P1_IN4D.nsd", "UNIV_7_7.nsd", "SIMN_7_1.nsd"] {
+        let plan = re_scene::build_render_scene_plan(&provider, name)?;
+        let upload = re_scene::build_scene_upload(&plan);
+        let bitmaps =
+            load_bitmap_textures_for_upload(&provider, &upload, &mut Default::default()).textures;
+        let resources = re_render::upload_scene_static_resources_with_bitmaps(
+            device, queue, &upload, &bitmaps,
+        )?;
+        let bounds = re_scene::SceneBounds::from_upload(&upload);
+        let format = renderer.scene_format();
+        let mut scene =
+            re_render::SceneRenderPipeline::new(device, queue, format, resources, bounds);
+        for time_ms in [0, 700, 1_400] {
+            scene.set_animation_time_ms(queue, time_ms, None);
+            renderer.render_scene_offscreen(&mut scene)?;
+        }
+        let before = renderer.render_scene_offscreen(&mut scene)?;
+
+        let upload = re_scene::build_scene_upload_after(&plan, Some(upload));
+        let resources = re_render::upload_changed_scene_static_resources(
+            device,
+            queue,
+            &upload,
+            &bitmaps,
+            Some(scene.resources()),
+        )?;
+        let mut scene = scene.rebuilt_with_resources(device, queue, resources, bounds, &[]);
+        let after = renderer.render_scene_offscreen(&mut scene)?;
+        println!("{name}: {} {}", before.brightness, after.brightness);
+        println!("{name}: {:x} {:x}", before.color_hash, after.color_hash);
+        assert_eq!(before.visible_draw_items, after.visible_draw_items);
+        assert!((after.brightness as f64 / before.brightness as f64 - 1.0).abs() < 0.0005);
+    }
+    Ok(())
+}
+
 /// A staked vampire stays as the stake left it until someone pulls the stake out.
 #[cfg(target_os = "windows")]
 #[test]

@@ -787,8 +787,8 @@ fn validates_bitmap_payload_sizes() {
         resolved_path: r"materials\brick.tga".to_owned(),
         width: 2,
         height: 2,
-        rgba_pixels: vec![0xff; 16],
-        mip_levels: Vec::new(),
+        rgba_pixels: vec![0xff; 16].into(),
+        mip_levels: [].into(),
         no_mip: false,
         user_count: 1,
     }];
@@ -803,8 +803,8 @@ fn rejects_bitmap_payload_size_mismatch() {
         resolved_path: r"materials\brick.tga".to_owned(),
         width: 2,
         height: 2,
-        rgba_pixels: vec![0xff; 12],
-        mip_levels: Vec::new(),
+        rgba_pixels: vec![0xff; 12].into(),
+        mip_levels: [].into(),
         no_mip: false,
         user_count: 1,
     }];
@@ -1124,4 +1124,79 @@ fn a_point_is_within_reach_of_an_outline_up_to_the_reach_past_its_edges() {
         glam::Vec3::new(14.0, 5.0, 0.0),
         5.0
     ));
+}
+
+#[test]
+fn models_carry_on_with_their_clips_in_a_changed_scene() {
+    let clip = |drawable_index, name: &str, start| GpuModelAnimationDrawable {
+        vertex_base: 100,
+        vertex_count: 3,
+        drawable_index: Some(drawable_index),
+        parent_pose_drawable_index: None,
+        animation: ModelAnimationUpload {
+            name: name.into(),
+            ..Default::default()
+        },
+        animation_start_time_ms: start,
+        animation_speed: 1.5,
+        looping: true,
+        crossfade: None,
+    };
+    let drawable = |drawable_index, vertex_base| GpuModelDrawableInfo {
+        drawable_index,
+        thing_index: drawable_index,
+        thing_guid: 1,
+        thing_type: None,
+        parent_pose_drawable_index: None,
+        frame_position: None,
+        frame_aux_vector: None,
+        current_scale: [1.0; 3],
+        has_prelit_colors: false,
+        ambient_rgb: [0.0; 3],
+        global_light_rgb: [0.0; 3],
+        global_light_direction: [0.0; 3],
+        global_light_intensity: 0.0,
+        global_light_style_id: 0,
+        vertex_base,
+        vertex_count: 3,
+        lod_last_camera_depth: None,
+        sector_index: None,
+    };
+    let drawables = [
+        drawable(0, 0),
+        drawable(1, 3),
+        drawable(2, 6),
+        drawable(3, 9),
+    ];
+    let shown = [
+        clip(0, "stand", 5_130),
+        clip(1, "walk", 40),
+        clip(2, "nod", 7),
+        clip(9, "gone", 1),
+    ];
+    let mut fresh = vec![clip(0, "stand", 0), clip(1, "stand", 0), clip(3, "fall", 0)];
+
+    carry_model_animations(&mut fresh, &shown, &drawables, &[1]);
+
+    let clips = fresh
+        .iter()
+        .map(|clip| {
+            let name = clip.animation.name.as_str();
+            (
+                clip.drawable_index,
+                name,
+                clip.animation_start_time_ms,
+                clip.vertex_base,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        clips,
+        [
+            (Some(0), "stand", 5_130, 0),
+            (Some(1), "stand", 0, 100),
+            (Some(3), "fall", 0, 100),
+            (Some(2), "nod", 7, 6),
+        ]
+    );
 }

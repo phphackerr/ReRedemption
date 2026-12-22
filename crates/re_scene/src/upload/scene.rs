@@ -63,6 +63,42 @@ pub fn build_scene_upload(plan: &crate::RenderScenePlan) -> RenderSceneUpload {
     build_scene_upload_after(plan, None)
 }
 
+fn build_drawable_uploads(drawables: &[crate::RenderSceneDrawable]) -> Vec<ModelUploadDrawable> {
+    const MOST_THREADS: usize = 4;
+    let build = |drawable: &crate::RenderSceneDrawable| {
+        if should_upload_drawable_for_render(drawable) {
+            build_model_upload(drawable)
+        } else {
+            build_empty_model_upload(drawable)
+        }
+    };
+    // Each thread takes the next model there is: some are many times larger than others.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut built = Vec::new();
+        while let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            && let Some(drawable) = drawables.get(index)
+        {
+            built.push((index, build(drawable)));
+        }
+        built
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MOST_THREADS)
+        .min(drawables.len());
+    let mut built = std::thread::scope(|scope| {
+        let others = (1..threads).map(|_| scope.spawn(work)).collect::<Vec<_>>();
+        let mut built = work();
+        for other in others {
+            built.extend(other.join().expect("a model upload is built"));
+        }
+        built
+    });
+    built.sort_unstable_by_key(|(index, _)| *index);
+    built.into_iter().map(|(_, drawable)| drawable).collect()
+}
+
 /// Builds the upload again after things joined or left the scene. What never changes of the
 /// level is taken from `previous`, the last upload of the same plan.
 pub fn build_scene_upload_after(
@@ -85,7 +121,7 @@ pub fn build_scene_upload_after(
     let shadow_lights = build_shadow_light_uploads(plan);
     let shadow_global_light = shadow_global_light_upload(plan);
     let shadow_casters = scene_shadow_casters(plan);
-    let world = plan.level.as_ref().map(|level| {
+    let build_world = |level| {
         let fixed = previous_world
             .filter(|world| world.is_of(level))
             .map_or_else(|| FixedWorldUpload::new(level), FixedWorldUpload::from);
@@ -96,20 +132,18 @@ pub fn build_scene_upload_after(
             &shadow_casters,
             plan.visual.shadow_height,
         )
-    });
+    };
     // Every plan drawable keeps its slot so plan and renderer drawable indices stay equal;
     // drawables that are never seen are uploaded without geometry.
-    let mut drawables = plan
-        .drawables
-        .iter()
-        .map(|drawable| {
-            if should_upload_drawable_for_render(drawable) {
-                build_model_upload(drawable)
-            } else {
-                build_empty_model_upload(drawable)
-            }
-        })
-        .collect::<Vec<_>>();
+    let (world, mut drawables) = std::thread::scope(|scope| {
+        let world = plan
+            .level
+            .as_ref()
+            .map(|level| scope.spawn(|| build_world(level)));
+        let drawables = build_drawable_uploads(&plan.drawables);
+        let world = world.map(|world| world.join().expect("the level's upload is built"));
+        (world, drawables)
+    });
     assign_attachment_pose_sources(&mut drawables);
     let shell_materials = plan
         .shell_materials

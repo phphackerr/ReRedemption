@@ -4,7 +4,7 @@ use super::*;
 
 pub(crate) const WORLD_DYNALIGHT_BLOB_THRESHOLD: f32 = 50.0;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct WorldLightblobBindGroupSet {
     pub(crate) bind_group: wgpu::BindGroup,
     pub(crate) params: UniformSlot,
@@ -90,9 +90,17 @@ pub(crate) fn create_world_shadowblob_bind_groups(
     layout: &wgpu::BindGroupLayout,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
+    previous: Option<&SceneRenderPipeline>,
 ) -> Vec<WorldLightblobBindGroupSet> {
     let shadowblob_view = shadowblob_texture_view(resources).unwrap_or(fallback_view);
     let slot_count = world_shadowblob_slot_count(&resources.blueprint);
+    if let Some(previous) = previous
+        && previous.world_shadowblob_bind_groups.len() == slot_count
+        && shadowblob_texture_view(&previous.resources).unwrap_or(&previous.fallback_view)
+            == shadowblob_view
+    {
+        return previous.world_shadowblob_bind_groups.clone();
+    }
     let params = (0..slot_count)
         .map(|index| {
             resources

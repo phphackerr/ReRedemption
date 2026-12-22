@@ -1,6 +1,7 @@
 //! Animated model updates and skinning.
 
 use super::*;
+use crate::gpu_upload::carry_model_animations;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SceneAnimationUpdateTiming {
@@ -62,29 +63,77 @@ impl SceneRenderPipeline {
             .collect()
     }
 
-    /// Starts at `animation_time_ms` the clips that things play once when they come into being.
-    /// Things that were there already get back what they showed afterwards.
-    pub fn start_clips_played_once(&mut self, animation_time_ms: u64) {
-        for drawable in &mut self.resources.model_animation_drawables {
-            if !drawable.looping {
-                drawable.animation_start_time_ms = animation_time_ms;
-            }
-        }
-    }
-
-    pub fn restore_model_animation_snapshot(
+    /// Shows the models as `previous` left them. The clips that things play once when they come
+    /// into being start now; the models in `changed` start theirs afresh.
+    pub(crate) fn carry_animations_from(
         &mut self,
         queue: &wgpu::Queue,
-        snapshot: &SceneModelAnimationSnapshot,
-    ) -> bool {
-        self.set_model_animation_for_drawable_index_with_looping(
-            queue,
-            snapshot.drawable_index,
-            snapshot.animation.clone(),
-            snapshot.animation_start_time_ms,
-            snapshot.animation_speed,
-            snapshot.looping,
-        )
+        previous: &Self,
+        changed: &[usize],
+    ) {
+        let now = previous.animation_time_ms;
+        for drawable in &mut self.resources.model_animation_drawables {
+            if !drawable.looping {
+                drawable.animation_start_time_ms = now;
+            }
+        }
+        carry_model_animations(
+            &mut self.resources.model_animation_drawables,
+            &previous.resources.model_animation_drawables,
+            &self.resources.model_drawables,
+            changed,
+        );
+        self.animation_time_ms = now;
+        self.animation_last_time_ms = previous.animation_last_time_ms;
+        self.write_animated_materials(queue);
+    }
+
+    /// The models in view, or none if everything is. A model that casts a shadow counts as
+    /// well until it has been posed for the first time, for the shadow may be in view.
+    fn model_drawables_to_pose(&self) -> Option<BTreeSet<usize>> {
+        let mut drawables = self.visible_model_drawable_indices()?;
+        let shadows = &self.resources.silhouette_shadows;
+        drawables.extend(self.unposed_model_drawables.iter().filter(|&&index| {
+            let drawable = self.resources.model_drawables.get(index);
+            drawable.is_some_and(|drawable| {
+                let casts = |shadow: &SilhouetteShadowUpload| {
+                    shadow.alpha > 0.0 && shadow.thing_index == drawable.thing_index
+                };
+                shadows.iter().any(casts)
+            })
+        }));
+        Some(drawables)
+    }
+
+    /// Poses for the first time those of `drawables` that stand still for now: a model that
+    /// was never posed at all has nothing to stand in.
+    fn pose_frozen_models_once(
+        &mut self,
+        queue: &wgpu::Queue,
+        drawables: Option<&BTreeSet<usize>>,
+    ) {
+        let is_due = |index: &usize| drawables.is_none_or(|drawables| drawables.contains(index));
+        if let Some(frozen) = &self.frozen_model_thing_guids {
+            let due = self
+                .unposed_model_drawables
+                .iter()
+                .filter(|index| is_due(index))
+                .filter(|&&index| {
+                    let drawable = self.resources.model_drawables.get(index);
+                    drawable.is_some_and(|drawable| frozen.contains(&drawable.thing_guid))
+                })
+                .copied()
+                .collect::<BTreeSet<_>>();
+            if !due.is_empty() {
+                self.resources.update_model_animations(
+                    queue,
+                    self.animation_time_ms,
+                    Some(&due),
+                    None,
+                );
+            }
+        }
+        self.unposed_model_drawables.retain(|index| !is_due(index));
     }
 
     /// Puts back at `animation_time_ms` what a drawable showed in `snapshot`, which was paused
@@ -268,10 +317,12 @@ impl SceneRenderPipeline {
         let light_styles_ms = elapsed_ms(light_styles_start);
 
         let visible_model_drawables_start = Instant::now();
-        let visible_model_drawables = self.visible_model_drawable_indices();
+        let visible_model_drawables = self.model_drawables_to_pose();
         let visible_model_drawables_ms = elapsed_ms(visible_model_drawables_start);
 
         let model_animation_start = Instant::now();
+        self.frozen_model_thing_guids = frozen_model_thing_guids.cloned();
+        self.pose_frozen_models_once(queue, visible_model_drawables.as_ref());
         self.resources.update_model_animations(
             queue,
             animation_time_ms,
@@ -293,9 +344,24 @@ impl SceneRenderPipeline {
         );
         let model_light_styles_ms = elapsed_ms(model_light_styles_start);
         self.posed_model_drawables = visible_model_drawables;
-        self.frozen_model_thing_guids = frozen_model_thing_guids.cloned();
 
         let material_animation_start = Instant::now();
+        self.write_animated_materials(queue);
+        let material_animation_ms = elapsed_ms(material_animation_start);
+
+        self.last_animation_update_timing = SceneAnimationUpdateTiming {
+            total_ms: elapsed_ms(total_start),
+            light_styles_ms,
+            visible_model_drawables_ms,
+            model_animation_ms,
+            model_light_styles_ms,
+            material_animation_ms,
+        };
+        crossed_animation_events
+    }
+
+    /// Moves on the materials that slide, flip, glow or flicker.
+    fn write_animated_materials(&self, queue: &wgpu::Queue) {
         for index in &self.animated_material_bind_group_indices {
             let Some(uniform) = self.material_params_uniform_for_draw_bind_group(*index) else {
                 continue;
@@ -324,17 +390,6 @@ impl SceneRenderPipeline {
             };
             material.draw.params.write(queue, &uniform);
         }
-        let material_animation_ms = elapsed_ms(material_animation_start);
-
-        self.last_animation_update_timing = SceneAnimationUpdateTiming {
-            total_ms: elapsed_ms(total_start),
-            light_styles_ms,
-            visible_model_drawables_ms,
-            model_animation_ms,
-            model_light_styles_ms,
-            material_animation_ms,
-        };
-        crossed_animation_events
     }
 
     /// Poses the models that came into view since the scene was animated. Only models in view
@@ -344,13 +399,14 @@ impl SceneRenderPipeline {
         let Some(posed) = &self.posed_model_drawables else {
             return;
         };
-        let Some(visible) = self.visible_model_drawable_indices() else {
+        let Some(visible) = self.model_drawables_to_pose() else {
             return;
         };
         let coming = visible.difference(posed).copied().collect::<BTreeSet<_>>();
         if coming.is_empty() {
             return;
         }
+        self.pose_frozen_models_once(queue, Some(&coming));
         self.resources.update_model_animations(
             queue,
             self.animation_time_ms,

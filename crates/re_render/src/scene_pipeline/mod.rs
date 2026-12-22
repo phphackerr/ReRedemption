@@ -7,7 +7,7 @@ use crate::{
 use bytemuck::{Pod, Zeroable};
 use re_scene::animation::*;
 use re_scene::{SceneBounds, SceneDebugCamera};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 

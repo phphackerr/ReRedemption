@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GpuLightmapTexture {
     pub name: String,
     pub lightmap_index: u32,

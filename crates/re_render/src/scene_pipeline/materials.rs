@@ -63,7 +63,7 @@ pub(crate) fn faces_uniform(one_sided: bool) -> [f32; 4] {
     [f32::from(u8::from(one_sided)), 0.0, 0.0, 0.0]
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct DrawBindGroupSet {
     pub(crate) bind_groups: Vec<wgpu::BindGroup>,
     pub(crate) params: UniformSlot,
@@ -156,7 +156,10 @@ pub(crate) fn create_draw_bind_groups(
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
     draw_plan: &SceneDrawPassPlan,
+    previous: Option<&SceneRenderPipeline>,
 ) -> (Vec<DrawBindGroupSet>, usize, usize, usize) {
+    let views = texture_views(resources);
+    let kept = previous.map(|previous| KeptDraws::of(previous, &resources.blueprint));
     let mut fallback_bind_groups = 0usize;
     let mut fallback_base_textures = 0usize;
     let mut fallback_lightmap_textures = 0usize;
@@ -179,9 +182,8 @@ pub(crate) fn create_draw_bind_groups(
         .zip(params)
         .enumerate()
         .map(|(index, (item, params))| {
-            let lightmap_view = item.lightmap_texture_index.and_then(|texture_index| {
-                texture_view_for_resource_index(resources, texture_index)
-            });
+            let view_of = |index: usize| views.get(index).copied().flatten();
+            let lightmap_view = item.lightmap_texture_index.and_then(view_of);
             if lightmap_view.is_none() {
                 fallback_lightmap_textures += 1;
             }
@@ -197,13 +199,23 @@ pub(crate) fn create_draw_bind_groups(
             } else {
                 frame_texture_indices
             };
+            let kept = kept.as_ref().and_then(|kept| kept.find(item, &views));
+            if let Some(kept) = kept {
+                let frames = frame_texture_indices.iter();
+                let missing = frames.filter(|&&index| view_of(index).is_none()).count();
+                fallback_base_textures += missing;
+                fallback_bind_groups += if lightmap_view.is_none() {
+                    frame_texture_indices.len()
+                } else {
+                    missing
+                };
+                return kept.clone();
+            }
             let bind_groups = frame_texture_indices
                 .iter()
                 .enumerate()
                 .map(|(frame_index, texture_index)| {
-                    let base_view = (*texture_index != usize::MAX)
-                        .then(|| texture_view_for_resource_index(resources, *texture_index))
-                        .flatten();
+                    let base_view = view_of(*texture_index);
                     if base_view.is_none() {
                         fallback_base_textures += 1;
                     }
@@ -268,6 +280,62 @@ pub(crate) fn create_draw_bind_groups(
         fallback_base_textures,
         fallback_lightmap_textures,
     )
+}
+
+/// What a scene that has changed drew of its level: it draws that the same way again.
+struct KeptDraws<'a> {
+    draws: HashMap<(usize, u32, Option<usize>), (&'a SceneDrawItem, &'a DrawBindGroupSet)>,
+    views: Vec<Option<&'a wgpu::TextureView>>,
+}
+
+impl<'a> KeptDraws<'a> {
+    fn of(previous: &'a SceneRenderPipeline, blueprint: &crate::SceneResourceBlueprint) -> Self {
+        // A model's draws show how faint or lit it is, so they are made anew.
+        let is_of_level = |blueprint: &crate::SceneResourceBlueprint, item: &SceneDrawItem| {
+            blueprint
+                .draws
+                .get(item.draw_index)
+                .is_some_and(|draw| draw.kind == crate::DrawResourceKind::World)
+        };
+        Self {
+            draws: previous
+                .draw_plan
+                .items
+                .iter()
+                .zip(&previous.draw_bind_groups)
+                .filter(|(item, _)| {
+                    is_of_level(&previous.resources.blueprint, item) && is_of_level(blueprint, item)
+                })
+                .map(|(item, set)| (Self::key(item), (item, set)))
+                .collect(),
+            views: texture_views(&previous.resources),
+        }
+    }
+
+    fn key(item: &SceneDrawItem) -> (usize, u32, Option<usize>) {
+        (
+            item.draw_index,
+            item.material_pass_index,
+            item.lightmap_binding_slot,
+        )
+    }
+
+    fn find(
+        &self,
+        item: &SceneDrawItem,
+        views: &[Option<&wgpu::TextureView>],
+    ) -> Option<&'a DrawBindGroupSet> {
+        let &(shown, set) = self.draws.get(&Self::key(item))?;
+        let same_pictures = || {
+            item.page_flip_texture_indices
+                .iter()
+                .copied()
+                .chain(item.bitmap_texture_index)
+                .chain(item.lightmap_texture_index)
+                .all(|index| views.get(index) == self.views.get(index))
+        };
+        (shown == item && same_pictures()).then_some(set)
+    }
 }
 
 pub(crate) fn create_shell_material_bind_groups(
@@ -450,6 +518,22 @@ pub(crate) fn create_shell_alpha_bind_groups(
 pub(crate) fn slide_uv_per_second(slide_uv_bits: [u32; 2]) -> [f32; 2] {
     let [du, dv] = slide_uv_bits.map(f32::from_bits);
     [du, -dv]
+}
+
+/// The picture of each of the scene's textures, by index.
+fn texture_views(resources: &GpuSceneStaticResources) -> Vec<Option<&wgpu::TextureView>> {
+    let mut bitmaps = resources.bitmaps.iter().map(|texture| &texture.view);
+    let mut lightmaps = resources.lightmaps.iter().map(|texture| &texture.view);
+    resources
+        .blueprint
+        .textures
+        .iter()
+        .map(|texture| match texture.kind {
+            TextureResourceKind::Bitmap => bitmaps.next(),
+            TextureResourceKind::Lightmap => lightmaps.next(),
+            TextureResourceKind::LightAdd => None,
+        })
+        .collect()
 }
 
 pub(crate) fn texture_view_for_resource_index(
