@@ -91,6 +91,10 @@ impl Options {
             ..Default::default()
         }
     }
+    /// How many marks the walls may bear at once.
+    pub(crate) fn most_marks(&self) -> usize {
+        self.number(RENDER, "maxDecals", 450) as usize
+    }
     fn number(&self, section: &str, key: &str, default: u32) -> u32 {
         self.user
             .u32(section, key)

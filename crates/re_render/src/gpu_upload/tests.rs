@@ -519,6 +519,7 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             sector_index: 0,
             outline: Vec::new(),
             rough_shadow_allowed: true,
+            takes_marks: true,
         },
         WorldShadowReceiverUpload {
             first_index: 6,
@@ -531,6 +532,7 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             sector_index: 0,
             outline: Vec::new(),
             rough_shadow_allowed: true,
+            takes_marks: true,
         },
         WorldShadowReceiverUpload {
             first_index: 12,
@@ -543,6 +545,7 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
             sector_index: 0,
             outline: Vec::new(),
             rough_shadow_allowed: true,
+            takes_marks: true,
         },
     ];
 
@@ -994,6 +997,7 @@ fn a_full_shadow_skips_surfaces_its_caster_stands_behind() {
         sector_index: 0,
         outline: Vec::new(),
         rough_shadow_allowed: true,
+        takes_marks: true,
     };
     let receivers = vec![wall(0, 30.0), wall(6, -30.0)];
 

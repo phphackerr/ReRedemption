@@ -81,22 +81,6 @@ impl WindowShell {
         false
     }
 
-    pub(crate) fn consume_projectile_wall_effect_rng(
-        &mut self,
-        projectile: &WindowActiveProjectile,
-    ) -> bool {
-        if projectile.source.projectile_world_effect().is_none() {
-            return false;
-        }
-        if let Some(runtime) = &mut self.script_runtime {
-            // Projectile surface hits call rand() once whenever generic Thing
-            // modifier 0xF4 is set on the projectile.
-            let _ = runtime.next_game_random_unit();
-            return true;
-        }
-        false
-    }
-
     pub(crate) fn resolve_player_projectile_impact(
         &mut self,
         source: WindowPlayerProjectileSource,

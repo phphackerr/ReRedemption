@@ -255,6 +255,14 @@ fn fs_world_fully_lit(input: VertexOut) -> @location(0) vec4<f32> {
     );
 }
 
+// A mark on a surface. How it changes the surface is all in the way it is blended.
+@fragment
+fn fs_world_mark(input: VertexOut) -> @location(0) vec4<f32> {
+    let picture = textureSample(base_texture, linear_sampler, input.base_uv);
+    let color = linear_to_srgb(picture.rgb) * input.color.rgb;
+    return apply_scene_visual(vec4<f32>(color, picture.a), input.fog_distance, true);
+}
+
 @fragment
 fn fs_world_layer(input: VertexOut) -> @location(0) vec4<f32> {
     let base = textureSample(base_texture, linear_sampler, input.base_uv);

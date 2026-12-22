@@ -348,7 +348,7 @@ impl WindowShell {
             let material_foley_id = self.player.as_ref().map_or(7, |player| {
                 player.surface_foley_id(world_hit.triangle_index)
             });
-            let _ = self.consume_projectile_wall_effect_rng(&projectile);
+            self.leave_hit_mark(&projectile, world_hit.position, world_hit.normal, now);
             if projectile.source.projectile_flags() & PROJECTILE_FLAG_EXPLODE_ON_WALL != 0 {
                 // Projectile surface hits dispatch the generic Thing foley event before
                 // creating/removing the wall explosion.

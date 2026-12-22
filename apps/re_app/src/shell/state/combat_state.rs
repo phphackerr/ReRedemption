@@ -122,6 +122,8 @@ pub(crate) struct WindowActiveExplosion {
     pub(crate) flags: u32,
     pub(crate) started_at: Instant,
     pub(crate) events: Vec<re_formats::ExplosionEvent>,
+    /// What its marks on the walls look like.
+    pub(crate) mark_material: Option<String>,
     pub(crate) next_event_index: usize,
     pub(crate) min_damage: f32,
     pub(crate) max_damage: f32,

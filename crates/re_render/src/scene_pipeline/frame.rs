@@ -170,6 +170,8 @@ pub(crate) struct ScenePipelineSet {
     pub(crate) world_shadowblob_pipeline: wgpu::RenderPipeline,
     pub(crate) silhouette_shadow_receiver_pipeline: wgpu::RenderPipeline,
     pub(crate) world_lightblob_pipeline: wgpu::RenderPipeline,
+    pub(crate) darkening_mark_pipeline: wgpu::RenderPipeline,
+    pub(crate) tinting_mark_pipeline: wgpu::RenderPipeline,
     pub(crate) sky_pipeline: wgpu::RenderPipeline,
     pub(crate) model_pipeline: wgpu::RenderPipeline,
     pub(crate) model_shell_pipeline: wgpu::RenderPipeline,
@@ -546,6 +548,30 @@ impl ScenePipelineSet {
             false,
             wgpu::CompareFunction::LessEqual,
         );
+        let darkening_mark_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption darkening mark pipeline",
+            "vs_world",
+            "fs_world_mark",
+            world_vertex_buffer_layout(),
+            Some(subtractive_blend_state()),
+            false,
+        );
+        let tinting_mark_pipeline = create_scene_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            surface_format,
+            "ReRedemption tinting mark pipeline",
+            "vs_world",
+            "fs_world_mark",
+            world_vertex_buffer_layout(),
+            Some(saturate_decal_blend_state()),
+            false,
+        );
         let world_lightblob_pipeline = create_scene_pipeline(
             device,
             &pipeline_layout,
@@ -780,6 +806,8 @@ impl ScenePipelineSet {
             world_shadowblob_pipeline,
             silhouette_shadow_receiver_pipeline,
             world_lightblob_pipeline,
+            darkening_mark_pipeline,
+            tinting_mark_pipeline,
             sky_pipeline,
             model_pipeline,
             model_shell_pipeline,
@@ -837,6 +865,7 @@ impl SceneRenderPipeline {
             .copied()
             .collect::<Vec<_>>();
         rebuilt.set_thing_lights(device, &of_things);
+        rebuilt.set_marks(device, queue, self.marks().to_vec());
         rebuilt
             .resources
             .relight_models_near_thing_lights(queue, &rebuilt.light_styles, None);
@@ -921,6 +950,7 @@ impl SceneRenderPipeline {
             screen_effect_bind_group_layout,
             screen_flash_pipeline,
             screen_fade_pipeline,
+            ..
         } = pipeline_set.clone();
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ReRedemption linear sampler"),
@@ -1101,6 +1131,7 @@ impl SceneRenderPipeline {
             world_shadowblob_bind_groups,
             world_shadowblob_uniform_cache,
             silhouette_shadow_receiver_bind_groups,
+            marks: SceneMarks::default(),
             world_lightblobs: Vec::new(),
             world_lightblob_bind_groups: BTreeMap::new(),
             animation_time_ms: 0,
@@ -1750,7 +1781,20 @@ impl SceneRenderPipeline {
         shown: impl Fn(&SceneDrawItem) -> bool,
     ) {
         let mut current_pipeline = None;
-        for item_index in self.draw_item_order(frustum) {
+        let order = self.draw_item_order(frustum);
+        // The marks lie on what is solid and under all that is seen through.
+        let marks_at = order
+            .iter()
+            .position(|&index| {
+                crate::draw_plan::blend_sort_rank(&self.draw_plan.items[index])
+                    > crate::draw_plan::LAST_SOLID_RANK
+            })
+            .unwrap_or(order.len());
+        for (place, item_index) in order.iter().copied().enumerate() {
+            if place == marks_at {
+                self.encode_marks(pass);
+                current_pipeline = None;
+            }
             let item = &self.draw_plan.items[item_index];
             if item.index_count == 0 || !self.pipeline_layer_visible(item.pipeline) || !shown(item)
             {
@@ -1897,6 +1941,9 @@ impl SceneRenderPipeline {
                 item.base_vertex,
                 0..1,
             );
+        }
+        if marks_at == order.len() {
+            self.encode_marks(pass);
         }
     }
 }

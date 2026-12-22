@@ -608,6 +608,7 @@ impl WindowShell {
                 self.removed_dynamic_model_guids.clear();
                 self.dynamic_model_attachments.clear();
                 self.thing_lights.clear();
+                self.surface_marks.clear();
                 self.scene_upload = loaded.scene_upload;
                 self.scene_bounds = loaded.scene_bounds;
                 self.particle_renderer = loaded.particle_renderer;

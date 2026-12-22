@@ -309,6 +309,7 @@ pub(crate) struct WindowShell {
     pub(crate) model_rollover_colors: BTreeMap<i32, [u8; 3]>,
     pub(crate) removed_dynamic_model_guids: BTreeSet<i32>,
     pub(crate) thing_lights: WindowThingLights,
+    pub(crate) surface_marks: WindowMarks,
     pub(crate) dynamic_model_attachments: BTreeMap<i32, WindowDynamicModelAttachment>,
     pub(crate) desktop_input: DesktopInput,
     pub(crate) touch_input: TouchInputState,

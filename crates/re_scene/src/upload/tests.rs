@@ -276,6 +276,7 @@ fn moving_rough_shadow_rebuilds_receiver_membership_and_skips_blocked_surfaces()
             sector_index: 0,
             outline: Vec::new(),
             rough_shadow_allowed: true,
+            takes_marks: true,
         },
         WorldShadowReceiverUpload {
             first_index: 6,
@@ -288,6 +289,7 @@ fn moving_rough_shadow_rebuilds_receiver_membership_and_skips_blocked_surfaces()
             sector_index: 0,
             outline: Vec::new(),
             rough_shadow_allowed: false,
+            takes_marks: true,
         },
     ];
 

@@ -34,8 +34,9 @@ pub use resources::{
     model_vertex_layout_desc, world_vertex_layout_desc,
 };
 pub use scene_pipeline::{
-    GammaRamp, SCENE_DEPTH_FORMAT, SCENE_SAMPLE_COUNT, SceneAnimationUpdateTiming, SceneLayer,
-    SceneModelAnimationSnapshot, SceneRenderPipeline, SceneRenderPipelineStats,
+    GammaRamp, MarkCorner, MarkThrow, SCENE_DEPTH_FORMAT, SCENE_SAMPLE_COUNT,
+    SceneAnimationUpdateTiming, SceneLayer, SceneModelAnimationSnapshot, SceneRenderPipeline,
+    SceneRenderPipelineStats, SurfaceMark,
 };
 pub use surface::{
     HeadlessRenderer, LEGACY_SCENE_COLOR_FORMAT, OffscreenFrameStats, OffscreenParticleFrameStats,

@@ -95,6 +95,8 @@ pub struct SceneRenderPipeline {
     pub(crate) silhouette_shadow_receiver_bind_groups: Vec<WorldLightblobBindGroupSet>,
     /// The surfaces lit by the light of things: the receiver and the light's place in the list.
     pub(crate) world_lightblobs: Vec<(usize, u32)>,
+    /// The marks left on surfaces.
+    pub(crate) marks: SceneMarks,
     /// What draws a light blob on each surface lit so far.
     pub(crate) world_lightblob_bind_groups: BTreeMap<usize, WorldLightblobBindGroupSet>,
     pub(crate) animation_time_ms: u64,
@@ -343,11 +345,13 @@ pub(crate) fn mod_plus_dest_blend_state() -> wgpu::BlendState {
     }
 }
 
+/// Tints what is behind: it keeps as much of its own colour as the picture is solid, and as much
+/// more of each colour as the picture has of it.
 pub(crate) fn saturate_decal_blend_state() -> wgpu::BlendState {
     wgpu::BlendState {
         color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::SrcAlphaSaturated,
-            dst_factor: wgpu::BlendFactor::One,
+            src_factor: wgpu::BlendFactor::Dst,
+            dst_factor: wgpu::BlendFactor::SrcAlpha,
             operation: wgpu::BlendOperation::Add,
         },
         alpha: wgpu::BlendComponent {

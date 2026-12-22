@@ -40,6 +40,11 @@ pub(crate) const RUNTIME_SHELL_MATERIAL_NAMES: &[&str] = &[
     "BlueLightning",
     "iceShell",
     "LensFlare1_green",
+    // The marks things leave on the walls.
+    "BulletMark1",
+    "ExplosionMark1",
+    "DCLBloodSpatter2",
+    "DCLBloodSpatter3",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

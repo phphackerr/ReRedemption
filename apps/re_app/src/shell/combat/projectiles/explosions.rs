@@ -344,6 +344,10 @@ impl WindowShell {
             .find(|modifier| modifier.modifier_type == 0x82)
             .map(re_formats::not_modifier_payload_u32)
             .unwrap_or(0);
+        let mark_material = modifiers
+            .iter()
+            .find(|modifier| modifier.modifier_type == 0xf4 && !modifier.payload_string.is_empty())
+            .map(|modifier| modifier.payload_string.clone());
         let path = explosion_definition_asset_path(&definition_name);
         let blob = self
             .provider
@@ -357,6 +361,7 @@ impl WindowShell {
             flags,
             started_at,
             events: definition.events,
+            mark_material,
             next_event_index: 0,
             min_damage: 0.0,
             max_damage: 0.0,
@@ -410,6 +415,9 @@ impl WindowShell {
                     re_formats::ExplosionCommandType::ModelAlpha
                     | re_formats::ExplosionCommandType::ModelScale => {
                         self.change_explosion_model(explosion.explosion_guid, &event, now);
+                    }
+                    re_formats::ExplosionCommandType::Wallmark => {
+                        self.leave_explosion_mark(&explosion, &event, now);
                     }
                     _ => self.change_explosion_light(explosion.explosion_guid, &event, now),
                 }

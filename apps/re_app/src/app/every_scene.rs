@@ -1308,6 +1308,91 @@ fn the_light_of_a_thing_falls_on_the_world() -> Result<()> {
     Ok(())
 }
 
+/// Fire scorches the floor for a while, and a severed head leaves blood where it lands.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn blasts_and_thrown_pieces_leave_marks() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    shell.run_game_command("god", &["on".into()])?;
+    let leader = runtime_of(&mut shell).current_player_guid();
+    let marks = |shell: &WindowShell, name: &str| {
+        let marks = shell.scene_renderer.as_ref().unwrap().marks();
+        let marks = marks.iter().filter(|mark| mark.material_name == name);
+        marks.map(|mark| mark.strength).collect::<Vec<_>>()
+    };
+    // Things fly and burn on as they do in a game.
+    let burn = |shell: &mut WindowShell, clock: &mut Instant, seconds: usize| {
+        *clock = (*clock).max(Instant::now());
+        for _ in 0..seconds * 50 {
+            *clock += Duration::from_millis(20);
+            re_core::clock::tick(*clock);
+            let now = re_core::clock::now();
+            shell.advance_active_explosions(now);
+            shell.advance_active_projectiles(0.02);
+            shell.sync_surface_marks(now);
+        }
+    };
+    shell.run_game_command("addthing", &["exp_firestorm".into()])?;
+    burn(&mut shell, &mut clock, 2);
+    let scorched = marks(&shell, "bulletmark1");
+    println!("{} surfaces scorched", scorched.len());
+    assert!(!scorched.is_empty() && scorched.iter().all(|&strength| strength == 1.0));
+
+    shell.throw_pieces(leader, &[("szlachta_head".into(), 0)], leader);
+    burn(&mut shell, &mut clock, 4);
+    let bloody = marks(&shell, "dclbloodspatter3");
+    println!("{} surfaces bloodied", bloody.len());
+    assert!(!bloody.is_empty());
+    // A model come or gone changes nothing about the marks.
+    assert_eq!(marks(&shell, "bulletmark1").len(), scorched.len());
+
+    burn(&mut shell, &mut clock, 22);
+    assert!(marks(&shell, "bulletmark1").is_empty());
+    assert!(marks(&shell, "dclbloodspatter3").is_empty());
+    Ok(())
+}
+
+/// Scorches darken the wall they are on and blood reddens it.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn marks_are_seen_on_the_walls() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let config = re_render::OffscreenRenderConfig::default();
+    let renderer = pollster::block_on(re_render::HeadlessRenderer::new(config))?;
+    let mut scene = load_headless_scene_pipeline(&root, "P1_IN4D.nsd", &renderer)?;
+    let camera = scene.default_debug_camera();
+    let ahead = camera.eye_position_vec3() + camera.forward_vector() * 150.0;
+    let mut brightness = |material_name: Option<&str>| {
+        let marks = material_name.map_or_else(Vec::new, |material_name| {
+            scene.throw_mark(&re_render::MarkThrow {
+                position: ahead.to_array(),
+                facing: [0.0, 0.0, 1.0],
+                yaw_degrees: 30.0,
+                size: 700.0,
+                material_name,
+            })
+        });
+        assert_eq!(marks.is_empty(), material_name.is_none());
+        scene.set_marks(renderer.device(), renderer.queue(), marks);
+        scene.set_animation_time_ms(renderer.queue(), 0, None);
+        let picture = renderer.render_scene_offscreen(&mut scene)?;
+        anyhow::Ok(picture.brightness as f64)
+    };
+    brightness(None)?;
+    let clean = brightness(None)?;
+    for name in ["BulletMark1", "ExplosionMark1", "DCLBloodSpatter3"] {
+        let marked = brightness(Some(name))?;
+        println!("{name}: {clean} {marked}");
+        assert!(marked < clean * 0.998, "{name}: {clean} {marked}");
+    }
+    let again = brightness(None)?;
+    assert!((again / clean - 1.0).abs() < 0.001, "{clean} {again}");
+    Ok(())
+}
+
 /// A staked vampire stays as the stake left it until someone pulls the stake out.
 #[cfg(target_os = "windows")]
 #[test]

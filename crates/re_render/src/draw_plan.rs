@@ -288,7 +288,10 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
     plan
 }
 
-fn blend_sort_rank(item: &SceneDrawItem) -> u8 {
+/// The rank of the last layers that make up what cannot be seen through.
+pub(crate) const LAST_SOLID_RANK: u8 = 3;
+
+pub(crate) fn blend_sort_rank(item: &SceneDrawItem) -> u8 {
     if item.pipeline.is_reflective() {
         0
     } else if item.pipeline == RenderPipelineKind::Sky {

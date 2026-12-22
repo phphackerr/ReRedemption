@@ -17,6 +17,8 @@ pub struct WorldShadowReceiverUpload {
     /// The surface's outline, in order.
     pub outline: Vec<[f32; 3]>,
     pub rough_shadow_allowed: bool,
+    /// Whether things that hit the surface leave marks on it.
+    pub takes_marks: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -261,6 +263,9 @@ pub(crate) fn silhouette_shadow_mask_frame(
     })
 }
 
+/// The groups of surfaces nothing leaves a mark on.
+const UNMARKED: u32 = crate::render_scene::LEVEL_BATCH_SEEN_PAST | 8;
+
 pub(crate) fn build_world_shadow_receiver_uploads(
     geometry: &crate::RenderLevelGeometry,
     batches: &[WorldUploadBatch],
@@ -286,16 +291,15 @@ pub(crate) fn build_world_shadow_receiver_uploads(
                 min = min.min(position);
                 max = max.max(position);
             }
-            let rough_shadow_allowed = batches
-                .iter()
-                .find(|batch| {
-                    let first = batch.first_polygon as usize;
-                    let end = first.saturating_add(batch.polygon_count as usize);
-                    (first..end).contains(&polygon_index)
-                })
-                .is_some_and(|batch| {
-                    !is_projected_blob_blocked_world_material(batch.material_name.as_deref())
-                });
+            let batch = batches.iter().find(|batch| {
+                let first = batch.first_polygon as usize;
+                let end = first.saturating_add(batch.polygon_count as usize);
+                (first..end).contains(&polygon_index)
+            });
+            let rough_shadow_allowed = batch.is_some_and(|batch| {
+                !is_projected_blob_blocked_world_material(batch.material_name.as_deref())
+            });
+            let takes_marks = batch.is_some_and(|batch| batch.flags & UNMARKED == 0);
             (min.is_finite() && max.is_finite()).then_some(WorldShadowReceiverUpload {
                 first_index: polygon.first_index,
                 index_count: polygon.index_count,
@@ -307,6 +311,7 @@ pub(crate) fn build_world_shadow_receiver_uploads(
                 sector_index: polygon.sector_index,
                 outline: vertices.iter().map(|vertex| vertex.position).collect(),
                 rough_shadow_allowed,
+                takes_marks,
             })
         })
         .collect()

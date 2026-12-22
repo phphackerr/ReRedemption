@@ -294,6 +294,7 @@ impl WindowShell {
         // The lights of things take their places before the scene animates, so the models they
         // fall on and the shadows they cast follow them in the same frame.
         self.sync_thing_lights(game_now);
+        self.sync_surface_marks(game_now);
         let crossed_animation_events = if let (Some(renderer), Some(scene_renderer)) =
             (&self.renderer, &mut self.scene_renderer)
         {
