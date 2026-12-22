@@ -211,17 +211,17 @@ pub(crate) fn item_requirements_match_numeric_generation_and_clan_rules() {
             Some(ThingItemRequirementMetadata {
                 slot: 2,
                 stat_id: 0x13,
-                minimum_value: Some(0),
+                value_bits: Some(0.0f32.to_bits()),
             }),
             Some(ThingItemRequirementMetadata {
                 slot: 1,
                 stat_id: 10,
-                minimum_value: Some(9),
+                value_bits: Some(9.0f32.to_bits()),
             }),
             Some(ThingItemRequirementMetadata {
                 slot: 0,
                 stat_id: 1,
-                minimum_value: Some(3),
+                value_bits: Some(3.0f32.to_bits()),
             }),
             None,
             None,
@@ -251,7 +251,7 @@ pub(crate) fn item_requirements_match_numeric_generation_and_clan_rules() {
             Some(ThingItemRequirementMetadata {
                 slot: 0,
                 stat_id: 1,
-                minimum_value: Some((-3i32) as u32),
+                value_bits: Some((-3.0f32).to_bits()),
             }),
             None,
             None,

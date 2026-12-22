@@ -401,16 +401,16 @@ impl WindowShell {
             0x1a => "RPG_RESTRICT_MANAPOOL",
             _ => return None,
         };
-        let value = requirement.minimum_value.unwrap_or(0) as i32;
-        if value == 0 {
+        let value = requirement.value();
+        if value == 0.0 {
             return None;
         }
-        let template_key = if value > 0 {
+        let template_key = if value > 0.0 {
             "RPG_RESTRICT_MINSTAT"
         } else {
             "RPG_RESTRICT_MAXSTAT"
         };
-        let value = value.saturating_abs().to_string();
+        let value = (value.abs() as i32).to_string();
         let stat = self.localized_rollover_string(stat_key);
         let mut template = self.localized_rollover_string(template_key);
         template = template.replacen("%V", &value, 1);

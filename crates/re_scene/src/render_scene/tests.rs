@@ -281,12 +281,12 @@ fn thing_template_metadata_preserves_item_profile() {
             Some(ThingItemRequirementMetadata {
                 slot: 1,
                 stat_id: 0x13,
-                minimum_value: Some(0),
+                value_bits: Some(0),
             }),
             Some(ThingItemRequirementMetadata {
                 slot: 0,
                 stat_id: 1,
-                minimum_value: Some(3),
+                value_bits: Some(3),
             }),
         ]
     );

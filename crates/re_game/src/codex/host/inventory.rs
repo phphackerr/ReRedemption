@@ -612,7 +612,7 @@ impl RuntimeCodexHost {
             if !current.is_finite() {
                 return false;
             }
-            let required = requirement.minimum_value.unwrap_or(0) as i32 as f32;
+            let required = requirement.value();
             if stat_id == 10 {
                 if required < current {
                     return false;

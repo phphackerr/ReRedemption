@@ -355,7 +355,14 @@ pub struct WeaponAttackModeCombatStats {
 pub struct ThingItemRequirementMetadata {
     pub slot: u8,
     pub stat_id: u32,
-    pub minimum_value: Option<u32>,
+    /// The least the stat has to be, or for a negative one the most, as the bits of a float.
+    pub value_bits: Option<u32>,
+}
+
+impl ThingItemRequirementMetadata {
+    pub fn value(&self) -> f32 {
+        f32::from_bits(self.value_bits.unwrap_or(0))
+    }
 }
 
 /// How many stats an actor has.
@@ -509,7 +516,7 @@ pub(crate) fn item_requirements_from_modifiers(
             let requirement = ThingItemRequirementMetadata {
                 slot,
                 stat_id: not_modifier_payload_u32(modifier),
-                minimum_value: None,
+                value_bits: None,
             };
             if count < ITEM_REQUIREMENT_SLOT_COUNT {
                 for index in (1..=count).rev() {
@@ -523,7 +530,7 @@ pub(crate) fn item_requirements_from_modifiers(
             }
             requirements[0] = Some(requirement);
         } else if let Some(requirement) = requirements[0].as_mut() {
-            requirement.minimum_value = Some(not_modifier_payload_u32(modifier));
+            requirement.value_bits = Some(not_modifier_payload_u32(modifier));
         }
     }
     (requirements, count as u8)
