@@ -2101,3 +2101,18 @@ fn string_concatenation_builds_a_string_natives_can_read() {
         Some("CNVT_EXIT_DESC_1_L7")
     );
 }
+
+#[test]
+fn numbers_are_written_as_java_writes_them() {
+    let text = |value: f32| java_decimal_text(f64::from(value), &format!("{value:e}"));
+    let written = [
+        2.0, -0.5, 37.25, 0.1, 100.0, 0.001, 0.0001, 1.0e7, 1.5e10, 0.0,
+    ]
+    .map(text);
+    let expected = [
+        "2.0", "-0.5", "37.25", "0.1", "100.0", "0.001", "1.0E-4", "1.0E7", "1.5E10", "0.0",
+    ];
+    assert_eq!(written, expected);
+    assert_eq!(text(f32::NAN), "NaN");
+    assert_eq!(text(f32::NEG_INFINITY), "-Infinity");
+}

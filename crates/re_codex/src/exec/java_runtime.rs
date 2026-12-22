@@ -164,8 +164,14 @@ pub(crate) fn execute_string_buffer_with_host(
             "toString" => descriptor == "()Ljava/lang/String;",
             _ => false,
         },
+        "java/lang/String" if name == "equalsIgnoreCase" => {
+            opcode == 0xb6 && descriptor == "(Ljava/lang/String;)Z"
+        }
         "java/lang/String" => {
             opcode == 0xb8 && name == "valueOf" && descriptor.ends_with(")Ljava/lang/String;")
+        }
+        "java/lang/Float" | "java/lang/Double" | "java/lang/Integer" => {
+            opcode == 0xb8 && is_java_to_string_helper(&reference)
         }
         _ => false,
     };
@@ -205,12 +211,27 @@ pub(crate) fn execute_string_buffer_with_host(
             set_string_buffer_text(host, frame, receiver.as_ref(), text);
             frame.push(receiver.unwrap_or(VmValue::Unknown));
         }
-        "toString" => {
+        "toString" if receiver.is_some() => {
             let text = string_buffer_text(&*host, frame, receiver.as_ref());
             frame.push(host_string_value(host, text));
         }
+        "equalsIgnoreCase" => {
+            // Nothing equals no text at all.
+            let own = receiver.and_then(|value| match value {
+                VmValue::Object(handle) => host.string_text(handle),
+                _ => None,
+            });
+            let other = match args.first() {
+                Some(VmValue::Object(handle)) => host.string_text(*handle),
+                _ => None,
+            };
+            let equal = own.zip(other).is_some_and(|(own, other)| {
+                own == other || own.to_lowercase() == other.to_lowercase()
+            });
+            frame.push(VmValue::Int(i32::from(equal)));
+        }
         _ => {
-            // String.valueOf
+            // String.valueOf and the like
             frame.push(host_string_value(host, argument_text));
         }
     }
@@ -282,20 +303,50 @@ fn vm_value_text(
         }
         (VmValue::Int(value), _) => Some(value.to_string()),
         (VmValue::Long(value), _) => Some(value.to_string()),
-        (VmValue::Float(value), _) => Some(java_decimal_text(f64::from(*value))),
-        (VmValue::Double(value), _) => Some(java_decimal_text(*value)),
+        (VmValue::Float(value), _) => {
+            Some(java_decimal_text(f64::from(*value), &format!("{value:e}")))
+        }
+        (VmValue::Double(value), _) => Some(java_decimal_text(*value, &format!("{value:e}"))),
         (VmValue::Object(handle), _) => host.string_text(*handle),
         (VmValue::Array(_) | VmValue::Unknown, _) => None,
     }
 }
 
-/// Decimal text the way Java writes it: whole numbers keep one decimal place ("2.0").
-fn java_decimal_text(value: f64) -> String {
-    if value.is_finite() && value.fract() == 0.0 && value.abs() < 1.0e7 {
-        format!("{value:.1}")
-    } else {
-        value.to_string()
+/// Decimal text the way Java writes it: there is always a digit after the point ("2.0"), and
+/// very large and very small numbers get an exponent ("1.5E10"). `shortest` is the number in
+/// as few digits as tell it from its neighbours, with an exponent ("1.5e10").
+pub(crate) fn java_decimal_text(value: f64, shortest: &str) -> String {
+    if !value.is_finite() {
+        let sign = if value < 0.0 { "-" } else { "" };
+        return if value.is_nan() {
+            "NaN".to_owned()
+        } else {
+            format!("{sign}Infinity")
+        };
     }
+    let (digits, exponent) = shortest.split_once('e').unwrap_or((shortest, "0"));
+    let with_point = |text: &str| match text.contains('.') {
+        true => text.to_owned(),
+        false => format!("{text}.0"),
+    };
+    if value != 0.0 && !(1.0e-3..1.0e7).contains(&value.abs()) {
+        return format!("{}E{exponent}", with_point(digits));
+    }
+    let (sign, digits) = digits.strip_prefix('-').map_or(("", digits), |d| ("-", d));
+    let mut plain = digits.replace('.', "");
+    let point = 1 + exponent.parse::<i32>().unwrap_or_default();
+    if point <= 0 {
+        plain = format!("0.{}{plain}", "0".repeat(point.unsigned_abs() as usize));
+    } else {
+        let point = point as usize;
+        while plain.len() < point {
+            plain.push('0');
+        }
+        if plain.len() > point {
+            plain.insert(point, '.');
+        }
+    }
+    format!("{sign}{}", with_point(&plain))
 }
 
 pub(crate) fn is_java_to_string_helper(reference: &MemberRef) -> bool {
