@@ -877,6 +877,8 @@ impl SceneRenderPipeline {
         rebuilt.set_screen_effects(queue, self.screen_effects.clone());
         // Nor do the lights of things go out for a moment.
         rebuilt.light_styles = self.light_styles.clone();
+        // The arrow of a bow stays off the string.
+        rebuilt.hidden_model_surface_tags = self.hidden_model_surface_tags.clone();
         let lights = &self.resources.blueprint.shadow_lights;
         let of_things = lights
             .iter()

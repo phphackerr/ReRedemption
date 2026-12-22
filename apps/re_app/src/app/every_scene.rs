@@ -1437,7 +1437,10 @@ fn a_changed_scene_looks_as_it_did() -> Result<()> {
             &bitmaps,
             Some(scene.resources()),
         )?;
+        scene.set_model_surface_hidden_for_thing_guid(1, true, "arrowmeshshape", true);
         let mut scene = scene.rebuilt_with_resources(device, queue, resources, bounds, &[]);
+        // It is hidden already.
+        assert!(!scene.set_model_surface_hidden_for_thing_guid(1, true, "arrowmeshshape", true));
         let after = renderer.render_scene_offscreen(&mut scene)?;
         println!("{name}: {} {}", before.brightness, after.brightness);
         println!("{name}: {:x} {:x}", before.color_hash, after.color_hash);
