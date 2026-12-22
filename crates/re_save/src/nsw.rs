@@ -102,6 +102,8 @@ pub struct WorldObject {
     /// The game time at which the thing is taken from the world, or 0.
     pub expires_at: u32,
     pub render_flags: Option<i32>,
+    /// What others run into: the kind of the shape and the bits of its radius and height.
+    pub collision: (i32, u32, u32),
     /// The clip a thing stays at the end of, and the flags the clip plays with.
     pub pose: Option<(String, u32)>,
     /// The key of the text that describes the thing.
@@ -134,6 +136,21 @@ const SCENE_TREASURE_CLASS: u32 = 0x5c;
 
 /// The kind of collision that goes by the corners of a thing's model.
 const COLLIDES_AS_BOX: i32 = 3;
+
+fn collision(shape: &[u8; 40]) -> (i32, u32, u32) {
+    let word = |n: usize| std::array::from_fn(|byte| shape[n * 4 + byte]);
+    (
+        i32::from_le_bytes(word(0)),
+        u32::from_le_bytes(word(1)),
+        u32::from_le_bytes(word(3)),
+    )
+}
+
+fn set_collision(shape: &mut [u8; 40], (kind, radius, height): (i32, u32, u32)) {
+    shape[..4].copy_from_slice(&kind.to_le_bytes());
+    shape[4..8].copy_from_slice(&radius.to_le_bytes());
+    shape[12..16].copy_from_slice(&height.to_le_bytes());
+}
 
 fn render_flags(render: &Render) -> Option<i32> {
     match render {
@@ -227,6 +244,7 @@ impl WorldObject {
             flags: thing.flags as i32,
             expires_at: thing.field_90,
             render_flags: render_flags(&thing.render),
+            collision: collision(&thing.shape),
             pose: match &thing.render {
                 Render::Model {
                     animation: Some((clip, flags)),
@@ -262,6 +280,7 @@ impl WorldObject {
                 thing.transform[9 + i] = v;
             }
         }
+        set_collision(&mut thing.shape, self.collision);
         thing.flags = self.flags as u32;
         thing.field_90 = self.expires_at;
         if let (Some(value), Render::Scene { flags, .. } | Render::Model { flags, .. }) =
@@ -653,9 +672,7 @@ impl<'a> WorldWriter<'a> {
         if let Movement::Path(bytes) = &mut thing.movement {
             obj.path.write(bytes);
         }
-        thing.shape[..4].copy_from_slice(&obj.collision.to_le_bytes());
-        thing.shape[4..8].copy_from_slice(&obj.radius.to_le_bytes());
-        thing.shape[12..16].copy_from_slice(&obj.height.to_le_bytes());
+        set_collision(&mut thing.shape, (obj.collision, obj.radius, obj.height));
         thing.frames = obj
             .source
             .map(|s| s.frames.iter().map(|f| f.raw_record).collect())

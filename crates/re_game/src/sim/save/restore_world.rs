@@ -160,6 +160,12 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             thing.flags = flags;
             thing.render_flags = render;
         }
+        // A script may have taken a thing's shape from it until its scene comes.
+        let (kind, radius, height) = obj.collision;
+        runtime
+            .world_state
+            .seed_thing_collision_profile(id, kind, radius, height);
+        runtime.seed_thing_collision_profile(id, kind, radius, height);
         if let Some((flags, health)) = obj.container {
             runtime
                 .world_state
@@ -392,6 +398,11 @@ pub(super) fn update(
                 obj.charges = Some(thing.item_charges);
             }
             obj.flags = thing.flags;
+            obj.collision = (
+                thing.collide_type,
+                thing.collide_radius_bits,
+                thing.collide_height_bits,
+            );
             obj.expires_at = thing.expire_time_ms as u32;
             let hidden = if thing.in_world {
                 0

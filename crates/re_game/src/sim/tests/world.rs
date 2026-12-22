@@ -539,8 +539,19 @@ pub(crate) fn walker_is_stopped_by_a_box_shaped_thing_and_cannot_be_sent_into_it
     );
     assert!(!runtime.walk_destination_taken(5, [80.0, 164.0, 0.0]));
 
+    // Nor one whose shape was taken from it, as actors hidden until their scene are.
+    let bed = runtime.world_state.things.get_mut(&30).expect("bed");
+    bed.flags &= !THING_FLAG_DISABLECOLLIDE;
+    bed.collide_type = THING_COLLIDE_NONE;
+    assert_eq!(
+        runtime.walker_step_blocker(5, [0.0, 40.0, 0.0], [0.0, 60.0, 0.0]),
+        None
+    );
+    assert!(!runtime.walk_destination_taken(5, [80.0, 164.0, 0.0]));
+
     // A walker coming at the bed's corner glances off it; one coming straight at it does not.
-    runtime.world_state.things.get_mut(&30).expect("bed").flags &= !THING_FLAG_DISABLECOLLIDE;
+    let bed = runtime.world_state.things.get_mut(&30).expect("bed");
+    bed.collide_type = THING_COLLIDE_BBOX;
     assert_eq!(
         runtime.walker_step_blocker(5, [40.0, 50.0, 0.0], [40.0, 60.0, 0.0]),
         Some(30)

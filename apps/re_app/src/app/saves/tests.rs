@@ -76,6 +76,7 @@ fn save_slot_roundtrip() -> Result<()> {
     let mut shell = WindowShell::default();
     re_assets::mount_default_game_data(&mut shell.provider, &root)?;
     let mut count = 0;
+    let mut shapes = 0;
     for n in 0..30 {
         let dir = directory(&root, n);
         if !dir.join("!main.nsg").exists() {
@@ -255,6 +256,26 @@ fn save_slot_roundtrip() -> Result<()> {
         run(&mut game, "rename", "Tester")?;
         run(&mut game, "aura", "Calm")?;
         assert!(game.assign_actor_discipline_hot_slot(guid, "celerity", 3));
+        // Something a script took the shape from has none after a load either.
+        let hidden = plan
+            .instances
+            .iter()
+            .filter(|i| matches!(i.thing_type, Some(0 | 2)))
+            .map(|i| i.thing_guid as i32)
+            .find(|id| {
+                game.world_state
+                    .things
+                    .get(id)
+                    .is_some_and(|t| t.in_world && t.collide_type != 0)
+            });
+        let shape = |game: &GameRuntime| hidden.map(|id| game.world_state.things[&id].collide_type);
+        let set_shape = |game: &mut GameRuntime, kind| {
+            if let Some(thing) = hidden.and_then(|id| game.world_state.things.get_mut(&id)) {
+                thing.collide_type = kind;
+            }
+        };
+        let stood = shape(&game);
+        set_shape(&mut game, 0);
         let save = |game: &GameRuntime, fresh: &mut SaveGame| {
             fresh.update(
                 game,
@@ -281,7 +302,12 @@ fn save_slot_roundtrip() -> Result<()> {
         run(&mut game, "rename", "Other")?;
         run(&mut game, "aura", "Angry")?;
         assert!(game.assign_actor_discipline_hot_slot(guid, "celerity", 1));
+        if let Some(kind) = stood {
+            set_shape(&mut game, kind);
+            shapes += 1;
+        }
         fresh.restore(&mut game)?;
+        assert_eq!(shape(&game), stood.map(|_| 0));
         let mut after = save(&game, &mut fresh)?;
         // Each read turns the order of the disciplines round.
         let traits = after.traits.as_mut().unwrap();
@@ -290,7 +316,7 @@ fn save_slot_roundtrip() -> Result<()> {
         assert_eq!(after.player, before.player);
         count += 1;
     }
-    assert!(count > 0);
+    assert!(count > 0 && shapes > 0);
     Ok(())
 }
 #[cfg(all(test, target_os = "windows"))]
