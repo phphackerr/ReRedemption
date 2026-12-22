@@ -65,6 +65,7 @@ impl GameRuntime {
                     swinging_actors,
                     discipline_casting_actors,
                     now,
+                    &mut tick.effects,
                 )
                 .is_some()
             {

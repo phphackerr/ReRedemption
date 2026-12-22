@@ -219,7 +219,13 @@ pub(crate) fn party_mode_zero_search_acquires_nearest_hostile_before_follow() {
     runtime.advance_party_follow_locomotion(5, 1.0 / 60.0, None);
     assert!(!runtime.actor_party_skip_follow_once.contains(&7));
     assert!(!runtime.actor_party_follow_destinations.contains_key(&7));
-    assert_eq!(runtime.actor_next_party_follow_at.get(&7), Some(&now));
+    // It fights the one it found instead of following.
+    let attack = runtime
+        .world_state
+        .actor(7)
+        .and_then(|actor| actor.action_attack);
+    assert_eq!(attack.map(|attack| attack.target_guid), Some(21));
+    assert!(!runtime.actor_next_party_follow_at.contains_key(&7));
 }
 
 #[test]
@@ -244,6 +250,7 @@ pub(crate) fn party_mode_zero_search_uses_team_and_search_distance_then_keeps_th
         .expect("party player")
         .party_mode = 0;
 
+    give_actors_bodies(&mut world_state);
     let mut runtime = GameRuntime::from_world_state(world_state);
     for (actor_guid, team) in [(5, 1), (7, 1), (20, 1), (21, 2)] {
         let mut profile = test_actor_ai_profile();
@@ -257,10 +264,18 @@ pub(crate) fn party_mode_zero_search_uses_team_and_search_distance_then_keeps_th
     runtime.render_positions.insert((0, 21), [600.0, 0.0, 0.0]);
     let now = Instant::now();
 
-    assert_eq!(
-        runtime.party_mode_zero_search_target(7, 5, None, &BTreeSet::new(), &BTreeSet::new(), now,),
-        None
-    );
+    let search = |runtime: &mut GameRuntime| {
+        runtime.party_mode_zero_search_target(
+            7,
+            5,
+            None,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            now,
+            &mut ScriptEffects::default(),
+        )
+    };
+    assert_eq!(search(&mut runtime), None);
     assert_eq!(
         runtime
             .world_state
@@ -272,6 +287,15 @@ pub(crate) fn party_mode_zero_search_uses_team_and_search_distance_then_keeps_th
         runtime.actor_next_party_follow_at.get(&7),
         Some(&(now + Duration::from_millis(300)))
     );
+
+    // One that comes near is attacked at once.
+    runtime.render_positions.insert((0, 21), [400.0, 0.0, 0.0]);
+    assert_eq!(search(&mut runtime), Some(21));
+    let attack = runtime
+        .world_state
+        .actor(7)
+        .and_then(|actor| actor.action_attack);
+    assert_eq!(attack.map(|attack| attack.target_guid), Some(21));
 }
 
 #[test]

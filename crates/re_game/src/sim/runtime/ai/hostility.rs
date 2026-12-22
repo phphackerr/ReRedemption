@@ -213,6 +213,7 @@ impl GameRuntime {
         swinging_actors: &BTreeSet<i32>,
         discipline_casting_actors: &BTreeSet<i32>,
         now: Instant,
+        effects: &mut ScriptEffects,
     ) -> Option<i32> {
         let Some(player) = self.world_state.players.get(&actor_guid) else {
             return None;
@@ -292,15 +293,11 @@ impl GameRuntime {
                 nearest = Some(candidate);
             }
         }
-        let Some((target_guid, _)) = nearest else {
+        let (target_guid, _) = nearest?;
+        let attack_mode = self.ai_attack_mode(actor_guid);
+        if !self.set_actor_attack_target(actor_guid, target_guid, attack_mode, effects, 0) {
             return None;
-        };
-        self.world_state
-            .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
-                actor_guid,
-                target_guid,
-            });
-        self.seed_actor_target(actor_guid, target_guid);
+        }
         self.actor_next_party_follow_at.insert(actor_guid, now);
         self.actor_party_skip_follow_once.insert(actor_guid);
         Some(target_guid)
