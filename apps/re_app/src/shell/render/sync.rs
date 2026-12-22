@@ -594,6 +594,7 @@ impl WindowShell {
         self.scene_renderer.as_mut().is_some_and(|scene_renderer| {
             scene_renderer.set_model_surface_hidden_for_thing_guid(
                 render_thing_guid,
+                true,
                 "arrowmeshshape",
                 true,
             )
@@ -734,6 +735,7 @@ impl WindowShell {
     }
 
     pub(crate) fn sync_runtime_model_surface_visibility(&mut self) -> usize {
+        self.sync_runtime_open_hands();
         let visibility = self
             .script_runtime
             .as_ref()
@@ -742,6 +744,8 @@ impl WindowShell {
         let visibility = visibility
             .into_iter()
             .filter_map(|(actor_guid, fists_hidden, weapon)| {
+                let fists_hidden =
+                    fists_hidden || self.open_hands_shown.get(&actor_guid) == Some(&true);
                 let fists_hidden = if self
                     .script_runtime
                     .as_ref()
@@ -764,6 +768,7 @@ impl WindowShell {
                 changed = changed.saturating_add(usize::from(
                     scene_renderer.set_model_surface_hidden_for_thing_guid(
                         thing_guid,
+                        false,
                         surface_tag,
                         fists_hidden,
                     ),
@@ -779,6 +784,7 @@ impl WindowShell {
                 changed = changed.saturating_add(usize::from(
                     scene_renderer.set_model_surface_hidden_for_thing_guid(
                         thing_guid,
+                        true,
                         "arrowmeshshape",
                         true,
                     ),

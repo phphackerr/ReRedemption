@@ -7,6 +7,8 @@ pub(crate) const THING_TYPE_ACTOR: u32 = 0;
 pub(crate) const THING_TYPE_PLAYER: u32 = 7;
 
 pub(crate) const THING_TYPE_WEAPON: u32 = 5;
+/// What the drawable of an actor's open hands is known by.
+const OPEN_HANDS_TEMPLATE_NAME: &str = "hands:open";
 
 pub(crate) const MOD_ACTOR_DEFAULT_WEAPON: u32 = 0x5d;
 
@@ -1947,6 +1949,95 @@ pub fn set_actor_weapon_drawable_in_render_scene_plan_with_cache(
         let drawable_index = plan.drawables.len();
         plan.drawables.push(drawable);
         Ok(Some(drawable_index))
+    }
+}
+
+/// The open hands an actor wears over its body, shown or not.
+pub fn actor_open_hands_drawable_index(plan: &RenderScenePlan, actor_guid: u32) -> Option<usize> {
+    plan.drawables.iter().position(|drawable| {
+        drawable.thing_guid == actor_guid
+            && drawable
+                .template_name
+                .as_deref()
+                .is_some_and(|name| name == OPEN_HANDS_TEMPLATE_NAME)
+    })
+}
+
+/// Gives an actor the open hands of the body it is drawn with, and tells whether they had to
+/// be made. A body that has no such model gets none.
+pub fn set_actor_open_hands_drawable_in_render_scene_plan_with_cache(
+    provider: &AssetProvider,
+    plan: &mut RenderScenePlan,
+    cache: &mut RenderSceneBuildCache,
+    actor_guid: u32,
+) -> Result<Option<(usize, bool)>, DataError> {
+    let instance = plan
+        .instances
+        .iter()
+        .find(|instance| {
+            instance.thing_guid == actor_guid && is_actor_render_thing_type(instance.thing_type)
+        })
+        .cloned();
+    let body = instance
+        .as_ref()
+        .and_then(|instance| instance.drawable_index)
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| plan.drawables.get(index))
+        .or_else(|| {
+            plan.drawables.iter().find(|drawable| {
+                drawable.thing_guid == actor_guid && is_actor_render_thing_type(drawable.thing_type)
+            })
+        })
+        .cloned();
+    let Some(body) = body else {
+        return Ok(None);
+    };
+    let model_name = format!("{}_F", normalized_model_stem(&body.model_name));
+    let current = actor_open_hands_drawable_index(plan, actor_guid);
+    if let Some(index) = current
+        && plan.drawables[index]
+            .model_name
+            .eq_ignore_ascii_case(&model_name)
+    {
+        return Ok(Some((index, false)));
+    }
+    let Some(model) = load_nod_model(provider, &model_name, &mut cache.nod_models) else {
+        return Ok(None);
+    };
+    let drawable = build_scene_drawable(
+        provider,
+        cache,
+        plan.level.as_ref(),
+        body.thing_index,
+        actor_guid,
+        Some(OPEN_HANDS_TEMPLATE_NAME.to_owned()),
+        None,
+        None,
+        &model_name,
+        instance
+            .as_ref()
+            .and_then(|instance| instance.motion_set_name.as_deref())
+            .or_else(|| {
+                body.motion_set
+                    .as_ref()
+                    .map(|motion_set| motion_set.motion_set_name.as_str())
+            }),
+        &model,
+        body.frame_position,
+        body.frame_aux_vector,
+        instance
+            .as_ref()
+            .map_or(&[], |instance| instance.sector_links.as_slice()),
+        &[],
+        body.render_flags,
+        None,
+    )?;
+    if let Some(index) = current {
+        plan.drawables[index] = drawable;
+        Ok(Some((index, true)))
+    } else {
+        plan.drawables.push(drawable);
+        Ok(Some((plan.drawables.len() - 1, true)))
     }
 }
 

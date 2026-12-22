@@ -116,7 +116,7 @@ pub struct SceneRenderPipeline {
     pub(crate) hidden_model_thing_indices: BTreeSet<usize>,
     pub(crate) hidden_model_drawable_indices: BTreeSet<usize>,
     pub(crate) viewer_hidden_model_thing_guids: BTreeSet<u32>,
-    pub(crate) hidden_model_surface_tags: BTreeMap<u32, BTreeSet<String>>,
+    pub(crate) hidden_model_surface_tags: BTreeMap<(u32, bool), BTreeSet<String>>,
     pub(crate) model_alpha_by_thing_guid: BTreeMap<u32, f32>,
     pub(crate) model_viewer_visibility_by_thing_guid: BTreeMap<u32, f32>,
     /// Highlight intensity and colour of things under or leaving the cursor.

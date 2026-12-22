@@ -775,6 +775,74 @@ impl WindowShell {
             .is_some_and(|renderer| renderer.set_model_drawable_hidden(drawable_index, hidden))
     }
 
+    /// Puts open hands on the actors a conversation shows with them, and takes them off the
+    /// others. A body without a model of open hands keeps its fists.
+    pub(crate) fn sync_runtime_open_hands(&mut self) {
+        let wanted = self
+            .script_runtime
+            .as_ref()
+            .map(|runtime| runtime.open_handed_actors())
+            .unwrap_or_default();
+        let gone = self
+            .open_hands_shown
+            .keys()
+            .filter(|&guid| !wanted.contains(guid))
+            .copied()
+            .collect::<Vec<_>>();
+        for actor_guid in gone {
+            self.open_hands_shown.remove(&actor_guid);
+            let drawable_index = self
+                .render_actor_thing_guid(actor_guid)
+                .zip(self.scene_plan.as_ref())
+                .and_then(|(guid, plan)| re_scene::actor_open_hands_drawable_index(plan, guid));
+            if let Some((drawable_index, scene_renderer)) =
+                drawable_index.zip(self.scene_renderer.as_mut())
+            {
+                scene_renderer.set_model_drawable_hidden(drawable_index, true);
+            }
+        }
+        let mut put_on = Vec::new();
+        let mut made = Vec::new();
+        for &actor_guid in &wanted {
+            if self.open_hands_shown.contains_key(&actor_guid) {
+                continue;
+            }
+            let Some(render_actor_guid) = self.render_actor_thing_guid(actor_guid) else {
+                continue;
+            };
+            let Some(plan) = self.scene_plan.as_mut() else {
+                return;
+            };
+            let Ok(Some((drawable_index, new))) =
+                re_scene::set_actor_open_hands_drawable_in_render_scene_plan_with_cache(
+                    &self.provider,
+                    plan,
+                    &mut self.render_build_cache,
+                    render_actor_guid,
+                )
+            else {
+                self.open_hands_shown.insert(actor_guid, false);
+                continue;
+            };
+            put_on.push((actor_guid, drawable_index));
+            if new {
+                made.push(drawable_index);
+            }
+        }
+        if put_on.is_empty()
+            || (!made.is_empty()
+                && !self.rebuild_scene_renderer_from_retained_plan_skipping_animations(&made))
+        {
+            return;
+        }
+        for (actor_guid, drawable_index) in put_on {
+            if let Some(scene_renderer) = self.scene_renderer.as_mut() {
+                scene_renderer.set_model_drawable_hidden(drawable_index, false);
+            }
+            self.open_hands_shown.insert(actor_guid, true);
+        }
+    }
+
     pub(crate) fn sync_runtime_actor_shield_variant(&mut self, actor_guid: i32) -> bool {
         let Some(render_actor_guid) = self.render_actor_thing_guid(actor_guid) else {
             return false;

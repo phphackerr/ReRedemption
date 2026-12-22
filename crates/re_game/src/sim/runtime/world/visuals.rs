@@ -93,6 +93,18 @@ impl GameRuntime {
             .collect()
     }
 
+    /// The players a conversation shows with open hands.
+    pub fn open_handed_actors(&self) -> std::collections::BTreeSet<i32> {
+        self.world_state
+            .actors
+            .iter()
+            .filter(|(_, actor)| actor.flags2 & ACTOR_OPEN_HANDS_FLAG2 != 0)
+            .map(|(&actor_guid, _)| actor_guid)
+            .collect()
+    }
+
+    /// Which actors go without the fists of their body, and the weapon each has in hand. A
+    /// weapon is held in the fists; only one that takes the place of the hands hides them.
     pub fn model_fist_visibility_snapshot(
         &self,
     ) -> Vec<(i32, bool, Option<ModelSurfaceWeaponKey>)> {
@@ -103,11 +115,10 @@ impl GameRuntime {
                 let override_removes_hands = actor
                     .override_weapon
                     .is_some_and(|override_weapon| override_weapon.remove_hands);
-                let weapon = self.model_surface_weapon_key(actor_guid);
                 (
                     actor_guid,
-                    weapon.is_some() || override_removes_hands,
-                    weapon,
+                    override_removes_hands,
+                    self.model_surface_weapon_key(actor_guid),
                 )
             })
             .collect()

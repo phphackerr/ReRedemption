@@ -127,7 +127,7 @@ pub(crate) fn shape_shift_weapon_override_replaces_inventory_weapon_for_combat()
         runtime.model_fist_visibility_snapshot(),
         vec![(
             22,
-            true,
+            false,
             Some(ModelSurfaceWeaponKey::Template("feral_claws".to_owned()))
         )]
     );

@@ -255,9 +255,11 @@ impl GameRuntime {
                 if self.thing_game_types.get(&actor_guid) != Some(&THING_TYPE_PLAYER) {
                     continue;
                 }
-                if let Some(actor) = self.world_state.actors.get_mut(&actor_guid)
-                    && actor.weapon_enabled != Some(false)
-                {
+                let Some(actor) = self.world_state.actors.get_mut(&actor_guid) else {
+                    continue;
+                };
+                actor.flags2 |= ACTOR_OPEN_HANDS_FLAG2;
+                if actor.weapon_enabled != Some(false) {
                     actor.weapon_enabled = Some(false);
                     self.conversation_weapon_redraws.push(actor_guid);
                 }
@@ -308,9 +310,11 @@ impl GameRuntime {
             if self.thing_game_types.get(&actor_guid) != Some(&THING_TYPE_PLAYER) {
                 continue;
             }
-            if let Some(actor) = self.world_state.actors.get_mut(&actor_guid)
-                && actor.weapon_enabled != weapon_enabled
-            {
+            let Some(actor) = self.world_state.actors.get_mut(&actor_guid) else {
+                continue;
+            };
+            actor.flags2 &= !ACTOR_OPEN_HANDS_FLAG2;
+            if actor.weapon_enabled != weapon_enabled {
                 actor.weapon_enabled = weapon_enabled;
                 self.conversation_weapon_redraws.push(actor_guid);
             }

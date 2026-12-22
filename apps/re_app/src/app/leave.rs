@@ -47,6 +47,7 @@ impl WindowShell {
         self.actor_shape_shift_render_snapshots.clear();
         self.actor_shape_shift_foley_names.clear();
         self.model_surface_weapon_by_actor.clear();
+        self.open_hands_shown.clear();
         self.model_rollover_target = None;
         self.rollover_described_guid = None;
         self.model_rollover_item_usable = None;

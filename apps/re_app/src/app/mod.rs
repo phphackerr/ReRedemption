@@ -224,6 +224,7 @@ impl ApplicationHandler for WindowShell {
         self.removed_dynamic_model_guids.clear();
         self.dynamic_model_attachments.clear();
         self.model_surface_weapon_by_actor.clear();
+        self.open_hands_shown.clear();
         self.scene_upload = scene_upload;
         self.scene_bounds = scene_bounds;
         self.particle_renderer = particle_renderer;

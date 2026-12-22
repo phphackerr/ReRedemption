@@ -269,6 +269,9 @@ pub(crate) struct WindowShell {
     pub(crate) actor_shape_shift_render_snapshots:
         BTreeMap<i32, WindowActorShapeShiftRenderSnapshot>,
     pub(crate) actor_shape_shift_foley_names: BTreeMap<i32, String>,
+    /// Actors a conversation opened the hands of, and whether their body has such hands to
+    /// show in place of its fists.
+    pub(crate) open_hands_shown: BTreeMap<i32, bool>,
     pub(crate) model_surface_weapon_by_actor: BTreeMap<i32, Option<ModelSurfaceWeaponKey>>,
     pub(crate) model_rollover_target: Option<i32>,
     /// The thing the description box describes: a belt or inventory item under the pointer,

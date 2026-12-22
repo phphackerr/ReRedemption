@@ -190,6 +190,9 @@ pub const COMBAT_ACTOR_ACTION_LOCKED_FLAG2: i32 = 0x0000_0080;
 // set, before the per-mode update is selected.
 pub const AI_ACTOR_DISPATCH_BLOCKED_FLAG2: i32 = 0x0000_0008;
 
+/// The actor shows open hands in place of its fists, as players do while they talk.
+pub const ACTOR_OPEN_HANDS_FLAG2: i32 = 0x0000_0010;
+
 pub(crate) const COMBAT_TARGET_REJECT_ATTACK_FLAG: i32 = 0x0100_0000;
 
 pub(crate) const COMBAT_TARGET_INACTIVE_MASK: i32 = 0x1004_0080;

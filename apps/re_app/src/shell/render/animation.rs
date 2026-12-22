@@ -322,6 +322,7 @@ impl WindowShell {
             if let Some(scene_renderer) = &mut self.scene_renderer {
                 let _ = scene_renderer.set_model_surface_hidden_for_thing_guid(
                     render_thing_guid,
+                    true,
                     "arrowmeshshape",
                     hidden,
                 );

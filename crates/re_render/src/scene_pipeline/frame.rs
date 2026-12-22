@@ -1392,24 +1392,28 @@ impl SceneRenderPipeline {
         changed
     }
 
+    /// Hides a named part of a thing's own body, or with `held` of what it holds and wears
+    /// over the body.
     pub fn set_model_surface_hidden_for_thing_guid(
         &mut self,
         thing_guid: u32,
+        held: bool,
         surface_tag: &str,
         hidden: bool,
     ) -> bool {
+        let key = (thing_guid, held);
         if hidden {
             self.hidden_model_surface_tags
-                .entry(thing_guid)
+                .entry(key)
                 .or_default()
                 .insert(surface_tag.to_ascii_lowercase())
         } else {
-            let Some(tags) = self.hidden_model_surface_tags.get_mut(&thing_guid) else {
+            let Some(tags) = self.hidden_model_surface_tags.get_mut(&key) else {
                 return false;
             };
             let changed = tags.remove(&surface_tag.to_ascii_lowercase());
             if tags.is_empty() {
-                self.hidden_model_surface_tags.remove(&thing_guid);
+                self.hidden_model_surface_tags.remove(&key);
             }
             changed
         }
@@ -1481,8 +1485,13 @@ impl SceneRenderPipeline {
         else {
             return false;
         };
+        let held = self
+            .resources
+            .model_drawables
+            .get(drawable_index)
+            .is_some_and(|drawable| drawable.parent_pose_drawable_index.is_some());
         self.hidden_model_surface_tags
-            .get(&thing_guid)
+            .get(&(thing_guid, held))
             .is_some_and(|tags| tags.contains(mesh_name))
     }
 

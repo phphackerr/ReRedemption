@@ -806,7 +806,7 @@ pub(crate) fn weapon_override_and_cancel_emit_actor_weapon_variant_update() {
 }
 
 #[test]
-pub(crate) fn fist_surface_visibility_tracks_weapon_and_override_hands() {
+pub(crate) fn a_weapon_is_held_in_the_fists_unless_it_replaces_the_hands() {
     let mut world = crate::RuntimeWorldState::default();
     world.seed_thing_kind(22, crate::RuntimeThingKind::Actor);
     world.seed_thing_kind(30, crate::RuntimeThingKind::Weapon);
@@ -819,7 +819,7 @@ pub(crate) fn fist_surface_visibility_tracks_weapon_and_override_hands() {
     runtime.world_state.seed_actor_weapon_slot(22, 30, true);
     assert_eq!(
         runtime.model_fist_visibility_snapshot(),
-        vec![(22, true, Some(ModelSurfaceWeaponKey::Inventory(30)))]
+        vec![(22, false, Some(ModelSurfaceWeaponKey::Inventory(30)))]
     );
     runtime
         .world_state
@@ -829,7 +829,7 @@ pub(crate) fn fist_surface_visibility_tracks_weapon_and_override_hands() {
         });
     assert_eq!(
         runtime.model_fist_visibility_snapshot(),
-        vec![(22, true, Some(ModelSurfaceWeaponKey::Inventory(30)))]
+        vec![(22, false, Some(ModelSurfaceWeaponKey::Inventory(30)))]
     );
     runtime
         .world_state
@@ -839,7 +839,7 @@ pub(crate) fn fist_surface_visibility_tracks_weapon_and_override_hands() {
         });
     assert_eq!(
         runtime.model_fist_visibility_snapshot(),
-        vec![(22, true, Some(ModelSurfaceWeaponKey::Inventory(30)))]
+        vec![(22, false, Some(ModelSurfaceWeaponKey::Inventory(30)))]
     );
     runtime.world_state.seed_actor_weapon_slot(22, 30, false);
     assert_eq!(

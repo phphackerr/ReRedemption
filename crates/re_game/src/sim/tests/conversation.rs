@@ -645,6 +645,11 @@ pub(crate) fn conversation_weapon_lifecycle_matches_remove_and_restore_flags() {
             expected_after_begin
         );
         assert_eq!(runtime.world_state.actor(8).unwrap().weapon_enabled, None);
+        // Only the player's hands open, and with the weapon back they are fists again.
+        let open_handed = |put_away: bool| put_away.then_some(7).into_iter().collect();
+        let expected_hands: std::collections::BTreeSet<i32> =
+            open_handed(expected_after_begin.is_some());
+        assert_eq!(runtime.open_handed_actors(), expected_hands);
         let mut render_updates = Vec::new();
         runtime.drain_conversation_weapon_redraws(&mut render_updates);
         let expected_redraws = if expected_after_begin.is_some() {
@@ -665,6 +670,9 @@ pub(crate) fn conversation_weapon_lifecycle_matches_remove_and_restore_flags() {
             next_advance_at: Instant::now(),
         };
         runtime.end_conversation_weapons(&live);
+        let expected_hands: std::collections::BTreeSet<i32> =
+            open_handed(expected_after_end.is_some());
+        assert_eq!(runtime.open_handed_actors(), expected_hands);
         assert_eq!(
             runtime.world_state.actor(7).unwrap().weapon_enabled,
             expected_after_end

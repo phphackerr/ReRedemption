@@ -632,11 +632,52 @@ fn save_window_roundtrip() -> Result<()> {
     the_first_quest_is_there_in_the_morning(&mut shell)?;
     the_barkeep_puts_a_potion_on_the_bar(&mut shell)?;
     the_smith_buys_and_sells(&mut shell)?;
+    hands_open_while_the_player_talks(&mut shell)?;
     keys_open_panes_that_leave_the_world_its_clicks(&mut shell)?;
     boxes_ask_before_anything_is_lost(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)?;
     blood_is_drunk_from_the_neck(&mut shell)?;
     quitting_a_game_leads_to_the_main_menu(&mut shell)
+}
+
+/// The player's fists make way for open hands while a conversation holds them, and come back
+/// with its end.
+#[cfg(all(test, target_os = "windows"))]
+fn hands_open_while_the_player_talks(shell: &mut WindowShell) -> Result<()> {
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let player = runtime.current_player_guid();
+    let open = |shell: &mut WindowShell, open: bool| {
+        let runtime = shell.script_runtime.as_mut().unwrap();
+        let actor = runtime.world_state.actors.get_mut(&player).unwrap();
+        if open {
+            actor.flags2 |= ACTOR_OPEN_HANDS_FLAG2;
+        } else {
+            actor.flags2 &= !ACTOR_OPEN_HANDS_FLAG2;
+        }
+        shell.sync_runtime_model_surface_visibility();
+    };
+    let render_guid = shell.render_actor_thing_guid(player).unwrap();
+    open(shell, true);
+    assert_eq!(shell.open_hands_shown.get(&player), Some(&true));
+    let hands = |shell: &WindowShell| {
+        re_scene::actor_open_hands_drawable_index(shell.scene_plan.as_ref().unwrap(), render_guid)
+            .unwrap()
+    };
+    let made = hands(shell);
+    let upload = shell.scene_upload.as_ref().unwrap();
+    assert!(!upload.drawables[made].vertices.is_empty());
+    assert!(upload.drawables[made].parent_pose_drawable_index.is_some());
+    let hidden = |shell: &WindowShell| {
+        let renderer = shell.scene_renderer.as_ref().unwrap();
+        renderer.hidden_model_drawable_indices().contains(&made)
+    };
+    assert!(!hidden(shell));
+    open(shell, false);
+    assert!(hidden(shell) && shell.open_hands_shown.is_empty());
+    open(shell, true);
+    assert!(!hidden(shell) && hands(shell) == made);
+    open(shell, false);
+    Ok(())
 }
 
 /// A game is saved under the name typed for it, over another only when that is wanted, and by
@@ -1629,6 +1670,7 @@ fn the_smith_buys_and_sells(shell: &mut WindowShell) -> Result<()> {
     assert!(shell.buy_sell.is_none() && !shell.inventory_open);
     Ok(())
 }
+
 /// What a script makes where the scene placed something can be pointed at and taken.
 #[cfg(all(test, target_os = "windows"))]
 fn the_barkeep_puts_a_potion_on_the_bar(shell: &mut WindowShell) -> Result<()> {
