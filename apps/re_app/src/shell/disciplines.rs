@@ -36,6 +36,17 @@ impl WindowShell {
                 .as_ref()
                 .map(GameRuntime::current_player_guid)
                 .unwrap_or(0);
+            if reason == "insufficient_resource"
+                && actor_guid == current_player_guid
+                && self.script_runtime.as_ref().is_some_and(|runtime| {
+                    matches!(
+                        runtime.actor_archetype_value(actor_guid),
+                        ACTOR_KIND_VAMPIRE | ACTOR_KIND_GHOUL
+                    )
+                })
+            {
+                self.actor_remarks(actor_guid, "vox_notenoughblood");
+            }
             if reason == "target_out_of_range"
                 && !self.stationary_discipline_cast
                 && actor_guid == current_player_guid

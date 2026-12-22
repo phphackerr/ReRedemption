@@ -684,6 +684,8 @@ pub enum RuntimeWorldCommand {
     ActorAddGold {
         actor_guid: i32,
         delta: i32,
+        /// The money lay in a bag the actor took up.
+        picked_up: bool,
     },
     ActorRemoveFromInventory {
         actor_guid: i32,

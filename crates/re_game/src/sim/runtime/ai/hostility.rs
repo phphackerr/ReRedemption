@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How often a chasing enemy taunts as it picks where to go.
+const TAUNT_CHANCE: f32 = 0.2;
+
 impl GameRuntime {
     /// Whether the AI flags let actors of the search style look for a target.
     fn enemy_search_enabled(&self, search_style: u32) -> bool {
@@ -298,6 +301,7 @@ impl GameRuntime {
         if !self.set_actor_attack_target(actor_guid, target_guid, attack_mode, effects, 0) {
             return None;
         }
+        self.note_enemy_noticed(actor_guid, false);
         self.actor_next_party_follow_at.insert(actor_guid, now);
         self.actor_party_skip_follow_once.insert(actor_guid);
         Some(target_guid)
@@ -501,6 +505,7 @@ impl GameRuntime {
             if permission == ActorActionPermission::Unstill {
                 self.dispatch_actor_unstill(actor_guid, &mut effects, 0);
             }
+            self.note_enemy_noticed(actor_guid, profile.search_style == 1);
             reports.push(ActorTargetAcquireReport {
                 actor_guid,
                 target_guid,
@@ -1055,6 +1060,9 @@ impl GameRuntime {
                 if let Some(destination) = destination {
                     self.actor_enemy_move_destinations
                         .insert(actor_guid, destination);
+                    if self.next_game_random_unit() < TAUNT_CHANCE {
+                        self.actor_moments.push((actor_guid, ActorMoment::Taunt));
+                    }
                 }
                 self.actor_next_enemy_move_at.insert(
                     actor_guid,

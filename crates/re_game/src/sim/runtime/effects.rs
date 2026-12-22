@@ -754,17 +754,15 @@ impl GameRuntime {
                     actor_guid,
                     target_guid,
                     ..
-                } if actor_awaken_target_transition(
-                    self.world_state
-                        .actor(actor_guid)
-                        .is_some_and(|actor| actor.ai_mode_raw.is_some()),
-                    target_guid,
-                    self.actor_awakened.contains(&actor_guid),
-                ) =>
-                {
-                    self.dispatch_actor_awakened(actor_guid, target_guid, effects, depth + 1);
-                    self.actor_awakened.insert(actor_guid);
+                } if self.wakes_at(actor_guid, target_guid) => {
+                    self.wake_actor(actor_guid, target_guid, effects, depth + 1);
                 }
+                crate::RuntimeWorldCommand::ActorClearFlags {
+                    actor_guid,
+                    changed_flags: THING_AF_DEAD,
+                    flags2: false,
+                    ..
+                } => self.actor_moments.push((actor_guid, ActorMoment::Revived)),
                 crate::RuntimeWorldCommand::WeatherChanged => {
                     self.dispatch_to_all("weatherchanged", effects, depth + 1);
                 }

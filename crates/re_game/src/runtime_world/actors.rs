@@ -52,6 +52,8 @@ pub struct RuntimeWorldState {
     pub(crate) party_xp_awards: Vec<i32>,
     /// The players that reached a new rank, with the rank, and have yet to gain from it.
     pub(crate) rank_gains: Vec<(i32, usize)>,
+    /// Who came by how much money, and whether it was picked up.
+    pub(crate) gold_gains: Vec<(i32, i32, bool)>,
     pub item_flags: BTreeMap<i32, i32>,
 }
 

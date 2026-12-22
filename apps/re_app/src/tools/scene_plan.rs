@@ -804,7 +804,9 @@ pub(crate) fn print_scene_plan(args: &Args, scene_path: &str) -> Result<()> {
                     "codex_scene_world_actor_hold_item actor={} item={}",
                     actor_guid, item_guid
                 ),
-                re_game::RuntimeWorldCommand::ActorAddGold { actor_guid, delta } => println!(
+                re_game::RuntimeWorldCommand::ActorAddGold {
+                    actor_guid, delta, ..
+                } => println!(
                     "codex_scene_world_actor_add_gold actor={} delta={}",
                     actor_guid, delta
                 ),

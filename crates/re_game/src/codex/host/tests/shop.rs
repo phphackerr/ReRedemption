@@ -921,7 +921,8 @@ pub(crate) fn sell_inventory_item_matches_owner_flags_mask_and_removal_order() {
         command,
         RuntimeWorldCommand::ActorAddGold {
             actor_guid: 22,
-            delta: 26
+            delta: 26,
+            picked_up: false
         }
     )));
 

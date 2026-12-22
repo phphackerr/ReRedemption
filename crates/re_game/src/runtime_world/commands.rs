@@ -941,9 +941,14 @@ impl RuntimeWorldState {
                     actor.held_item_guid = (item_guid != 0).then_some(item_guid);
                 }
             }
-            RuntimeWorldCommand::ActorAddGold { actor_guid, delta } => {
+            RuntimeWorldCommand::ActorAddGold {
+                actor_guid,
+                delta,
+                picked_up,
+            } => {
                 if let Some(actor) = self.actor_mut(actor_guid) {
                     actor.gold = actor.gold.wrapping_add(delta);
+                    self.gold_gains.push((actor_guid, delta, picked_up));
                 }
             }
             RuntimeWorldCommand::ActorRemoveFromInventory {

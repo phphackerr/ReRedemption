@@ -121,7 +121,7 @@ pub(crate) const ACTOR_STAT_MAX_BLOOD: i32 = 16;
 
 pub const ACTOR_KIND_VAMPIRE: u8 = 0;
 
-pub(crate) const ACTOR_KIND_GHOUL: u8 = 1;
+pub const ACTOR_KIND_GHOUL: u8 = 1;
 
 /// The kind of actor a mortal human is.
 pub(crate) const ACTOR_KIND_HUMAN: u8 = 2;

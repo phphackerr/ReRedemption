@@ -432,8 +432,11 @@ impl RuntimeCodexHost {
         let delta = price.wrapping_neg();
         self.actor_gold_by_guid
             .insert(actor_guid, gold.wrapping_add(delta));
-        self.world_commands
-            .push(RuntimeWorldCommand::ActorAddGold { actor_guid, delta });
+        self.world_commands.push(RuntimeWorldCommand::ActorAddGold {
+            actor_guid,
+            delta,
+            picked_up: false,
+        });
 
         Ok(RuntimePurchaseOutcome {
             item_guid,
@@ -472,6 +475,7 @@ impl RuntimeCodexHost {
         self.world_commands.push(RuntimeWorldCommand::ActorAddGold {
             actor_guid,
             delta: price,
+            picked_up: false,
         });
         self.remove_picked_up_item(item_guid);
         Some(RuntimeSellOutcome { item_guid, price })

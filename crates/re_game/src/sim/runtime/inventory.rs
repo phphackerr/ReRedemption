@@ -400,6 +400,8 @@ impl GameRuntime {
             effects.render_updates.extend(wear_effects.render_updates);
             effects.sequence_events.extend(wear_effects.sequence_events);
             if !self.item_is_worn(item_guid) {
+                self.actor_moments
+                    .push((player_guid, ActorMoment::CannotWear));
                 if let (Some(displaced_item), Some(displaced_placement)) =
                     (displaced_item, displaced_placement)
                 {

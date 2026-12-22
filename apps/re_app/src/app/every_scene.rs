@@ -1195,3 +1195,34 @@ fn a_stake_holds_a_vampire_until_it_is_pulled_out() -> Result<()> {
     assert_eq!(motion(&mut shell, leader), Some(MOTION_STAND));
     Ok(())
 }
+
+/// An enemy at rest gets up when it first sees the leader, and is not to be hurried.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn an_enemy_at_rest_gets_up_to_fight() -> Result<()> {
+    const AWAKEN: i32 = 149;
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    shell.run_game_command("god", &["on".into()])?;
+    let since = runtime_of(&mut shell)
+        .world_state
+        .things
+        .keys()
+        .next_back()
+        .map_or(0, |guid| guid + 1);
+    shell.run_game_command("addthing", &["corpse_awaken".into()])?;
+    let runtime = runtime_of(&mut shell);
+    let actors = runtime.world_state.actors.range(since..);
+    let guid = *actors.map(|(guid, _)| guid).next().context("Nobody came")?;
+    let mut rose = false;
+    let mut struck_too_soon = false;
+    for _ in 0..8 {
+        live(&mut shell, &mut clock, 1);
+        let rises = runtime_of(&mut shell).actor_motion_set_mode(guid) == Some(AWAKEN);
+        rose |= rises;
+        struck_too_soon |= rises && shell.combat.pending_attacks.contains_key(&guid);
+    }
+    assert!(rose && !struck_too_soon);
+    Ok(())
+}

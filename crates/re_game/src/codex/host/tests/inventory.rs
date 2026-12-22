@@ -1182,7 +1182,8 @@ pub(crate) fn inventory_special_pickups_consume_cash_and_category_seven_items() 
         command,
         RuntimeWorldCommand::ActorAddGold {
             actor_guid: 22,
-            delta: 37
+            delta: 37,
+            picked_up: true
         }
     )));
 

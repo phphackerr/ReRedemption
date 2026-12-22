@@ -155,3 +155,68 @@ fn a_new_rank_adds_blood_and_health() {
     assert_eq!(f32::from_bits(actor.max_health_bits), 120.0);
     assert_eq!(f32::from_bits(actor.health_bits), 90.0);
 }
+
+#[test]
+fn an_actor_wakes_once_when_it_first_has_an_enemy() {
+    let mut runtime = wounded_scene();
+    runtime.take_actor_moments();
+    let mut profile = test_actor_ai_profile();
+    profile.wakeup_delay_ms = 1500;
+    runtime.actor_ai_profiles.insert(VAMPIRE, profile);
+    let actor = runtime.world_state.actors.get_mut(&VAMPIRE).unwrap();
+    actor.ai_mode_raw = Some(AI_MODE_RAW_ENEMYSEARCH);
+    actor.flags |= THING_AF_STARTHIDDEN;
+    runtime.advance_conditions();
+    assert_eq!(runtime.take_actor_moments(), []);
+    let target = |runtime: &mut GameRuntime, target_guid: i32| {
+        runtime
+            .world_state
+            .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
+                actor_guid: VAMPIRE,
+                target_guid,
+            });
+        runtime.advance_conditions();
+        runtime.take_actor_moments()
+    };
+    let woke = ActorMoment::WokeUp {
+        stirs: true,
+        delay_ms: 1500,
+    };
+    assert_eq!(target(&mut runtime, HUMAN), [(VAMPIRE, woke)]);
+    let flags = runtime.world_state.actor(VAMPIRE).unwrap().flags;
+    assert_eq!(flags & THING_AF_STARTHIDDEN, 0);
+    assert_eq!(target(&mut runtime, 0), []);
+    assert_eq!(target(&mut runtime, HUMAN), []);
+}
+
+#[test]
+fn a_find_is_told_of_and_a_rich_one_is_worth_a_word_now_and_then() {
+    let mut runtime = wounded_scene();
+    assert_eq!(runtime.current_player_guid(), 0);
+    runtime.world_state.sequence.current_player_guid = Some(VAMPIRE);
+    runtime.take_actor_moments();
+    let mut gain = |delta: i32, picked_up: bool| {
+        let mut moments = Vec::new();
+        for _ in 0..200 {
+            runtime
+                .world_state
+                .apply_command(&crate::RuntimeWorldCommand::ActorAddGold {
+                    actor_guid: VAMPIRE,
+                    delta,
+                    picked_up,
+                });
+            runtime.advance_conditions();
+            moments.extend(runtime.take_actor_moments());
+        }
+        let count = |wanted| moments.iter().filter(|(_, it)| *it == wanted).count();
+        (
+            count(ActorMoment::PickedUpGold(delta)),
+            count(ActorMoment::GotGold),
+        )
+    };
+    assert_eq!(gain(10, true), (200, 0));
+    let (told, words) = gain(11, true);
+    assert_eq!(told, 200);
+    assert!((15..=70).contains(&words), "{words}");
+    assert_eq!(gain(11, false).0, 0);
+}

@@ -1286,8 +1286,11 @@ impl RuntimeCodexHost {
                 .unwrap_or(0)
                 .wrapping_add(delta);
             self.actor_gold_by_guid.insert(actor_guid, gold);
-            self.world_commands
-                .push(RuntimeWorldCommand::ActorAddGold { actor_guid, delta });
+            self.world_commands.push(RuntimeWorldCommand::ActorAddGold {
+                actor_guid,
+                delta,
+                picked_up: true,
+            });
             self.remove_picked_up_item(item_guid);
             return CodexNativeOutcome::Returned(CodexHostValue::Boolean(true));
         }

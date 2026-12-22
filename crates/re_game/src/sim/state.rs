@@ -1178,6 +1178,8 @@ pub struct ActorAiProfile {
     pub item_blood_rate_ms: i32,
     /// How long at most the actor drinks from one victim beyond the shortest while.
     pub feed_duration_ms: i32,
+    /// How long at least the actor takes to come to itself when woken.
+    pub wakeup_delay_ms: i32,
     pub disciplines: Vec<(String, u32)>,
 }
 
@@ -1252,6 +1254,7 @@ impl ActorAiProfile {
             item_heal_rate_ms: ai.item_heal_rate_ms,
             item_blood_rate_ms: ai.item_blood_rate_ms,
             feed_duration_ms: ai.feed_duration_ms,
+            wakeup_delay_ms: ai.wakeup_delay_ms,
             disciplines: ai.disciplines.clone(),
         }
     }

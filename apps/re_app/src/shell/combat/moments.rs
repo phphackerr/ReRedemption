@@ -3,7 +3,9 @@
 use super::*;
 
 const MOTION_FRENZY: i32 = 234;
+const MOTION_AWAKEN: i32 = 149;
 const RANK_MESSAGE_COLOR: u32 = 0xffff_ff00;
+const GOLD_MESSAGE_COLOR: u32 = 0xffff_ff00;
 /// The red that washes over the picture when the controlled character goes into a frenzy.
 const FRENZY_FLASH_COLOR: u32 = 0x00ff_0000;
 const FRENZY_FLASH_SECONDS: f32 = 0.8;
@@ -49,6 +51,56 @@ impl WindowShell {
             }
             ActorMoment::Staked => self.show_staked(actor_guid),
             ActorMoment::Unstaked => self.show_unstaked(actor_guid),
+            ActorMoment::WokeUp { stirs, delay_ms } => {
+                self.actor_cries(actor_guid, "vox_wakeup");
+                self.rouse(actor_guid, stirs, delay_ms);
+            }
+            ActorMoment::Noticed { guard, delay_ms } => {
+                self.actor_cries(actor_guid, "vox_alert");
+                if guard {
+                    self.rouse(actor_guid, true, delay_ms);
+                }
+            }
+            ActorMoment::Taunt => self.actor_cries(actor_guid, "vox_taunt"),
+            ActorMoment::Revived => self.actor_remarks(actor_guid, "death_awaken"),
+            ActorMoment::PickedUpGold(amount) => {
+                let modern = self
+                    .script_runtime
+                    .as_ref()
+                    .is_some_and(|runtime| runtime.buy_sell_chronicle_info_flags(0) & 1 != 0);
+                let key = if modern {
+                    "RPG_PICKEDUPCASHMD"
+                } else {
+                    "RPG_PICKEDUPCASHDA"
+                };
+                let text = self
+                    .localized_rollover_string(key)
+                    .replace("%D", &amount.to_string());
+                self.push_status_message(&text, GOLD_MESSAGE_COLOR);
+            }
+            ActorMoment::GotGold => self.actor_remarks(actor_guid, "vox_gotcash"),
+            ActorMoment::CannotWear => self.actor_remarks(actor_guid, "vox_cannotwear"),
+        }
+    }
+
+    /// An actor makes ready for a fight: it gets up if it was at rest, and does nothing else
+    /// for `delay_ms` at least.
+    fn rouse(&mut self, actor_guid: i32, gets_up: bool, delay_ms: i32) {
+        let now = re_core::clock::now();
+        if gets_up && self.actor_has_motion(actor_guid, MOTION_AWAKEN) {
+            if let Some(runtime) = &mut self.script_runtime {
+                runtime.halt_actor_walk(actor_guid);
+            }
+            self.play_actor_interruption(actor_guid, MOTION_AWAKEN, "awaken", now);
+        }
+        if delay_ms > 0 {
+            let ready_at = now + Duration::from_millis(delay_ms as u64);
+            let busy_until = self
+                .combat
+                .action_recovery_until
+                .entry(actor_guid)
+                .or_insert(ready_at);
+            *busy_until = ready_at.max(*busy_until);
         }
     }
 

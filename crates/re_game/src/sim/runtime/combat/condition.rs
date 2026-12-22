@@ -34,6 +34,10 @@ const RANK_GAINS: [[[f32; 2]; 4]; 3] = [
     [[20., 20.], [40., 40.], [60., 60.], [80., 80.]],
 ];
 
+/// Coming by more money than this is worth a word now and then.
+const GOLD_WORTH_A_WORD: i32 = 10;
+const GOLD_WORD_CHANCE: f32 = 0.2;
+
 /// Something that befell an actor and shows in how it acts and sounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActorMoment {
@@ -44,6 +48,23 @@ pub enum ActorMoment {
     NewRank,
     Staked,
     Unstaked,
+    /// The actor has its first enemy. It takes at least `delay_ms` to come to itself, and gets
+    /// up from its rest if it `stirs`.
+    WokeUp {
+        stirs: bool,
+        delay_ms: i32,
+    },
+    /// The actor caught sight of an enemy; a guard makes ready for `delay_ms` at least.
+    Noticed {
+        guard: bool,
+        delay_ms: i32,
+    },
+    Taunt,
+    /// The actor came back from death.
+    Revived,
+    PickedUpGold(i32),
+    GotGold,
+    CannotWear,
 }
 
 /// An actor was given some of its health back.
@@ -112,7 +133,88 @@ impl GameRuntime {
             }
         }
         self.watch_frenzy_and_blood(&mut effects);
+        self.wake_the_targeting(&mut effects);
+        for (actor_guid, amount, picked_up) in std::mem::take(&mut self.world_state.gold_gains) {
+            if picked_up && actor_guid == self.current_player_guid() {
+                self.actor_moments
+                    .push((actor_guid, ActorMoment::PickedUpGold(amount)));
+            }
+            if amount > GOLD_WORTH_A_WORD && self.next_game_random_unit() < GOLD_WORD_CHANCE {
+                self.actor_moments.push((actor_guid, ActorMoment::GotGold));
+            }
+        }
         effects
+    }
+
+    /// Wakes everyone who has come by an enemy for the first time.
+    fn wake_the_targeting(&mut self, effects: &mut ScriptEffects) {
+        let player_guid = self.current_player_guid();
+        let woken = self
+            .world_state
+            .actors
+            .values()
+            .filter(|actor| actor.guid != player_guid && actor.flags & THING_AF_DEAD == 0)
+            .filter_map(|actor| Some((actor.guid, actor.target_guid?)))
+            .filter(|&(guid, target_guid)| self.wakes_at(guid, target_guid))
+            .collect::<Vec<_>>();
+        for (actor_guid, target_guid) in woken {
+            self.wake_actor(actor_guid, target_guid, effects, 0);
+        }
+    }
+
+    pub(crate) fn wakes_at(&self, actor_guid: i32, target_guid: i32) -> bool {
+        actor_awaken_target_transition(
+            self.world_state
+                .actor(actor_guid)
+                .is_some_and(|actor| actor.ai_mode_raw.is_some()),
+            target_guid,
+            self.actor_awakened.contains(&actor_guid),
+        )
+    }
+
+    pub(crate) fn wake_actor(
+        &mut self,
+        actor_guid: i32,
+        target_guid: i32,
+        effects: &mut ScriptEffects,
+        depth: usize,
+    ) {
+        self.actor_awakened.insert(actor_guid);
+        let flags = self
+            .world_state
+            .actor(actor_guid)
+            .map_or(0, |actor| actor.flags);
+        let stirs = flags & THING_AF_STARTHIDDEN != 0;
+        if stirs {
+            let new_flags = flags & !THING_AF_STARTHIDDEN;
+            self.world_state
+                .apply_command(&crate::RuntimeWorldCommand::ActorSetFlags {
+                    actor_guid,
+                    old_flags: flags,
+                    new_flags,
+                    changed_flags: THING_AF_STARTHIDDEN,
+                    flags2: false,
+                });
+            self.seed_actor_flags(actor_guid, new_flags, false);
+            effects.new_world_commands += 1;
+        }
+        let delay_ms = self.wakeup_delay_ms(actor_guid);
+        self.actor_moments
+            .push((actor_guid, ActorMoment::WokeUp { stirs, delay_ms }));
+        self.dispatch_actor_awakened(actor_guid, target_guid, effects, depth);
+    }
+
+    fn wakeup_delay_ms(&self, actor_guid: i32) -> i32 {
+        self.actor_ai_profiles
+            .get(&actor_guid)
+            .map_or(0, |profile| profile.wakeup_delay_ms.max(0))
+    }
+
+    /// An actor on the lookout caught sight of an enemy.
+    pub(crate) fn note_enemy_noticed(&mut self, actor_guid: i32, guard: bool) {
+        let delay_ms = self.wakeup_delay_ms(actor_guid);
+        self.actor_moments
+            .push((actor_guid, ActorMoment::Noticed { guard, delay_ms }));
     }
 
     fn actor_is_alive(&self, actor_guid: i32) -> bool {
