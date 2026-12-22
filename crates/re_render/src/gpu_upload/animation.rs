@@ -302,6 +302,15 @@ impl GpuSceneStaticResources {
             {
                 continue;
             }
+            // What a thing holds or wears moves with a clip of its own, tagged like that of the
+            // body. Only the body steps and strikes.
+            let body = self
+                .model_drawables
+                .iter()
+                .find(|other| other.thing_guid == model_drawable.thing_guid);
+            if body.is_some_and(|body| body.drawable_index != drawable_index) {
+                continue;
+            }
 
             crossed.extend(
                 model_animation_event_crossings(

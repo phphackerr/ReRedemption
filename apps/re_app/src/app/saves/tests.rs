@@ -708,6 +708,7 @@ fn death_ends_the_game_unless_someone_is_left(shell: &mut WindowShell) -> Result
 fn hands_open_while_the_player_talks(shell: &mut WindowShell) -> Result<()> {
     let runtime = shell.script_runtime.as_mut().context("No runtime")?;
     let player = runtime.current_player_guid();
+    steps_are_heard_once(shell, player)?;
     let open = |shell: &mut WindowShell, open: bool| {
         let runtime = shell.script_runtime.as_mut().unwrap();
         let actor = runtime.world_state.actors.get_mut(&player).unwrap();
@@ -1288,6 +1289,35 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
         );
     }
     items_keep_what_play_made_of_them(shell)
+}
+
+/// A run is heard one foot at a time, and not at all once the runner stops to listen.
+#[cfg(all(test, target_os = "windows"))]
+fn steps_are_heard_once(shell: &mut WindowShell, player: i32) -> Result<()> {
+    let thing = shell.render_actor_thing_guid(player).context("No model")?;
+    let steps = |shell: &mut WindowShell| -> Result<Vec<u32>> {
+        let from = shell.current_scene_animation_time_ms();
+        let renderer = shell.renderer.as_ref().context("No renderer")?;
+        let scene = shell.scene_renderer.as_mut().context("No scene")?;
+        let passed = (1..40)
+            .flat_map(|n| scene.set_animation_time_ms(renderer.queue(), from + n * 50, None));
+        Ok(passed
+            .filter(|&(guid, tag)| guid == thing && tag <= 3)
+            .map(|(_, tag)| tag)
+            .collect())
+    };
+    shell.set_player_visual_motion_mode(MOTION_RUN, 1.0);
+    let heard = steps(shell)?;
+    assert!(heard.len() > 2 && heard.windows(2).all(|two| two[0] != two[1]));
+    let listen = ActorMotionUpdate {
+        actor_guid: player,
+        motion_mode: 118,
+        speed: 1.0,
+    };
+    shell.apply_actor_motion_updates(&[listen]);
+    assert_eq!(steps(shell)?, []);
+    shell.set_player_visual_motion_mode(MOTION_STAND, 1.0);
+    Ok(())
 }
 
 /// Takes a thing the scene came with after the location was saved, then puts it down again.
