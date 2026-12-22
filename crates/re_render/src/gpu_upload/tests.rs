@@ -563,6 +563,31 @@ fn silhouette_receiver_query_keeps_near_surfaces_and_merges_ranges() {
 }
 
 #[test]
+fn full_shadow_rasterizer_uses_ceil_and_half_open_spans() {
+    let mut mask = vec![0u8; SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE];
+    rasterize_silhouette_triangle(
+        glam::Vec2::new(0.2, 0.2),
+        glam::Vec2::new(3.2, 0.2),
+        glam::Vec2::new(0.2, 3.2),
+        glam::Vec2::ZERO,
+        glam::Vec2::ONE,
+        &mut mask,
+    );
+
+    let filled = mask
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &value)| {
+            (value != 0).then_some((
+                index % SILHOUETTE_SHADOW_MASK_SIZE,
+                index / SILHOUETTE_SHADOW_MASK_SIZE,
+            ))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(filled, vec![(1, 1), (2, 1), (1, 2)]);
+}
+
+#[test]
 fn silhouette_rasterizer_rejects_nonfinite_projected_vertex() {
     let mut mask = vec![0u8; SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE];
     rasterize_silhouette_triangle(

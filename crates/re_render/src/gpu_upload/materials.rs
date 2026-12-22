@@ -148,18 +148,6 @@ pub fn upload_changed_scene_static_resources(
         ROOM_FOR_INDICES,
         wgpu::BufferUsages::INDEX,
     );
-    let silhouette_shadow_vertex = create_buffer_init_if_not_empty(
-        device,
-        &format!("{} silhouette shadow vertex buffer", upload.scene_name),
-        bytemuck::cast_slice(&upload.silhouette_shadow_vertices),
-        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-    );
-    let silhouette_shadow_index = create_buffer_init_if_not_empty(
-        device,
-        &format!("{} silhouette shadow index buffer", upload.scene_name),
-        bytemuck::cast_slice(&upload.silhouette_shadow_indices),
-        wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-    );
     let silhouette_shadow_masks = upload
         .silhouette_shadows
         .iter()
@@ -266,8 +254,6 @@ pub fn upload_changed_scene_static_resources(
             world_index,
             model_vertex,
             model_index,
-            silhouette_shadow_vertex,
-            silhouette_shadow_index,
         },
         lightmaps,
         bitmaps,
@@ -280,7 +266,6 @@ pub fn upload_changed_scene_static_resources(
         world_vertices,
         model_vertices,
         model_indices,
-        silhouette_shadow_vertices: upload.silhouette_shadow_vertices.clone(),
         silhouette_shadows: upload.silhouette_shadows.clone(),
         silhouette_shadow_masks,
         active_silhouette_shadow_indices: upload

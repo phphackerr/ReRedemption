@@ -17,8 +17,6 @@ pub struct RenderSceneUpload {
     pub shadow_global_light: Option<WorldDynamicLightUpload>,
     pub world: Option<WorldUploadPlan>,
     pub drawables: Vec<ModelUploadDrawable>,
-    pub silhouette_shadow_vertices: Vec<ModelUploadVertex>,
-    pub silhouette_shadow_indices: Vec<u32>,
     pub silhouette_shadows: Vec<SilhouetteShadowUpload>,
     pub shell_materials: Vec<MaterialUploadDesc>,
     pub textures: Vec<TextureUploadRequest>,
@@ -142,13 +140,7 @@ fn add_silhouette_shadows(
     first: usize,
     bases: &[WorldShadowCaster],
 ) {
-    let vertices = std::mem::take(&mut upload.silhouette_shadow_vertices);
-    let indices = std::mem::take(&mut upload.silhouette_shadow_indices);
-    let sizes = |vertices: &[ModelUploadVertex], indices: &[u32]| {
-        (size_of_val(vertices), size_of_val(indices))
-    };
-    let before = sizes(&vertices, &indices);
-    let (vertices, indices, shadows) = build_silhouette_shadow_uploads(
+    let shadows = build_silhouette_shadow_uploads(
         &upload.sky,
         &upload.drawables,
         first,
@@ -156,13 +148,7 @@ fn add_silhouette_shadows(
         bases,
         &upload.shadow_lights,
         upload.shadow_global_light,
-        (vertices, indices),
     );
-    let after = sizes(&vertices, &indices);
-    upload.total_vertex_bytes += after.0 - before.0;
-    upload.total_index_bytes += after.1 - before.1;
-    upload.silhouette_shadow_vertices = vertices;
-    upload.silhouette_shadow_indices = indices;
     upload.silhouette_shadows.extend(shadows);
 }
 
@@ -217,17 +203,15 @@ pub fn build_scene_upload_after(
         .iter()
         .map(model_material_upload_desc)
         .collect::<Vec<_>>();
-    let (silhouette_shadow_vertices, silhouette_shadow_indices, silhouette_shadows) =
-        build_silhouette_shadow_uploads(
-            &sky,
-            &drawables,
-            0,
-            plan,
-            &shadow_caster_bases,
-            &shadow_lights,
-            shadow_global_light,
-            Default::default(),
-        );
+    let silhouette_shadows = build_silhouette_shadow_uploads(
+        &sky,
+        &drawables,
+        0,
+        plan,
+        &shadow_caster_bases,
+        &shadow_lights,
+        shadow_global_light,
+    );
     let textures = collect_texture_requests(plan);
     let total_vertex_bytes = world.as_ref().map_or(0, |world| {
         world.vertices.len() * std::mem::size_of::<WorldUploadVertex>()
@@ -237,8 +221,6 @@ pub fn build_scene_upload_after(
         .iter()
         .map(|drawable| drawable.vertices.len() * std::mem::size_of::<ModelUploadVertex>())
         .sum::<usize>();
-    let total_vertex_bytes = total_vertex_bytes
-        + silhouette_shadow_vertices.len() * std::mem::size_of::<ModelUploadVertex>();
     let total_index_bytes = world
         .as_ref()
         .map_or(0, |world| world.indices.len() * std::mem::size_of::<u32>())
@@ -249,8 +231,6 @@ pub fn build_scene_upload_after(
             .iter()
             .map(|drawable| drawable.indices.len() * std::mem::size_of::<u32>())
             .sum::<usize>();
-    let total_index_bytes =
-        total_index_bytes + silhouette_shadow_indices.len() * std::mem::size_of::<u32>();
 
     RenderSceneUpload {
         scene_name: plan.scene_name.clone(),
@@ -270,8 +250,6 @@ pub fn build_scene_upload_after(
         shadow_global_light,
         world,
         drawables,
-        silhouette_shadow_vertices,
-        silhouette_shadow_indices,
         silhouette_shadows,
         shell_materials,
         textures,

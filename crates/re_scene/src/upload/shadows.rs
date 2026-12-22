@@ -90,11 +90,6 @@ pub struct WorldShadowblobRuntimeUpload {
 pub struct SilhouetteShadowUpload {
     pub thing_guid: u32,
     pub thing_index: usize,
-    pub first_vertex: u32,
-    pub vertex_count: u32,
-    pub first_index: u32,
-    pub index_count: u32,
-    pub base_vertex: i32,
     pub source_vertex_base: u32,
     pub source_vertex_count: u32,
     pub source_first_index: u32,
@@ -188,11 +183,7 @@ pub(crate) const WORLD_SHADOWBLOB_RADIUS_SCALE: f32 = 1.25;
 
 pub(crate) const WORLD_SHADOWBLOB_MIN_NORMAL_Z: f32 = 0.35;
 
-pub(crate) const SILHOUETTE_SHADOW_MASK_SIZE: usize = 128;
-
 pub(crate) const SILHOUETTE_SHADOW_MASK_PADDING: f32 = 3.0;
-
-pub(crate) const MAX_SILHOUETTE_SHADOW_SPANS: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WorldShadowCaster {
@@ -1287,15 +1278,10 @@ pub(crate) fn build_silhouette_shadow_uploads(
     shadow_caster_bases: &[WorldShadowCaster],
     model_lights: &[WorldDynamicLightUpload],
     shadow_global_light: Option<WorldDynamicLightUpload>,
-    (mut vertices, mut indices): (Vec<ModelUploadVertex>, Vec<u32>),
-) -> (
-    Vec<ModelUploadVertex>,
-    Vec<u32>,
-    Vec<SilhouetteShadowUpload>,
-) {
+) -> Vec<SilhouetteShadowUpload> {
     let mut shadows = Vec::new();
     if plan.visual.shadow_mode != 3 {
-        return (vertices, indices, shadows);
+        return shadows;
     }
     let mut source_vertex_base = sky
         .as_ref()
@@ -1359,14 +1345,9 @@ pub(crate) fn build_silhouette_shadow_uploads(
         for source in
             silhouette_shadow_sources_for_drawable(plan, caster, model_lights, shadow_global_light)
         {
-            if let Some(shadow) = append_silhouette_shadow_for_drawables(
-                drawable,
-                &parts,
-                source,
-                plan.visual.shadow_detail,
-                &mut vertices,
-                &mut indices,
-            ) {
+            if let Some(shadow) =
+                silhouette_shadow_for_drawables(drawable, &parts, source, plan.visual.shadow_detail)
+            {
                 shadows.push(shadow);
             }
         }
@@ -1384,7 +1365,7 @@ pub(crate) fn build_silhouette_shadow_uploads(
     }
 
     apply_full_shadow_alpha_budget(&mut shadows);
-    (vertices, indices, shadows)
+    shadows
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1529,23 +1510,16 @@ pub(crate) fn project_shadow_point_to_light_plane(
     Some(glam::Vec2::new(delta.dot(u_axis), delta.dot(v_axis)))
 }
 
-pub(crate) fn append_silhouette_shadow_for_drawables(
+pub(crate) fn silhouette_shadow_for_drawables(
     drawable: &ModelUploadDrawable,
     parts: &[(&ModelUploadDrawable, SilhouetteShadowSourceRangeUpload)],
     source: SilhouetteShadowSource,
     shadow_detail: f32,
-    vertices: &mut Vec<ModelUploadVertex>,
-    indices: &mut Vec<u32>,
 ) -> Option<SilhouetteShadowUpload> {
     let (min, max) = model_drawable_bounds(drawable)?;
     let model_center = (min + max) * 0.5;
     let (direction, u_axis, v_axis) = shadow_projection_basis(source.direction)?;
-    let total_vertices = parts
-        .iter()
-        .map(|(part, _)| part.vertices.len())
-        .sum::<usize>();
-    let mut projected_parts = Vec::with_capacity(parts.len());
-    let mut projected_all = Vec::with_capacity(total_vertices);
+    let mut projected = Vec::with_capacity(parts.iter().map(|(part, _)| part.vertices.len()).sum());
     let mut projected_min = glam::Vec2::splat(f32::INFINITY);
     let mut projected_max = glam::Vec2::splat(f32::NEG_INFINITY);
     let game_frame = source.mask_frame.map(|frame| {
@@ -1556,7 +1530,6 @@ pub(crate) fn append_silhouette_shadow_for_drawables(
     });
     let projection_plane_center = game_frame.map_or(model_center, |(center, _)| center);
     for (part, _) in parts {
-        let mut projected = Vec::with_capacity(part.vertices.len());
         for vertex in &part.vertices {
             let position = glam::Vec3::from_array(vertex.position);
             let point = project_shadow_point_to_light_plane(
@@ -1570,17 +1543,15 @@ pub(crate) fn append_silhouette_shadow_for_drawables(
             projected_min = projected_min.min(point);
             projected_max = projected_max.max(point);
             projected.push(point);
-            projected_all.push(point);
         }
-        projected_parts.push(projected);
     }
-    if projected_all.len() < 3 || !projected_min.is_finite() || !projected_max.is_finite() {
+    if projected.len() < 3 || !projected_min.is_finite() || !projected_max.is_finite() {
         return None;
     }
 
-    let (projection_center, projection_half_extents, local_center) =
+    let (projection_center, projection_half_extents) =
         if let Some((center, half_extents)) = game_frame {
-            (center, half_extents, glam::Vec2::ZERO)
+            (center, half_extents)
         } else {
             let extent = projected_max - projected_min;
             let pad = (extent.x.max(extent.y) * 0.035).max(SILHOUETTE_SHADOW_MASK_PADDING);
@@ -1589,45 +1560,11 @@ pub(crate) fn append_silhouette_shadow_for_drawables(
             (
                 model_center + u_axis * local_center.x + v_axis * local_center.y,
                 half_extents,
-                local_center,
             )
         };
     let projection_radius = projection_half_extents.max_element().max(1.0);
-    for projected in &mut projected_parts {
-        for point in projected {
-            *point -= local_center;
-        }
-    }
-    for point in &mut projected_all {
-        *point -= local_center;
-    }
-
-    let first_index = indices.len() as u32;
-    let first_vertex = vertices.len() as u32;
-    append_rasterized_silhouette_shadow_parts(
-        parts,
-        &projected_parts,
-        projection_center,
-        projection_half_extents,
-        u_axis,
-        v_axis,
-        source.alpha,
-        shadow_detail,
-        vertices,
-        indices,
-    );
-    if indices.len() as u32 == first_index {
-        append_convex_silhouette_shadow(
-            projected_all,
-            projection_center,
-            u_axis,
-            v_axis,
-            source.alpha,
-            vertices,
-            indices,
-        );
-    }
-    if indices.len() as u32 == first_index {
+    // Seen edge-on there is nothing to it.
+    if convex_hull_2d(projected).len() < 3 {
         return None;
     }
 
@@ -1658,11 +1595,6 @@ pub(crate) fn append_silhouette_shadow_for_drawables(
     Some(SilhouetteShadowUpload {
         thing_guid: drawable.thing_guid,
         thing_index: drawable.thing_index,
-        first_vertex,
-        vertex_count: vertices.len() as u32 - first_vertex,
-        first_index,
-        index_count: indices.len() as u32 - first_index,
-        base_vertex: 0,
         source_vertex_base: primary_range.vertex_base,
         source_vertex_count: primary_range.vertex_count,
         source_first_index: primary_range.first_index,
@@ -1734,109 +1666,6 @@ pub fn apply_full_shadow_alpha_budget(shadows: &mut [SilhouetteShadowUpload]) ->
     }
 
     changed
-}
-
-pub(crate) fn append_rasterized_silhouette_shadow_parts(
-    parts: &[(&ModelUploadDrawable, SilhouetteShadowSourceRangeUpload)],
-    projected_parts: &[Vec<glam::Vec2>],
-    projection_center: glam::Vec3,
-    projection_half_extents: glam::Vec2,
-    u_axis: glam::Vec3,
-    v_axis: glam::Vec3,
-    alpha: f32,
-    shadow_detail: f32,
-    vertices: &mut Vec<ModelUploadVertex>,
-    indices: &mut Vec<u32>,
-) {
-    if !projection_center.is_finite()
-        || !projection_half_extents.is_finite()
-        || projection_half_extents.min_element() <= 0.001
-    {
-        return;
-    }
-    let projected_min = -projection_half_extents;
-    let extent = projection_half_extents * 2.0;
-
-    let mut mask = vec![0u8; SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE];
-    let scale = glam::Vec2::new(
-        SILHOUETTE_SHADOW_MASK_SIZE as f32 / extent.x,
-        SILHOUETTE_SHADOW_MASK_SIZE as f32 / extent.y,
-    );
-    for ((drawable, _), projected) in parts.iter().zip(projected_parts) {
-        if drawable.batches.is_empty() {
-            for triangle in drawable.indices.chunks_exact(3) {
-                let Some(a) = projected.get(triangle[0] as usize).copied() else {
-                    continue;
-                };
-                let Some(b) = projected.get(triangle[1] as usize).copied() else {
-                    continue;
-                };
-                let Some(c) = projected.get(triangle[2] as usize).copied() else {
-                    continue;
-                };
-                rasterize_silhouette_triangle(a, b, c, projected_min, scale, &mut mask);
-            }
-            continue;
-        }
-        for batch in &drawable.batches {
-            let start = batch.first_index as usize;
-            let end = start
-                .saturating_add(batch.index_count as usize)
-                .min(drawable.indices.len());
-            let raw_indices = drawable.indices.get(start..end).unwrap_or_default();
-            let shadow_indices = shadow_lod_indices(drawable, batch, shadow_detail);
-            let batch_indices = shadow_indices.as_deref().unwrap_or(raw_indices);
-            for triangle in batch_indices.chunks_exact(3) {
-                let Some(a) = projected.get(triangle[0] as usize).copied() else {
-                    continue;
-                };
-                let Some(b) = projected.get(triangle[1] as usize).copied() else {
-                    continue;
-                };
-                let Some(c) = projected.get(triangle[2] as usize).copied() else {
-                    continue;
-                };
-                if full_shadow_triangle_visible(batch.two_sided, a, b, c) {
-                    rasterize_silhouette_triangle(a, b, c, projected_min, scale, &mut mask);
-                }
-            }
-        }
-    }
-
-    let mut emitted_spans = 0usize;
-    for y in 0..SILHOUETTE_SHADOW_MASK_SIZE {
-        let row = &mask[y * SILHOUETTE_SHADOW_MASK_SIZE..(y + 1) * SILHOUETTE_SHADOW_MASK_SIZE];
-        let mut x = 0usize;
-        while x < row.len() {
-            while x < row.len() && row[x] == 0 {
-                x += 1;
-            }
-            if x == row.len() {
-                break;
-            }
-            let start_x = x;
-            while x < row.len() && row[x] != 0 {
-                x += 1;
-            }
-            append_silhouette_shadow_span(
-                start_x,
-                x,
-                y,
-                projected_min,
-                extent,
-                projection_center,
-                u_axis,
-                v_axis,
-                alpha,
-                vertices,
-                indices,
-            );
-            emitted_spans += 1;
-            if emitted_spans >= MAX_SILHOUETTE_SHADOW_SPANS {
-                return;
-            }
-        }
-    }
 }
 
 pub(crate) fn shadow_lod_indices(
@@ -1919,230 +1748,6 @@ pub fn full_shadow_triangle_visible(
     let ac = c - a;
     let cross = ab.x * ac.y - ab.y * ac.x;
     cross.is_finite() && cross > 0.0
-}
-
-pub(crate) fn rasterize_silhouette_triangle(
-    a: glam::Vec2,
-    b: glam::Vec2,
-    c: glam::Vec2,
-    projected_min: glam::Vec2,
-    scale: glam::Vec2,
-    mask: &mut [u8],
-) {
-    #[derive(Clone, Copy)]
-    struct Edge {
-        first_y: i32,
-        end_y: i32,
-        x_fixed: i64,
-        step_fixed: i64,
-    }
-
-    fn game_edge(mut a: glam::Vec2, mut b: glam::Vec2) -> Option<Edge> {
-        if b.y < a.y {
-            std::mem::swap(&mut a, &mut b);
-        }
-        let first_y = a.y.ceil() as i32;
-        let end_y = b.y.ceil() as i32;
-        let rows = end_y.saturating_sub(first_y);
-        if rows <= 0 {
-            return None;
-        }
-
-        const FIXED_SCALE: f32 = 65_536.0;
-        if rows < 2 {
-            return Some(Edge {
-                first_y,
-                end_y,
-                x_fixed: (a.x * FIXED_SCALE).floor() as i64,
-                step_fixed: 0,
-            });
-        }
-
-        let slope = (b.x - a.x) / (b.y - a.y);
-        if !slope.is_finite() {
-            return None;
-        }
-        let x_at_first_y = a.x + (first_y as f32 - a.y) * slope;
-        Some(Edge {
-            first_y,
-            end_y,
-            x_fixed: (x_at_first_y * FIXED_SCALE).floor() as i64,
-            step_fixed: (slope * FIXED_SCALE).floor() as i64,
-        })
-    }
-
-    fn fixed_ceil(value: i64) -> i64 {
-        let integer = value >> 16;
-        if value & 0xffff != 0 {
-            integer + 1
-        } else {
-            integer
-        }
-    }
-
-    if !a.is_finite() || !b.is_finite() || !c.is_finite() {
-        return;
-    }
-    let pa = (a - projected_min) * scale;
-    let pb = (b - projected_min) * scale;
-    let pc = (c - projected_min) * scale;
-    let area = cross_2d(pb - pa, pc - pa);
-    if area.abs() <= 0.0001 {
-        return;
-    }
-
-    // Polygon mask rasterization starts each edge at ceil(y), floors X and
-    // dX/dY to 16.16 fixed point, then fills [ceil(left_x), ceil(right_x)).
-    let mut edges = [game_edge(pa, pb), game_edge(pb, pc), game_edge(pc, pa)];
-    let min_y = edges
-        .iter()
-        .flatten()
-        .map(|edge| edge.first_y)
-        .min()
-        .unwrap_or(0);
-    let max_y = edges
-        .iter()
-        .flatten()
-        .map(|edge| edge.end_y)
-        .max()
-        .unwrap_or(0);
-    for y in min_y.max(0)..max_y.min(SILHOUETTE_SHADOW_MASK_SIZE as i32) {
-        let mut intersections = [0i64; 3];
-        let mut count = 0usize;
-        for edge in edges.iter_mut().flatten() {
-            if y < edge.first_y || y >= edge.end_y {
-                continue;
-            }
-            let skipped_rows = y.saturating_sub(edge.first_y) as i64;
-            intersections[count] = edge.x_fixed + edge.step_fixed * skipped_rows;
-            count += 1;
-        }
-        if count < 2 {
-            continue;
-        }
-        let mut left = intersections[0].min(intersections[1]);
-        let mut right = intersections[0].max(intersections[1]);
-        if count == 3 {
-            left = left.min(intersections[2]);
-            right = right.max(intersections[2]);
-        }
-        let start_x = fixed_ceil(left).max(0);
-        let end_x = fixed_ceil(right).min(SILHOUETTE_SHADOW_MASK_SIZE as i64);
-        if end_x <= start_x {
-            continue;
-        }
-        let row = y as usize * SILHOUETTE_SHADOW_MASK_SIZE;
-        for x in start_x..end_x {
-            mask[row + x as usize] = 255;
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn append_silhouette_shadow_span(
-    start_x: usize,
-    end_x: usize,
-    y: usize,
-    projected_min: glam::Vec2,
-    extent: glam::Vec2,
-    projection_center: glam::Vec3,
-    u_axis: glam::Vec3,
-    v_axis: glam::Vec3,
-    alpha: f32,
-    vertices: &mut Vec<ModelUploadVertex>,
-    indices: &mut Vec<u32>,
-) {
-    let inv_size = 1.0 / SILHOUETTE_SHADOW_MASK_SIZE as f32;
-    let x0 = projected_min.x + extent.x * start_x as f32 * inv_size;
-    let x1 = projected_min.x + extent.x * end_x as f32 * inv_size;
-    let y0 = projected_min.y + extent.y * y as f32 * inv_size;
-    let y1 = projected_min.y + extent.y * (y + 1) as f32 * inv_size;
-    append_silhouette_shadow_quad(
-        [
-            glam::Vec2::new(x0, y0),
-            glam::Vec2::new(x1, y0),
-            glam::Vec2::new(x1, y1),
-            glam::Vec2::new(x0, y1),
-        ],
-        projection_center,
-        u_axis,
-        v_axis,
-        alpha,
-        vertices,
-        indices,
-    );
-}
-
-pub(crate) fn append_convex_silhouette_shadow(
-    projected: Vec<glam::Vec2>,
-    projection_center: glam::Vec3,
-    u_axis: glam::Vec3,
-    v_axis: glam::Vec3,
-    alpha: f32,
-    vertices: &mut Vec<ModelUploadVertex>,
-    indices: &mut Vec<u32>,
-) {
-    let hull = convex_hull_2d(projected);
-    if hull.len() < 3 {
-        return;
-    }
-
-    let first_vertex = vertices.len() as u32;
-    for (local_index, point) in hull.iter().enumerate() {
-        let position = projection_center + u_axis * point.x + v_axis * point.y;
-        let normal = u_axis
-            .cross(v_axis)
-            .try_normalize()
-            .unwrap_or(glam::Vec3::Z);
-        vertices.push(ModelUploadVertex {
-            position: position.to_array(),
-            normal: normal.to_array(),
-            uv: [0.0, 0.0],
-            local_vertex_index: local_index as u32,
-            color_rgba: [0.0, 0.0, 0.0, alpha],
-            ..ModelUploadVertex::default()
-        });
-    }
-    for index in 1..hull.len() - 1 {
-        indices.push(first_vertex);
-        indices.push(first_vertex + index as u32);
-        indices.push(first_vertex + index as u32 + 1);
-    }
-}
-
-pub(crate) fn append_silhouette_shadow_quad(
-    points: [glam::Vec2; 4],
-    projection_center: glam::Vec3,
-    u_axis: glam::Vec3,
-    v_axis: glam::Vec3,
-    alpha: f32,
-    vertices: &mut Vec<ModelUploadVertex>,
-    indices: &mut Vec<u32>,
-) {
-    let first_vertex = vertices.len() as u32;
-    let normal = u_axis
-        .cross(v_axis)
-        .try_normalize()
-        .unwrap_or(glam::Vec3::Z);
-    for point in points {
-        let position = projection_center + u_axis * point.x + v_axis * point.y;
-        vertices.push(ModelUploadVertex {
-            position: position.to_array(),
-            normal: normal.to_array(),
-            uv: [0.0, 0.0],
-            local_vertex_index: vertices.len() as u32,
-            color_rgba: [0.0, 0.0, 0.0, alpha],
-            ..ModelUploadVertex::default()
-        });
-    }
-    indices.extend_from_slice(&[
-        first_vertex,
-        first_vertex + 1,
-        first_vertex + 2,
-        first_vertex,
-        first_vertex + 2,
-        first_vertex + 3,
-    ]);
 }
 
 #[cfg(test)]

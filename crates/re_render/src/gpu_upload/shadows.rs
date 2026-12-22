@@ -538,6 +538,57 @@ pub(crate) fn rasterize_silhouette_triangle(
     scale: glam::Vec2,
     mask: &mut [u8],
 ) {
+    #[derive(Clone, Copy)]
+    struct Edge {
+        first_y: i32,
+        end_y: i32,
+        x_fixed: i64,
+        step_fixed: i64,
+    }
+
+    fn game_edge(mut a: glam::Vec2, mut b: glam::Vec2) -> Option<Edge> {
+        if b.y < a.y {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let first_y = a.y.ceil() as i32;
+        let end_y = b.y.ceil() as i32;
+        let rows = end_y.saturating_sub(first_y);
+        if rows <= 0 {
+            return None;
+        }
+
+        const FIXED_SCALE: f32 = 65_536.0;
+        if rows < 2 {
+            return Some(Edge {
+                first_y,
+                end_y,
+                x_fixed: (a.x * FIXED_SCALE).floor() as i64,
+                step_fixed: 0,
+            });
+        }
+
+        let slope = (b.x - a.x) / (b.y - a.y);
+        if !slope.is_finite() {
+            return None;
+        }
+        let x_at_first_y = a.x + (first_y as f32 - a.y) * slope;
+        Some(Edge {
+            first_y,
+            end_y,
+            x_fixed: (x_at_first_y * FIXED_SCALE).floor() as i64,
+            step_fixed: (slope * FIXED_SCALE).floor() as i64,
+        })
+    }
+
+    fn fixed_ceil(value: i64) -> i64 {
+        let integer = value >> 16;
+        if value & 0xffff != 0 {
+            integer + 1
+        } else {
+            integer
+        }
+    }
+
     if !a.is_finite() || !b.is_finite() || !c.is_finite() {
         return;
     }
@@ -549,42 +600,49 @@ pub(crate) fn rasterize_silhouette_triangle(
         return;
     }
 
-    let min_y = pa.y.min(pb.y).min(pc.y).floor().max(0.0) as usize;
-    let max_y =
-        pa.y.max(pb.y)
-            .max(pc.y)
-            .ceil()
-            .min((SILHOUETTE_SHADOW_MASK_SIZE - 1) as f32) as usize;
-
-    for y in min_y..=max_y {
-        let sample_y = y as f32 + 0.5;
-        let mut intersections = [0.0f32; 3];
+    // Polygon mask rasterization starts each edge at ceil(y), floors X and
+    // dX/dY to 16.16 fixed point, then fills [ceil(left_x), ceil(right_x)).
+    let mut edges = [game_edge(pa, pb), game_edge(pb, pc), game_edge(pc, pa)];
+    let min_y = edges
+        .iter()
+        .flatten()
+        .map(|edge| edge.first_y)
+        .min()
+        .unwrap_or(0);
+    let max_y = edges
+        .iter()
+        .flatten()
+        .map(|edge| edge.end_y)
+        .max()
+        .unwrap_or(0);
+    for y in min_y.max(0)..max_y.min(SILHOUETTE_SHADOW_MASK_SIZE as i32) {
+        let mut intersections = [0i64; 3];
         let mut count = 0usize;
-        for (edge_a, edge_b) in [(pa, pb), (pb, pc), (pc, pa)] {
-            if (edge_a.y <= sample_y && sample_y < edge_b.y)
-                || (edge_b.y <= sample_y && sample_y < edge_a.y)
-            {
-                let denom = edge_b.y - edge_a.y;
-                if denom.abs() > 0.000001 {
-                    let t = (sample_y - edge_a.y) / denom;
-                    intersections[count] = edge_a.x + (edge_b.x - edge_a.x) * t;
-                    count += 1;
-                }
+        for edge in edges.iter_mut().flatten() {
+            if y < edge.first_y || y >= edge.end_y {
+                continue;
             }
+            let skipped_rows = y.saturating_sub(edge.first_y) as i64;
+            intersections[count] = edge.x_fixed + edge.step_fixed * skipped_rows;
+            count += 1;
         }
         if count < 2 {
             continue;
         }
-        let mut x0 = intersections[0].min(intersections[1]);
-        let mut x1 = intersections[0].max(intersections[1]);
+        let mut left = intersections[0].min(intersections[1]);
+        let mut right = intersections[0].max(intersections[1]);
         if count == 3 {
-            x0 = x0.min(intersections[2]);
-            x1 = x1.max(intersections[2]);
+            left = left.min(intersections[2]);
+            right = right.max(intersections[2]);
         }
-        let start_x = x0.floor().max(0.0) as usize;
-        let end_x = x1.ceil().min((SILHOUETTE_SHADOW_MASK_SIZE - 1) as f32) as usize;
-        for x in start_x..=end_x {
-            mask[y * SILHOUETTE_SHADOW_MASK_SIZE + x] = 255;
+        let start_x = fixed_ceil(left).max(0);
+        let end_x = fixed_ceil(right).min(SILHOUETTE_SHADOW_MASK_SIZE as i64);
+        if end_x <= start_x {
+            continue;
+        }
+        let row = y as usize * SILHOUETTE_SHADOW_MASK_SIZE;
+        for x in start_x..end_x {
+            mask[row + x as usize] = 255;
         }
     }
 }

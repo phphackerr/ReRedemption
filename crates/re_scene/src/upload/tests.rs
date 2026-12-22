@@ -1007,31 +1007,6 @@ fn full_shadow_one_sided_material_culls_negative_winding() {
 }
 
 #[test]
-fn full_shadow_rasterizer_uses_ceil_and_half_open_spans() {
-    let mut mask = vec![0u8; SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE];
-    rasterize_silhouette_triangle(
-        glam::Vec2::new(0.2, 0.2),
-        glam::Vec2::new(3.2, 0.2),
-        glam::Vec2::new(0.2, 3.2),
-        glam::Vec2::ZERO,
-        glam::Vec2::ONE,
-        &mut mask,
-    );
-
-    let filled = mask
-        .iter()
-        .enumerate()
-        .filter_map(|(index, &value)| {
-            (value != 0).then_some((
-                index % SILHOUETTE_SHADOW_MASK_SIZE,
-                index / SILHOUETTE_SHADOW_MASK_SIZE,
-            ))
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(filled, vec![(1, 1), (2, 1), (1, 2)]);
-}
-
-#[test]
 fn shadow_lod_follows_collapse_chain() {
     let drawable = ModelUploadDrawable {
         indices: vec![0, 1, 4],
@@ -1202,29 +1177,6 @@ fn model_vertex_light_type_three_uses_inverse_square() {
         )
         .is_none()
     );
-}
-
-#[test]
-fn silhouette_mask_preserves_disconnected_row_runs() {
-    let mut row = [0u8; 12];
-    row[1..4].fill(255);
-    row[7..10].fill(255);
-    let mut spans = Vec::new();
-    let mut x = 0usize;
-    while x < row.len() {
-        while x < row.len() && row[x] == 0 {
-            x += 1;
-        }
-        if x == row.len() {
-            break;
-        }
-        let start = x;
-        while x < row.len() && row[x] != 0 {
-            x += 1;
-        }
-        spans.push((start, x));
-    }
-    assert_eq!(spans, vec![(1, 4), (7, 10)]);
 }
 
 #[test]
@@ -1667,8 +1619,6 @@ fn scene_upload_projects_actor_shadowblob_onto_world_floor() {
         1
     );
     assert!(upload.silhouette_shadows[0].alpha > 0.0);
-    assert!(upload.silhouette_shadows[0].index_count >= 3);
-    assert!(!upload.silhouette_shadow_vertices.is_empty());
     assert!(upload.textures.iter().any(|texture| {
         texture
             .name
@@ -1846,16 +1796,7 @@ fn full_shadow_groups_actor_and_weapon_into_attachment_slots() {
         },
     };
 
-    let (_, _, shadows) = build_silhouette_shadow_uploads(
-        &None,
-        &uploads,
-        0,
-        &plan,
-        &[caster],
-        &[],
-        None,
-        Default::default(),
-    );
+    let shadows = build_silhouette_shadow_uploads(&None, &uploads, 0, &plan, &[caster], &[], None);
     assert_eq!(shadows.len(), 4);
     assert!(shadows.iter().all(|shadow| shadow.source_ranges.len() == 2));
 }
@@ -1895,34 +1836,14 @@ fn shadow_mode_two_disables_full_silhouette_but_mode_three_enables_it() {
     plan.visual.max_thing_shadows = 4;
     plan.visual.shadow_mode = 2;
     assert!(
-        build_silhouette_shadow_uploads(
-            &None,
-            &uploads,
-            0,
-            &plan,
-            &[caster],
-            &[],
-            None,
-            Default::default()
-        )
-        .2
-        .is_empty()
+        build_silhouette_shadow_uploads(&None, &uploads, 0, &plan, &[caster], &[], None,)
+            .is_empty()
     );
 
     plan.visual.shadow_mode = 3;
     assert!(
-        !build_silhouette_shadow_uploads(
-            &None,
-            &uploads,
-            0,
-            &plan,
-            &[caster],
-            &[],
-            None,
-            Default::default()
-        )
-        .2
-        .is_empty()
+        !build_silhouette_shadow_uploads(&None, &uploads, 0, &plan, &[caster], &[], None,)
+            .is_empty()
     );
 }
 

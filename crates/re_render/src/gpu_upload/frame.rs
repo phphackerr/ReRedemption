@@ -14,7 +14,6 @@ pub struct GpuSceneStaticResources {
     pub world_vertices: Vec<WorldUploadVertex>,
     pub model_vertices: Vec<ModelUploadVertex>,
     pub model_indices: Vec<u32>,
-    pub silhouette_shadow_vertices: Vec<ModelUploadVertex>,
     pub silhouette_shadows: Vec<SilhouetteShadowUpload>,
     pub silhouette_shadow_masks: Vec<GpuSilhouetteShadowMask>,
     pub active_silhouette_shadow_indices: Vec<usize>,

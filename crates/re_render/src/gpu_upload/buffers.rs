@@ -34,8 +34,6 @@ pub struct GpuSceneBuffers {
     pub world_index: Option<wgpu::Buffer>,
     pub model_vertex: Option<wgpu::Buffer>,
     pub model_index: Option<wgpu::Buffer>,
-    pub silhouette_shadow_vertex: Option<wgpu::Buffer>,
-    pub silhouette_shadow_index: Option<wgpu::Buffer>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

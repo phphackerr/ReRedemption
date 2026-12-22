@@ -15,8 +15,6 @@ pub enum BufferResourceKind {
     WorldIndex,
     ModelVertex,
     ModelIndex,
-    SilhouetteShadowVertex,
-    SilhouetteShadowIndex,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -463,23 +461,6 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
         std::mem::size_of::<u32>(),
         wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
     );
-    push_buffer_desc(
-        &mut blueprint,
-        BufferResourceKind::SilhouetteShadowVertex,
-        format!("{} silhouette shadow vertices", upload.scene_name),
-        upload.silhouette_shadow_vertices.len(),
-        std::mem::size_of::<ModelUploadVertex>(),
-        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-    );
-    push_buffer_desc(
-        &mut blueprint,
-        BufferResourceKind::SilhouetteShadowIndex,
-        format!("{} silhouette shadow indices", upload.scene_name),
-        upload.silhouette_shadow_indices.len(),
-        std::mem::size_of::<u32>(),
-        wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-    );
-
     append_texture_descs(&mut blueprint, &upload.textures);
     let bitmap_texture_indices = bitmap_texture_indices(&blueprint);
 
