@@ -221,6 +221,13 @@ fn save_slot_roundtrip() -> Result<()> {
             actor.equipped = [0; 6];
             // Effects go by the clock and the numbers of their own campaign.
             actor.effects.clear();
+            // So do the scripts of disciplines, and each load turns their order round.
+            for discipline in &mut actor.disciplines {
+                discipline.values[4] = 0;
+            }
+            actor
+                .disciplines
+                .sort_by_key(|discipline| format!("{:?}", discipline.name));
             actor
         };
         let leader = |save: &SaveGame| match &save.campaign.campaign().party[0].data {
