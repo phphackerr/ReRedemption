@@ -692,7 +692,7 @@ pub(crate) fn native_hostile_event_runs_final_source_ai_alert_broadcast() {
 }
 
 #[test]
-pub(crate) fn pet_low_resource_without_type_one_discipline_keeps_follow_update_due() {
+pub(crate) fn hurt_pet_without_a_healing_discipline_keeps_follow_update_due() {
     let mut world_state = crate::RuntimeWorldState::default();
     world_state.apply_command(&crate::RuntimeWorldCommand::ThingSpawn {
         owner_guid: 7,
@@ -711,7 +711,7 @@ pub(crate) fn pet_low_resource_without_type_one_discipline_keeps_follow_update_d
     world_state.seed_actor_ai_mode(5, Some(AI_MODE_RAW_PET));
     let mut runtime = GameRuntime::from_world_state(world_state);
     let mut profile = test_actor_ai_profile();
-    profile.low_blood_percent = 1.0;
+    profile.very_low_health_percent = 1.0;
     runtime.actor_ai_profiles.insert(5, profile);
     runtime.actor_ai_profiles.insert(7, test_actor_ai_profile());
     runtime.render_positions.insert((0, 5), [0.0, 0.0, 0.0]);

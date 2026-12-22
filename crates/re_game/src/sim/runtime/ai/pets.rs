@@ -31,24 +31,11 @@ impl GameRuntime {
             let Some(profile) = self.actor_ai_profiles.get(&actor_guid) else {
                 continue;
             };
-            let low_blood_percent = profile.low_blood_percent;
-            let Some((_, _, current_resource, max_resource)) =
-                self.actor_resource_state(actor_guid)
-            else {
-                continue;
-            };
-            let party_mode = self
-                .world_state
-                .players
-                .get(&actor_guid)
-                .filter(|player| player.in_party)
-                .map(|player| player.party_mode);
-            if !possessing_resource_threshold(
-                current_resource,
-                max_resource,
-                low_blood_percent,
-                party_mode,
-            ) {
+            let hurt = self.world_state.actor(actor_guid).is_some_and(|actor| {
+                let max_health = f32::from_bits(actor.max_health_bits);
+                f32::from_bits(actor.health_bits) <= profile.very_low_health_percent * max_health
+            });
+            if !hurt {
                 continue;
             }
             if self
