@@ -914,6 +914,8 @@ impl RuntimeWorldState {
             } => {
                 if let Some(thing) = self.thing_mut(item_guid) {
                     thing.in_world = false;
+                    // Only its owner can use it.
+                    thing.owner_guid = Some(actor_guid);
                 }
                 if let Some(actor) = self.actor_mut(actor_guid) {
                     if actor.held_item_guid == Some(item_guid) {
@@ -948,6 +950,9 @@ impl RuntimeWorldState {
             } => {
                 if let Some(thing) = self.thing_mut(item_guid) {
                     thing.item_inventory_slot_code = 0;
+                    if thing.owner_guid == Some(actor_guid) {
+                        thing.owner_guid = None;
+                    }
                 }
                 if let Some(actor) = self.actor_mut(actor_guid) {
                     actor.inventory.retain(|&item| item != item_guid);

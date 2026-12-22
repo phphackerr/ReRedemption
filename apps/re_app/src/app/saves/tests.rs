@@ -631,6 +631,7 @@ fn save_window_roundtrip() -> Result<()> {
     scripts_remember_what_has_happened(&mut shell)?;
     the_first_quest_is_there_in_the_morning(&mut shell)?;
     the_barkeep_puts_a_potion_on_the_bar(&mut shell)?;
+    a_balm_found_on_the_way_heals(&mut shell)?;
     the_smith_buys_and_sells(&mut shell)?;
     hands_open_while_the_player_talks(&mut shell)?;
     keys_open_panes_that_leave_the_world_its_clicks(&mut shell)?;
@@ -1668,6 +1669,57 @@ fn the_smith_buys_and_sells(shell: &mut WindowShell) -> Result<()> {
     }
     click(shell, done);
     assert!(shell.buy_sell.is_none() && !shell.inventory_open);
+    Ok(())
+}
+
+/// Balms picked up from the ground belong to who took them, and heal one after another.
+#[cfg(all(test, target_os = "windows"))]
+fn a_balm_found_on_the_way_heals(shell: &mut WindowShell) -> Result<()> {
+    free_replaced_gpu_resources(shell)?;
+    shell.try_scene_request(
+        WindowLoadRequest::Chronicle {
+            chronicle: "prague.nsc".into(),
+            location: Some("SilverMines".into()),
+            entrance: None,
+        },
+        None,
+        None,
+    )?;
+    shell.inventory_open = false;
+    let runtime = shell.script_runtime.as_ref().context("No runtime")?;
+    let player = runtime.current_player_guid();
+    let balms: Vec<i32> = runtime
+        .world_state
+        .things
+        .keys()
+        .copied()
+        .filter(|&guid| {
+            runtime
+                .thing_template_name(guid)
+                .is_some_and(|name| name.eq_ignore_ascii_case("potionhealth"))
+        })
+        .take(2)
+        .collect();
+    assert_eq!(balms.len(), 2);
+    for &balm in &balms {
+        shell.pick_up_world_item(balm);
+    }
+    // The player of this game is a vampire already, whom a balm would not heal.
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let switches = runtime.console_switches();
+    let mut unchecked = switches.clone();
+    unchecked.insert("noitemstatchecks".into());
+    runtime.keep_console_switches(unchecked);
+    for &balm in &balms {
+        let runtime = shell.script_runtime.as_mut().unwrap();
+        let effects = runtime.use_item(balm, player);
+        shell.apply_window_script_effects("use", effects);
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        let actor = runtime.world_state.actor(player).unwrap();
+        assert!(!actor.inventory.contains(&balm));
+    }
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    runtime.keep_console_switches(switches);
     Ok(())
 }
 
