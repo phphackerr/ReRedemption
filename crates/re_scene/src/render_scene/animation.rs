@@ -6,8 +6,6 @@ pub(crate) const NOD_INSTANCE_BONE_RUNTIME_SIZE: u32 = 0x110;
 
 pub(crate) const WEAPON_OVERLAY_MOTION_TAG: u32 = 26;
 
-pub(crate) const MOTIONTAG_USER0: u32 = 34;
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderModelAnimationPlan {
     pub motion_set_name: String,

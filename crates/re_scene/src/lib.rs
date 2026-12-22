@@ -75,7 +75,7 @@ pub use render_scene::{
     RenderSkyAnimationPlan, RenderSkyAnimationTrack, RenderSkyBonePlan, SECTOR_FLAG_GLOBAL_LIGHT,
     STATUS_BAR_HEAD_CAMERA_FAR, STATUS_BAR_HEAD_CAMERA_FOV_DEGREES, STATUS_BAR_HEAD_CAMERA_NEAR,
     STATUS_BAR_HEAD_CAMERA_POSITION, STATUS_BAR_HEAD_SPACING, StatusBarHeadPlan,
-    ThingCollisionShapePlan, ThingItemEffectMetadata, ThingItemRequirementMetadata,
+    ThingCollisionShapePlan, ThingItemEffectMetadata, ThingItemRequirementMetadata, ThingLight,
     ThingTemplateMetadata, WeaponAttackModeCombatStats, WeaponTemplateCombatStats,
     actor_open_hands_drawable_index, actor_secondary_armor_drawable_index,
     actor_weapon_drawable_index, append_model_drawable_to_render_scene_plan_with_cache,
@@ -94,9 +94,10 @@ pub use render_scene::{
     set_actor_secondary_armor_drawable_in_render_scene_plan_with_cache,
     set_actor_weapon_drawable_in_render_scene_plan_with_cache, status_bar_head_lighting,
     status_bar_head_offset, status_bar_heads_view_projection,
-    thing_inverse_transform_vector_for_orientation, thing_orientation_after_rotation,
-    thing_orientation_for_forward, thing_orientation_rotation_between, thing_sector_index,
-    thing_transform_vector_for_orientation, weapon_template_combat_stats_from_templates,
+    thing_inverse_transform_vector_for_orientation, thing_light_of_template,
+    thing_orientation_after_rotation, thing_orientation_for_forward,
+    thing_orientation_rotation_between, thing_sector_index, thing_transform_vector_for_orientation,
+    weapon_template_combat_stats_from_templates,
 };
 pub use scene_particles::{
     SceneParticleInstance, SceneParticlePlan, build_scene_particle_billboards,
@@ -115,7 +116,7 @@ pub use upload::{
     ModelUploadVertex, RenderSceneUpload, SceneCameraStartUpload, SceneVisualUpload,
     SilhouetteShadowUpload, SkyAnimationBoneUpload, SkyAnimationKeyUpload, SkyAnimationTrackUpload,
     SkyAnimationUpload, TextureSemantic, TextureUploadRequest, WorldDynamicLightUpload,
-    WorldLightblobUpload, WorldShadowCasterUpload, WorldShadowReceiverUpload,
+    WorldLightblobReceiverUpload, WorldShadowCasterUpload, WorldShadowReceiverUpload,
     WorldShadowSourceUpload, WorldShadowblobUpload, WorldUploadBatch, WorldUploadLightmapBinding,
     WorldUploadPlan, WorldUploadVertex, build_scene_upload, build_scene_upload_after,
 };

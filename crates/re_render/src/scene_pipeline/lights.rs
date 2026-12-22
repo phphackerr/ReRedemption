@@ -2,7 +2,9 @@
 
 use super::*;
 
-pub(crate) const MAX_WORLD_DYNALIGHTS: usize = 16;
+pub(crate) const MAX_WORLD_DYNALIGHTS: usize = 32;
+
+pub(crate) const MAX_WORLD_LIGHTBLOB_DRAWS: usize = 1024;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Pod, Zeroable)]
@@ -39,23 +41,21 @@ pub(crate) fn pipeline_samples_lightmap(pipeline: RenderPipelineKind) -> bool {
     )
 }
 
+/// The lights as the shader takes them, each in its own place. One too weak to show for the
+/// moment is left dark there.
 pub(crate) fn world_dynamic_light_uniforms(
     lights: &[WorldDynamicLightUpload],
     light_styles: &re_scene::LightStyleRuntime,
 ) -> ([SceneWorldDynamicLightUniform; MAX_WORLD_DYNALIGHTS], usize) {
     let mut uniforms = [SceneWorldDynamicLightUniform::default(); MAX_WORLD_DYNALIGHTS];
-    let mut count = 0usize;
-    for light in lights {
-        if count >= MAX_WORLD_DYNALIGHTS {
-            break;
-        }
+    for (uniform, light) in uniforms.iter_mut().zip(lights) {
         let style_value = world_lightblob_style_value(light.style_id, light_styles);
         let current_intensity = light.intensity * style_value;
         let projected_radius = current_intensity - WORLD_DYNALIGHT_BLOB_THRESHOLD;
         if !projected_radius.is_finite() || projected_radius <= 0.0 {
             continue;
         }
-        uniforms[count] = SceneWorldDynamicLightUniform {
+        *uniform = SceneWorldDynamicLightUniform {
             position_radius: [
                 light.position[0],
                 light.position[1],
@@ -70,20 +70,67 @@ pub(crate) fn world_dynamic_light_uniforms(
             ],
             params: [light.style_id as f32, light.light_type as f32, 0.0, 0.0],
         };
-        count += 1;
     }
-    (uniforms, count)
+    (uniforms, lights.len().min(MAX_WORLD_DYNALIGHTS))
 }
 
 impl SceneRenderPipeline {
-    /// Moves lights carried by things; see [`GpuSceneStaticResources::move_carried_lights`].
-    /// Shadows pick their lights again from where the lights are at the next animation step.
-    pub fn move_carried_lights(&mut self, moves: &[(usize, [f32; 3], [f32; 3])]) -> usize {
-        let moved_shadow_lights = self.resources.move_carried_lights(moves);
-        if moved_shadow_lights != 0 {
-            self.carried_shadow_lights_moved = true;
+    /// Sets the lights that things at play give off, in place of the last ones.
+    pub fn set_thing_lights(&mut self, device: &wgpu::Device, lights: &[WorldDynamicLightUpload]) {
+        let topology = &self.resources.blueprint.sector_topology;
+        let mut lights = lights.to_vec();
+        for light in &mut lights {
+            light.sector_index = re_scene::containing_sector_index(topology, light.position, None);
         }
-        moved_shadow_lights
+        if !self.resources.set_thing_lights(&lights) {
+            return;
+        }
+        self.thing_lights_changed = true;
+
+        lights.retain(|light| light.intensity > WORLD_DYNALIGHT_BLOB_THRESHOLD);
+        if lights.len() > MAX_WORLD_DYNALIGHTS {
+            let eye = glam::Vec3::from_array(self.current_camera_position.unwrap_or_default());
+            let distance = |light: &WorldDynamicLightUpload| {
+                eye.distance_squared(glam::Vec3::from_array(light.position))
+            };
+            lights.sort_by(|left, right| distance(left).total_cmp(&distance(right)));
+            lights.truncate(MAX_WORLD_DYNALIGHTS);
+        }
+        self.world_lightblobs.clear();
+        let receivers = self.resources.blueprint.world_lightblob_receivers.clone();
+        'lights: for (slot, light) in lights.iter().enumerate() {
+            let position = glam::Vec3::from_array(light.position);
+            let reach = light.intensity - WORLD_DYNALIGHT_BLOB_THRESHOLD;
+            for (index, receiver) in receivers.iter().enumerate() {
+                if !receiver.is_lit_from(position, reach) {
+                    continue;
+                }
+                if self.world_lightblobs.len() >= MAX_WORLD_LIGHTBLOB_DRAWS {
+                    break 'lights;
+                }
+                self.world_lightblobs.push((index, slot as u32));
+            }
+        }
+        let first_lit = self
+            .world_lightblobs
+            .iter()
+            .map(|&(receiver, _)| receiver)
+            .filter(|receiver| !self.world_lightblob_bind_groups.contains_key(receiver))
+            .collect::<BTreeSet<_>>();
+        self.world_lightblob_bind_groups
+            .extend(create_world_lightblob_bind_groups(
+                device,
+                &self.material_bind_group_layout,
+                &self.fallback_view,
+                &self.resources,
+                &first_lit.into_iter().collect::<Vec<_>>(),
+            ));
+        self.resources.blueprint.world_dynamic_lights = lights;
+    }
+
+    /// How many surfaces the lights of things fall on.
+    pub fn lit_surface_count(&self) -> usize {
+        self.world_lightblobs.len()
     }
 
     pub fn relight_model_drawables_by_thing_sectors(

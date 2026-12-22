@@ -291,14 +291,9 @@ impl WindowShell {
             (state.speaker_guid, sample)
         });
         self.update_spoken_line(game_now);
-        // Torch lights move to where their flames burn before the scene animates, so the
-        // shadows they cast follow them in the same frame.
-        if let (Some(particle_runtime), Some(scene_renderer)) =
-            (&mut self.particle_runtime, &mut self.scene_renderer)
-        {
-            let moves = particle_runtime.advance_carried_lights(animation_time_ms);
-            scene_renderer.move_carried_lights(&moves);
-        }
+        // The lights of things take their places before the scene animates, so the models they
+        // fall on and the shadows they cast follow them in the same frame.
+        self.sync_thing_lights(game_now);
         let crossed_animation_events = if let (Some(renderer), Some(scene_renderer)) =
             (&self.renderer, &mut self.scene_renderer)
         {

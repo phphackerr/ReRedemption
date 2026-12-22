@@ -375,7 +375,7 @@ impl WindowShell {
                     re_formats::ExplosionCommandType::ApplyDamage => {
                         self.apply_active_explosion_damage(&explosion, now);
                     }
-                    _ => {}
+                    _ => self.change_explosion_light(explosion.explosion_guid, &event, now),
                 }
             }
 

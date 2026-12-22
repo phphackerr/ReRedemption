@@ -49,61 +49,8 @@ pub struct LightmapUploadDesc {
     pub rgba_pixels: Arc<[u8]>,
 }
 
-pub(crate) fn scene_world_dynamic_lights(
-    plan: &crate::RenderScenePlan,
-) -> Vec<crate::RenderLocalLightPlan> {
-    let mut lights = Vec::new();
-    for light in &plan.local_lights {
-        if light.thing_guid != 0 || light.thing_index != usize::MAX {
-            append_unique_world_light(&mut lights, light);
-        }
-    }
-    for drawable in &plan.drawables {
-        for light in &drawable.model_lighting.local_lights {
-            if light.thing_guid != 0 || light.thing_index != usize::MAX {
-                append_unique_world_light(&mut lights, light);
-            }
-        }
-    }
-    lights
-}
-
-/// How far each world light can move from where it starts: a light carried on an animated
-/// torch stays within its bearer's reach, every other light stays put.
-pub(crate) fn world_dynamic_light_reach(
-    plan: &crate::RenderScenePlan,
-    lights: &[WorldDynamicLightUpload],
-) -> Vec<f32> {
-    lights
-        .iter()
-        .map(|light| {
-            if light.thing_index == usize::MAX
-                || !plan.drawables.iter().any(|drawable| {
-                    drawable.thing_index == light.thing_index
-                        && crate::render_scene::is_torch_weapon_drawable(drawable)
-                })
-            {
-                return 0.0;
-            }
-            plan.drawables
-                .iter()
-                .filter(|drawable| drawable.thing_index == light.thing_index)
-                .filter_map(|drawable| drawable.model_bounds)
-                .map(|(min, max)| glam::Vec3::from_array(max).distance(glam::Vec3::from_array(min)))
-                .filter(|reach| reach.is_finite())
-                .fold(0.0, f32::max)
-        })
-        .collect()
-}
-
-pub(crate) fn build_world_dynamic_light_uploads(
-    dynamic_lights: &[crate::RenderLocalLightPlan],
-) -> Vec<WorldDynamicLightUpload> {
-    dynamic_lights
-        .iter()
-        .filter_map(world_dynamic_light_upload)
-        .collect()
-}
+/// Stands for the place in the scene of a thing whose light comes and goes at play.
+pub const LIGHT_OF_A_THING: usize = usize::MAX - 1;
 
 /// The lights models choose from. A level light keeps one entry per sector that lists it,
 /// since a model takes level lights only from its own sector's list.
@@ -146,46 +93,6 @@ pub(crate) fn model_light_upload(
         cone_dot: light.cone_dot,
         style_id: light.style_id,
     })
-}
-
-pub(crate) fn world_dynamic_light_upload(
-    light: &crate::RenderLocalLightPlan,
-) -> Option<WorldDynamicLightUpload> {
-    if !light.position.iter().all(|value| value.is_finite())
-        || !light.color_rgb.iter().all(|value| value.is_finite())
-        || !light.intensity.is_finite()
-        || light.intensity <= WORLD_DYNALIGHT_BLOB_THRESHOLD
-    {
-        return None;
-    }
-
-    Some(WorldDynamicLightUpload {
-        thing_index: light.thing_index,
-        thing_guid: light.thing_guid,
-        sector_index: light.sector_index,
-        position: light.position,
-        direction: light.direction,
-        color_rgb: light.color_rgb,
-        intensity: light.intensity,
-        radius: light.radius,
-        attenuation: light.attenuation,
-        light_type: light.light_type,
-        cone_dot: light.cone_dot,
-        style_id: light.style_id,
-    })
-}
-
-pub(crate) fn append_unique_world_light(
-    lights: &mut Vec<crate::RenderLocalLightPlan>,
-    candidate: &crate::RenderLocalLightPlan,
-) {
-    if lights
-        .iter()
-        .any(|light| same_world_light(light, candidate))
-    {
-        return;
-    }
-    lights.push(candidate.clone());
 }
 
 pub(crate) fn same_world_light(

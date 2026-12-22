@@ -828,6 +828,18 @@ impl SceneRenderPipeline {
             Self::with_pipeline_set(device, queue, self.pipeline_set.clone(), resources, bounds);
         // A model changing in the dark does not light the screen up.
         rebuilt.set_screen_effects(queue, self.screen_effects.clone());
+        // Nor do the lights of things go out for a moment.
+        rebuilt.light_styles = self.light_styles.clone();
+        let lights = &self.resources.blueprint.shadow_lights;
+        let of_things = lights
+            .iter()
+            .filter(|light| light.thing_index != usize::MAX)
+            .copied()
+            .collect::<Vec<_>>();
+        rebuilt.set_thing_lights(device, &of_things);
+        rebuilt
+            .resources
+            .relight_models_near_thing_lights(queue, &rebuilt.light_styles, None);
         rebuilt
     }
 
@@ -841,8 +853,7 @@ impl SceneRenderPipeline {
         let draw_plan = build_scene_draw_pass_plan(&resources.blueprint);
         let visual = visual_uniform_params(&resources.blueprint.visual);
         let light_styles = re_scene::LightStyleRuntime::default();
-        let (world_lights, world_light_count) =
-            world_dynamic_light_uniforms(&resources.blueprint.world_dynamic_lights, &light_styles);
+        let (world_lights, world_light_count) = world_dynamic_light_uniforms(&[], &light_styles);
         let globals = SceneGlobalsUniform {
             view_proj: identity_matrix(),
             sky_view_proj: identity_matrix(),
@@ -1020,12 +1031,6 @@ impl SceneRenderPipeline {
             &fallback_view,
             &resources,
         );
-        let world_lightblob_bind_groups = create_world_lightblob_bind_groups(
-            device,
-            &material_bind_group_layout,
-            &fallback_view,
-            &resources,
-        );
         let animated_material_bind_group_indices = draw_bind_groups
             .iter()
             .enumerate()
@@ -1041,7 +1046,7 @@ impl SceneRenderPipeline {
             globals_bind_group,
             mirror,
             _globals_bind_group_layout: globals_bind_group_layout,
-            _material_bind_group_layout: material_bind_group_layout,
+            material_bind_group_layout,
             _pipeline_layout: pipeline_layout,
             world_pipeline,
             world_fully_lit_pipeline,
@@ -1086,7 +1091,7 @@ impl SceneRenderPipeline {
             outside_view_bind_group,
             screen_effects: CameraScreenEffectRuntime::default(),
             _fallback_texture: fallback_texture,
-            _fallback_view: fallback_view,
+            fallback_view,
             _sampler: sampler,
             draw_bind_groups,
             shell_material_bind_groups,
@@ -1096,13 +1101,14 @@ impl SceneRenderPipeline {
             world_shadowblob_bind_groups,
             world_shadowblob_uniform_cache,
             silhouette_shadow_receiver_bind_groups,
-            world_lightblob_bind_groups,
+            world_lightblobs: Vec::new(),
+            world_lightblob_bind_groups: BTreeMap::new(),
             animation_time_ms: 0,
             hidden_layers: 0,
             animation_last_time_ms: None,
             posed_model_drawables: Some(BTreeSet::new()),
             frozen_model_thing_guids: None,
-            carried_shadow_lights_moved: false,
+            thing_lights_changed: false,
             last_animation_update_timing: SceneAnimationUpdateTiming::default(),
             disable_dynamic_lights: false,
             light_styles,

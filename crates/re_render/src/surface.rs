@@ -102,6 +102,8 @@ pub struct OffscreenFrameStats {
     pub readback_bytes: usize,
     pub color_hash: u64,
     pub non_uniform_pixels: usize,
+    /// All the red, green and blue of the picture added up.
+    pub brightness: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,6 +288,7 @@ impl HeadlessRenderer {
             readback_bytes: readback_stats.byte_len,
             color_hash: readback_stats.color_hash,
             non_uniform_pixels: readback_stats.non_uniform_pixels,
+            brightness: readback_stats.brightness,
         })
     }
 
@@ -1317,6 +1320,7 @@ struct OffscreenReadbackStats {
     byte_len: usize,
     color_hash: u64,
     non_uniform_pixels: usize,
+    brightness: u64,
 }
 
 fn padded_rgba_bytes_per_row(width: u32) -> u32 {
@@ -1368,6 +1372,7 @@ fn summarize_offscreen_rgba(
     let mut first_pixel = None;
     let mut non_uniform_pixels = 0usize;
     let mut byte_len = 0usize;
+    let mut brightness = 0u64;
 
     for row_index in 0..height as usize {
         let start = row_index * stride;
@@ -1380,6 +1385,7 @@ fn summarize_offscreen_rgba(
         }
         for pixel in row.chunks_exact(4) {
             let rgba = [pixel[0], pixel[1], pixel[2], pixel[3]];
+            brightness += pixel[..3].iter().copied().map(u64::from).sum::<u64>();
             match first_pixel {
                 Some(first) if first != rgba => non_uniform_pixels += 1,
                 Some(_) => {}
@@ -1392,6 +1398,7 @@ fn summarize_offscreen_rgba(
         byte_len,
         color_hash: hash,
         non_uniform_pixels,
+        brightness,
     }
 }
 

@@ -38,7 +38,7 @@ pub struct SceneRenderPipeline {
     pub(crate) globals_bind_group: wgpu::BindGroup,
     pub(crate) mirror: super::mirror::SceneMirror,
     pub(crate) _globals_bind_group_layout: wgpu::BindGroupLayout,
-    pub(crate) _material_bind_group_layout: wgpu::BindGroupLayout,
+    pub(crate) material_bind_group_layout: wgpu::BindGroupLayout,
     pub(crate) _pipeline_layout: wgpu::PipelineLayout,
     pub(crate) world_pipeline: wgpu::RenderPipeline,
     pub(crate) world_fully_lit_pipeline: wgpu::RenderPipeline,
@@ -83,7 +83,7 @@ pub struct SceneRenderPipeline {
     pub(crate) outside_view_bind_group: wgpu::BindGroup,
     pub(crate) screen_effects: CameraScreenEffectRuntime,
     pub(crate) _fallback_texture: wgpu::Texture,
-    pub(crate) _fallback_view: wgpu::TextureView,
+    pub(crate) fallback_view: wgpu::TextureView,
     pub(crate) _sampler: wgpu::Sampler,
     pub(crate) draw_bind_groups: Vec<DrawBindGroupSet>,
     pub(crate) shell_material_bind_groups: BTreeMap<String, ShellMaterialBindGroupSet>,
@@ -93,7 +93,10 @@ pub struct SceneRenderPipeline {
     pub(crate) world_shadowblob_bind_groups: Vec<WorldLightblobBindGroupSet>,
     pub(crate) world_shadowblob_uniform_cache: Vec<Option<MaterialParamsUniform>>,
     pub(crate) silhouette_shadow_receiver_bind_groups: Vec<WorldLightblobBindGroupSet>,
-    pub(crate) world_lightblob_bind_groups: Vec<WorldLightblobBindGroupSet>,
+    /// The surfaces lit by the light of things: the receiver and the light's place in the list.
+    pub(crate) world_lightblobs: Vec<(usize, u32)>,
+    /// What draws a light blob on each surface lit so far.
+    pub(crate) world_lightblob_bind_groups: BTreeMap<usize, WorldLightblobBindGroupSet>,
     pub(crate) animation_time_ms: u64,
     /// Scene layers hidden from the image, one bit per [`SceneLayer`].
     pub(crate) hidden_layers: u32,
@@ -102,8 +105,8 @@ pub struct SceneRenderPipeline {
     pub(crate) posed_model_drawables: Option<BTreeSet<usize>>,
     /// The things whose models held still at the current animation time.
     pub(crate) frozen_model_thing_guids: Option<BTreeSet<u32>>,
-    /// A carried light moved since shadows last picked their lights.
-    pub(crate) carried_shadow_lights_moved: bool,
+    /// The lights of things changed since shadows last picked their lights.
+    pub(crate) thing_lights_changed: bool,
     pub(crate) last_animation_update_timing: SceneAnimationUpdateTiming,
     pub(crate) disable_dynamic_lights: bool,
     pub(crate) light_styles: re_scene::LightStyleRuntime,

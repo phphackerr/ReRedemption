@@ -151,18 +151,6 @@ pub fn upload_scene_static_resources(
 pub(crate) fn _assert_world_vertex_pod(_: &[WorldUploadVertex]) {}
 
 impl GpuSceneStaticResources {
-    /// Moves lights carried by things, such as a torch's light swinging with the arm that holds
-    /// it. Each move names the carrying thing, where its light was and where it is now. Returns
-    /// how many of the lights that cast shadows moved.
-    pub fn move_carried_lights(&mut self, moves: &[(usize, [f32; 3], [f32; 3])]) -> usize {
-        if moves.is_empty() {
-            return 0;
-        }
-        move_carried_dynamic_lights(&mut self.blueprint.model_lights, moves);
-        move_carried_dynamic_lights(&mut self.blueprint.world_dynamic_lights, moves);
-        move_carried_dynamic_lights(&mut self.blueprint.shadow_lights, moves)
-    }
-
     pub fn translate_model_drawables_by_thing_indices(
         &mut self,
         queue: &wgpu::Queue,
@@ -212,30 +200,15 @@ impl GpuSceneStaticResources {
         if ranges.is_empty() {
             return (0, Vec::new());
         }
-        translate_owned_dynamic_lights(&mut self.blueprint.model_lights, &deltas);
-        let moved_shadow_lights =
-            translate_owned_dynamic_lights(&mut self.blueprint.shadow_lights, &deltas);
-        translate_owned_dynamic_lights(&mut self.blueprint.world_dynamic_lights, &deltas);
         let shadow_updates = deltas
             .iter()
             .map(|(thing_index, delta)| (*thing_index, *delta))
             .collect::<Vec<_>>();
-        self.reproject_world_shadowblobs_for_things(
-            &shadow_updates,
-            light_styles,
-            moved_shadow_lights != 0,
-        );
-        let silhouette_sync_things = if moved_shadow_lights != 0 {
-            self.silhouette_shadows
-                .iter()
-                .map(|shadow| shadow.thing_index)
-                .collect::<BTreeSet<_>>()
-        } else {
-            shadow_updates
-                .iter()
-                .map(|(thing_index, _)| *thing_index)
-                .collect::<BTreeSet<_>>()
-        };
+        self.reproject_world_shadowblobs_for_things(&shadow_updates, light_styles);
+        let silhouette_sync_things = shadow_updates
+            .iter()
+            .map(|(thing_index, _)| *thing_index)
+            .collect::<BTreeSet<_>>();
         let (changed_silhouette_slots, silhouette_masks_to_rerasterize) =
             self.sync_silhouette_shadow_sources_from_rough_for_things(&silhouette_sync_things);
         self.rerasterize_silhouette_shadow_masks_for_indices(
@@ -258,7 +231,6 @@ impl GpuSceneStaticResources {
         &mut self,
         queue: &wgpu::Queue,
         updates: &[(usize, [f32; 3], [f32; 3])],
-        light_styles: &re_scene::LightStyleRuntime,
     ) -> (usize, Vec<usize>) {
         if self.buffers.model_vertex.is_none() {
             return (0, Vec::new());
@@ -321,27 +293,12 @@ impl GpuSceneStaticResources {
         if ranges.is_empty() {
             return (0, Vec::new());
         }
-        rotate_owned_dynamic_lights(&mut self.blueprint.model_lights, &updates);
-        let moved_shadow_lights =
-            rotate_owned_dynamic_lights(&mut self.blueprint.shadow_lights, &updates);
-        rotate_owned_dynamic_lights(&mut self.blueprint.world_dynamic_lights, &updates);
-        if moved_shadow_lights != 0 {
-            self.reproject_world_shadowblobs_for_things(&[], light_styles, true);
-        }
         let rotated_things = updates
             .iter()
             .map(|(thing_index, _, _)| *thing_index)
             .collect::<BTreeSet<_>>();
-        let silhouette_sync_things = if moved_shadow_lights != 0 {
-            self.silhouette_shadows
-                .iter()
-                .map(|shadow| shadow.thing_index)
-                .collect::<BTreeSet<_>>()
-        } else {
-            rotated_things.clone()
-        };
         let (changed_silhouette_slots, mut silhouette_masks_to_rerasterize) =
-            self.sync_silhouette_shadow_sources_from_rough_for_things(&silhouette_sync_things);
+            self.sync_silhouette_shadow_sources_from_rough_for_things(&rotated_things);
         silhouette_masks_to_rerasterize.extend(
             self.silhouette_shadows
                 .iter()

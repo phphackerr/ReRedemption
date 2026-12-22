@@ -953,10 +953,7 @@ pub(crate) fn load_window_plan_pipeline(
         if static_cache_hit { "hit" } else { "miss" }
     );
     let particles_start = Instant::now();
-    let particle_overlay = if !script_scene_layers.is_empty()
-        || !plan.weapon_fx.is_empty()
-        || plan.drawables.iter().any(is_torch_weapon_drawable)
-    {
+    let particle_overlay = if !script_scene_layers.is_empty() || !plan.weapon_fx.is_empty() {
         load_window_scene_particle_pipeline(
             provider,
             &script_scene_layers,
@@ -1249,7 +1246,6 @@ pub(crate) fn load_window_scene_particle_pipeline(
     );
     let weapon_fx_emitters =
         particle_runtime.append_weapon_fx_emitters(render_plan, particle_configs, 1000.0);
-    let torch_lights = particle_runtime.append_carried_torch_lights(render_plan);
     let lens_flare_sources = particle_runtime.append_authored_lens_flare_sources(render_plan);
     let twinkle_sources = particle_runtime.append_twinkle_sources(render_plan, particle_plan);
     let billboards = particle_runtime.advance_and_snapshot(0);
@@ -1284,12 +1280,11 @@ pub(crate) fn load_window_scene_particle_pipeline(
     )?;
     let stats = particle_renderer.stats();
     println!(
-        "window_scene_particles path={} sources={} instances={} weapon_fx_emitters={} torch_lights={} lens_flare_sources={} twinkle_sources={} billboards={} draw_items={} gpu_textures={} fallback_texture_batches={} texture_loaded={} texture_missing={} texture_decode_errors={}",
+        "window_scene_particles path={} sources={} instances={} weapon_fx_emitters={} lens_flare_sources={} twinkle_sources={} billboards={} draw_items={} gpu_textures={} fallback_texture_batches={} texture_loaded={} texture_missing={} texture_decode_errors={}",
         merged_scene_particle_plan.scene_path,
         source_summaries.join(","),
         merged_scene_particle_plan.instances.len(),
         weapon_fx_emitters,
-        torch_lights,
         lens_flare_sources,
         twinkle_sources,
         stats.billboards,

@@ -585,7 +585,6 @@ impl WindowSceneParticleRuntime {
         }
         Self {
             emitters,
-            carried_lights: Vec::new(),
             lens_flare_sources: Vec::new(),
             twinkle_sources: Vec::new(),
             walk_target_pulse: None,
@@ -672,33 +671,6 @@ impl WindowSceneParticleRuntime {
         appended
     }
 
-    /// Hangs each carried torch's light where its flame burns, to swing with it. The flame itself
-    /// is the torch script's: a flame thing it spawns and attaches to the bearer's hand.
-    pub(crate) fn append_carried_torch_lights(
-        &mut self,
-        render_plan: &re_scene::RenderScenePlan,
-    ) -> usize {
-        let before = self.carried_lights.len();
-        for drawable in render_plan
-            .drawables
-            .iter()
-            .filter(|drawable| is_torch_weapon_drawable(drawable))
-        {
-            let Some(attachment) = torch_flame_particle_attachment(drawable) else {
-                continue;
-            };
-            let Some(position) = particle_attachment_position(&attachment, 0) else {
-                continue;
-            };
-            self.carried_lights.push(WindowCarriedLight {
-                thing_index: drawable.thing_index,
-                attachment,
-                position,
-            });
-        }
-        self.carried_lights.len() - before
-    }
-
     pub(crate) fn empty() -> Self {
         Self::empty_with_randoms(None, None)
     }
@@ -713,7 +685,6 @@ impl WindowSceneParticleRuntime {
     ) -> Self {
         Self {
             emitters: Vec::new(),
-            carried_lights: Vec::new(),
             lens_flare_sources: Vec::new(),
             twinkle_sources: Vec::new(),
             walk_target_pulse: None,
@@ -1134,27 +1105,6 @@ impl WindowSceneParticleRuntime {
             .iter()
             .flat_map(|emitter| emitter.state.billboard_snapshot())
             .collect()
-    }
-
-    /// Carries the torch lights to where their flames are at `animation_time_ms`; returns each
-    /// light that moved as its carrying thing, where it was and where it is now.
-    pub(crate) fn advance_carried_lights(
-        &mut self,
-        animation_time_ms: u64,
-    ) -> Vec<(usize, [f32; 3], [f32; 3])> {
-        let mut moves = Vec::new();
-        for light in &mut self.carried_lights {
-            let Some(position) = particle_attachment_position(&light.attachment, animation_time_ms)
-            else {
-                continue;
-            };
-            if position == light.position {
-                continue;
-            }
-            moves.push((light.thing_index, light.position, position));
-            light.position = position;
-        }
-        moves
     }
 
     pub(crate) fn drain_object_spawns(&mut self) -> Vec<WindowParticleObjectSpawn> {

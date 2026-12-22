@@ -354,6 +354,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
         silhouette_shadow_projected_scratch: Vec::new(),
         model_animation_scratch: AnimationScratch::default(),
         model_light_style_vertices,
+        thing_lit_drawables: BTreeSet::new(),
         model_drawables,
         model_lod_surfaces,
         model_animation_drawables,

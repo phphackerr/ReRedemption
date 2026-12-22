@@ -179,11 +179,7 @@ pub(crate) fn collect_texture_requests(plan: &crate::RenderScenePlan) -> Vec<Tex
         }
     }
 
-    if plan.level.is_some()
-        && scene_world_dynamic_lights(plan)
-            .iter()
-            .any(|light| light.intensity > WORLD_DYNALIGHT_BLOB_THRESHOLD)
-    {
+    if plan.level.is_some() {
         append_texture_request(
             &mut requests,
             WORLD_LIGHTBLOB_TEXTURE_NAME,

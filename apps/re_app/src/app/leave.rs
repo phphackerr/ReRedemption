@@ -55,6 +55,7 @@ impl WindowShell {
         self.model_rollover_colors.clear();
         self.removed_dynamic_model_guids.clear();
         self.dynamic_model_attachments.clear();
+        self.thing_lights.clear();
         self.drifted_actor_models.clear();
 
         self.escape_menu = None;

@@ -675,7 +675,7 @@ fn model_and_shadow_light_pools_keep_a_level_light_once_per_sector() {
         local_lights: lights,
         ..crate::RenderScenePlan::default()
     };
-    let shadow = build_shadow_light_uploads(&plan, &[]);
+    let shadow = build_shadow_light_uploads(&plan);
 
     assert_eq!(model.len(), 2);
     assert_eq!(model[0].sector_index, Some(4));
@@ -683,76 +683,6 @@ fn model_and_shadow_light_pools_keep_a_level_light_once_per_sector() {
     assert_eq!(shadow.len(), 2);
     assert_eq!(shadow[0].sector_index, Some(4));
     assert_eq!(shadow[1].sector_index, Some(5));
-}
-
-#[test]
-fn dynamic_shadow_light_inherits_owner_sector_membership() {
-    let light = crate::RenderLocalLightPlan {
-        thing_index: 0,
-        thing_guid: 17,
-        sector_index: None,
-        position: [10.0, 20.0, 30.0],
-        direction: [0.0, 0.0, -1.0],
-        color_rgb: [1.0; 3],
-        intensity: 200.0,
-        radius: 300.0,
-        attenuation: 1.0,
-        light_type: 0,
-        cone_dot: 0.0,
-        style_id: 0,
-    };
-    let plan = crate::RenderScenePlan {
-        local_lights: vec![light],
-        instances: vec![crate::RenderSceneInstance {
-            made_first: Vec::new(),
-            weapon_overlay: false,
-            thing_index: 0,
-            thing_guid: 17,
-            template_name: None,
-            actor_npc_reference: None,
-            display_name_key: None,
-            thing_type: None,
-            thing_flags: None,
-            collide_type: 0,
-            collide_radius_bits: 0,
-            collide_height_bits: 0,
-            proximity_radius_bits: 0,
-            container_flags: 0,
-            container_health_bits: 0,
-            treasure_class: None,
-            actor_health_bits: None,
-            actor_max_health_bits: None,
-            actor_walk_speed_bits: None,
-            actor_run_speed_bits: None,
-            actor_base_stat_bits: Vec::new(),
-            actor_soak_bits: [0; 10],
-            actor_archetype: None,
-            actor_flags: None,
-            actor_experience: None,
-            model_name: None,
-            model_loaded: false,
-            model_materials: Vec::new(),
-            head_model_name: None,
-            head_motion_set_name: None,
-            head_drawable_index: None,
-            embedded_static_materials: Vec::new(),
-            motion_set_name: None,
-            drawable_index: None,
-            render_flags_defined: false,
-            model_flags_defined: false,
-            frame_count: 0,
-            first_frame_position: None,
-            first_frame_aux_vector: None,
-            sector_links: vec![9],
-            surface_values: Vec::new(),
-        }],
-        ..crate::RenderScenePlan::default()
-    };
-
-    let shadow = build_shadow_light_uploads(&plan, &[]);
-
-    assert_eq!(shadow.len(), 1);
-    assert_eq!(shadow[0].sector_index, Some(9));
 }
 
 #[test]
@@ -1208,12 +1138,6 @@ fn model_light_upload_keeps_static_level_light() {
     assert_eq!(model_lights.len(), 1);
     assert_eq!(model_lights[0].position, light.position);
     assert_eq!(model_lights[0].intensity, light.intensity);
-
-    let dynamic = scene_world_dynamic_lights(&crate::RenderScenePlan {
-        local_lights: vec![light],
-        ..crate::RenderScenePlan::default()
-    });
-    assert!(dynamic.is_empty());
 }
 
 #[test]
@@ -1547,7 +1471,7 @@ fn a_surface_without_a_lightmap_is_lit_by_its_vertices() {
     let mut level = test_level_floor();
     level.geometry.vertices[1].flags = 0xff33_6600;
     let build = |level: &crate::RenderLevelPlan| {
-        build_world_upload(level, FixedWorldUpload::new(level), &[], &[], &[], &[], 0.0)
+        build_world_upload(level, FixedWorldUpload::new(level), &[], &[], 0.0)
     };
     let upload = build(&level);
     assert_eq!(upload.vertices[1].color_rgba, [0.2, 0.4, 0.0, 1.0]);
@@ -1585,7 +1509,7 @@ fn an_upload_after_another_is_as_good_as_a_new_one() {
 fn a_surface_is_seen_from_in_front_only_unless_it_has_two_sides() {
     let mut level = test_level_floor();
     let planes = |level: &crate::RenderLevelPlan| {
-        build_world_upload(level, FixedWorldUpload::new(level), &[], &[], &[], &[], 0.0)
+        build_world_upload(level, FixedWorldUpload::new(level), &[], &[], 0.0)
             .vertices
             .iter()
             .map(|vertex| vertex.facing_plane)
@@ -1597,30 +1521,22 @@ fn a_surface_is_seen_from_in_front_only_unless_it_has_two_sides() {
 }
 
 #[test]
-fn scene_upload_promotes_entity_dynamic_lights_for_shader_lightblobs() {
-    let plan = crate::RenderScenePlan {
-        local_lights: vec![crate::RenderLocalLightPlan {
-            thing_index: 4,
-            sector_index: None,
-            thing_guid: 99,
-            position: [1.0, 2.0, 3.0],
-            direction: [0.0, 0.0, -1.0],
-            color_rgb: [1.0, 0.45, 0.15],
-            intensity: 255.0,
-            radius: 64.0,
-            attenuation: 0.0,
-            light_type: 0,
-            cone_dot: -1.0,
-            style_id: 1,
-        }],
-        ..crate::RenderScenePlan::default()
-    };
-
-    let upload = build_scene_upload(&plan);
-
-    assert_eq!(upload.world_dynamic_lights.len(), 1);
-    assert_eq!(upload.world_dynamic_lights[0].position, [1.0, 2.0, 3.0]);
-    assert_eq!(upload.world_dynamic_lights[0].style_id, 1);
+fn a_surface_takes_the_light_of_things_within_reach() {
+    let level = test_level_floor();
+    let mut fixed = FixedWorldUpload::new(&level);
+    for batch in &mut fixed.batches {
+        batch.uses_lightmap = true;
+    }
+    let receivers =
+        build_world_lightblob_receivers(&level.geometry, &fixed.batches, &level.render_materials);
+    assert_eq!(receivers.len(), 1);
+    let floor = &receivers[0];
+    let middle = floor.outline.iter().sum::<glam::Vec3>() / floor.outline.len() as f32;
+    let above = middle + glam::Vec3::Z * 40.0;
+    assert!(floor.is_lit_from(above, 41.0));
+    assert!(!floor.is_lit_from(above, 39.0));
+    assert!(!floor.is_lit_from(above + glam::Vec3::X * 10_000.0, 41.0));
+    assert!(!floor.is_lit_from(glam::Vec3::NAN, 41.0));
 }
 
 #[test]

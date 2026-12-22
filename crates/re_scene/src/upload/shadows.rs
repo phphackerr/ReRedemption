@@ -42,16 +42,14 @@ pub struct WorldShadowSourceUpload {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct WorldLightblobUpload {
-    pub light_index: u32,
+pub struct WorldLightblobReceiverUpload {
     pub first_index: u32,
     pub index_count: u32,
-    pub base_texture_name: Option<String>,
-    pub center: [f32; 3],
-    pub max_radius: f32,
-    pub plane_distance: f32,
-    pub u_axis: [f32; 3],
-    pub v_axis: [f32; 3],
+    pub base_texture_name: Option<Arc<str>>,
+    pub outline: Vec<glam::Vec3>,
+    pub normal: glam::Vec3,
+    pub u_axis: glam::Vec3,
+    pub v_axis: glam::Vec3,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -136,28 +134,10 @@ pub struct SilhouetteShadowSourceRangeUpload {
 
 pub(crate) fn build_shadow_light_uploads(
     plan: &crate::RenderScenePlan,
-    shadow_caster_bases: &[WorldShadowCaster],
 ) -> Vec<WorldDynamicLightUpload> {
     plan.local_lights
         .iter()
         .filter_map(model_light_upload)
-        .map(|mut light| {
-            if light.sector_index.is_none() && light.thing_index != usize::MAX {
-                // A thing's light sits in its owner's sector; owners placed by position
-                // rather than by a sector link take the sector their shadow caster found.
-                light.sector_index = plan
-                    .instances
-                    .get(light.thing_index)
-                    .and_then(|instance| instance.sector_links.first().copied())
-                    .or_else(|| {
-                        shadow_caster_bases
-                            .iter()
-                            .find(|caster| caster.thing_index == light.thing_index)
-                            .and_then(|caster| caster.sector_index)
-                    });
-            }
-            light
-        })
         .collect()
 }
 
@@ -188,10 +168,6 @@ pub(crate) fn shadow_global_light_upload(
         style_id: light.style_id,
     })
 }
-
-pub(crate) const WORLD_DYNALIGHT_BLOB_THRESHOLD: f32 = 50.0;
-
-pub(crate) const MAX_WORLD_LIGHTBLOB_DRAWS: usize = 1024;
 
 pub const MAX_WORLD_SHADOWBLOB_DRAWS: usize = 1024;
 
@@ -351,18 +327,13 @@ fn world_batch_is_vertex_lit(
             })
 }
 
-pub(crate) fn build_world_lightblob_uploads(
+/// The surfaces the light of things can fall on.
+pub(crate) fn build_world_lightblob_receivers(
     geometry: &crate::RenderLevelGeometry,
     batches: &[WorldUploadBatch],
     materials: &[crate::RenderLevelMaterialPlan],
-    dynamic_lights: &[WorldDynamicLightUpload],
-    light_reach: &[f32],
-) -> Vec<WorldLightblobUpload> {
-    if dynamic_lights.is_empty() {
-        return Vec::new();
-    }
-
-    let mut out = Vec::new();
+) -> Vec<WorldLightblobReceiverUpload> {
+    let mut receivers = Vec::new();
     for batch in batches {
         // A light blob joins the light of a surface, be it a lightmap's or that of its vertices.
         // Full-bright, see-through and polished surfaces without a lightmap take none.
@@ -371,81 +342,50 @@ pub(crate) fn build_world_lightblob_uploads(
         {
             continue;
         }
-        for polygon_offset in 0..batch.polygon_count {
-            let Some(polygon) = geometry
-                .polygons
-                .get(batch.first_polygon.saturating_add(polygon_offset) as usize)
-            else {
-                continue;
-            };
+        let base_texture_name: Option<Arc<str>> =
+            world_batch_base_texture_name(batch, materials).map(Arc::from);
+        let polygons = geometry
+            .polygons
+            .iter()
+            .skip(batch.first_polygon as usize)
+            .take(batch.polygon_count as usize);
+        for polygon in polygons {
             if polygon.index_count == 0 || polygon.vertex_count < 3 {
                 continue;
             }
-            let base_texture_name = world_batch_base_texture_name(batch, materials);
-            for (light_index, light) in dynamic_lights.iter().enumerate() {
-                if let Some(lightblob) = world_lightblob_for_polygon(
-                    light_index as u32,
-                    light,
-                    light_reach.get(light_index).copied().unwrap_or(0.0),
-                    geometry,
-                    polygon,
-                    base_texture_name,
-                ) {
-                    out.push(lightblob);
-                    if out.len() >= MAX_WORLD_LIGHTBLOB_DRAWS {
-                        return out;
-                    }
-                }
-            }
+            let Some(outline) = polygon_positions(geometry, polygon) else {
+                continue;
+            };
+            let Some((normal, u_axis)) = polygon_basis(&outline) else {
+                continue;
+            };
+            let Some(v_axis) = normal.cross(u_axis).try_normalize() else {
+                continue;
+            };
+            receivers.push(WorldLightblobReceiverUpload {
+                first_index: polygon.first_index,
+                index_count: polygon.index_count,
+                base_texture_name: base_texture_name.clone(),
+                outline,
+                normal,
+                u_axis,
+                v_axis,
+            });
         }
     }
-    out
+    receivers
 }
 
-/// The surface `polygon` as a receiver of `light`'s projected blob. A light that can move up to
-/// `reach` units away from where it starts keeps every surface it may light from there; its blob
-/// is placed from where it is when drawn.
-pub(crate) fn world_lightblob_for_polygon(
-    light_index: u32,
-    light: &WorldDynamicLightUpload,
-    reach: f32,
-    geometry: &crate::RenderLevelGeometry,
-    polygon: &crate::RenderLevelPolygon,
-    base_texture_name: Option<&str>,
-) -> Option<WorldLightblobUpload> {
-    let blob_radius = light.intensity - WORLD_DYNALIGHT_BLOB_THRESHOLD;
-    if !blob_radius.is_finite() || blob_radius <= 0.0 {
-        return None;
+impl WorldLightblobReceiverUpload {
+    /// Whether the surface is within `reach` of a light at `position`.
+    pub fn is_lit_from(&self, position: glam::Vec3, reach: f32) -> bool {
+        let height = (position - self.outline[0]).dot(self.normal);
+        if !height.is_finite() || height.abs() > reach {
+            return false;
+        }
+        let center = position - self.normal * height;
+        point_polygon_plane_distance(center, &self.outline, self.u_axis, self.v_axis) <= reach
     }
-    let max_radius = blob_radius + reach.max(0.0);
-
-    let vertices = polygon_positions(geometry, polygon)?;
-    let (normal, u_axis) = polygon_basis(&vertices)?;
-    let v_axis = normal.cross(u_axis).try_normalize()?;
-    let light_position = glam::Vec3::from_array(light.position);
-    let plane_anchor = vertices[0];
-    let plane_offset = (light_position - plane_anchor).dot(normal);
-    let plane_distance = plane_offset.abs();
-    if plane_distance > max_radius {
-        return None;
-    }
-
-    let center = light_position - normal * plane_offset;
-    if point_polygon_plane_distance(center, &vertices, u_axis, v_axis) > max_radius {
-        return None;
-    }
-
-    Some(WorldLightblobUpload {
-        light_index,
-        first_index: polygon.first_index,
-        index_count: polygon.index_count,
-        base_texture_name: base_texture_name.map(str::to_owned),
-        center: center.to_array(),
-        max_radius,
-        plane_distance,
-        u_axis: u_axis.to_array(),
-        v_axis: v_axis.to_array(),
-    })
 }
 
 pub(crate) fn scene_shadow_caster_bases(plan: &crate::RenderScenePlan) -> Vec<WorldShadowCaster> {

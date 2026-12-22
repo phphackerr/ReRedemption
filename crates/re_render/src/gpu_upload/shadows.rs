@@ -338,28 +338,6 @@ pub(crate) fn shadow_lights_for_active_sectors(
         .collect()
 }
 
-pub(crate) fn update_owned_shadow_light_sectors(
-    lights: &mut [WorldDynamicLightUpload],
-    sectors: &BTreeMap<usize, Option<u32>>,
-) -> usize {
-    let mut changed = 0usize;
-    for light in lights {
-        if light.thing_index == usize::MAX {
-            continue;
-        }
-        // A thing that steps where no floor is found stays in the sector it was in.
-        let Some(Some(sector_index)) = sectors.get(&light.thing_index).copied() else {
-            continue;
-        };
-        if light.sector_index == Some(sector_index) {
-            continue;
-        }
-        light.sector_index = Some(sector_index);
-        changed = changed.saturating_add(1);
-    }
-    changed
-}
-
 pub(crate) fn update_shadow_caster_sectors(
     casters: &mut [crate::WorldShadowCasterUpload],
     sectors: &BTreeMap<usize, Option<u32>>,
@@ -799,7 +777,6 @@ impl GpuSceneStaticResources {
         &mut self,
         updates: &[(usize, glam::Vec3)],
         light_styles: &re_scene::LightStyleRuntime,
-        force_reselect: bool,
     ) {
         if self.blueprint.visual.shadow_mode == 1 {
             let mut changed_things = BTreeSet::new();
@@ -843,16 +820,12 @@ impl GpuSceneStaticResources {
             self.blueprint.shadow_global_light,
             light_styles,
             updates,
-            force_reselect,
+            false,
             max_lights,
             max_sources,
         );
         if changed {
-            if force_reselect {
-                self.rebuild_world_shadowblob_membership();
-            } else {
-                self.rebuild_world_shadowblob_membership_for_things(updates);
-            }
+            self.rebuild_world_shadowblob_membership_for_things(updates);
         }
     }
 
@@ -1078,15 +1051,6 @@ impl GpuSceneStaticResources {
             updated = true;
         }
         updated
-    }
-
-    pub(crate) fn rebuild_world_shadowblob_membership(&mut self) {
-        self.blueprint.world_shadowblobs = re_scene::upload::world_shadowblobs_for_runtime_sources(
-            &self.blueprint.world_shadow_sources,
-            &self.blueprint.world_shadow_receivers,
-            &self.world_vertices,
-            self.blueprint.visual.shadow_height,
-        );
     }
 
     pub(crate) fn recompute_silhouette_shadow_receivers_for_thing(&mut self, thing_index: usize) {

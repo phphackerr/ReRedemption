@@ -129,11 +129,6 @@ impl RenderScenePlan {
         for weapon in &mut self.actor_weapons {
             renumber(&mut weapon.thing_guid);
         }
-        for light in &mut self.local_lights {
-            if light.thing_index != usize::MAX {
-                renumber(&mut light.thing_guid);
-            }
-        }
         for ai in &mut self.actor_ai {
             renumber(&mut ai.thing_guid);
         }
@@ -422,15 +417,6 @@ pub fn build_render_scene_plan_with_cache(
             &actor_equipment,
             &mut weapon_fx,
         )?;
-        if let Some(local_light) = local_light_from_render_refs(
-            &render_refs,
-            thing_index,
-            thing_guid,
-            frame_position,
-            frame_aux_vector,
-        ) {
-            local_lights.push(local_light);
-        }
         if render_refs.has_model_ref {
             unique_models.insert(render_model_name.to_ascii_lowercase());
             if let Some(model) = crate::templates::load_render_model_info(
@@ -759,7 +745,6 @@ pub fn build_render_scene_plan_with_cache(
     if let Some(level) = &level {
         local_lights.extend(level.local_lights.iter().cloned());
     }
-    append_torch_weapon_local_lights(&template_files, &drawables, &mut local_lights)?;
     apply_local_lights_to_drawables(&mut drawables, &local_lights);
 
     let mut shell_materials = Vec::with_capacity(RUNTIME_SHELL_MATERIAL_NAMES.len());

@@ -404,47 +404,7 @@ fn rough_shadow_active_sector_filter_keeps_static_and_visible_dynamic_lights() {
 }
 
 #[test]
-fn moving_light_owner_updates_shadow_sector_membership() {
-    let mut lights = vec![
-        WorldDynamicLightUpload {
-            thing_index: 10,
-            thing_guid: 20,
-            sector_index: Some(7),
-            intensity: 100.0,
-            ..WorldDynamicLightUpload::default()
-        },
-        WorldDynamicLightUpload {
-            thing_index: usize::MAX,
-            sector_index: Some(7),
-            intensity: 100.0,
-            ..WorldDynamicLightUpload::default()
-        },
-    ];
-    let sectors = BTreeMap::from([(10usize, Some(8u32))]);
-
-    assert_eq!(update_owned_shadow_light_sectors(&mut lights, &sectors), 1);
-    assert_eq!(lights[0].sector_index, Some(8));
-    assert_eq!(lights[1].sector_index, Some(7));
-    assert!(
-        shadow_lights_for_active_sectors(&lights, &BTreeSet::from([7]))
-            .iter()
-            .all(|light| light.thing_index == usize::MAX)
-    );
-    assert!(
-        shadow_lights_for_active_sectors(&lights, &BTreeSet::from([8]))
-            .iter()
-            .any(|light| light.thing_index == 10)
-    );
-}
-
-#[test]
 fn thing_without_a_found_floor_keeps_its_shadow_sector() {
-    let mut lights = vec![WorldDynamicLightUpload {
-        thing_index: 10,
-        sector_index: Some(7),
-        intensity: 100.0,
-        ..WorldDynamicLightUpload::default()
-    }];
     let mut casters = vec![crate::WorldShadowCasterUpload {
         thing_index: 10,
         sector_index: Some(7),
@@ -452,9 +412,7 @@ fn thing_without_a_found_floor_keeps_its_shadow_sector() {
     }];
     let sectors = BTreeMap::from([(10usize, None)]);
 
-    assert_eq!(update_owned_shadow_light_sectors(&mut lights, &sectors), 0);
     assert_eq!(update_shadow_caster_sectors(&mut casters, &sectors, &[]), 0);
-    assert_eq!(lights[0].sector_index, Some(7));
     assert_eq!(casters[0].sector_index, Some(7));
 }
 
@@ -507,60 +465,6 @@ fn moving_shadow_caster_updates_sector_and_global_light_gate() {
     );
     assert_eq!(casters[0].sector_index, Some(7));
     assert!(!casters[0].uses_sector_global_light);
-}
-
-#[test]
-fn moving_light_owner_translates_dynamic_light_but_not_static_level_light() {
-    let mut lights = vec![
-        WorldDynamicLightUpload {
-            thing_index: 7,
-            sector_index: None,
-            thing_guid: 77,
-            position: [10.0, 20.0, 30.0],
-            ..WorldDynamicLightUpload::default()
-        },
-        WorldDynamicLightUpload {
-            thing_index: usize::MAX,
-            sector_index: None,
-            thing_guid: 0,
-            position: [100.0, 200.0, 300.0],
-            ..WorldDynamicLightUpload::default()
-        },
-    ];
-    let deltas = BTreeMap::from([(7usize, glam::Vec3::new(5.0, -2.0, 1.0))]);
-
-    assert_eq!(translate_owned_dynamic_lights(&mut lights, &deltas), 1);
-    assert_eq!(lights[0].position, [15.0, 18.0, 31.0]);
-    assert_eq!(lights[1].position, [100.0, 200.0, 300.0]);
-}
-
-#[test]
-fn rotating_light_owner_rotates_position_and_direction_but_not_static_light() {
-    let mut lights = vec![
-        WorldDynamicLightUpload {
-            thing_index: 7,
-            sector_index: None,
-            position: [10.0, 0.0, 0.0],
-            direction: [1.0, 0.0, 0.0],
-            ..WorldDynamicLightUpload::default()
-        },
-        WorldDynamicLightUpload {
-            thing_index: usize::MAX,
-            sector_index: None,
-            position: [10.0, 0.0, 0.0],
-            direction: [1.0, 0.0, 0.0],
-            ..WorldDynamicLightUpload::default()
-        },
-    ];
-
-    assert_eq!(
-        rotate_owned_dynamic_lights(&mut lights, &[(7, [0.0, 0.0, 0.0], [0.0, 0.0, 90.0])],),
-        1
-    );
-    assert!(glam::Vec3::from_array(lights[0].position).distance(glam::Vec3::Y * 10.0) < 0.001);
-    assert!(glam::Vec3::from_array(lights[0].direction).distance(glam::Vec3::Y) < 0.001);
-    assert_eq!(lights[1].position, [10.0, 0.0, 0.0]);
-    assert_eq!(lights[1].direction, [1.0, 0.0, 0.0]);
 }
 
 #[test]

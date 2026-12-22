@@ -1192,6 +1192,122 @@ fn wounds_and_deaths_look_their_part() -> Result<()> {
     Ok(())
 }
 
+/// Burning wounds, torches in hands and explosions give off light for as long as they burn.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn burning_things_give_off_light() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    shell.run_game_command("god", &["on".into()])?;
+    let leader = runtime_of(&mut shell).current_player_guid();
+    let lights = |shell: &mut WindowShell| shell.shining_things(re_core::clock::now());
+    let begun = Instant::now();
+    let before = lights(&mut shell).len();
+    println!("all things looked over in {:?}", begun.elapsed());
+    let begun = Instant::now();
+    lights(&mut shell);
+    println!("and once more in {:?}", begun.elapsed());
+
+    let runtime = runtime_of(&mut shell);
+    let place = runtime.thing_position(leader).unwrap();
+    shell.show_wound(&re_game::sim::ActorHurt {
+        actor_guid: leader,
+        damage: 10.0,
+        damage_type: 4,
+        killed: false,
+        attacker_guid: 0,
+        by: HurtBy::Other,
+    });
+    let burning = lights(&mut shell);
+    let wound = burning.iter().find(|light| light.intensity == 180.0);
+    let wound = wound.context("The wound is dark")?;
+    let apart = glam::Vec3::from_array(wound.position).distance(glam::Vec3::from_array(place));
+    assert!(apart < 120.0, "{apart}");
+    shell.sync_thing_lights(re_core::clock::now());
+    let renderer = shell.scene_renderer.as_ref().context("Nothing is drawn")?;
+    assert_eq!(renderer.stats().world_dynamic_lights, before + 1);
+    assert!(renderer.lit_surface_count() > 0);
+    live(&mut shell, &mut clock, 2);
+    assert_eq!(lights(&mut shell).len(), before);
+
+    // An explosion flares up and dies down, and its light goes with it.
+    shell.run_game_command("addthing", &["exp_flash".into()])?;
+    let mut brightest = 0.0f32;
+    for _ in 0..200 {
+        clock += Duration::from_millis(16);
+        re_core::clock::tick(clock);
+        shell.advance_active_explosions(re_core::clock::now());
+        let shining = lights(&mut shell);
+        brightest = shining
+            .iter()
+            .fold(brightest, |most, light| most.max(light.intensity));
+    }
+    assert!(brightest > 100.0, "{brightest}");
+    assert_eq!(lights(&mut shell).len(), before);
+
+    // Those who carry torches light the way with them.
+    shell.try_scene_request(new_place("prague.nsc", "OldTown"), None, None)?;
+    live(&mut shell, &mut clock, 1);
+    let torches = lights(&mut shell);
+    let torches = torches.iter().filter(|light| light.intensity == 270.0);
+    for torch in torches.clone() {
+        let runtime = shell.script_runtime.as_ref().context("No game")?;
+        let guid = torch.thing_guid as i32;
+        let bearer = shell.dynamic_model_attachments[&guid].parent_guid;
+        let bearer = runtime.thing_position(bearer).context("Nobody holds it")?;
+        let height = torch.position[2] - bearer[2];
+        assert!((10.0..150.0).contains(&height), "{height}");
+    }
+    assert!(torches.count() > 0);
+    Ok(())
+}
+
+/// The light of a thing brightens the walls and floor around it, and leaves no trace once out.
+#[test]
+#[ignore = "GAME_DATA and a GPU"]
+fn the_light_of_a_thing_falls_on_the_world() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let config = re_render::OffscreenRenderConfig::default();
+    let renderer = pollster::block_on(re_render::HeadlessRenderer::new(config))?;
+    let mut scene = load_headless_scene_pipeline(&root, "P1_IN4D.nsd", &renderer)?;
+    let camera = scene.default_debug_camera();
+    let ahead = camera.eye_position_vec3() + camera.forward_vector() * 150.0;
+    let light = re_scene::ThingLight {
+        intensity: 270.0,
+        radius: 270.0,
+        attenuation: 1.0,
+        color_rgb: [239.0, 176.0, 29.0],
+        light_type: 0,
+        style_id: 0,
+    };
+    let light = light.shining_from(1, ahead.to_array());
+    let light = light.context("The light is out")?;
+    let mut draw = |lights: &[re_scene::WorldDynamicLightUpload]| {
+        // The second picture has the shadows settled.
+        scene.set_thing_lights(renderer.device(), lights);
+        scene.set_animation_time_ms(renderer.queue(), 0, None);
+        renderer.render_scene_offscreen(&mut scene)?;
+        scene.set_animation_time_ms(renderer.queue(), 0, None);
+        let picture = renderer.render_scene_offscreen(&mut scene)?;
+        anyhow::Ok(picture.brightness as f64)
+    };
+    let same = |left: f64, right: f64| (left / right - 1.0).abs() < 0.001;
+    let dark = draw(&[])?;
+    let lit = draw(&[light])?;
+    assert!(lit > dark * 1.02, "{dark} {lit}");
+    // The same light among others in another place of the list shines the same.
+    let far = re_scene::WorldDynamicLightUpload {
+        thing_guid: 2,
+        position: [1.0e6; 3],
+        ..light
+    };
+    assert!(same(draw(&[far, light])?, lit));
+    let again = draw(&[])?;
+    assert!(same(again, dark), "{dark} {again}");
+    Ok(())
+}
+
 /// A staked vampire stays as the stake left it until someone pulls the stake out.
 #[cfg(target_os = "windows")]
 #[test]

@@ -41,11 +41,7 @@ impl SceneRenderPipeline {
     ) -> usize {
         let (moved, changed_silhouette_slots) = self
             .resources
-            .rotate_model_drawables_around_pivots_by_thing_indices(
-                queue,
-                updates,
-                &self.light_styles,
-            );
+            .rotate_model_drawables_around_pivots_by_thing_indices(queue, updates);
         if moved != 0 {
             self.update_world_shadowblob_bind_groups(queue);
             if !changed_silhouette_slots.is_empty() {

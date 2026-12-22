@@ -251,7 +251,7 @@ impl SceneRenderPipeline {
             (self.light_styles.value(index as u32) - previous_light_style_values[index]).abs()
                 > 1.0e-6
         });
-        if light_styles_changed || std::mem::take(&mut self.carried_shadow_lights_moved) {
+        if light_styles_changed || std::mem::take(&mut self.thing_lights_changed) {
             let (changed_rough_casters, changed_silhouette_slots) = self
                 .resources
                 .update_rough_shadow_light_styles(queue, &self.light_styles);
@@ -282,6 +282,11 @@ impl SceneRenderPipeline {
 
         let model_light_styles_start = Instant::now();
         self.resources.update_model_light_styles(
+            queue,
+            &self.light_styles,
+            visible_model_drawables.as_ref(),
+        );
+        self.resources.relight_models_near_thing_lights(
             queue,
             &self.light_styles,
             visible_model_drawables.as_ref(),

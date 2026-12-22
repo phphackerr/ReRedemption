@@ -28,12 +28,6 @@ pub(crate) const DEFAULT_SHADOW_MAX_DISTANCE: f32 = 6000.0;
 
 pub(crate) const DEFAULT_SHADOW_FULL_DISTANCE: f32 = 3000.0;
 
-pub(crate) const THING_FLAG_DYNALIGHT: u32 = 0x80;
-
-pub(crate) const TORCH_FLAME_TEMPLATE: &str = "torchFlame";
-
-pub(crate) const TORCH_FLAME_NOSAVE_TEMPLATE: &str = "torchFlame_nosave";
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderSceneTwinklePlan {
     pub thing_guid: u32,
@@ -318,153 +312,72 @@ pub(crate) fn model_lighting_for_thing(
     }
 }
 
-pub(crate) fn local_light_from_render_refs(
-    refs: &crate::templates::RenderTemplateRefs,
-    thing_index: usize,
-    thing_guid: u32,
-    frame_position: Option<[f32; 3]>,
-    _frame_aux_vector: Option<[f32; 3]>,
-) -> Option<RenderLocalLightPlan> {
-    local_light_from_render_refs_with_flag_requirement(
-        refs,
-        thing_index,
-        thing_guid,
-        frame_position,
-        true,
-    )
+/// The light a thing gives off, as its template or the script of its explosion sets it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThingLight {
+    pub intensity: f32,
+    pub radius: f32,
+    /// How much of the intensity is lost with every unit of distance.
+    pub attenuation: f32,
+    /// Each channel goes from 0 to 255.
+    pub color_rgb: [f32; 3],
+    pub light_type: u32,
+    pub style_id: u32,
 }
 
-pub(crate) fn local_light_from_render_refs_with_flag_requirement(
-    refs: &crate::templates::RenderTemplateRefs,
-    thing_index: usize,
-    thing_guid: u32,
-    frame_position: Option<[f32; 3]>,
-    require_dyna_flag: bool,
-) -> Option<RenderLocalLightPlan> {
-    let template = refs.dynamic_light.as_ref()?;
-    let flags = refs.thing_flags.unwrap_or(THING_FLAG_DYNALIGHT);
-    if require_dyna_flag && flags & THING_FLAG_DYNALIGHT == 0 {
-        return None;
+impl ThingLight {
+    pub(crate) fn from_render_refs(refs: &crate::templates::RenderTemplateRefs) -> Option<Self> {
+        let template = refs.dynamic_light.as_ref()?;
+        let intensity = template.intensity.filter(|value| value.is_finite())?;
+        let radius = template
+            .radius
+            .filter(|radius| radius.is_finite() && *radius > 5.0);
+        Some(Self {
+            intensity,
+            radius: radius.unwrap_or(intensity),
+            attenuation: radius.map_or(1.0, |radius| intensity / radius),
+            color_rgb: template.color_rgb.unwrap_or([255.0; 3]),
+            light_type: template.light_type.unwrap_or(0),
+            style_id: template.style_id.unwrap_or(0),
+        })
     }
 
-    let intensity = template.intensity?;
-    if !intensity.is_finite() || intensity <= 0.0 {
-        return None;
+    /// The light as it falls from `position`, unless it is out.
+    pub fn shining_from(
+        &self,
+        thing_guid: u32,
+        position: [f32; 3],
+    ) -> Option<crate::WorldDynamicLightUpload> {
+        let lit = self.intensity.is_finite() && self.intensity > 0.0;
+        let placed = position.iter().all(|value| value.is_finite());
+        (lit && placed).then(|| crate::WorldDynamicLightUpload {
+            thing_index: crate::upload::LIGHT_OF_A_THING,
+            thing_guid,
+            sector_index: None,
+            position,
+            direction: [0.0; 3],
+            color_rgb: dynamic_light_rgb_to_unit(self.color_rgb),
+            intensity: self.intensity,
+            radius: self.radius,
+            attenuation: self.attenuation,
+            light_type: self.light_type,
+            cone_dot: 0.0,
+            style_id: self.style_id,
+        })
     }
-
-    let raw_radius = template.radius.unwrap_or(intensity);
-    let radius = if raw_radius.is_finite() && raw_radius > 5.0 {
-        raw_radius
-    } else {
-        intensity
-    }
-    .max(0.0);
-    if radius <= f32::EPSILON {
-        return None;
-    }
-
-    let attenuation = if raw_radius.is_finite() && raw_radius > 5.0 {
-        intensity / radius
-    } else {
-        1.0
-    };
-    let origin = frame_position?;
-    let offset = template.offset.unwrap_or([0.0; 3]);
-
-    Some(RenderLocalLightPlan {
-        thing_index,
-        thing_guid,
-        sector_index: None,
-        position: [
-            origin[0] + offset[0],
-            origin[1] + offset[1],
-            origin[2] + offset[2],
-        ],
-        direction: [0.0; 3],
-        color_rgb: dynamic_light_rgb_to_unit(template.color_rgb.unwrap_or([255.0; 3])),
-        intensity,
-        radius,
-        attenuation,
-        light_type: template.light_type.unwrap_or(0),
-        cone_dot: 0.0,
-        style_id: template.style_id.unwrap_or(0),
-    })
 }
 
-pub(crate) fn append_torch_weapon_local_lights(
+/// The light a thing of the template gives off, if any.
+pub fn thing_light_of_template(
     template_files: &[NotTemplateFile],
-    drawables: &[RenderSceneDrawable],
-    local_lights: &mut Vec<RenderLocalLightPlan>,
-) -> Result<(), DataError> {
-    let Some(refs) = torch_flame_render_refs(template_files)? else {
-        return Ok(());
+    template_name: &str,
+) -> Result<Option<ThingLight>, DataError> {
+    let Some(template) = find_not_template(template_files, template_name) else {
+        return Ok(None);
     };
-
-    for drawable in drawables
-        .iter()
-        .filter(|drawable| is_torch_weapon_drawable(drawable))
-    {
-        let frame_position = torch_flame_light_position(drawable).or(drawable.frame_position);
-        if let Some(light) = local_light_from_render_refs_with_flag_requirement(
-            &refs,
-            drawable.thing_index,
-            drawable.thing_guid,
-            frame_position,
-            false,
-        ) {
-            local_lights.push(light);
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn torch_flame_render_refs(
-    template_files: &[NotTemplateFile],
-) -> Result<Option<crate::templates::RenderTemplateRefs>, DataError> {
-    for template_name in [TORCH_FLAME_TEMPLATE, TORCH_FLAME_NOSAVE_TEMPLATE] {
-        let Some(template) = find_not_template(template_files, template_name) else {
-            continue;
-        };
-        let modifiers = flatten_not_template_modifiers(template_files, template)?;
-        let refs = crate::templates::render_refs_from_modifiers(&modifiers);
-        if refs.dynamic_light.is_some() {
-            return Ok(Some(refs));
-        }
-    }
-    Ok(None)
-}
-
-pub(crate) fn is_torch_weapon_drawable(drawable: &RenderSceneDrawable) -> bool {
-    if drawable.thing_type != Some(THING_TYPE_WEAPON) {
-        return false;
-    }
-
-    let template_name = drawable.template_name.as_deref().unwrap_or_default();
-    let template_leaf = template_name.rsplit(':').next().unwrap_or(template_name);
-    template_leaf.eq_ignore_ascii_case("weapTorch")
-        || drawable.model_name.eq_ignore_ascii_case("torch_0")
-}
-
-pub(crate) fn torch_flame_light_position(drawable: &RenderSceneDrawable) -> Option<[f32; 3]> {
-    let animation = drawable.animation.as_ref()?;
-    sample_render_model_motion_tag_position(
-        animation,
-        MOTIONTAG_USER0,
-        0,
-        [0.0; 3],
-        drawable.frame_position,
-        drawable.frame_aux_vector,
-    )
-    .or_else(|| {
-        sample_render_model_motion_tag_position(
-            animation,
-            WEAPON_OVERLAY_MOTION_TAG,
-            0,
-            [0.0; 3],
-            drawable.frame_position,
-            drawable.frame_aux_vector,
-        )
-    })
+    let modifiers = flatten_not_template_modifiers(template_files, template)?;
+    let refs = crate::templates::render_refs_from_modifiers(&modifiers);
+    Ok(ThingLight::from_render_refs(&refs))
 }
 
 pub(crate) fn apply_local_lights_to_drawables(

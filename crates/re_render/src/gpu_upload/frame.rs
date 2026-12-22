@@ -28,6 +28,8 @@ pub struct GpuSceneStaticResources {
     pub(crate) silhouette_shadow_projected_scratch: Vec<glam::Vec2>,
     pub(crate) model_animation_scratch: AnimationScratch,
     pub model_light_style_vertices: Vec<GpuModelLightStyleVertex>,
+    /// The models lit by the light of things last time, by their place in `model_drawables`.
+    pub(crate) thing_lit_drawables: BTreeSet<usize>,
     pub model_drawables: Vec<GpuModelDrawableInfo>,
     pub model_lod_surfaces: Vec<GpuModelLodSurface>,
     pub model_animation_drawables: Vec<GpuModelAnimationDrawable>,

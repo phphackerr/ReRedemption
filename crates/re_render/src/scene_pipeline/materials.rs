@@ -27,7 +27,7 @@ pub(crate) struct SceneGlobalsUniform {
 pub(crate) struct MaterialParamsUniform {
     pub(crate) base_uv_offset: [f32; 2],
     pub(crate) model_light_scale: f32,
-    pub(crate) lightblob_light_index: f32,
+    pub(crate) _pad0: f32,
     pub(crate) lightblob_center_radius: [f32; 4],
     pub(crate) lightblob_u_axis: [f32; 4],
     pub(crate) lightblob_v_axis: [f32; 4],
@@ -49,7 +49,7 @@ pub(crate) fn default_material_params_uniform() -> MaterialParamsUniform {
     MaterialParamsUniform {
         base_uv_offset: [0.0, 0.0],
         model_light_scale: 1.0,
-        lightblob_light_index: 0.0,
+        _pad0: 0.0,
         lightblob_center_radius: [0.0, 0.0, 0.0, 0.0],
         lightblob_u_axis: [1.0, 0.0, 0.0, 0.0],
         lightblob_v_axis: [0.0, 1.0, 0.0, 0.0],

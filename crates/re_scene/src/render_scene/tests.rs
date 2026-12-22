@@ -682,44 +682,40 @@ fn actor_health_stats_use_actor_modifiers() {
 }
 
 #[test]
-fn attached_torch_flame_light_uses_dynamic_light_modifiers_without_thing_flag() {
-    let refs = crate::templates::render_refs_from_modifiers(&[
+fn a_thing_gives_off_the_light_of_its_template_whatever_its_flags() {
+    let torch = crate::templates::render_refs_from_modifiers(&[
         not_modifier_u32(0x07, 0x20),
         not_modifier_vec3(0x79, [270.0, 0.0, 0.0]),
         not_modifier_vec3(0x7b, [239.0, 135.0, 43.0]),
         not_modifier_u32(0x7e, 1),
     ]);
+    let torch = ThingLight::from_render_refs(&torch).expect("torch flame light");
+    assert_eq!((torch.attenuation, torch.style_id), (1.0, 1));
 
-    assert!(
-        local_light_from_render_refs_with_flag_requirement(
-            &refs,
-            3,
-            4,
-            Some([10.0, 20.0, 30.0]),
-            true,
-        )
-        .is_none()
-    );
-
-    let light = local_light_from_render_refs_with_flag_requirement(
-        &refs,
-        3,
-        4,
-        Some([10.0, 20.0, 30.0]),
-        false,
-    )
-    .expect("torch flame light");
-
-    assert_eq!(light.thing_index, 3);
+    let light = torch
+        .shining_from(4, [10.0, 20.0, 30.0])
+        .expect("light in the world");
     assert_eq!(light.thing_guid, 4);
+    assert_ne!(light.thing_index, usize::MAX);
     assert_eq!(light.position, [10.0, 20.0, 30.0]);
     assert_eq!(light.intensity, 270.0);
-    assert_eq!(light.radius, 270.0);
-    assert_eq!(light.attenuation, 1.0);
-    assert_eq!(light.direction, [0.0; 3]);
-    assert_eq!(light.cone_dot, 0.0);
-    assert_eq!(light.style_id, 1);
     assert!((light.color_rgb[0] - 239.0 / 255.0).abs() < 0.0001);
+    let out = ThingLight {
+        intensity: 0.0,
+        ..torch
+    };
+    assert!(out.shining_from(4, [0.0; 3]).is_none());
+
+    // A radius of its own spreads the light over that distance.
+    let fireball = crate::templates::render_refs_from_modifiers(&[
+        not_modifier_vec3(0x79, [150.0, 0.0, 0.0]),
+        not_modifier_vec3(0x7f, [50.0, 0.0, 0.0]),
+    ]);
+    let fireball = ThingLight::from_render_refs(&fireball).expect("fireball light");
+    assert_eq!((fireball.radius, fireball.attenuation), (50.0, 3.0));
+
+    let dark = crate::templates::render_refs_from_modifiers(&[not_modifier_u32(0x07, 0x80)]);
+    assert!(ThingLight::from_render_refs(&dark).is_none());
 }
 
 #[test]

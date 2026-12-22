@@ -308,6 +308,7 @@ pub(crate) struct WindowShell {
     /// reaches it and kept while its highlight fades out.
     pub(crate) model_rollover_colors: BTreeMap<i32, [u8; 3]>,
     pub(crate) removed_dynamic_model_guids: BTreeSet<i32>,
+    pub(crate) thing_lights: WindowThingLights,
     pub(crate) dynamic_model_attachments: BTreeMap<i32, WindowDynamicModelAttachment>,
     pub(crate) desktop_input: DesktopInput,
     pub(crate) touch_input: TouchInputState,
@@ -545,27 +546,6 @@ pub(crate) fn weapon_fx_particle_attachment(
     Some(WindowSceneParticleAttachment {
         motion_tag: fx.motion_tag,
         local_offset: fx.overlay_position,
-        frame_position: drawable.frame_position,
-        frame_aux_vector: drawable.frame_aux_vector,
-        animation,
-    })
-}
-
-pub(crate) fn torch_flame_particle_attachment(
-    drawable: &re_scene::RenderSceneDrawable,
-) -> Option<WindowSceneParticleAttachment> {
-    let animation = drawable.animation.clone()?;
-    let motion_tag = if animation_has_motion_tag(&animation, MOTIONTAG_USER0) {
-        MOTIONTAG_USER0
-    } else if animation_has_motion_tag(&animation, MOTIONTAG_WEAPON) {
-        MOTIONTAG_WEAPON
-    } else {
-        return None;
-    };
-
-    Some(WindowSceneParticleAttachment {
-        motion_tag,
-        local_offset: [0.0; 3],
         frame_position: drawable.frame_position,
         frame_aux_vector: drawable.frame_aux_vector,
         animation,

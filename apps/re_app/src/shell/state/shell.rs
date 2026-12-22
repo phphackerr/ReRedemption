@@ -318,17 +318,8 @@ pub(crate) fn walk_target_world_corners(
     ]
 }
 
-/// A light carried on an animated torch and where it is now.
-#[derive(Clone)]
-pub(crate) struct WindowCarriedLight {
-    pub(crate) thing_index: usize,
-    pub(crate) attachment: WindowSceneParticleAttachment,
-    pub(crate) position: [f32; 3],
-}
-
 pub(crate) struct WindowSceneParticleRuntime {
     pub(crate) emitters: Vec<WindowSceneParticleEmitter>,
-    pub(crate) carried_lights: Vec<WindowCarriedLight>,
     pub(crate) lens_flare_sources: Vec<WindowLensFlareSource>,
     pub(crate) twinkle_sources: Vec<WindowTwinkleSource>,
     pub(crate) walk_target_pulse: Option<WindowWalkTargetPulse>,
@@ -389,17 +380,6 @@ pub(crate) fn weapon_fx_animation_allows_runtime_overlay(
     ["attack", "swing", "slash", "thrust", "strike"]
         .iter()
         .any(|token| mode.contains(token) || name.contains(token))
-}
-
-pub(crate) fn is_torch_weapon_drawable(drawable: &re_scene::RenderSceneDrawable) -> bool {
-    if drawable.thing_type != Some(5) {
-        return false;
-    }
-
-    let template_name = drawable.template_name.as_deref().unwrap_or_default();
-    let template_leaf = template_name.rsplit(':').next().unwrap_or(template_name);
-    template_leaf.eq_ignore_ascii_case("weapTorch")
-        || drawable.model_name.eq_ignore_ascii_case("torch_0")
 }
 
 /// Keyboard and mouse state of the desktop frontend.

@@ -236,6 +236,15 @@ impl WindowShell {
         }
     }
 
+    /// Where its attachment holds a thing fastened to another.
+    pub(crate) fn attached_thing_position(&mut self, guid: i32) -> Option<[f32; 3]> {
+        let attachment = self.dynamic_model_attachments.get(&guid).copied()?;
+        let parent_world =
+            self.attachment_parent_world_matrix(attachment.parent_guid, attachment.bone_index)?;
+        let child_world = window_mat34_multiply(parent_world, attachment.relative_matrix);
+        Some(window_mat34_translation(child_world))
+    }
+
     pub(crate) fn sync_runtime_particle_positions(&mut self) {
         let guids = self
             .particle_runtime
@@ -263,16 +272,9 @@ impl WindowShell {
         // A thing attached to another burns where the attachment holds it: on the parent's
         // bone, as posed this frame.
         for &guid in &guids {
-            let Some(attachment) = self.dynamic_model_attachments.get(&guid).copied() else {
-                continue;
-            };
-            let Some(parent_world) =
-                self.attachment_parent_world_matrix(attachment.parent_guid, attachment.bone_index)
-            else {
-                continue;
-            };
-            let child_world = window_mat34_multiply(parent_world, attachment.relative_matrix);
-            positions.insert(guid, window_mat34_translation(child_world));
+            if let Some(position) = self.attached_thing_position(guid) {
+                positions.insert(guid, position);
+            }
         }
         let render_states = self
             .script_runtime

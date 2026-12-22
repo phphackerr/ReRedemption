@@ -50,7 +50,7 @@ pub struct WorldUploadPlan {
     pub vertices: Vec<WorldUploadVertex>,
     pub indices: Vec<u32>,
     pub batches: Vec<WorldUploadBatch>,
-    pub lightblobs: Vec<WorldLightblobUpload>,
+    pub lightblob_receivers: Arc<[WorldLightblobReceiverUpload]>,
     pub shadowblobs: Vec<WorldShadowblobUpload>,
     pub shadow_casters: Vec<WorldShadowCasterUpload>,
     pub shadow_sources: Vec<WorldShadowSourceUpload>,
@@ -72,7 +72,8 @@ impl WorldUploadPlan {
 pub(crate) struct FixedWorldUpload {
     vertices: Vec<WorldUploadVertex>,
     indices: Vec<u32>,
-    batches: Vec<WorldUploadBatch>,
+    pub(crate) batches: Vec<WorldUploadBatch>,
+    lightblob_receivers: Arc<[WorldLightblobReceiverUpload]>,
     shadow_receivers: Vec<WorldShadowReceiverUpload>,
     lightmaps: Vec<LightmapUploadDesc>,
     lightmap_bindings: Vec<WorldUploadLightmapBinding>,
@@ -85,6 +86,7 @@ impl From<WorldUploadPlan> for FixedWorldUpload {
             vertices: world.vertices,
             indices: world.indices,
             batches: world.batches,
+            lightblob_receivers: world.lightblob_receivers,
             shadow_receivers: world.shadow_receivers,
             lightmaps: world.lightmaps,
             lightmap_bindings: world.lightmap_bindings,
@@ -182,6 +184,8 @@ impl FixedWorldUpload {
                 }
             })
             .collect::<Vec<_>>();
+        let lightblob_receivers =
+            build_world_lightblob_receivers(&level.geometry, &batches, &level.render_materials);
         let shadow_receivers = build_world_shadow_receiver_uploads(&level.geometry, &batches);
         let lightmaps = level
             .lightmap_textures
@@ -239,6 +243,7 @@ impl FixedWorldUpload {
             vertices,
             indices: level.geometry.indices.clone(),
             batches,
+            lightblob_receivers: lightblob_receivers.into(),
             shadow_receivers,
             lightmaps,
             lightmap_bindings,
@@ -250,19 +255,10 @@ impl FixedWorldUpload {
 pub(crate) fn build_world_upload(
     level: &crate::RenderLevelPlan,
     fixed: FixedWorldUpload,
-    world_dynamic_lights: &[WorldDynamicLightUpload],
-    world_dynamic_light_reach: &[f32],
     shadow_caster_bases: &[WorldShadowCaster],
     shadow_casters: &[WorldShadowCaster],
     shadow_height: f32,
 ) -> WorldUploadPlan {
-    let lightblobs = build_world_lightblob_uploads(
-        &level.geometry,
-        &fixed.batches,
-        &level.render_materials,
-        world_dynamic_lights,
-        world_dynamic_light_reach,
-    );
     let shadow_sources: Vec<_> = shadow_casters
         .iter()
         .map(|caster| WorldShadowSourceUpload {
@@ -287,7 +283,7 @@ pub(crate) fn build_world_upload(
         vertices: fixed.vertices,
         indices: fixed.indices,
         batches: fixed.batches,
-        lightblobs,
+        lightblob_receivers: fixed.lightblob_receivers,
         shadowblobs,
         shadow_casters,
         shadow_sources,

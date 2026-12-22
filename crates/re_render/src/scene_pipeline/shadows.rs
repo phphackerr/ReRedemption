@@ -25,52 +25,37 @@ pub(crate) fn shadow_multiply_blend_state() -> wgpu::BlendState {
     }
 }
 
+/// Prepares each of the `receivers` to have light blobs drawn on it.
 pub(crate) fn create_world_lightblob_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
-) -> Vec<WorldLightblobBindGroupSet> {
+    receivers: &[usize],
+) -> Vec<(usize, WorldLightblobBindGroupSet)> {
     let lightblob_view = lightblob_texture_view(resources).unwrap_or(fallback_view);
-    let params = resources
-        .blueprint
-        .world_lightblobs
+    let receivers = receivers
         .iter()
-        .map(|lightblob| MaterialParamsUniform {
-            lightblob_light_index: lightblob.light_index as f32,
-            lightblob_center_radius: [
-                lightblob.center[0],
-                lightblob.center[1],
-                lightblob.center[2],
-                lightblob.plane_distance,
-            ],
-            lightblob_u_axis: [
-                lightblob.u_axis[0],
-                lightblob.u_axis[1],
-                lightblob.u_axis[2],
-                0.0,
-            ],
-            lightblob_v_axis: [
-                lightblob.v_axis[0],
-                lightblob.v_axis[1],
-                lightblob.v_axis[2],
-                0.0,
-            ],
+        .filter_map(|&index| {
+            let receiver = resources.blueprint.world_lightblob_receivers.get(index)?;
+            Some((index, receiver))
+        })
+        .collect::<Vec<_>>();
+    let params = receivers
+        .iter()
+        .map(|(_, receiver)| MaterialParamsUniform {
+            lightblob_center_radius: receiver.outline[0].extend(0.0).to_array(),
+            lightblob_u_axis: receiver.u_axis.extend(0.0).to_array(),
+            lightblob_v_axis: receiver.v_axis.extend(0.0).to_array(),
             ..default_material_params_uniform()
         })
         .collect::<Vec<_>>();
-    resources
-        .blueprint
-        .world_lightblobs
-        .iter()
-        .zip(UniformSlot::many(
-            device,
-            "ReRedemption world lightblob params",
-            &params,
-        ))
-        .enumerate()
-        .map(|(index, (lightblob, params))| {
-            let surface_view = lightblob
+    let params = UniformSlot::many(device, "ReRedemption world lightblob params", &params);
+    receivers
+        .into_iter()
+        .zip(params)
+        .map(|((index, receiver), params)| {
+            let surface_view = receiver
                 .base_texture_name
                 .as_deref()
                 .and_then(|name| bitmap_texture_view_by_name(resources, name))
@@ -93,7 +78,7 @@ pub(crate) fn create_world_lightblob_bind_groups(
                     },
                 ],
             });
-            WorldLightblobBindGroupSet { bind_group, params }
+            (index, WorldLightblobBindGroupSet { bind_group, params })
         })
         .collect()
 }
@@ -505,7 +490,8 @@ impl SceneRenderPipeline {
     }
 
     pub(crate) fn encode_world_lightblob_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.world_lightblob_bind_groups.is_empty()
+        if self.disable_dynamic_lights
+            || self.world_lightblobs.is_empty()
             || !self.layer_visible(SceneLayer::LightBlobs)
         {
             return;
@@ -519,25 +505,19 @@ impl SceneRenderPipeline {
         pass.set_pipeline(&self.world_lightblob_pipeline);
         pass.set_vertex_buffer(0, vertex.slice(..));
         pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
-        for (lightblob, bind_group) in self
-            .resources
-            .blueprint
-            .world_lightblobs
-            .iter()
-            .zip(self.world_lightblob_bind_groups.iter())
-        {
-            if lightblob.index_count == 0 {
+        let receivers = &self.resources.blueprint.world_lightblob_receivers;
+        for &(receiver_index, light) in &self.world_lightblobs {
+            let (Some(receiver), Some(set)) = (
+                receivers.get(receiver_index),
+                self.world_lightblob_bind_groups.get(&receiver_index),
+            ) else {
                 continue;
-            }
-            if !self.sphere_is_visible(lightblob.center, lightblob.max_radius) {
-                continue;
-            }
-            pass.set_bind_group(1, &bind_group.bind_group, &[]);
-            pass.draw_indexed(
-                lightblob.first_index..lightblob.first_index.saturating_add(lightblob.index_count),
-                0,
-                0..1,
-            );
+            };
+            pass.set_bind_group(1, &set.bind_group, &[]);
+            let indices =
+                receiver.first_index..receiver.first_index.saturating_add(receiver.index_count);
+            // The instance names the light.
+            pass.draw_indexed(indices, 0, light..light + 1);
         }
     }
 }

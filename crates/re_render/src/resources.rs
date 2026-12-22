@@ -1,12 +1,13 @@
 use re_scene::upload::{
     ModelMotionEntryUpload, ModelUploadVertex, RenderSceneUpload, SceneCameraStartUpload,
     SceneVisualUpload, SilhouetteShadowUpload, SkyAnimationUpload, TextureSemantic,
-    WorldDynamicLightUpload, WorldLightblobUpload, WorldShadowCasterUpload,
+    WorldDynamicLightUpload, WorldLightblobReceiverUpload, WorldShadowCasterUpload,
     WorldShadowReceiverUpload, WorldShadowSourceUpload, WorldShadowblobUpload, WorldUploadBatch,
     WorldUploadVertex,
 };
 use re_scene::{codex_motion_mode_name, motion_mode_matches};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BufferResourceKind {
@@ -199,11 +200,12 @@ pub struct SceneResourceBlueprint {
     pub visual: SceneVisualUpload,
     pub debug_camera_start: Option<SceneCameraStartUpload>,
     pub sector_topology: Vec<re_scene::RenderLevelSectorTopologyPlan>,
+    /// The lights of things that fall on the world's surfaces.
     pub world_dynamic_lights: Vec<WorldDynamicLightUpload>,
     pub model_lights: Vec<WorldDynamicLightUpload>,
     pub shadow_lights: Vec<WorldDynamicLightUpload>,
     pub shadow_global_light: Option<WorldDynamicLightUpload>,
-    pub world_lightblobs: Vec<WorldLightblobUpload>,
+    pub world_lightblob_receivers: Arc<[WorldLightblobReceiverUpload]>,
     pub world_shadowblobs: Vec<WorldShadowblobUpload>,
     pub full_shadow_casters: BTreeSet<(usize, u32)>,
     pub world_shadow_casters: Vec<WorldShadowCasterUpload>,
@@ -356,14 +358,13 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
         visual: upload.visual,
         debug_camera_start: upload.debug_camera_start,
         sector_topology: upload.sector_topology.clone(),
-        world_dynamic_lights: upload.world_dynamic_lights.clone(),
         model_lights: upload.model_lights.clone(),
         shadow_lights: upload.shadow_lights.clone(),
         shadow_global_light: upload.shadow_global_light,
-        world_lightblobs: upload
+        world_lightblob_receivers: upload
             .world
             .as_ref()
-            .map(|world| world.lightblobs.clone())
+            .map(|world| world.lightblob_receivers.clone())
             .unwrap_or_default(),
         world_shadowblobs: upload
             .world
@@ -1123,7 +1124,7 @@ mod tests {
                     lightmap_binding_count: 1,
                     ..WorldUploadBatch::default()
                 }],
-                lightblobs: Vec::new(),
+                lightblob_receivers: Default::default(),
                 shadowblobs: Vec::new(),
                 shadow_casters: Vec::new(),
                 shadow_sources: Vec::new(),

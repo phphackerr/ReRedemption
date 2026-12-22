@@ -1,4 +1,4 @@
-const MAX_WORLD_DYNALIGHTS: u32 = 16u;
+const MAX_WORLD_DYNALIGHTS: u32 = 32u;
 const WORLD_LIGHTBLOB_THRESHOLD: f32 = 50.0;
 const WORLD_LIGHTBLOB_ATTENUATION_SCALE: f32 = 0.0025510204;
 
@@ -18,13 +18,13 @@ struct Globals {
     fog_params: vec4<f32>,
     sky_bones: array<mat4x4<f32>, 8>,
     world_light_count_time: vec4<f32>,
-    world_lights: array<WorldDynamicLight, 16>,
+    world_lights: array<WorldDynamicLight, 32>,
 };
 
 struct MaterialParams {
     base_uv_offset: vec2<f32>,
     model_light_scale: f32,
-    lightblob_light_index: f32,
+    _pad0: f32,
     lightblob_center_distance: vec4<f32>,
     lightblob_u_axis: vec4<f32>,
     lightblob_v_axis: vec4<f32>,
@@ -86,6 +86,8 @@ struct VertexOut {
     @location(2) color: vec4<f32>,
     @location(3) fog_distance: f32,
     @location(4) world_position: vec3<f32>,
+    // The light whose blob is drawn.
+    @location(5) @interpolate(flat) light_index: u32,
 };
 
 fn fog_amount(distance_to_camera: f32) -> f32 {
@@ -147,8 +149,9 @@ fn apply_scene_visual(color: vec4<f32>, fog_distance: f32, apply_fog: bool) -> v
 }
 
 @vertex
-fn vs_world(input: WorldVertexIn) -> VertexOut {
+fn vs_world(input: WorldVertexIn, @builtin(instance_index) instance: u32) -> VertexOut {
     var out: VertexOut;
+    out.light_index = instance;
     out.clip_position = globals.view_proj * vec4<f32>(input.position, 1.0);
     let facing = input.facing_plane;
     if (any(facing != vec4<f32>(0.0))
@@ -305,7 +308,7 @@ fn fs_world_lightmap(input: VertexOut) -> @location(0) vec4<f32> {
 // passes. The surface texture is bound in the lightmap slot.
 @fragment
 fn fs_world_lightblob(input: VertexOut) -> @location(0) vec4<f32> {
-    let light_index = u32(material.lightblob_light_index + 0.5);
+    let light_index = input.light_index;
     let light_count = min(u32(globals.world_light_count_time.x), MAX_WORLD_DYNALIGHTS);
     if (light_index >= light_count) {
         discard;

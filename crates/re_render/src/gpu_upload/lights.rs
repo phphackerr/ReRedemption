@@ -188,83 +188,6 @@ pub(crate) fn relight_model_vertices(
     }
 }
 
-pub(crate) fn translate_owned_dynamic_lights(
-    lights: &mut [WorldDynamicLightUpload],
-    deltas: &BTreeMap<usize, glam::Vec3>,
-) -> usize {
-    let mut moved = 0usize;
-    for light in lights {
-        if light.thing_index == usize::MAX {
-            continue;
-        }
-        let Some(delta) = deltas.get(&light.thing_index).copied() else {
-            continue;
-        };
-        let position = glam::Vec3::from_array(light.position) + delta;
-        if !position.is_finite() {
-            continue;
-        }
-        light.position = position.to_array();
-        moved = moved.saturating_add(1);
-    }
-    moved
-}
-
-/// Moves lights carried by things: each move names the carrying thing, where its light was and
-/// where it is now. Returns how many lights moved.
-pub(crate) fn move_carried_dynamic_lights(
-    lights: &mut [WorldDynamicLightUpload],
-    moves: &[(usize, [f32; 3], [f32; 3])],
-) -> usize {
-    let mut moved = 0usize;
-    for light in lights {
-        if light.thing_index == usize::MAX {
-            continue;
-        }
-        let Some((_, _, to)) = moves.iter().find(|(thing_index, from, _)| {
-            *thing_index == light.thing_index
-                && glam::Vec3::from_array(*from).distance(glam::Vec3::from_array(light.position))
-                    < 0.01
-        }) else {
-            continue;
-        };
-        if !glam::Vec3::from_array(*to).is_finite() {
-            continue;
-        }
-        light.position = *to;
-        moved = moved.saturating_add(1);
-    }
-    moved
-}
-
-pub(crate) fn rotate_owned_dynamic_lights(
-    lights: &mut [WorldDynamicLightUpload],
-    updates: &[(usize, [f32; 3], [f32; 3])],
-) -> usize {
-    let mut moved = 0usize;
-    for light in lights {
-        if light.thing_index == usize::MAX {
-            continue;
-        }
-        for (thing_index, pivot, rotation_degrees) in updates.iter().copied() {
-            if light.thing_index != thing_index {
-                continue;
-            }
-            let position = rotate_point_around_pivot(light.position, pivot, rotation_degrees);
-            let direction = rotate_model_vector(light.direction, Some(rotation_degrees));
-            if !glam::Vec3::from_array(position).is_finite()
-                || !glam::Vec3::from_array(direction).is_finite()
-            {
-                continue;
-            }
-            light.position = position;
-            light.direction = direction;
-            moved = moved.saturating_add(1);
-        }
-    }
-    moved
-}
-
 pub fn validate_lightmap_payloads(upload: &RenderSceneUpload) -> Result<(), GpuUploadError> {
     let Some(world) = &upload.world else {
         return Ok(());
@@ -296,19 +219,16 @@ impl GpuSceneStaticResources {
             return (0, 0, Vec::new());
         }
         let sectors = updates.iter().copied().collect::<BTreeMap<_, _>>();
-        let migrated_lights =
-            update_owned_shadow_light_sectors(&mut self.blueprint.shadow_lights, &sectors);
         let migrated_casters = update_shadow_caster_sectors(
             &mut self.blueprint.world_shadow_casters,
             &sectors,
             &self.blueprint.sector_topology,
         );
-        let (changed_rough_casters, changed_silhouette_slots) =
-            if migrated_lights != 0 || migrated_casters != 0 {
-                self.reselect_rough_shadow_sources_for_current_active_sectors(queue, light_styles)
-            } else {
-                (0, Vec::new())
-            };
+        let (changed_rough_casters, changed_silhouette_slots) = if migrated_casters != 0 {
+            self.reselect_rough_shadow_sources_for_current_active_sectors(queue, light_styles)
+        } else {
+            (0, Vec::new())
+        };
         let Some(model_vertex_buffer) = self.buffers.model_vertex.as_ref() else {
             return (0, changed_rough_casters, changed_silhouette_slots);
         };
@@ -360,6 +280,79 @@ impl GpuSceneStaticResources {
             );
         }
         (changed, changed_rough_casters, changed_silhouette_slots)
+    }
+
+    /// Puts the lights of things in place of the last ones. Returns whether anything changed.
+    pub(crate) fn set_thing_lights(&mut self, lights: &[WorldDynamicLightUpload]) -> bool {
+        let of_level = |light: &WorldDynamicLightUpload| light.thing_index == usize::MAX;
+        let last = self.blueprint.shadow_lights.iter();
+        if last.filter(|light| !of_level(light)).eq(lights) {
+            return false;
+        }
+        for kept in [
+            &mut self.blueprint.model_lights,
+            &mut self.blueprint.shadow_lights,
+        ] {
+            kept.retain(of_level);
+            kept.extend_from_slice(lights);
+        }
+        true
+    }
+
+    /// Lights the models that the lights of things reach, and once more those they reached
+    /// before and no longer do.
+    pub(crate) fn relight_models_near_thing_lights(
+        &mut self,
+        queue: &wgpu::Queue,
+        light_styles: &re_scene::LightStyleRuntime,
+        active_model_drawables: Option<&BTreeSet<usize>>,
+    ) {
+        let Some(model_vertex_buffer) = self.buffers.model_vertex.as_ref() else {
+            return;
+        };
+        let lights = &self.blueprint.model_lights;
+        let of_things = lights
+            .iter()
+            .filter(|light| light.thing_index != usize::MAX)
+            .collect::<Vec<_>>();
+        if of_things.is_empty() && self.thing_lit_drawables.is_empty() {
+            return;
+        }
+        let mut ranges = Vec::new();
+        for (index, info) in self.model_drawables.iter().enumerate() {
+            if info.has_prelit_colors
+                || active_model_drawables
+                    .is_some_and(|active| !active.contains(&info.drawable_index))
+            {
+                continue;
+            }
+            let start = info.vertex_base as usize;
+            let end = info.vertex_base.saturating_add(info.vertex_count) as usize;
+            let Some(vertices) = self.model_vertices.get_mut(start..end) else {
+                continue;
+            };
+            let (center, radius) = model_center_and_radius(vertices);
+            let reached = of_things.iter().any(|light| {
+                model_light_selection_strength(light, center, radius, light_styles).is_some()
+            });
+            let was_reached = if reached {
+                !self.thing_lit_drawables.insert(index)
+            } else {
+                self.thing_lit_drawables.remove(&index)
+            };
+            if reached || was_reached {
+                relight_model_vertices(vertices, info, info.ambient_rgb, lights, light_styles);
+                ranges.push((start, end));
+            }
+        }
+        if !ranges.is_empty() {
+            write_model_vertex_ranges(
+                queue,
+                model_vertex_buffer,
+                &self.model_vertices,
+                &mut ranges,
+            );
+        }
     }
 
     pub fn update_model_light_styles(

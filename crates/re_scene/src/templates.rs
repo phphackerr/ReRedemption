@@ -26,7 +26,6 @@ pub struct RenderDynamicLightTemplate {
     pub style_id: Option<u32>,
     pub intensity: Option<f32>,
     pub radius: Option<f32>,
-    pub offset: Option<[f32; 3]>,
 }
 
 #[derive(Debug, Default)]
@@ -143,11 +142,6 @@ pub fn render_refs_from_modifiers(modifiers: &[re_formats::NotModifier]) -> Rend
                 refs.dynamic_light
                     .get_or_insert_with(RenderDynamicLightTemplate::default)
                     .radius = Some(not_modifier_payload_f32(modifier));
-            }
-            0x87 => {
-                refs.dynamic_light
-                    .get_or_insert_with(RenderDynamicLightTemplate::default)
-                    .offset = Some(not_modifier_payload_vec3(modifier));
             }
             _ => {}
         }
