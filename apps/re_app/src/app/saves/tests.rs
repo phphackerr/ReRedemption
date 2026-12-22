@@ -1802,6 +1802,33 @@ fn the_smith_buys_and_sells(shell: &mut WindowShell) -> Result<()> {
     assert_eq!(gold(shell), Some(had - price + offered));
     assert_eq!(carried(shell), held);
 
+    // A shield shows on the arm that wears it.
+    let (gold_before, held) = (gold(shell).unwrap(), carried(shell));
+    shell.execute_window_console_line("cash 5000");
+    shell.refill_buy_sell_in_place();
+    let shop = shell.buy_sell.as_mut().unwrap();
+    let row = shop
+        .rows
+        .iter()
+        .position(|row| row.template_name.eq_ignore_ascii_case("buckler"))
+        .context("No shield for sale")?;
+    shop.selected = Some(row);
+    shop.shown = Some(WindowShopItem::Goods(row));
+    click(shell, buy);
+    let shield = carried(shell)
+        .into_iter()
+        .find(|guid| !held.contains(guid))
+        .context("No shield bought")?;
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let player = runtime.current_player_guid();
+    let effects = runtime.set_item_worn_state(shield, player, true);
+    shell.apply_window_script_effects("wear", effects);
+    let render_guid = shell.render_actor_thing_guid(player).context("No player")?;
+    let plan = shell.scene_plan.as_ref().context("No scene")?;
+    let drawable = re_scene::actor_secondary_armor_drawable_index(plan, render_guid);
+    anyhow::ensure!(drawable.is_some(), "the shield is not drawn");
+    shell.execute_window_console_line(&format!("cash {gold_before}"));
+
     // The goods too dear are not sold.
     let rows = &shell.buy_sell.as_ref().unwrap().rows;
     if !rows[0].affordable {

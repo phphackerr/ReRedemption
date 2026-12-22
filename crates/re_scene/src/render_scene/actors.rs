@@ -1869,6 +1869,33 @@ pub fn set_actor_weapon_drawable_in_render_scene_plan_with_cache(
     actor_guid: u32,
     weapon_template_name: &str,
 ) -> Result<Option<usize>, DataError> {
+    set_actor_held_drawable(
+        provider,
+        plan,
+        cache,
+        actor_guid,
+        HeldKind::Weapon,
+        weapon_template_name,
+    )
+}
+
+/// What an actor has in one hand or the other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeldKind {
+    Weapon,
+    Shield,
+}
+
+/// Puts a weapon or a shield into the hands of an actor drawn as a thing of the scene or, like
+/// the player, only by its body.
+fn set_actor_held_drawable(
+    provider: &AssetProvider,
+    plan: &mut RenderScenePlan,
+    cache: &mut RenderSceneBuildCache,
+    actor_guid: u32,
+    kind: HeldKind,
+    held_template_name: &str,
+) -> Result<Option<usize>, DataError> {
     let instance = plan
         .instances
         .iter()
@@ -1901,22 +1928,35 @@ pub fn set_actor_weapon_drawable_in_render_scene_plan_with_cache(
         .and_then(|template| flatten_not_template_modifiers(&template_files, template).ok())
         .and_then(|modifiers| modifier_payload_u32_value(&modifiers, MOD_THING_APPEARANCE_INDEX))
         .unwrap_or(0);
-    let Some((weapon_model_name, weapon_model)) = resolve_actor_weapon_model(
-        provider,
-        cache,
-        &template_files,
-        &body_drawable.model_name,
-        weapon_template_name,
-        appearance_index,
-    )?
-    else {
+    let resolved = match kind {
+        HeldKind::Weapon => resolve_actor_weapon_model(
+            provider,
+            cache,
+            &template_files,
+            &body_drawable.model_name,
+            held_template_name,
+            appearance_index,
+        )?,
+        HeldKind::Shield => resolve_actor_secondary_armor_model(
+            provider,
+            cache,
+            &template_files,
+            held_template_name,
+            appearance_index,
+        )?,
+    };
+    let Some((held_model_name, held_model)) = resolved else {
         return Ok(None);
+    };
+    let (label, thing_type) = match kind {
+        HeldKind::Weapon => ("weapon", THING_TYPE_WEAPON),
+        HeldKind::Shield => ("shield", THING_TYPE_ARMOR),
     };
     let equipment_template_name = Some(match actor_template_name {
         Some(actor_template_name) => {
-            format!("{actor_template_name}:weapon:{weapon_template_name}")
+            format!("{actor_template_name}:{label}:{held_template_name}")
         }
-        None => format!("weapon:{weapon_template_name}"),
+        None => format!("{label}:{held_template_name}"),
     });
     let drawable = build_scene_drawable(
         provider,
@@ -1925,9 +1965,9 @@ pub fn set_actor_weapon_drawable_in_render_scene_plan_with_cache(
         body_drawable.thing_index,
         actor_guid,
         equipment_template_name,
-        Some(THING_TYPE_WEAPON),
+        Some(thing_type),
         None,
-        &weapon_model_name,
+        &held_model_name,
         instance
             .as_ref()
             .and_then(|instance| instance.motion_set_name.as_deref())
@@ -1937,7 +1977,7 @@ pub fn set_actor_weapon_drawable_in_render_scene_plan_with_cache(
                     .as_ref()
                     .map(|motion_set| motion_set.motion_set_name.as_str())
             }),
-        &weapon_model,
+        &held_model,
         body_drawable.frame_position,
         body_drawable.frame_aux_vector,
         instance
@@ -1949,7 +1989,11 @@ pub fn set_actor_weapon_drawable_in_render_scene_plan_with_cache(
         None,
     )?;
 
-    if let Some(drawable_index) = actor_weapon_drawable_index(plan, actor_guid) {
+    let shown = match kind {
+        HeldKind::Weapon => actor_weapon_drawable_index(plan, actor_guid),
+        HeldKind::Shield => actor_secondary_armor_drawable_index(plan, actor_guid),
+    };
+    if let Some(drawable_index) = shown {
         plan.drawables[drawable_index] = drawable;
         Ok(Some(drawable_index))
     } else {
@@ -2084,77 +2128,14 @@ pub fn set_actor_secondary_armor_drawable_in_render_scene_plan_with_cache(
     actor_guid: u32,
     armor_template_name: &str,
 ) -> Result<Option<usize>, DataError> {
-    let Some(instance) = plan
-        .instances
-        .iter()
-        .find(|instance| {
-            instance.thing_guid == actor_guid && is_actor_render_thing_type(instance.thing_type)
-        })
-        .cloned()
-    else {
-        return Ok(None);
-    };
-    let Some(body_drawable_index) = instance
-        .drawable_index
-        .and_then(|index| usize::try_from(index).ok())
-    else {
-        return Ok(None);
-    };
-    let Some(body_drawable) = plan.drawables.get(body_drawable_index).cloned() else {
-        return Ok(None);
-    };
-    let template_files = cache.template_files(provider)?;
-    let appearance_index = instance
-        .template_name
-        .as_deref()
-        .and_then(|template_name| find_not_template(&template_files, template_name))
-        .and_then(|template| flatten_not_template_modifiers(&template_files, template).ok())
-        .and_then(|modifiers| modifier_payload_u32_value(&modifiers, MOD_THING_APPEARANCE_INDEX))
-        .unwrap_or(0);
-    let Some((armor_model_name, armor_model)) = resolve_actor_secondary_armor_model(
+    set_actor_held_drawable(
         provider,
+        plan,
         cache,
-        &template_files,
-        armor_template_name,
-        appearance_index,
-    )?
-    else {
-        return Ok(None);
-    };
-    let equipment_template_name = Some(match instance.template_name.as_deref() {
-        Some(actor_template_name) => {
-            format!("{actor_template_name}:shield:{armor_template_name}")
-        }
-        None => format!("shield:{armor_template_name}"),
-    });
-    let drawable = build_scene_drawable(
-        provider,
-        cache,
-        plan.level.as_ref(),
-        body_drawable.thing_index,
         actor_guid,
-        equipment_template_name,
-        Some(THING_TYPE_ARMOR),
-        None,
-        &armor_model_name,
-        instance.motion_set_name.as_deref(),
-        &armor_model,
-        body_drawable.frame_position,
-        body_drawable.frame_aux_vector,
-        &instance.sector_links,
-        &[],
-        body_drawable.render_flags,
-        None,
-    )?;
-
-    if let Some(drawable_index) = actor_secondary_armor_drawable_index(plan, actor_guid) {
-        plan.drawables[drawable_index] = drawable;
-        Ok(Some(drawable_index))
-    } else {
-        let drawable_index = plan.drawables.len();
-        plan.drawables.push(drawable);
-        Ok(Some(drawable_index))
-    }
+        HeldKind::Shield,
+        armor_template_name,
+    )
 }
 
 pub(crate) fn is_actor_render_thing_type(thing_type: Option<u32>) -> bool {

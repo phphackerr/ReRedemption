@@ -446,7 +446,7 @@ impl WindowShell {
 
     /// Lists the goods anew after a deal, leaving the list where the player scrolled it and the
     /// same goods picked, if any of them are left.
-    fn refill_buy_sell_in_place(&mut self) {
+    pub(crate) fn refill_buy_sell_in_place(&mut self) {
         let Some(shop) = &self.buy_sell else {
             return;
         };
