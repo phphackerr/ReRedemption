@@ -149,13 +149,17 @@ impl WindowShell {
                 return;
             }
         };
-        if asset_stem_key(chronicle) != asset_stem_key(&save.campaign.chronicle) {
-            return;
+        // Whoever leads the party goes on leading it, also into a chronicle that names no
+        // player of its own.
+        match self.slot_progress(&save) {
+            Ok(progress) => {
+                self.persistent_rpg_state.saved_companions = progress.saved_companions;
+                self.persistent_rpg_state.saved_template = progress.saved_template;
+            }
+            Err(error) => tracing::warn!("party not kept: {error:#}"),
         }
-        if let Ok(progress) = self.slot_progress(&save) {
-            self.persistent_rpg_state.saved_companions = progress.saved_companions;
-        }
-        self.saves.loaded = Some(save);
+        let same_chronicle = asset_stem_key(chronicle) == asset_stem_key(&save.campaign.chronicle);
+        self.saves.loaded = same_chronicle.then_some(save);
     }
 
     /// What the player carries goes with them into the next scene, laid out as it was.

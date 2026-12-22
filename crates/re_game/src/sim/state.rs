@@ -149,6 +149,11 @@ impl PersistentRpgState {
         }
     }
 
+    /// A chronicle begins with an empty journal.
+    pub fn forget_quests(&mut self) {
+        self.quests.clear();
+    }
+
     /// The quest log the scripts of a scene begin with.
     pub(crate) fn quest_log(&self) -> crate::QuestLog {
         let log = crate::QuestLog::default();

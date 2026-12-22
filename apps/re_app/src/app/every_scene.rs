@@ -120,24 +120,111 @@ fn play(shell: &mut WindowShell, clock: &mut Instant) {
     }
 }
 
-/// `SCENE_LOG` is a folder the record goes to; `SCENE_PART` ("2/8") names the share of the
-/// scenes to play, so several can run at once.
 #[cfg(target_os = "windows")]
-#[test]
-#[ignore = "GAME_DATA, SCENE_LOG and a Windows GPU"]
-fn every_scene_plays() -> Result<()> {
+fn hidden_renderer() -> Result<re_render::SurfaceRenderer> {
     use winit::platform::windows::EventLoopBuilderExtWindows;
-    let root = PathBuf::from(std::env::var("GAME_DATA")?);
-    let out = PathBuf::from(std::env::var("SCENE_LOG")?);
-    let part = std::env::var("SCENE_PART").unwrap_or("0/1".into());
-    let (part, parts) = part.split_once('/').context("SCENE_PART")?;
-    let (part, parts) = (part.parse::<usize>()?, parts.parse::<usize>()?);
     let events = winit::event_loop::EventLoop::builder()
         .with_any_thread(true)
         .build()?;
     #[allow(deprecated)]
     let window = Arc::new(events.create_window(Window::default_attributes().with_visible(false))?);
     let config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
+    Ok(pollster::block_on(re_render::SurfaceRenderer::new(
+        window, config,
+    ))?)
+}
+
+/// The university of Prague, where Wilhem has just joined the leader.
+#[cfg(target_os = "windows")]
+fn with_wilhem(
+    provider: &Arc<re_assets::AssetProvider>,
+    renderer: re_render::SurfaceRenderer,
+) -> Result<WindowShell> {
+    let mut shell = WindowShell {
+        renderer: Some(renderer),
+        provider: provider.clone(),
+        ..Default::default()
+    };
+    let request = WindowLoadRequest::ChronicleScene {
+        chronicle: "prague.nsc".into(),
+        location: "University".into(),
+        scene: "UNIV_7_7.nsd".into(),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let mut things = runtime.world_state.things.keys().copied();
+    let wilhem = things.find(|&guid| {
+        let name = runtime.thing_template_name(guid);
+        name.is_some_and(|name| name.eq_ignore_ascii_case("wilhem"))
+    });
+    let join = re_game::RuntimeWorldCommand::PlayerAddToParty {
+        player_guid: wilhem.context("Nobody waits")?,
+    };
+    runtime.world_state.apply_command(&join);
+    Ok(shell)
+}
+
+/// The names of those in the party, the leader first.
+#[cfg(target_os = "windows")]
+fn party_of(shell: &WindowShell) -> Vec<String> {
+    let runtime = shell.script_runtime.as_ref().unwrap();
+    let leader = runtime.current_player_guid();
+    let mut party: Vec<_> = runtime.world_state.players.keys().copied().collect();
+    party.sort_by_key(|&guid| (guid != leader, guid));
+    party
+        .into_iter()
+        .filter_map(|guid| runtime.thing_template_name(guid))
+        .map(|name| name.to_ascii_lowercase())
+        .collect()
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn the_party_goes_from_chronicle_to_chronicle() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = with_wilhem(&Arc::new(provider), hidden_renderer()?)?;
+    let party = party_of(&shell);
+    assert_eq!(party, ["christof", "wilhem"]);
+    let guids = |shell: &WindowShell| {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        runtime
+            .world_state
+            .players
+            .keys()
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    let known = guids(&shell);
+    for chronicle in ["prague2.nsc", "vienna.nsc", "london.nsc", "new_york.nsc"] {
+        let request = WindowLoadRequest::Chronicle {
+            chronicle: chronicle.into(),
+            location: None,
+            entrance: None,
+        };
+        shell.try_scene_request(request, None, None)?;
+        // Samuel joins them as New York begins.
+        assert!(party_of(&shell).starts_with(&party), "in {chronicle}");
+        assert!(guids(&shell).starts_with(&known), "in {chronicle}");
+        assert!(shell.saves.loaded.is_none(), "in {chronicle}");
+    }
+    Ok(())
+}
+
+/// `SCENE_LOG` is a folder the record goes to; `SCENE_PART` ("2/8") names the share of the
+/// scenes to play, so several can run at once.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA, SCENE_LOG and a Windows GPU"]
+fn every_scene_plays() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let out = PathBuf::from(std::env::var("SCENE_LOG")?);
+    let part = std::env::var("SCENE_PART").unwrap_or("0/1".into());
+    let (part, parts) = part.split_once('/').context("SCENE_PART")?;
+    let (part, parts) = (part.parse::<usize>()?, parts.parse::<usize>()?);
     let mut provider = re_assets::AssetProvider::new();
     re_assets::mount_default_game_data(&mut provider, &root)?;
     let provider = Arc::new(provider);
@@ -146,38 +233,14 @@ fn every_scene_plays() -> Result<()> {
     let log = re_game::ScriptCallLog::default();
     let mut scripts = re_game::load_game_script_runtime(&provider)?;
     scripts.host_mut().listen(log.clone());
-    let mut renderer = Some(pollster::block_on(re_render::SurfaceRenderer::new(
-        window, config,
-    ))?);
+    let mut renderer = Some(hidden_renderer()?);
     // Everyone comes from where Wilhem has just joined them.
     let start = {
-        let mut shell = WindowShell {
-            renderer: renderer.take(),
-            provider: provider.clone(),
-            ..Default::default()
-        };
-        let request = WindowLoadRequest::ChronicleScene {
-            chronicle: "prague.nsc".into(),
-            location: "University".into(),
-            scene: "UNIV_7_7.nsd".into(),
-            entrance: None,
-        };
-        shell.try_scene_request(request, None, None)?;
-        let runtime = shell.script_runtime.as_mut().context("No runtime")?;
-        let mut things = runtime.world_state.things.keys().copied();
-        let wilhem = things.find(|&guid| {
-            let name = runtime.thing_template_name(guid);
-            name.is_some_and(|name| name.eq_ignore_ascii_case("wilhem"))
-        });
-        let join = re_game::RuntimeWorldCommand::PlayerAddToParty {
-            player_guid: wilhem.context("Nobody waits")?,
-        };
-        runtime.world_state.apply_command(&join);
+        let mut shell = with_wilhem(&provider, renderer.take().context("No renderer")?)?;
         shell.remember_departure(&new_place("prague.nsc", "OldTown"));
         let runtime = shell.script_runtime.as_ref().context("No runtime")?;
         shell.persistent_rpg_state.capture_from_runtime(runtime);
         renderer = shell.renderer.take();
-        shell.persistent_rpg_state.saved_template = Some("Christof".to_owned());
         shell.persistent_rpg_state
     };
     anyhow::ensure!(start.saved_companions.len() == 1, "Wilhem stays behind");
