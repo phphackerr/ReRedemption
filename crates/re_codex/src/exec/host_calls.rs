@@ -601,22 +601,6 @@ pub(crate) fn execute_code_with_native_host_context(
                             None => {}
                         }
                     }
-                    if structural_members {
-                        match execute_codex_console_invoke(
-                            native_host_context.as_deref_mut(),
-                            class,
-                            method,
-                            &mut frame,
-                            pc,
-                            opcode,
-                        ) {
-                            Some(true) => continue,
-                            Some(false) => {
-                                return result(ExecutionExit::Fault, frame.steps, pc, opcode);
-                            }
-                            None => {}
-                        }
-                    }
                     if let Some(context) = native_host_context.as_deref_mut() {
                         match execute_native_host_invoke(
                             context,
@@ -738,101 +722,6 @@ pub(crate) fn execute_code_with_native_host_context(
     }
 
     result(ExecutionExit::Fault, frame.steps, frame.pc, 0)
-}
-
-pub(crate) fn execute_codex_console_invoke(
-    mut native_host_context: Option<&mut NativeHostContext<'_, '_>>,
-    current_class: Option<&JavaClassFile>,
-    method: &JavaClassMethod,
-    frame: &mut VmFrame,
-    pc: usize,
-    opcode: u8,
-) -> Option<bool> {
-    if opcode != 0xb8 {
-        return None;
-    }
-    let current_class = current_class?;
-    let cp_index = read_u2(&method.code, pc + 1)?;
-    let reference =
-        resolve_member_reference(current_class, cp_index, JavaConstantPoolTag::Methodref)?;
-    if reference.target_class != "CodexConsole" || !is_codex_console_method(&reference.target_name)
-    {
-        return None;
-    }
-    let locals = pop_java_invoke_locals(frame, &reference.target_descriptor, true)?;
-    if let Some(context) = native_host_context.as_deref_mut() {
-        record_codex_console_invoke(context, &reference, &locals);
-    }
-    if !push_default_return_for_method_descriptor(frame, &reference.target_descriptor) {
-        return Some(false);
-    }
-    frame.pc += invoke_instruction_len(opcode)?;
-    Some(true)
-}
-
-pub(crate) fn record_codex_console_invoke(
-    context: &mut NativeHostContext<'_, '_>,
-    reference: &MemberRef,
-    locals: &[VmValue],
-) {
-    let localized = match reference.target_name.as_str() {
-        "Print" => false,
-        "PrintNLS" => true,
-        _ => return,
-    };
-    let descriptor = match reference.target_descriptor.as_str() {
-        "(IILjava/lang/String;)V" | "(IILjava/lang/String;I)V" => "(IILjava/lang/String;I)V",
-        _ => return,
-    };
-    let mut args = match locals
-        .iter()
-        .map(vm_console_arg_to_host_value)
-        .collect::<Option<Vec<_>>>()
-    {
-        Some(args) => args,
-        None => return,
-    };
-    if args.len() == 3 {
-        args.push(CodexHostValue::Int(0x00ff_ffff));
-    }
-    if args.len() != 4 {
-        return;
-    }
-    let method_name = if localized { "PrintNLS" } else { "Print" };
-    let _ = context.host.call_native(CodexNativeCall {
-        class_name: "CodexConsole",
-        method_name,
-        descriptor,
-        static_method: true,
-        args: &args,
-    });
-}
-
-pub(crate) fn vm_console_arg_to_host_value(value: &VmValue) -> Option<CodexHostValue> {
-    match value {
-        VmValue::Int(value) => Some(CodexHostValue::Int(*value)),
-        VmValue::Object(value) => Some(CodexHostValue::Object(*value)),
-        VmValue::Array(value) => Some(CodexHostValue::Array(*value)),
-        VmValue::Null | VmValue::Unknown => Some(CodexHostValue::Null),
-        VmValue::Long(_) | VmValue::Float(_) | VmValue::Double(_) => None,
-    }
-}
-
-pub(crate) fn is_codex_console_method(name: &str) -> bool {
-    matches!(
-        name,
-        "Clear"
-            | "Print"
-            | "PrintNLS"
-            | "PrintFormatNLS"
-            | "PrintDebug"
-            | "PrintError"
-            | "PrintException"
-            | "Execute"
-            | "EnableDebugMessages"
-            | "EnableErrorMessages"
-            | "EnableExceptMessages"
-    )
 }
 
 pub(crate) fn execute_native_host_invoke(

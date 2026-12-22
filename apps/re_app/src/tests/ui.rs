@@ -289,3 +289,15 @@ fn ui_icons_load_with_their_tga_extension() {
     );
     assert_eq!(ui_icon_path("questIcon.tga"), r"ui\Icons\questIcon.tga");
 }
+
+#[test]
+pub(crate) fn marks_in_a_line_are_filled_in() {
+    let strings = BTreeMap::from([("majesty".to_owned(), "Величие".to_owned())]);
+    let filled = |line, parts| filled_in(&strings, line, parts);
+    assert_eq!(
+        filled("%C uses %d.", "%CKazi, the Mad%dMajesty"),
+        "Kazi, the Mad uses Величие."
+    );
+    assert_eq!(filled("%d %x%d!", "%dMAJESTY"), "Величие Величие!");
+    assert_eq!(filled("No marks", ""), "No marks");
+}

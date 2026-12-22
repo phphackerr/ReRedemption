@@ -9,6 +9,25 @@ pub(crate) fn localized_ui_string(strings: &BTreeMap<String, String>, key: &str)
         .unwrap_or_else(|| key.to_owned())
 }
 
+/// Fills in a line that has marks such as `%C`. `parts` holds a value for each mark, written
+/// one after another as `%CLucretia%dMajesty`. A small letter's value is itself the key of a
+/// line. So is the name of a thing here, which stands for itself when no line has that key.
+/// A mark without a value leaves nothing behind.
+pub(crate) fn filled_in(strings: &BTreeMap<String, String>, line: &str, parts: &str) -> String {
+    let mut pieces = line.split('%');
+    let mut filled = pieces.next().unwrap_or_default().to_owned();
+    for piece in pieces {
+        let mut rest = piece.chars();
+        let Some(mark) = rest.next() else {
+            continue;
+        };
+        let value = parts.split('%').find_map(|part| part.strip_prefix(mark));
+        filled += &value.map_or_else(String::new, |value| localized_ui_string(strings, value));
+        filled += rest.as_str();
+    }
+    filled
+}
+
 /// The colour the game's own lines have in the status bar's message box.
 pub(crate) const STATUS_MESSAGE_COLOR: u32 = 0xffff_ffff;
 

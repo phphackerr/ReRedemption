@@ -74,8 +74,12 @@ impl RuntimeCodexHost {
                 Some(self.quest_set_item_cur_step(call.args))
             }
             ("CodexConsole", "PrintFormatNLS", "(IILjava/lang/String;Ljava/lang/String;I)V") => {
-                let [client, flags, key, CodexHostValue::Object(value), color] = call.args else {
+                let [client, flags, key, value, color] = call.args else {
                     return Some(CodexNativeOutcome::Fault);
+                };
+                let value = match value {
+                    CodexHostValue::Object(value) => *value,
+                    _ => self.intern_host_string(""),
                 };
                 let result = self.console_print(
                     &[client.clone(), flags.clone(), key.clone(), color.clone()],
@@ -84,7 +88,7 @@ impl RuntimeCodexHost {
                 if matches!(result, CodexNativeOutcome::Returned(_))
                     && let Some(event) = self.console_print_events.last_mut()
                 {
-                    event.operation = crate::ConsoleOperation::Format(*value);
+                    event.operation = crate::ConsoleOperation::Format(value);
                 }
                 Some(result)
             }
@@ -104,7 +108,7 @@ impl RuntimeCodexHost {
             }
             ("CodexConsole", "Execute", "(Ljava/lang/String;)Z") => {
                 let [CodexHostValue::Object(text)] = call.args else {
-                    return Some(CodexNativeOutcome::Fault);
+                    return Some(CodexNativeOutcome::Returned(CodexHostValue::Boolean(false)));
                 };
                 let allowed = self
                     .string_value(*text)
@@ -391,6 +395,12 @@ impl RuntimeCodexHost {
             }
             ("CodexThing", "GuidFromCastID", "(Ljava/lang/String;)I") => {
                 Some(self.guid_from_cast_id(call.args))
+            }
+            ("CodexThing", "GetName", "()Ljava/lang/String;") => {
+                let name = self.thing_name(receiver_guid(call.args).unwrap_or(0));
+                let handle = self.intern_host_string(name);
+                let name = CodexHostValue::Object(handle);
+                Some(CodexNativeOutcome::Returned(name))
             }
             ("CodexThing", "GetTemplateName", "()Ljava/lang/String;") => {
                 Some(self.thing_get_template_name(call.args))

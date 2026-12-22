@@ -72,23 +72,6 @@ pub(crate) fn initial_state_for_script_invoke(
     Some(state)
 }
 
-pub(crate) fn push_default_return_for_method_descriptor(
-    frame: &mut VmFrame,
-    descriptor: &str,
-) -> bool {
-    let Some((_, return_descriptor)) = descriptor.split_once(')') else {
-        return false;
-    };
-    if return_descriptor == "V" {
-        return true;
-    }
-    let Some(value) = default_vm_value_for_descriptor(return_descriptor) else {
-        return false;
-    };
-    frame.push(value);
-    true
-}
-
 pub(crate) fn locals_from_invoke_values(
     values: Vec<VmValue>,
     parameter_kinds: &[SlotKind],

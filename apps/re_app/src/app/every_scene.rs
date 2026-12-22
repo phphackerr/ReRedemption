@@ -259,17 +259,36 @@ fn in_the_mines(clock: &mut Instant) -> Result<WindowShell> {
     Ok(shell)
 }
 
-/// The leader tries a discipline until it works.
+/// The leader tries a discipline until it works, and `strings` tell of it.
 #[cfg(target_os = "windows")]
-fn cast(runtime: &mut GameRuntime, discipline: &str) -> bool {
+fn cast(
+    runtime: &mut GameRuntime,
+    strings: &BTreeMap<String, String>,
+    discipline: &str,
+) -> Option<String> {
     let leader = runtime.current_player_guid();
     let scripts = &mut runtime.sessions[0].session.script_runtime;
     let name = scripts.register_host_string("test", discipline);
-    (0..50).any(|_| {
+    let effects = (0..50).find_map(|_| {
         let cast = runtime.invoke_discipline_cast(0, leader, 0, None, Some(name), 4, 0);
-        let done = cast.map(|(invocation, _)| invocation.return_value);
-        matches!(done, Ok(Some(CodexHostValue::Int(1))))
-    })
+        let (invocation, effects) = cast.ok()?;
+        (invocation.return_value == Some(CodexHostValue::Int(1))).then_some(effects)
+    })?;
+    let said = effects
+        .sequence_events
+        .iter()
+        .find_map(|event| match event {
+            ScriptSequenceEvent::ConsolePrint {
+                message: Some(line),
+                argument: Some(parts),
+                ..
+            } => {
+                let line = localized_ui_string(strings, line);
+                Some(filled_in(strings, &line, parts))
+            }
+            _ => None,
+        });
+    Some(said.unwrap_or_default())
 }
 
 /// Majesty awes those who stand by, and shadows gather around friends and no one else.
@@ -302,7 +321,10 @@ fn disciplines_reach_those_around() -> Result<()> {
         own: side,
     };
     runtime.set_actor_teams(friend, teams);
-    assert!(cast(runtime, "CloakTheGathering") && cast(runtime, "Majesty"));
+    let strings = load_window_nls_catalog(&shell.provider);
+    cast(runtime, &strings, "CloakTheGathering").context("no shadows")?;
+    let said = cast(runtime, &strings, "Majesty").context("nobody awes")?;
+    assert!(said.contains(&strings["majesty"]) && !said.contains('%'));
     live(&mut shell, &mut clock, 3);
     let runtime = shell.script_runtime.as_ref().unwrap();
     // Whether each is cloaked and awed.
@@ -329,7 +351,8 @@ fn who_is_summoned_fights_for_the_summoner() -> Result<()> {
     let runtime = shell.script_runtime.as_mut().unwrap();
     let leader = runtime.current_player_guid();
     let before: BTreeSet<i32> = runtime.world_state.actors.keys().copied().collect();
-    assert!(cast(runtime, "SummonSoul"), "nobody comes");
+    let strings = load_window_nls_catalog(&shell.provider);
+    cast(runtime, &strings, "SummonSoul").context("nobody comes")?;
     let mut actors = runtime.world_state.actors.keys().copied();
     let soul = actors.find(|guid| !before.contains(guid));
     let soul = soul.context("no soul")?;
@@ -540,5 +563,28 @@ fn it_snows_in_vienna() -> Result<()> {
     assert_eq!(saved.portal[1], 15);
     assert_ne!(saved.portal[0], 0);
     assert_eq!(falls(&mut shell, "london.nsc", "WestLondon")?, ["drizzle"]);
+    Ok(())
+}
+
+/// Whatever was gained in the dark ages is gone when the leader wakes in London.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn the_purse_is_empty_on_waking() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = with_wilhem(&Arc::new(provider), hidden_renderer()?)?;
+    let gold = |shell: &WindowShell| Some(shell.script_runtime.as_ref()?.current_player_gold());
+    shell.run_game_command("cash", &["500".into()])?;
+    assert_eq!(gold(&shell), Some(500));
+    let request = WindowLoadRequest::Chronicle {
+        chronicle: "london.nsc".into(),
+        location: Some("SocietyOfLeopold3".into()),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+    live(&mut shell, &mut Instant::now(), 1);
+    assert_eq!(gold(&shell), Some(0));
     Ok(())
 }

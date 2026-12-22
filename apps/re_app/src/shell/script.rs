@@ -960,11 +960,9 @@ impl WindowShell {
                         } else {
                             message.to_owned()
                         };
-                        let text = if let Some(arg) = argument {
-                            text.replacen("%s", arg, 1)
-                        } else {
-                            text
-                        };
+                        let text = argument.as_ref().map_or(text.clone(), |parts| {
+                            filled_in(&self.localized_strings, &text, parts)
+                        });
                         self.console.runtime.print(&text);
                         self.push_status_message(&text, (*color as u32).wrapping_add(0xff00_0000));
                     }

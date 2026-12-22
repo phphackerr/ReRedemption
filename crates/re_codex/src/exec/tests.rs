@@ -974,84 +974,6 @@ fn caller_class() -> LoadedClass {
     }
 }
 
-fn console_print_nls_caller_class() -> JavaClassFile {
-    JavaClassFile {
-        relative_path: "Caller.class".to_owned(),
-        class_name: "Caller".to_owned(),
-        super_class_name: "java/lang/Object".to_owned(),
-        minor_version: 0,
-        major_version: 46,
-        access_flags: 0,
-        constant_pool_count: 9,
-        constant_pool: vec![
-            JavaConstantPoolEntry::default(),
-            JavaConstantPoolEntry {
-                tag: JavaConstantPoolTag::Class as u8,
-                index1: 2,
-                ..Default::default()
-            },
-            JavaConstantPoolEntry {
-                tag: JavaConstantPoolTag::Utf8 as u8,
-                utf8: "CodexConsole".to_owned(),
-                ..Default::default()
-            },
-            JavaConstantPoolEntry {
-                tag: JavaConstantPoolTag::NameAndType as u8,
-                index1: 4,
-                index2: 5,
-                ..Default::default()
-            },
-            JavaConstantPoolEntry {
-                tag: JavaConstantPoolTag::Utf8 as u8,
-                utf8: "PrintNLS".to_owned(),
-                ..Default::default()
-            },
-            JavaConstantPoolEntry {
-                tag: JavaConstantPoolTag::Utf8 as u8,
-                utf8: "(IILjava/lang/String;)V".to_owned(),
-                ..Default::default()
-            },
-            JavaConstantPoolEntry {
-                tag: JavaConstantPoolTag::Methodref as u8,
-                index1: 1,
-                index2: 3,
-                ..Default::default()
-            },
-            JavaConstantPoolEntry {
-                tag: JavaConstantPoolTag::String as u8,
-                index1: 8,
-                ..Default::default()
-            },
-            JavaConstantPoolEntry {
-                tag: JavaConstantPoolTag::Utf8 as u8,
-                utf8: "GEN_DOORLOCKED".to_owned(),
-                ..Default::default()
-            },
-        ],
-        interfaces: Vec::new(),
-        fields: Vec::new(),
-        methods: vec![JavaClassMethod {
-            access_flags: 0x0009,
-            name: "CallPrintNls".to_owned(),
-            descriptor: "()V".to_owned(),
-            attribute_count: 0,
-            static_method: true,
-            native_method: false,
-            abstract_method: false,
-            constructor: false,
-            class_initializer: false,
-            has_code: true,
-            max_stack: 3,
-            max_locals: 0,
-            code_size: 10,
-            code: vec![0x11, 0x00, 0xc8, 0x03, 0x12, 0x07, 0xb8, 0x00, 0x06, 0xb1],
-            exception_table_count: 0,
-            code_attribute_count: 0,
-        }],
-        class_attribute_count: 0,
-    }
-}
-
 #[derive(Default)]
 struct TestNativeHost {
     pub(crate) calls: usize,
@@ -1066,24 +988,6 @@ impl CodexHost for TestNativeHost {
         assert!(call.static_method);
         assert_eq!(call.args, &[CodexHostValue::Null]);
         CodexNativeOutcome::Returned(CodexHostValue::Int(7))
-    }
-}
-
-#[derive(Default)]
-struct TestConsoleHost {
-    pub(crate) calls: Vec<(String, String, String, bool, Vec<CodexHostValue>)>,
-}
-
-impl CodexHost for TestConsoleHost {
-    fn call_native(&mut self, call: CodexNativeCall<'_>) -> CodexNativeOutcome {
-        self.calls.push((
-            call.class_name.to_owned(),
-            call.method_name.to_owned(),
-            call.descriptor.to_owned(),
-            call.static_method,
-            call.args.to_vec(),
-        ));
-        CodexNativeOutcome::Returned(CodexHostValue::Void)
     }
 }
 
@@ -1753,49 +1657,6 @@ fn executes_read_only_getter_invoke() {
     let result = execute_method_with_structural_members(&class, &class.methods[1]);
     assert_eq!(result.exit, ExecutionExit::ReturnedValue);
     assert_eq!(result.return_value, Some(VmValue::Int(5)));
-}
-
-#[test]
-fn records_swallowed_codex_console_print_nls() {
-    let class = console_print_nls_caller_class();
-    let classes = vec![LoadedClass {
-        class: class.clone(),
-        game_class: true,
-        java_runtime_class: false,
-    }];
-    let class_map = build_class_map(&classes);
-    let mut host = TestConsoleHost::default();
-    let mut context = NativeHostContext {
-        classes: &classes,
-        class_map: &class_map,
-        host: &mut host,
-    };
-    let result = execute_code_with_native_host_context(
-        Some(&class),
-        &class.methods[0],
-        InitialState::default(),
-        Some(&mut context),
-        None,
-        true,
-        0,
-    );
-
-    assert_eq!(result.exit, ExecutionExit::ReturnedVoid);
-    assert_eq!(
-        host.calls,
-        vec![(
-            "CodexConsole".to_owned(),
-            "PrintNLS".to_owned(),
-            "(IILjava/lang/String;I)V".to_owned(),
-            true,
-            vec![
-                CodexHostValue::Int(200),
-                CodexHostValue::Int(0),
-                CodexHostValue::Object(java_string_constant_handle("Caller", "GEN_DOORLOCKED")),
-                CodexHostValue::Int(0x00ff_ffff),
-            ],
-        )]
-    );
 }
 
 #[test]

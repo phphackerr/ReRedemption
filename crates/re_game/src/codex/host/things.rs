@@ -1183,6 +1183,18 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::FloatArray3(offset))
     }
 
+    /// What the thing is called: the key of the line with its name, else its template.
+    pub(crate) fn thing_name(&self, thing_guid: i32) -> String {
+        let described = self.thing_description_ids_by_guid.get(&thing_guid);
+        let described = described.and_then(|handle| self.string_value((*handle)?));
+        let metadata = self.thing_template_metadata(thing_guid);
+        described
+            .or_else(|| metadata.as_ref()?.display_name_key())
+            .or_else(|| self.thing_template_name(thing_guid))
+            .unwrap_or("***ERR:Bad Thing***")
+            .to_owned()
+    }
+
     pub(crate) fn thing_get_template_name(&self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         if args.len() != 1 {
             return CodexNativeOutcome::Fault;
