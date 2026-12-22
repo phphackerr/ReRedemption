@@ -455,25 +455,27 @@ impl GameRuntime {
             return None;
         }
         let profile = self.actor_ai_profiles.get(&actor_guid)?;
-        let (chance, rate) = match used {
-            DisciplineUse::Strengthen => (
+        let inclination = match used {
+            DisciplineUse::Strengthen => Some((
                 profile.discipline_buff_percent,
                 profile.discipline_buff_rate_ms,
-            ),
-            DisciplineUse::Harm => (
+            )),
+            DisciplineUse::Harm => Some((
                 profile.discipline_damage_percent,
                 profile.discipline_damage_rate_ms,
-            ),
-            DisciplineUse::Feed => (
+            )),
+            DisciplineUse::Feed => Some((
                 profile.discipline_feed_percent,
                 profile.discipline_feed_rate_ms,
-            ),
-            _ => return self.pick_discipline(actor_guid, target_guid, used, now),
+            )),
+            _ => None,
         };
         let scale = self
             .party_mode(actor_guid)
             .map_or(1.0, |mode| used.party_chance_scale(mode));
-        if chance * scale <= self.game_random.next_unit() {
+        if let Some((chance, rate)) = inclination
+            && chance * scale <= self.game_random.next_unit()
+        {
             // Having thought better of it, it does not think of it again for a while.
             let share = match used {
                 DisciplineUse::Strengthen => self.game_random.next_unit() * 0.25 + 1.0,
@@ -484,12 +486,18 @@ impl GameRuntime {
             return None;
         }
         let picked = self.pick_discipline(actor_guid, target_guid, used, now)?;
+        // What a player character is to have left after it.
+        let reserve = match used {
+            DisciplineUse::Strengthen => COMPANION_BLOOD_RESERVE / scale,
+            DisciplineUse::Summon => COMPANION_BLOOD_RESERVE,
+            _ => return Some(picked),
+        };
         let player = self.world_state.players.contains_key(&actor_guid);
-        let spares_blood = !player || used != DisciplineUse::Strengthen || {
+        let spares_blood = !player || {
             let host = self.sessions.first()?.session.script_runtime.host();
             let blood = host.actor_stat_bits_if_known(actor_guid, 6).unwrap_or(0);
             let left = f32::from_bits(blood) - f32::from_bits(picked.metadata.resource_cost_bits);
-            left >= COMPANION_BLOOD_RESERVE / scale
+            left >= reserve
         };
         spares_blood.then_some(picked)
     }

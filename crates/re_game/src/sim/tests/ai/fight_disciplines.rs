@@ -4,7 +4,7 @@ use super::super::lasting_effects::{HUMAN, VAMPIRE, scene};
 use super::*;
 
 /// Mending 1, Might 2, Bolt 10 and reaching 200, Curse 11 and reaching 500, Drink 6 and
-/// reaching 60, Eyes 5: with blood costs of 2, but 90 for the curse.
+/// reaching 60, Eyes 5, Wolf 3: with blood costs of 2, but 90 for the curse.
 fn disciplines() -> String {
     let line = |name: &str, flags: &str, kind: u32, reach: f32, cost: u32| {
         format!(
@@ -19,6 +19,7 @@ fn disciplines() -> String {
         line("Curse", "0x08", 11, 500.0, 90),
         line("Drink", "0x18", 6, 60.0, 2),
         line("Eyes", "0x01", 5, 0.0, 2),
+        line("Wolf", "0x01", 3, 0.0, 2),
     ]
     .concat()
 }
@@ -359,6 +360,21 @@ fn companions_strengthen_themselves_only_with_blood_to_spare() {
         let request = runtime.fight_discipline(VAMPIRE, HUMAN, used, now);
         assert_eq!(request.is_some(), may, "{mode} {blood}");
     }
+}
+
+#[test]
+fn companions_summon_help_only_with_blood_to_spare() {
+    // Whatever the mode, 30 are to be left.
+    for (mode, blood, may) in [(0, 31.0, false), (0, 33.0, true), (2, 33.0, true)] {
+        let (mut runtime, now) = companion(&["Wolf"], mode);
+        runtime.apply_actor_base_stat_delta(VAMPIRE, 6, blood - 50.0);
+        let request = runtime.fight_discipline(VAMPIRE, HUMAN, DisciplineUse::Summon, now);
+        assert_eq!(request.is_some(), may, "{mode} {blood}");
+    }
+    let (mut enemy, now) = fight(&["Wolf"]);
+    enemy.apply_actor_base_stat_delta(VAMPIRE, 6, -40.0);
+    let request = enemy.fight_discipline(VAMPIRE, HUMAN, DisciplineUse::Summon, now);
+    assert!(request.is_some());
 }
 
 #[test]

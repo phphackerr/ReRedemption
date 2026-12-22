@@ -633,11 +633,11 @@ pub struct GameRuntime {
     pub(crate) actor_party_skip_follow_once: BTreeSet<i32>,
     pub(crate) actor_next_ai_support_at: BTreeMap<i32, Instant>,
     pub(crate) actor_next_item_blood_at: BTreeMap<i32, Instant>,
-    /// When an enemy may next use its disciplines of each kind.
     /// What the player lets companions do of their own accord.
     pub companion_orders: CompanionOrders,
     /// When companions in a fight next think of what to do, and against whom they fight.
     pub(crate) companion_next_thought_at: BTreeMap<i32, (i32, Instant)>,
+    /// When an actor may next use its disciplines of each kind.
     pub(crate) actor_next_discipline_at: BTreeMap<(i32, DisciplineUse), Instant>,
     /// Actors that heard of a wound, each with whoever dealt it.
     pub(crate) heard_attackers: Vec<(i32, i32)>,
