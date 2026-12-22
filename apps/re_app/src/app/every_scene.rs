@@ -1245,3 +1245,34 @@ fn an_enemy_at_rest_gets_up_to_fight() -> Result<()> {
     assert!(rose && !struck_too_soon);
     Ok(())
 }
+
+/// The character the player takes the lead of shines white for a moment.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn the_new_leader_shines() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_companion(&mut clock)?;
+    let runtime = runtime_of(&mut shell);
+    let leader = runtime.current_player_guid();
+    let mut party = runtime.world_state.party_player_guids.iter().copied();
+    let next = party.find(|&guid| guid != 0 && guid != leader);
+    let next = next.context("no companion")?;
+    let collision = shell.player.as_ref().map(|player| &player.collision);
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    runtime.teleport_party_near_endpoint(leader, leader, collision);
+    assert!(shell.switch_status_bar_player(next));
+    let since = re_core::clock::now();
+    let mut shine = |seconds: f32| {
+        shell.sync_runtime_model_shells(since + Duration::from_secs_f32(seconds));
+        let shown = shell.model_shells.get(&next);
+        shown.map(|shown| (shown.material_name.clone(), shown.current_alpha))
+    };
+    let (material, alpha) = shine(0.1).context("no shine")?;
+    assert_eq!(material, "shellSprite_white");
+    assert!((alpha - 0.5).abs() < 0.05, "{alpha}");
+    assert_eq!(shine(0.21).map(|(_, alpha)| alpha), Some(1.0));
+    assert!(shine(0.3).is_some());
+    assert!(shine(0.5).is_none());
+    Ok(())
+}

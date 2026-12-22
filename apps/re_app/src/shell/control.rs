@@ -1,5 +1,8 @@
 use crate::*;
 
+/// A shell that fades in, then out again, and gives way to none but its betters.
+const SHELL_COMES_AND_GOES: u32 = 0x5000;
+
 impl WindowShell {
     /// Selects the first of the player's disciplines named in `names`, with its sound.
     pub(crate) fn select_current_player_named_discipline(&mut self, names: &[&str]) -> bool {
@@ -2595,7 +2598,21 @@ impl WindowShell {
         if let Some(camera) = self.camera.as_mut() {
             sync_camera_to_player(camera, self.player.as_ref());
         }
+        self.show_chosen(player_guid);
         true
+    }
+
+    /// Shines white for a moment on the character the player now leads.
+    fn show_chosen(&mut self, player_guid: i32) {
+        self.set_runtime_model_shell(
+            player_guid,
+            "shellSprite_white".to_owned(),
+            SHELL_COMES_AND_GOES,
+            0.0,
+            1.0,
+            0.2,
+            re_core::clock::now(),
+        );
     }
 
     pub(crate) fn activate_status_bar_hotspot(&mut self, player_guid: i32) -> bool {
