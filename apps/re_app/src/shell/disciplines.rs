@@ -86,6 +86,7 @@ impl WindowShell {
             ));
             return false;
         }
+        self.face_discipline_target(actor_guid, target_guid, target_position_bits, flags);
         let cancast_result = {
             let Some(script_runtime) = self.script_runtime.as_mut() else {
                 self.console.runtime.print(format!(
@@ -256,6 +257,30 @@ impl WindowShell {
             );
         }
         motion_clip_started
+    }
+
+    /// Turns a caster to whom or what place its discipline is meant for.
+    fn face_discipline_target(
+        &mut self,
+        actor_guid: i32,
+        target_guid: i32,
+        target_position_bits: Option<[u32; 3]>,
+        flags: u32,
+    ) {
+        const AT_THING: u32 = 0xdc;
+        if target_guid == actor_guid || flags & (DISCIPLINE_TARGET_AREA | AT_THING) == 0 {
+            return;
+        }
+        let place = if target_guid != 0 {
+            self.script_runtime
+                .as_ref()
+                .and_then(|runtime| runtime.thing_position(target_guid))
+        } else {
+            target_position_bits.map(|bits| bits.map(f32::from_bits))
+        };
+        if let Some(place) = place {
+            self.face_actor_towards_position(actor_guid, place);
+        }
     }
 
     pub(crate) fn discipline_cast_scheduler_gate(
