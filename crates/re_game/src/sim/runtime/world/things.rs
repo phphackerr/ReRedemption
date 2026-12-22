@@ -243,9 +243,9 @@ impl GameRuntime {
                 .is_some_and(|actor| actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 != 0)
     }
 
-    /// Whether an actor in the middle of an attack can still land its next blow: as for any
-    /// action, except that the recovery its earlier blow began does not hold it back.
-    pub fn actor_can_land_follow_up_blow(&self, actor: &crate::RuntimeActorState) -> bool {
+    /// Whether an actor in the middle of an attack can still land a blow: as for any action,
+    /// except that the recovery the attack began does not hold it back.
+    pub fn actor_can_land_blow(&self, actor: &crate::RuntimeActorState) -> bool {
         actor.guid != 0
             && actor.target_guid.is_some()
             && self.actor_action_permission_with_recovery(actor.guid, false)

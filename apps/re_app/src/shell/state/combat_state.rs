@@ -76,8 +76,6 @@ pub(crate) struct WindowPendingCombatAttack {
     pub(crate) later_contacts: Vec<Instant>,
     /// When the attack clip ends, if it is known.
     pub(crate) clip_ends_at: Option<Instant>,
-    /// Whether a blow of this attack has landed already.
-    pub(crate) blow_landed: bool,
 }
 
 #[derive(Debug, Clone)]

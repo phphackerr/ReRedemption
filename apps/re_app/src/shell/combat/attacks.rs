@@ -211,20 +211,6 @@ impl WindowShell {
                 continue;
             };
             let attacker_guid = attack.source.attacker_guid();
-            // The recovery runs from the attack's first blow.
-            if !attack.blow_landed {
-                let recovery = match &attack.source {
-                    WindowPendingCombatSource::Player(source) => source.cooldown,
-                    WindowPendingCombatSource::Npc(source) => source.cooldown,
-                };
-                if !recovery.is_zero() {
-                    self.combat
-                        .action_recovery_until
-                        .insert(attacker_guid, now + recovery);
-                } else {
-                    self.combat.action_recovery_until.remove(&attacker_guid);
-                }
-            }
             // A clip that strikes more than once keeps the attack going to its next blow.
             let next_blow = (!attack.later_contacts.is_empty()).then(|| {
                 let release_at = attack.later_contacts.remove(0);
@@ -234,7 +220,6 @@ impl WindowShell {
                     source: attack.source.clone(),
                     later_contacts: std::mem::take(&mut attack.later_contacts),
                     clip_ends_at: attack.clip_ends_at,
-                    blow_landed: true,
                 }
             });
             // The next blow waits its turn from now; a death this blow brings about takes
@@ -243,20 +228,19 @@ impl WindowShell {
             if let Some(next_blow) = next_blow {
                 self.combat.pending_attacks.insert(attacker_guid, next_blow);
             }
-            let follow_up = attack.blow_landed;
             match attack.source {
                 WindowPendingCombatSource::Player(source) => {
                     self.resolve_pending_player_attack(source, attack.started_at, now);
                 }
                 WindowPendingCombatSource::Npc(source) => {
-                    self.resolve_pending_npc_attack(source, attack.started_at, now, follow_up);
+                    self.resolve_pending_npc_attack(source, attack.started_at, now);
                 }
             }
             if next_release.is_some_and(|release_at| {
                 self.combat
                     .pending_attacks
                     .get(&attacker_guid)
-                    .is_some_and(|blow| blow.blow_landed && blow.release_at == release_at)
+                    .is_some_and(|blow| blow.release_at == release_at)
             }) {
                 continue;
             }
@@ -536,6 +520,8 @@ impl WindowShell {
             turned_drawables,
         ));
         self.play_attack_start_foley(source.player_guid, source.weapon_attack_mode);
+        self.combat
+            .begin_recovery(source.player_guid, source.cooldown, now);
         self.combat.pending_attacks.insert(
             source.player_guid,
             WindowPendingCombatAttack {
@@ -543,7 +529,6 @@ impl WindowShell {
                 release_at,
                 later_contacts,
                 clip_ends_at,
-                blow_landed: false,
                 source: WindowPendingCombatSource::Player(source),
             },
         );
@@ -1237,6 +1222,8 @@ impl WindowShell {
             turned_drawables,
         ));
         self.play_attack_start_foley(source.actor_guid, source.attack_mode);
+        self.combat
+            .begin_recovery(source.actor_guid, source.cooldown, now);
         self.combat.pending_attacks.insert(
             source.actor_guid,
             WindowPendingCombatAttack {
@@ -1244,21 +1231,18 @@ impl WindowShell {
                 release_at,
                 later_contacts,
                 clip_ends_at,
-                blow_landed: false,
                 source: WindowPendingCombatSource::Npc(source),
             },
         );
         self.combat.attack_sequence = self.combat.attack_sequence.wrapping_add(1);
     }
 
-    /// Lands an NPC's blow. A `follow_up` blow comes later in the same attack clip, after
-    /// the recovery from the first one has begun.
+    /// Lands an NPC's blow.
     pub(crate) fn resolve_pending_npc_attack(
         &mut self,
         source: NpcCombatSource,
         started_at: Instant,
         now: Instant,
-        follow_up: bool,
     ) {
         let Some(player_position) = self.player_position_for_interaction() else {
             return;
@@ -1279,12 +1263,7 @@ impl WindowShell {
             );
             return;
         };
-        let can_strike = if follow_up {
-            script_runtime.actor_can_land_follow_up_blow(actor)
-        } else {
-            script_runtime.actor_can_attack_from_script_target(actor)
-        };
-        if !can_strike {
+        if !script_runtime.actor_can_land_blow(actor) {
             self.print_combat_attack_whiff(
                 source.actor_guid,
                 source.target_guid,

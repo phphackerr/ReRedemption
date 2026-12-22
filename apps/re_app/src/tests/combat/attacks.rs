@@ -46,7 +46,6 @@ pub(crate) fn test_pending_player_attack(
         release_at: now + Duration::from_millis(120),
         later_contacts: Vec::new(),
         clip_ends_at: None,
-        blow_landed: false,
         source: WindowPendingCombatSource::Player(PlayerCombatSource {
             player_guid,
             target: CombatTarget {
@@ -167,32 +166,6 @@ pub(crate) fn clearing_pending_attack_also_clears_cooldown_marker() {
     assert!(!combat.pending_attacks.contains_key(&5));
     assert!(!combat.last_actor_attacks.contains_key(&5));
     assert!(!combat.clear_pending_attack(5));
-}
-
-#[test]
-pub(crate) fn released_attack_starts_action_recovery_window() {
-    let mut attack = test_pending_player_attack(5, 7);
-    attack.release_at = Instant::now() - Duration::from_millis(1);
-    let recovery = match &attack.source {
-        WindowPendingCombatSource::Player(source) => source.cooldown,
-        WindowPendingCombatSource::Npc(_) => unreachable!("player attack"),
-    };
-    let mut shell = WindowShell {
-        player: Some(test_player_state()),
-        ..WindowShell::default()
-    };
-    shell.combat.pending_attacks.insert(5, attack);
-
-    let before = Instant::now();
-    shell.advance_pending_combat_attacks();
-
-    let until = shell
-        .combat
-        .action_recovery_until
-        .get(&5)
-        .copied()
-        .expect("action recovery");
-    assert!(until >= before + recovery);
 }
 
 /// The player (5) beside an enemy (7), with another one (8) standing near.
@@ -435,4 +408,24 @@ pub(crate) fn runtime_motion_tag_sampler_uses_attack_pose_and_world_transform() 
     )
     .unwrap();
     assert_eq!(position, [13.0, 20.0, 30.0]);
+}
+
+#[test]
+pub(crate) fn recovery_from_an_attack_runs_from_the_start_of_its_swing() {
+    let mut shell = shell_beside_enemies();
+    order_attack(&mut shell, 7);
+    shell.advance_player_combat();
+    let swing = shell.combat.pending_attacks[&5].clone();
+    let WindowPendingCombatSource::Player(source) = &swing.source else {
+        panic!("not the player's");
+    };
+    let recovered_at = swing.started_at + source.cooldown;
+    assert_eq!(
+        shell.combat.action_recovery_until.get(&5),
+        Some(&recovered_at)
+    );
+
+    // One cut short leaves nothing to recover from.
+    shell.combat.clear_pending_attack(5);
+    assert_eq!(shell.combat.action_recovery_until.get(&5), None);
 }

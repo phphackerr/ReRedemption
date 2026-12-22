@@ -87,9 +87,17 @@ impl WindowCombatState {
         true
     }
 
+    /// Whoever swings recovers from it as long as the weapon says, counted from the start of
+    /// the swing.
+    pub(crate) fn begin_recovery(&mut self, actor_guid: i32, recovery: Duration, now: Instant) {
+        self.action_recovery_until
+            .insert(actor_guid, now + recovery);
+    }
+
     pub(crate) fn clear_pending_attack(&mut self, actor_guid: i32) -> bool {
         if self.pending_attacks.remove(&actor_guid).is_some() {
             self.last_actor_attacks.remove(&actor_guid);
+            self.action_recovery_until.remove(&actor_guid);
             true
         } else {
             false

@@ -508,6 +508,19 @@ fn companions_use_their_disciplines() -> Result<()> {
     let effects = &mut ScriptEffects::default();
     let fights = runtime.set_actor_attack_target(companion, foe, 0, effects, 0);
     assert!(fights, "it will not fight");
+    // The leader just stands there and is to outlast the fight.
+    let actor = runtime.world_state.actors.get_mut(&leader);
+    actor.context("no leader")?.health_bits = 1.0e6_f32.to_bits();
+    // The companion has a wound to heal.
+    let actor = runtime.world_state.actors.get_mut(&companion);
+    let actor = actor.context("no companion")?;
+    let max_health = actor.max_health_bits;
+    let health = (f32::from_bits(max_health) * 0.2).to_bits();
+    actor.health_bits = health;
+    for session in &mut runtime.sessions {
+        let host = session.session.script_runtime.host_mut();
+        host.seed_actor_health_profile_bits(companion, health, max_health);
+    }
     shell.apply_script_render_updates(&updates);
     let did = |shell: &WindowShell, what: &str| {
         let start = format!("{what} actor={companion} ");
@@ -605,6 +618,7 @@ fn companions_see_to_their_shots() -> Result<()> {
         clock += Duration::from_millis(50);
         re_core::clock::tick(clock);
         shell.tell_where_the_player_stands();
+        shell.advance_actor_combat_targets();
         shell.advance_party_follow_locomotion(0.05);
     }
     let to = stands(&shell).context("Nowhere")?;

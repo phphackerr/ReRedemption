@@ -1030,7 +1030,7 @@ pub(crate) fn a_follow_up_blow_lands_through_the_recovery_its_attack_began() {
     let actor = runtime.world_state.actor(20).expect("actor").clone();
 
     assert!(!runtime.actor_can_attack_from_script_target(&actor));
-    assert!(runtime.actor_can_land_follow_up_blow(&actor));
+    assert!(runtime.actor_can_land_blow(&actor));
 }
 
 #[test]
