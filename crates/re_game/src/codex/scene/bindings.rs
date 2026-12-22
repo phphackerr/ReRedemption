@@ -463,7 +463,8 @@ pub(crate) fn scene_thing_constructor_arg_from_value(
             thing_handle: thing_handle_from_index(thing_index),
             class_name: class_name.to_owned(),
         })
-        .unwrap_or_else(|| CodexSceneConstructorArg::Int(value as i32))
+        // Left empty in the scene.
+        .unwrap_or(CodexSceneConstructorArg::Null)
 }
 
 pub(crate) fn constructor_host_args(

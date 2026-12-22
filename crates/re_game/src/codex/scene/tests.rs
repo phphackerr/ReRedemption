@@ -1338,6 +1338,8 @@ fn scene_things_without_a_script_run_their_templates_script() {
             material_animation_name: String::new(),
         },
     };
+    let left_out = scene_thing_constructor_arg_from_value(&scene, u32::MAX, "CodexThing");
+    assert_eq!(left_out, CodexSceneConstructorArg::Null);
     let mut plan = build_codex_scene_script_plan_from_scene(&runtime, &scene);
     let classes = std::collections::BTreeMap::from([
         ("vault".to_owned(), "HavenVault".to_owned()),
