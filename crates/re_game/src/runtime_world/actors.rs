@@ -242,6 +242,10 @@ pub struct RuntimeActorState {
     pub stat_bits: BTreeMap<i32, u32>,
     pub base_stat_bits: BTreeMap<i32, u32>,
     pub target_guid: Option<i32>,
+    /// When the actor was given its target.
+    pub(crate) target_since: Option<std::time::Instant>,
+    /// Whether the actor has struck at anyone since then.
+    pub(crate) has_struck: bool,
     pub ai_mode_raw: Option<i32>,
     pub(crate) ai_mode_locked: bool,
     pub mind_flags: i32,

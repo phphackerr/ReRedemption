@@ -3,8 +3,14 @@
 use super::*;
 
 impl GameRuntime {
-    pub(crate) fn enemy_search_enabled(&self) -> bool {
-        self.ai_main_flags() & (AIMAIN_FLAG_PAUSED | AIMAIN_FLAG_NOENEMYSEARCH) == 0
+    /// Whether the AI flags let actors of the search style look for a target.
+    fn enemy_search_enabled(&self, search_style: u32) -> bool {
+        let forbidden = if search_style == 1 {
+            AIMAIN_FLAG_BLOCK_EVENT_REACTION
+        } else {
+            AIMAIN_FLAG_NOENEMYSEARCH
+        };
+        self.ai_main_flags() & forbidden == 0
     }
 
     pub fn enemy_combat_enabled(&self) -> bool {
@@ -351,18 +357,12 @@ impl GameRuntime {
         discipline_casting_actors: &BTreeSet<i32>,
         now: Instant,
     ) -> (Vec<ActorTargetAcquireReport>, ScriptEffects) {
-        if !self.enemy_search_enabled() {
-            return (Vec::new(), ScriptEffects::default());
-        }
         self.actor_wanted_until.retain(|_, until| now < *until);
         let player_side_guids = self.player_side_combat_guids(current_player_guid);
         let mut search_candidate_guids = player_side_guids.clone();
         search_candidate_guids.extend(self.actor_ai_profiles.keys().copied());
         search_candidate_guids.sort_unstable();
         search_candidate_guids.dedup();
-        if search_candidate_guids.is_empty() {
-            return (Vec::new(), ScriptEffects::default());
-        }
         let player_side_set = player_side_guids.iter().copied().collect::<BTreeSet<_>>();
         let actor_guids = self
             .world_state
@@ -379,10 +379,6 @@ impl GameRuntime {
             if !self.ai_dispatch_update_allowed_in_world(actor_guid, collision) {
                 continue;
             }
-            let permission = self.actor_action_permission(actor_guid);
-            if permission == ActorActionPermission::Blocked {
-                continue;
-            }
             let Some(profile) = self.actor_ai_profiles.get(&actor_guid).cloned() else {
                 continue;
             };
@@ -397,14 +393,6 @@ impl GameRuntime {
             if current_mode != AI_MODE_RAW_ENEMYSEARCH {
                 continue;
             }
-            let search_distance = if profile.search_distance.is_finite() {
-                profile.search_distance.max(0.0)
-            } else {
-                0.0
-            };
-            if search_distance <= 0.0 {
-                continue;
-            }
             if self
                 .actor_next_search_at
                 .get(&actor_guid)
@@ -412,14 +400,35 @@ impl GameRuntime {
             {
                 continue;
             }
+            if !self.enemy_search_enabled(profile.search_style) {
+                self.actor_next_search_at
+                    .insert(actor_guid, now + ENEMY_SEARCH_DISABLED_INTERVAL);
+                continue;
+            }
             self.actor_next_search_at
                 .insert(actor_guid, now + ENEMY_SEARCH_INTERVAL);
+            // One there to be talked to neither looks for anyone nor goes anywhere.
+            if self
+                .world_state
+                .actor(actor_guid)
+                .is_some_and(|actor| actor.flags & THING_AF_TALKTO != 0)
+            {
+                continue;
+            }
             let Some(actor_position) = self.actor_position(actor_guid) else {
                 continue;
             };
+            let permission = self.actor_action_permission(actor_guid);
+            let search_distance = if profile.search_distance.is_finite()
+                && permission != ActorActionPermission::Blocked
+            {
+                profile.search_distance.max(0.0)
+            } else {
+                0.0
+            };
             let mut target = None::<(i32, f32)>;
             for &target_guid in &search_candidate_guids {
-                if target_guid == actor_guid {
+                if target_guid == actor_guid || search_distance <= 0.0 {
                     continue;
                 }
                 let candidate = (|| {
@@ -470,6 +479,8 @@ impl GameRuntime {
                 }
             }
             let Some((target_guid, distance)) = target else {
+                let turned = self.send_actor_home(actor_guid, profile.walk_speed, collision, now);
+                effects.render_updates.extend(turned);
                 continue;
             };
             self.world_state
@@ -504,6 +515,82 @@ impl GameRuntime {
         (reports, effects)
     }
 
+    /// Where an actor belongs and how it stands there: as it was first put in the scene.
+    fn actor_home(&self, actor_guid: i32) -> Option<([f32; 3], [f32; 3])> {
+        if let Some(&place) = self.first_places.get(&actor_guid) {
+            let angles = re_scene::animation::mat34_euler_degrees(place);
+            return Some(([place[9], place[10], place[11]], angles));
+        }
+        self.scene_places.get(&actor_guid).copied()
+    }
+
+    /// Has an actor with no one to fight walk back to its place, whatever walk it is on, or
+    /// turn the way it stood if it is there.
+    fn send_actor_home(
+        &mut self,
+        actor_guid: i32,
+        walk_speed: f32,
+        collision: Option<&crate::WorldCollisionMesh>,
+        now: Instant,
+    ) -> Option<ScriptRenderUpdate> {
+        let actor = self.world_state.actor(actor_guid)?;
+        if actor.flags & THING_AF_AINORETURNHOME != 0 {
+            return None;
+        }
+        let held = actor.restrained || actor.stopped_action || actor.flags & THING_AF_STAKED != 0;
+        let (home, angles) = self.actor_home(actor_guid)?;
+        let radius = self.actor_collision_radius(actor_guid);
+        if collision.is_some_and(|collision| collision.walker_floor(home, radius).is_none()) {
+            return None;
+        }
+        let from = self.actor_position(actor_guid)?;
+        if glam::Vec3::from_array(home).distance(from.into()) <= HOME_REACH {
+            if self.thing_orientation(actor_guid) == Some(angles) {
+                return None;
+            }
+            if let Some((session_index, ..)) = self.thing_render_position(actor_guid) {
+                return self.set_orientation_render_update(session_index, actor_guid, angles);
+            }
+            self.seed_thing_orientation(actor_guid, angles);
+            return Some(ScriptRenderUpdate::DynamicModelSetOrientation {
+                thing_guid: actor_guid,
+                to: angles,
+            });
+        }
+        if held
+            || self.actor_is_busy(actor_guid, now)
+            || self.feed_bites.contains_key(&actor_guid)
+            || self.actor_effect_action_disabled.contains(&actor_guid)
+        {
+            return None;
+        }
+        let goal = self.walk_order_goal(actor_guid, home, collision)?;
+        if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+            actor.send_to_pos = None;
+        }
+        let speed = walk_speed * self.actor_move_speed_multiplier(actor_guid);
+        let turned = self.start_actor_send_to_pos_render_update(0, actor_guid, goal, speed);
+        self.homeward.insert(actor_guid);
+        turned
+    }
+
+    /// Notes that an actor struck at its target.
+    pub fn note_actor_struck(&mut self, actor_guid: i32) {
+        if let Some(actor) = self.world_state.actors.get_mut(&actor_guid) {
+            actor.has_struck = true;
+        }
+    }
+
+    /// Whether an actor has had its target for a good while without ever striking.
+    fn target_is_out_of_reach(&self, actor_guid: i32, now: Instant) -> bool {
+        self.world_state.actor(actor_guid).is_some_and(|actor| {
+            !actor.has_struck
+                && actor
+                    .target_since
+                    .is_some_and(|since| now > since + UNSTRUCK_TARGET_TIME)
+        })
+    }
+
     pub fn ai_attack_mode(&mut self, actor_guid: i32) -> i32 {
         let attack_alt_probability = self
             .actor_ai_profiles
@@ -530,6 +617,17 @@ impl GameRuntime {
         collision: Option<&crate::WorldCollisionMesh>,
     ) -> ChaseTick {
         let now = re_core::clock::now();
+        // Whoever has found a target on the way home is after that one now.
+        for actor_guid in self.homeward.clone() {
+            if self
+                .world_state
+                .actor(actor_guid)
+                .is_some_and(|actor| actor.target_guid.is_some())
+            {
+                self.homeward.remove(&actor_guid);
+                self.cancel_actor_move_animation(actor_guid);
+            }
+        }
         let actor_guids = self
             .world_state
             .actors
@@ -907,7 +1005,26 @@ impl GameRuntime {
                     .actor_next_enemy_move_at
                     .get(&actor_guid)
                     .is_none_or(|next| now >= *next);
-            if decision_due {
+            if decision_due
+                && current_mode == AI_MODE_RAW_ENEMY
+                && self.target_is_out_of_reach(actor_guid, now)
+            {
+                // It looks around for the nearest one anew, and stays on its way meanwhile.
+                self.world_state
+                    .apply_command(&crate::RuntimeWorldCommand::ActorSetTarget {
+                        actor_guid,
+                        target_guid: 0,
+                    });
+                self.world_state
+                    .apply_command(&crate::RuntimeWorldCommand::ActorSetAiMode {
+                        actor_guid,
+                        old_mode: Some(AI_MODE_RAW_ENEMY),
+                        new_mode: ai_profile.initial_mode_raw,
+                    });
+                self.seed_actor_target(actor_guid, 0);
+                self.seed_actor_ai_mode(actor_guid, Some(ai_profile.initial_mode_raw));
+                self.set_ai_update_deadline(actor_guid, now);
+            } else if decision_due {
                 let actor_radius = self
                     .world_state
                     .thing(actor_guid)

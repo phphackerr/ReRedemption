@@ -404,6 +404,7 @@ pub fn load_script_runtime(
     sequence_exit_state.seed_runtime_world(&mut world_state);
     let mut render_positions = BTreeMap::new();
     let mut render_orientations = BTreeMap::new();
+    let mut scene_places = BTreeMap::new();
     // Things placed without scene frames take their turn from their template record, as the
     // render plan does.
     let render_orientations_by_thing_index = instances
@@ -941,6 +942,12 @@ pub fn load_script_runtime(
             &render_orientations_by_thing_index,
             &mut render_orientations,
         );
+        scene_places.extend(actor_ai_profiles.keys().filter_map(|&actor_guid| {
+            let key = (session_index, u32::try_from(actor_guid).ok()?);
+            let position = *render_positions.get(&key)?;
+            let angles = render_orientations.get(&key).copied().unwrap_or_default();
+            Some((actor_guid, (position, angles)))
+        }));
         if let (Some(player_guid), Some((position, orientation))) = (
             synthetic_player_guid.and_then(|guid| u32::try_from(guid).ok()),
             synthetic_player_render_transform,
@@ -1380,6 +1387,8 @@ pub fn load_script_runtime(
         saved_poses: Vec::new(),
         held_poses: BTreeMap::new(),
         first_places: BTreeMap::new(),
+        scene_places,
+        homeward: BTreeSet::new(),
         errands: BTreeMap::new(),
         carried_looks: persistent_rpg_state.carried_looks(),
         initial_events,

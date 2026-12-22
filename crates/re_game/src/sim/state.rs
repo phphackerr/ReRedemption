@@ -599,6 +599,10 @@ pub struct GameRuntime {
     /// How things stood when they were first put in a scene, for those made or loaded since
     /// this one began.
     pub(crate) first_places: BTreeMap<i32, [f32; 12]>,
+    /// Where the scene put its actors, and how it turned them.
+    pub(crate) scene_places: BTreeMap<i32, ([f32; 3], [f32; 3])>,
+    /// Those on their way back to their place for want of a target.
+    pub(crate) homeward: BTreeSet<i32>,
     /// The things actors are on their way to use.
     pub(crate) errands: BTreeMap<i32, crate::sim::runtime::Errand>,
     /// Where the things that have moved between their frames stand on their way.
@@ -2126,6 +2130,8 @@ impl GameRuntime {
             saved_poses: Vec::new(),
             held_poses: BTreeMap::new(),
             first_places: BTreeMap::new(),
+            scene_places: BTreeMap::new(),
+            homeward: BTreeSet::new(),
             errands: BTreeMap::new(),
             carried_looks: BTreeMap::new(),
             initial_events: Vec::new(),

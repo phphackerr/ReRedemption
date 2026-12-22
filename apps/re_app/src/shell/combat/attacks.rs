@@ -1123,6 +1123,9 @@ impl WindowShell {
 
     pub(crate) fn start_pending_npc_attack(&mut self, source: NpcCombatSource, now: Instant) {
         self.cancel_actor_discipline_cast(source.actor_guid, "attack_started");
+        if let Some(script_runtime) = &mut self.script_runtime {
+            script_runtime.note_actor_struck(source.actor_guid);
+        }
         let target_position = if source.player_target {
             self.player_position_for_interaction()
         } else {

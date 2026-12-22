@@ -1080,6 +1080,8 @@ impl RuntimeWorldState {
             } => {
                 if let Some(actor) = self.actor_mut(actor_guid) {
                     actor.target_guid = (target_guid != 0).then_some(target_guid);
+                    actor.target_since = Some(re_core::clock::now());
+                    actor.has_struck = false;
                     if target_guid == 0 {
                         actor.action_attack = None;
                     }

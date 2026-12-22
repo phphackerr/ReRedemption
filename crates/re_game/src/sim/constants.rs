@@ -178,6 +178,9 @@ pub const THING_AF2_PARTY_ACTIVE: i32 = 0x0000_1000;
 
 pub const THING_AF_NEUTRAL: i32 = 0x0004_0000;
 
+/// The actor stays where the loss of its target leaves it.
+pub(crate) const THING_AF_AINORETURNHOME: i32 = 0x0008_0000;
+
 pub const THING_AF_DEAD: i32 = 0x1000_0000;
 
 pub const THING_AF_INPARTY: i32 = 0x2000_0000;
@@ -317,6 +320,15 @@ pub const MOTION_SWORDSLASH: i32 = 66;
 pub const COMBAT_MOTION_SPEED: f32 = 1.0;
 
 pub(crate) const ENEMY_SEARCH_INTERVAL: Duration = Duration::from_millis(500);
+
+/// How long an enemy waits to see whether it may search again.
+pub(crate) const ENEMY_SEARCH_DISABLED_INTERVAL: Duration = Duration::from_millis(1000);
+
+/// An enemy without a target goes back to its place from farther than this.
+pub(crate) const HOME_REACH: f32 = 40.0;
+
+/// An enemy that has not struck its target for so long looks for another.
+pub(crate) const UNSTRUCK_TARGET_TIME: Duration = Duration::from_millis(6000);
 
 pub const DAMAGE_TYPE_NORMAL: i32 = 0;
 

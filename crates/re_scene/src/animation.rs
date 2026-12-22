@@ -292,6 +292,15 @@ mod tests {
         assert!(codex_motion_mode_name(0).is_none());
         assert!(codex_motion_mode_name(257).is_none());
     }
+
+    #[test]
+    fn a_matrix_gives_back_the_angles_it_was_made_of() {
+        for angles in [[0.0, 0.0, 90.0], [10.0, -20.0, 170.0], [-5.0, 30.0, -100.0]] {
+            let told = mat34_euler_degrees(mat34_from_euler_degrees(angles));
+            let near = angles.iter().zip(told).all(|(a, b)| (a - b).abs() < 0.001);
+            assert!(near, "{angles:?} {told:?}");
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -592,6 +601,16 @@ fn mat34_from_sin_cos([(sx, cx), (sy, cy), (sz, cz)]: [(f32, f32); 3]) -> [f32; 
         0.0,
         0.0,
     ]
+}
+
+/// The angles, in degrees, that turn a thing the way `matrix` does.
+pub fn mat34_euler_degrees(matrix: [f32; 12]) -> [f32; 3] {
+    [
+        matrix[5].atan2(matrix[8]),
+        (-matrix[2]).atan2(matrix[0].hypot(matrix[1])),
+        matrix[1].atan2(matrix[0]),
+    ]
+    .map(f32::to_degrees)
 }
 
 pub fn mat34_multiply(lhs: [f32; 12], rhs: [f32; 12]) -> [f32; 12] {

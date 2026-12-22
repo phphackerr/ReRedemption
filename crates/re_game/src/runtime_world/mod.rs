@@ -112,6 +112,8 @@ impl RuntimeActorState {
             stat_bits: BTreeMap::new(),
             base_stat_bits: BTreeMap::new(),
             target_guid: None,
+            target_since: None,
+            has_struck: false,
             ai_mode_raw: None,
             ai_mode_locked: false,
             mind_flags: 0,

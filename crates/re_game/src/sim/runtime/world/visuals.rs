@@ -167,18 +167,22 @@ impl GameRuntime {
         };
         self.frame_animations.remove(&key);
         self.pivot_animations.remove(&key);
+        self.homeward.remove(&actor_guid);
         // The way is looked for, and the actor turned along it, with its first step.
-        self.actor_move_animations.insert(
-            key,
-            ScriptActorWalk::new(
-                thing_index,
-                thing_handle,
-                actor_guid,
-                to,
-                speed,
-                re_core::clock::now(),
-            ),
+        let mut walk = ScriptActorWalk::new(
+            thing_index,
+            thing_handle,
+            actor_guid,
+            to,
+            speed,
+            re_core::clock::now(),
         );
+        // One standing to let someone by still does, wherever it is sent.
+        if let Some(earlier) = self.actor_move_animations.get(&key) {
+            walk.held_until = earlier.held_until;
+            walk.waited = earlier.waited;
+        }
+        self.actor_move_animations.insert(key, walk);
         None
     }
 

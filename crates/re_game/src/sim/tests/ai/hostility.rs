@@ -566,7 +566,9 @@ pub(crate) fn idle_enemy_search_respects_main_flag_and_cadence() {
         None
     );
 
+    // It looks again whether it may a second later.
     runtime.world_state.ai_main_flags = 0;
+    let now = now + Duration::from_millis(1000);
     let (first, _) = runtime.acquire_idle_enemy_targets(
         5,
         [2000.0, 0.0, 0.0],
@@ -1737,4 +1739,110 @@ pub(crate) fn chase_locomotion_returns_walk_to_stand_without_overwriting_combat_
             .map(|motion| motion.motion_set_mode),
         Some(MOTION_SWORDSLASH)
     );
+}
+
+/// Someone with the mind of an enemy, 20, who stands at `at` and belongs at the origin,
+/// facing 90 degrees, and the player, 5, far from there.
+fn enemy_away_from_home(at: [f32; 3]) -> GameRuntime {
+    let mut world_state = crate::RuntimeWorldState::default();
+    for guid in [5, 20] {
+        world_state.seed_actor_health_profile_bits(guid, 100f32.to_bits(), 100f32.to_bits());
+    }
+    world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
+    world_state.seed_actor_ai_mode(20, Some(AI_MODE_RAW_ENEMYSEARCH));
+    give_actors_bodies(&mut world_state);
+    let mut runtime = GameRuntime::from_world_state(world_state);
+    let profile = test_actor_ai_profile();
+    runtime.actor_ai_profiles.insert(20, profile);
+    runtime.dynamic_things.insert(20);
+    runtime
+        .scene_places
+        .insert(20, ([0.0; 3], [0.0, 0.0, 90.0]));
+    runtime.seed_thing_position(20, at);
+    runtime
+}
+
+/// Lets those without a target look around, with the player at `player`.
+fn look_around(runtime: &mut GameRuntime, player: [f32; 3], now: Instant) -> usize {
+    let nobody = BTreeSet::new();
+    let (found, _) = runtime.acquire_idle_enemy_targets(5, player, None, &nobody, &nobody, now);
+    found.len()
+}
+
+const FAR_AWAY: [f32; 3] = [9000.0, 0.0, 0.0];
+
+#[test]
+fn an_enemy_without_a_target_walks_back_to_its_place_and_turns_as_it_stood() {
+    let mut runtime = enemy_away_from_home([200.0, 0.0, 0.0]);
+    let mut now = Instant::now();
+    for _ in 0..200 {
+        now += Duration::from_millis(50);
+        assert_eq!(look_around(&mut runtime, FAR_AWAY, now), 0);
+        runtime.advance_actor_move_animations(now, None);
+    }
+    let place = runtime.thing_position(20).unwrap();
+    assert!(interaction_distance(place, [0.0; 3]) < 1.0, "{place:?}");
+    assert_eq!(runtime.thing_orientation(20), Some([0.0, 0.0, 90.0]));
+}
+
+#[test]
+fn some_enemies_stay_where_they_are() {
+    for (flags, leaves) in [
+        (0, true),
+        (THING_AF_AINORETURNHOME, false),
+        (THING_AF_TALKTO, false),
+        (THING_AF_AIPAUSED, false),
+    ] {
+        let mut runtime = enemy_away_from_home([200.0, 0.0, 0.0]);
+        runtime.world_state.actors.get_mut(&20).unwrap().flags |= flags;
+        look_around(&mut runtime, FAR_AWAY, Instant::now());
+        let walks = runtime.has_active_actor_move_animation(20);
+        assert_eq!(walks, leaves, "{flags:x}");
+    }
+}
+
+#[test]
+fn an_enemy_on_its_way_home_goes_after_whoever_it_finds() {
+    let mut runtime = enemy_away_from_home([200.0, 0.0, 0.0]);
+    let now = Instant::now();
+    look_around(&mut runtime, FAR_AWAY, now);
+    assert!(runtime.has_active_actor_move_animation(20));
+    let player = [500.0, 0.0, 0.0];
+    let later = now + ENEMY_SEARCH_INTERVAL;
+    assert_eq!(look_around(&mut runtime, player, later), 1);
+    let nobody = BTreeSet::new();
+    runtime.advance_npc_chase(5, player, 0.05, &nobody, &nobody, None);
+    assert!(!runtime.has_active_actor_move_animation(20));
+    assert!(runtime.actor_enemy_move_destinations.contains_key(&20));
+}
+
+#[test]
+fn an_enemy_gives_up_a_target_it_cannot_strike() {
+    for (seconds, struck, keeps) in [(5, false, true), (7, false, false), (7, true, true)] {
+        let mut runtime = enemy_away_from_home([200.0, 0.0, 0.0]);
+        let player = [500.0, 0.0, 0.0];
+        assert_eq!(look_around(&mut runtime, player, Instant::now()), 1);
+        let nobody = BTreeSet::new();
+        runtime.advance_npc_chase(5, player, 0.05, &nobody, &nobody, None);
+        runtime.mark_ai_update_due(20, Instant::now());
+        if struck {
+            runtime.note_actor_struck(20);
+        }
+        let actor = runtime.world_state.actors.get_mut(&20).unwrap();
+        actor.target_since = Instant::now().checked_sub(Duration::from_secs(seconds));
+        runtime.advance_npc_chase(5, player, 0.05, &nobody, &nobody, None);
+        let actor = runtime.world_state.actor(20).unwrap();
+        assert_eq!(actor.target_guid.is_some(), keeps, "{seconds} {struck}");
+        let mode = if keeps {
+            AI_MODE_RAW_ENEMY
+        } else {
+            AI_MODE_RAW_ENEMYSEARCH
+        };
+        assert_eq!(actor.ai_mode_raw, Some(mode));
+        // It still walks, and looks around at once.
+        assert!(runtime.npc_chase_locomotion.contains(&20));
+        if !keeps {
+            assert_eq!(look_around(&mut runtime, player, Instant::now()), 1);
+        }
+    }
 }

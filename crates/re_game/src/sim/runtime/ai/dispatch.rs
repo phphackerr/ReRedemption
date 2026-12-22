@@ -183,6 +183,7 @@ impl GameRuntime {
     pub fn clear_actor_ai_state(&mut self, actor_guid: i32) {
         self.cancel_actor_move_animation(actor_guid);
         self.actor_nav_paths.remove(&actor_guid);
+        self.homeward.remove(&actor_guid);
         self.actor_next_search_at.remove(&actor_guid);
         self.actor_next_frenzied_at.remove(&actor_guid);
         self.actor_next_mesmerized_at.remove(&actor_guid);

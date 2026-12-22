@@ -70,6 +70,7 @@ fn play(shell: &mut WindowShell, clock: &mut Instant) {
             let collision = shell.player.as_ref().map(|player| &player.collision);
             runtime.advance_timers(collision);
             runtime.advance_conversations();
+            shell.advance_actor_combat_targets();
         }
     };
     wait(shell, STEPS);
