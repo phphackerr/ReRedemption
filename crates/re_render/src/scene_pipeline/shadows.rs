@@ -208,14 +208,15 @@ pub(crate) fn silhouette_shadow_params_uniform(
     }
 }
 
+/// What draws the scene's full shadows from the `first` on.
 pub(crate) fn create_silhouette_shadow_receiver_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
+    first: usize,
 ) -> Vec<WorldLightblobBindGroupSet> {
-    let params = resources
-        .silhouette_shadows
+    let params = resources.silhouette_shadows[first..]
         .iter()
         .map(silhouette_shadow_params_uniform)
         .collect::<Vec<_>>();
@@ -223,6 +224,7 @@ pub(crate) fn create_silhouette_shadow_receiver_bind_groups(
         .into_iter()
         .enumerate()
         .map(|(index, params)| {
+            let index = first + index;
             let shadow_view = resources
                 .silhouette_shadow_masks
                 .get(index)

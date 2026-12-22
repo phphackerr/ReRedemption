@@ -252,6 +252,38 @@ impl FixedWorldUpload {
     }
 }
 
+fn shadow_sources(casters: &[WorldShadowCaster]) -> Vec<WorldShadowSourceUpload> {
+    let source = |caster: &WorldShadowCaster| WorldShadowSourceUpload {
+        thing_guid: caster.thing_guid,
+        thing_index: caster.thing_index,
+        runtime: world_shadowblob_runtime_from_caster(*caster),
+    };
+    casters.iter().map(source).collect()
+}
+
+impl WorldUploadPlan {
+    /// Adds the shadows of things that joined the scene.
+    pub(crate) fn add_shadow_casters(
+        &mut self,
+        bases: &[WorldShadowCaster],
+        casters: &[WorldShadowCaster],
+        shadow_height: f32,
+    ) {
+        let sources = shadow_sources(casters);
+        self.shadowblobs
+            .extend(world_shadowblobs_for_runtime_sources(
+                &sources,
+                &self.shadow_receivers,
+                &self.vertices,
+                shadow_height,
+            ));
+        self.shadowblobs.truncate(MAX_WORLD_SHADOWBLOB_DRAWS);
+        self.shadow_sources.extend(sources);
+        self.shadow_casters
+            .extend(bases.iter().copied().map(world_shadow_caster_upload));
+    }
+}
+
 pub(crate) fn build_world_upload(
     level: &crate::RenderLevelPlan,
     fixed: FixedWorldUpload,
@@ -259,14 +291,7 @@ pub(crate) fn build_world_upload(
     shadow_casters: &[WorldShadowCaster],
     shadow_height: f32,
 ) -> WorldUploadPlan {
-    let shadow_sources: Vec<_> = shadow_casters
-        .iter()
-        .map(|caster| WorldShadowSourceUpload {
-            thing_guid: caster.thing_guid,
-            thing_index: caster.thing_index,
-            runtime: world_shadowblob_runtime_from_caster(*caster),
-        })
-        .collect();
+    let shadow_sources = shadow_sources(shadow_casters);
     let shadowblobs = world_shadowblobs_for_runtime_sources(
         &shadow_sources,
         &fixed.shadow_receivers,

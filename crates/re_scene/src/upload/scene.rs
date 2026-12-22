@@ -100,8 +100,8 @@ fn build_drawable_uploads(drawables: &[crate::RenderSceneDrawable]) -> Vec<Model
 }
 
 /// Adds the models that joined the end of `plan` to `upload`, which was built from it before.
-/// Leaves it alone and returns false if they change more of the scene than that: whoever casts
-/// a shadow does.
+/// Leaves it alone and returns false if they change more of the scene than that, as the first
+/// to cast a shadow does.
 pub fn add_joined_models_to_upload(
     plan: &crate::RenderScenePlan,
     upload: &mut RenderSceneUpload,
@@ -110,7 +110,10 @@ pub fn add_joined_models_to_upload(
     let Some(joined) = plan.drawables.get(first..) else {
         return false;
     };
-    if joined.iter().any(should_cast_world_shadow) {
+    let bases = scene_shadow_caster_bases(plan, first);
+    let casters_joined = !bases.is_empty();
+    let has_shadows = |world: &WorldUploadPlan| !world.shadow_casters.is_empty();
+    if casters_joined && !upload.world.as_ref().is_some_and(has_shadows) {
         return false;
     }
     let Some(textures) = joining_texture_requests(joined, &upload.textures) else {
@@ -123,7 +126,44 @@ pub fn add_joined_models_to_upload(
         upload.total_vertex_bytes += std::mem::size_of_val(drawable.vertices.as_slice());
         upload.total_index_bytes += std::mem::size_of_val(drawable.indices.as_slice());
     }
+    if casters_joined {
+        let casters = scene_shadow_casters(plan, &bases);
+        if let Some(world) = &mut upload.world {
+            world.add_shadow_casters(&bases, &casters, plan.visual.shadow_height);
+        }
+        add_silhouette_shadows(plan, upload, first, &bases);
+    }
     true
+}
+
+fn add_silhouette_shadows(
+    plan: &crate::RenderScenePlan,
+    upload: &mut RenderSceneUpload,
+    first: usize,
+    bases: &[WorldShadowCaster],
+) {
+    let vertices = std::mem::take(&mut upload.silhouette_shadow_vertices);
+    let indices = std::mem::take(&mut upload.silhouette_shadow_indices);
+    let sizes = |vertices: &[ModelUploadVertex], indices: &[u32]| {
+        (size_of_val(vertices), size_of_val(indices))
+    };
+    let before = sizes(&vertices, &indices);
+    let (vertices, indices, shadows) = build_silhouette_shadow_uploads(
+        &upload.sky,
+        &upload.drawables,
+        first,
+        plan,
+        bases,
+        &upload.shadow_lights,
+        upload.shadow_global_light,
+        (vertices, indices),
+    );
+    let after = sizes(&vertices, &indices);
+    upload.total_vertex_bytes += after.0 - before.0;
+    upload.total_index_bytes += after.1 - before.1;
+    upload.silhouette_shadow_vertices = vertices;
+    upload.silhouette_shadow_indices = indices;
+    upload.silhouette_shadows.extend(shadows);
 }
 
 /// Builds the upload again after things joined or left the scene. What never changes of the
@@ -144,10 +184,10 @@ pub fn build_scene_upload_after(
     let (default_model_ambient_rgb, sector_model_ambient) =
         build_model_ambient_uploads(plan.level.as_ref());
     let model_lights = build_model_light_uploads(&plan.local_lights);
-    let shadow_caster_bases = scene_shadow_caster_bases(plan);
+    let shadow_caster_bases = scene_shadow_caster_bases(plan, 0);
     let shadow_lights = build_shadow_light_uploads(plan);
     let shadow_global_light = shadow_global_light_upload(plan);
-    let shadow_casters = scene_shadow_casters(plan);
+    let shadow_casters = scene_shadow_casters(plan, &shadow_caster_bases);
     let build_world = |level| {
         let fixed = previous_world
             .filter(|world| world.is_of(level))
@@ -181,10 +221,12 @@ pub fn build_scene_upload_after(
         build_silhouette_shadow_uploads(
             &sky,
             &drawables,
+            0,
             plan,
             &shadow_caster_bases,
             &shadow_lights,
             shadow_global_light,
+            Default::default(),
         );
     let textures = collect_texture_requests(plan);
     let total_vertex_bytes = world.as_ref().map_or(0, |world| {

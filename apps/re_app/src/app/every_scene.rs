@@ -1460,6 +1460,35 @@ fn models_join_a_scene_as_if_always_there() -> Result<()> {
     let (device, queue) = (renderer.device(), renderer.queue());
     for name in ["P1_IN4D.nsd", "UNIV_7_7.nsd"] {
         let mut plan = re_scene::build_render_scene_plan(&provider, name)?;
+        let mut models = re_scene::RenderSceneBuildCache::default();
+        let start = plan.debug_camera_start.context("No camera")?;
+        let ahead = glam::Vec3::from_array(start.forward).normalize_or_zero();
+        let side = ahead.cross(glam::Vec3::Z).normalize_or_zero();
+        // In front of the camera, side by side.
+        let mut place = 0..;
+        let mut add = |plan: &mut re_scene::RenderScenePlan, templates: &[&str]| -> Result<()> {
+            for (template, place) in templates.iter().zip(&mut place) {
+                let last = plan.instances.iter().map(|it| it.thing_index).max();
+                let index = last.unwrap_or_default() + 1;
+                let aside = (place % 9) as f32 * 12.0 - 48.0;
+                let position =
+                    glam::Vec3::from_array(start.position) + ahead * 120.0 + side * aside;
+                let added = re_scene::append_template_instance_to_render_scene_plan_with_cache(
+                    &provider,
+                    plan,
+                    &mut models,
+                    index,
+                    900_000 + index as u32,
+                    template,
+                    position.to_array(),
+                    [0.0, 0.0, 30.0],
+                )?;
+                assert!(added, "{template}");
+            }
+            Ok(())
+        };
+        // Someone has to cast a shadow already.
+        add(&mut plan, &["zombu"])?;
         let shown = re_scene::build_scene_upload(&plan);
         let mut cache = Default::default();
         let bitmaps = load_bitmap_textures_for_upload(&provider, &shown, &mut cache).textures;
@@ -1476,56 +1505,39 @@ fn models_join_a_scene_as_if_always_there() -> Result<()> {
         let mut scene = make(&shown, &bitmaps)?;
         let before = renderer.render_scene_offscreen(&mut scene)?;
 
-        // In front of the camera, and more of them than there is room for.
-        let start = plan.debug_camera_start.context("No camera")?;
-        let ahead = glam::Vec3::from_array(start.forward).normalize_or_zero();
-        let side = ahead.cross(glam::Vec3::Z).normalize_or_zero();
-        let mut index = plan
-            .instances
-            .iter()
-            .map(|it| it.thing_index)
-            .max()
-            .unwrap();
         let mut upload = shown;
-        let mut models = re_scene::RenderSceneBuildCache::default();
-        for templates in [&["gib_4_0"][..], &["arrow", "gib_2_1"], &["gib_4_1"; 60]] {
-            for (place, template) in templates.iter().enumerate() {
-                index += 1;
-                let aside = (place % 9) as f32 * 12.0 - 48.0;
-                let position =
-                    glam::Vec3::from_array(start.position) + ahead * 120.0 + side * aside;
-                let added = re_scene::append_template_instance_to_render_scene_plan_with_cache(
-                    &provider,
-                    &mut plan,
-                    &mut models,
-                    index,
-                    900_000 + index as u32,
-                    template,
-                    position.to_array(),
-                    [0.0, 0.0, 30.0],
-                )?;
-                assert!(added, "{template}");
-            }
+        // The last are more than there is room for.
+        for templates in [&["gib_4_0"][..], &["arrow", "zombu"], &["gib_4_1"; 120]] {
+            add(&mut plan, templates)?;
             let pictures = upload.textures.len();
             assert!(re_scene::add_joined_models_to_upload(&plan, &mut upload));
             let brought = load_bitmap_textures(&provider, &upload.textures[pictures..], &mut cache);
             scene.add_joined_models(device, queue, &upload, &brought.textures)?;
         }
-        let joined = renderer.render_scene_offscreen(&mut scene)?;
 
-        let upload = re_scene::build_scene_upload(&plan);
-        let bitmaps = load_bitmap_textures_for_upload(&provider, &upload, &mut cache).textures;
-        let mut made = make(&upload, &bitmaps)?;
-        let made = renderer.render_scene_offscreen(&mut made)?;
-        println!(
-            "{name}: {} {} {}",
-            before.brightness, joined.brightness, made.brightness
-        );
-        assert_eq!(joined.visible_draw_items, made.visible_draw_items);
-        // One picture differs a little from the next even when nothing changes.
-        let seen = made.brightness.abs_diff(before.brightness);
-        assert!(seen > before.brightness / 100);
-        assert!(made.brightness.abs_diff(joined.brightness) < seen / 1000);
+        let anew = re_scene::build_scene_upload(&plan);
+        let bitmaps = load_bitmap_textures_for_upload(&provider, &anew, &mut cache).textures;
+        let mut made = make(&anew, &bitmaps)?;
+        assert_eq!(upload.textures.len(), anew.textures.len());
+        assert_eq!(upload.drawables, anew.drawables);
+        // The pictures that came later are at the end.
+        upload.textures = anew.textures.clone();
+        assert!(upload == anew);
+        for time_ms in [0, 0, 700] {
+            scene.set_animation_time_ms(queue, time_ms, None);
+            made.set_animation_time_ms(queue, time_ms, None);
+            let joined = renderer.render_scene_offscreen(&mut scene)?;
+            let made = renderer.render_scene_offscreen(&mut made)?;
+            println!(
+                "{name}: {} {} {}",
+                before.brightness, joined.brightness, made.brightness
+            );
+            assert_eq!(joined.visible_draw_items, made.visible_draw_items);
+            // One picture differs a little from the next even when nothing changes.
+            let seen = made.brightness.abs_diff(before.brightness);
+            assert!(seen > before.brightness / 100);
+            assert!(made.brightness.abs_diff(joined.brightness) < seen / 1000);
+        }
     }
     Ok(())
 }

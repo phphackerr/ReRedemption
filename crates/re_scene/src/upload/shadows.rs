@@ -385,13 +385,17 @@ pub(crate) fn build_world_lightblob_receivers(
     receivers
 }
 
-pub(crate) fn scene_shadow_caster_bases(plan: &crate::RenderScenePlan) -> Vec<WorldShadowCaster> {
+/// The things that cast shadows, of those whose drawables start at `first` or later.
+pub(crate) fn scene_shadow_caster_bases(
+    plan: &crate::RenderScenePlan,
+    first: usize,
+) -> Vec<WorldShadowCaster> {
     if plan.visual.shadow_mode == 0 || plan.visual.max_thing_shadows == 0 {
         return Vec::new();
     }
     let mut seen = BTreeSet::<(usize, u32)>::new();
     let mut bases = Vec::new();
-    for drawable in &plan.drawables {
+    for drawable in &plan.drawables[first..] {
         if !should_cast_world_shadow(drawable) {
             continue;
         }
@@ -410,9 +414,12 @@ pub(crate) fn scene_shadow_caster_bases(plan: &crate::RenderScenePlan) -> Vec<Wo
     bases
 }
 
-pub(crate) fn scene_shadow_casters(plan: &crate::RenderScenePlan) -> Vec<WorldShadowCaster> {
+pub(crate) fn scene_shadow_casters(
+    plan: &crate::RenderScenePlan,
+    bases: &[WorldShadowCaster],
+) -> Vec<WorldShadowCaster> {
     let mut casters = Vec::new();
-    for base in scene_shadow_caster_bases(plan) {
+    for &base in bases {
         if plan.visual.shadow_mode == 1 {
             casters.push(WorldShadowCaster {
                 source: RoughShadowSource::Directional {
@@ -1270,20 +1277,22 @@ pub(crate) fn projected_shadow_dual_basis(
     (radius.is_finite() && radius > 0.0).then_some((center, dual_u, dual_v, radius))
 }
 
+/// The full shadows of the things whose drawables start at `first` or later. Their vertices
+/// and indices are added to those given.
 pub(crate) fn build_silhouette_shadow_uploads(
     sky: &Option<ModelUploadDrawable>,
     drawables: &[ModelUploadDrawable],
+    first: usize,
     plan: &crate::RenderScenePlan,
     shadow_caster_bases: &[WorldShadowCaster],
     model_lights: &[WorldDynamicLightUpload],
     shadow_global_light: Option<WorldDynamicLightUpload>,
+    (mut vertices, mut indices): (Vec<ModelUploadVertex>, Vec<u32>),
 ) -> (
     Vec<ModelUploadVertex>,
     Vec<u32>,
     Vec<SilhouetteShadowUpload>,
 ) {
-    let mut vertices = Vec::new();
-    let mut indices = Vec::new();
     let mut shadows = Vec::new();
     if plan.visual.shadow_mode != 3 {
         return (vertices, indices, shadows);
@@ -1295,19 +1304,21 @@ pub(crate) fn build_silhouette_shadow_uploads(
         .as_ref()
         .map_or(0u32, |drawable| drawable.indices.len() as u32);
 
-    let mut sources = Vec::with_capacity(drawables.len());
-    for drawable in drawables {
-        sources.push((
-            drawable,
-            SilhouetteShadowSourceRangeUpload {
-                vertex_base: source_vertex_base,
-                vertex_count: drawable.vertices.len() as u32,
-                first_index: source_first_index,
-                index_count: drawable.indices.len() as u32,
-                two_sided: false,
-                shadow_indices: None,
-            },
-        ));
+    let mut sources = Vec::with_capacity(drawables.len() - first);
+    for (index, drawable) in drawables.iter().enumerate() {
+        if index >= first {
+            sources.push((
+                drawable,
+                SilhouetteShadowSourceRangeUpload {
+                    vertex_base: source_vertex_base,
+                    vertex_count: drawable.vertices.len() as u32,
+                    first_index: source_first_index,
+                    index_count: drawable.indices.len() as u32,
+                    two_sided: false,
+                    shadow_indices: None,
+                },
+            ));
+        }
         source_vertex_base = source_vertex_base.saturating_add(drawable.vertices.len() as u32);
         source_first_index = source_first_index.saturating_add(drawable.indices.len() as u32);
     }

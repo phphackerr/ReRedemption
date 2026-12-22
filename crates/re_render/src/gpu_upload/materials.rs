@@ -82,9 +82,8 @@ pub fn upload_changed_scene_static_resources(
             .map(|world| world.vertices.clone())
             .unwrap_or_default();
         let vertex_count = drawn().map(|drawable| drawable.vertices.len());
-        let mut model_vertices = Vec::<ModelUploadVertex>::with_capacity(
-            vertex_count.sum::<usize>() + ROOM_FOR_VERTICES,
-        );
+        let mut model_vertices =
+            Vec::<ModelUploadVertex>::with_capacity(vertex_count.sum::<usize>() + SPARE_VERTICES);
         for drawable in drawn() {
             model_vertices.extend_from_slice(&drawable.vertices);
         }
@@ -130,14 +129,25 @@ pub fn upload_changed_scene_static_resources(
     }
     models.add(&upload.drawables, 0, vertex_base, index_base);
     let index_count = drawn().map(|drawable| drawable.indices.len());
-    let mut model_indices =
-        Vec::<u32>::with_capacity(index_count.sum::<usize>() + ROOM_FOR_INDICES);
+    let mut model_indices = Vec::<u32>::with_capacity(index_count.sum::<usize>() + SPARE_INDICES);
     for drawable in drawn() {
         model_indices.extend_from_slice(&drawable.indices);
     }
 
-    let model_vertex = create_model_vertex_buffer(device, &upload.scene_name, &model_vertices);
-    let model_index = create_model_index_buffer(device, &upload.scene_name, &model_indices);
+    let model_vertex = create_buffer_with_room(
+        device,
+        &format!("{} model vertex buffer", upload.scene_name),
+        &model_vertices,
+        ROOM_FOR_VERTICES,
+        wgpu::BufferUsages::VERTEX,
+    );
+    let model_index = create_buffer_with_room(
+        device,
+        &format!("{} model index buffer", upload.scene_name),
+        &model_indices,
+        ROOM_FOR_INDICES,
+        wgpu::BufferUsages::INDEX,
+    );
     let silhouette_shadow_vertex = create_buffer_init_if_not_empty(
         device,
         &format!("{} silhouette shadow vertex buffer", upload.scene_name),
@@ -246,16 +256,7 @@ pub fn upload_changed_scene_static_resources(
     let silhouette_shadow_receiver_ranges = upload
         .silhouette_shadows
         .iter()
-        .map(|shadow| {
-            silhouette_shadow_receiver_ranges(
-                shadow,
-                &blueprint.world_shadow_receivers,
-                &shadow_receivers_by_sector,
-                blueprint.visual.shadow_height,
-                &blueprint.sector_topology,
-                caster_sector(&blueprint.world_shadow_casters, shadow.thing_index),
-            )
-        })
+        .map(|shadow| shadow_receiver_ranges(&blueprint, &shadow_receivers_by_sector, shadow))
         .collect::<Vec<_>>();
 
     Ok(GpuSceneStaticResources {
@@ -316,37 +317,27 @@ pub fn upload_changed_scene_static_resources(
     })
 }
 
-/// How much may join a scene before its buffers are made anew.
+fn shadow_receiver_ranges(
+    blueprint: &SceneResourceBlueprint,
+    receivers_by_sector: &[Vec<u32>],
+    shadow: &SilhouetteShadowUpload,
+) -> Vec<(u32, u32)> {
+    silhouette_shadow_receiver_ranges(
+        shadow,
+        &blueprint.world_shadow_receivers,
+        receivers_by_sector,
+        blueprint.visual.shadow_height,
+        &blueprint.sector_topology,
+        caster_sector(&blueprint.world_shadow_casters, shadow.thing_index),
+    )
+}
+
+/// How much may join a scene before its buffers have to grow.
 const ROOM_FOR_VERTICES: usize = 16 * 1024;
 const ROOM_FOR_INDICES: usize = 4 * ROOM_FOR_VERTICES;
-
-fn create_model_vertex_buffer(
-    device: &wgpu::Device,
-    scene_name: &str,
-    vertices: &[ModelUploadVertex],
-) -> Option<wgpu::Buffer> {
-    create_buffer_with_room(
-        device,
-        &format!("{scene_name} model vertex buffer"),
-        vertices,
-        ROOM_FOR_VERTICES,
-        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-    )
-}
-
-fn create_model_index_buffer(
-    device: &wgpu::Device,
-    scene_name: &str,
-    indices: &[u32],
-) -> Option<wgpu::Buffer> {
-    create_buffer_with_room(
-        device,
-        &format!("{scene_name} model index buffer"),
-        indices,
-        ROOM_FOR_INDICES,
-        wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-    )
-}
+/// The same for the lists kept here: moving those is slow, and room costs them nothing.
+const SPARE_VERTICES: usize = 4 * ROOM_FOR_VERTICES;
+const SPARE_INDICES: usize = 4 * ROOM_FOR_INDICES;
 
 /// What is kept of each model of a scene besides its vertices and indices.
 #[derive(Default)]
@@ -495,24 +486,86 @@ impl GpuSceneStaticResources {
             self.model_vertices.extend_from_slice(&drawable.vertices);
             self.model_indices.extend_from_slice(&drawable.indices);
         }
-        let name = &upload.scene_name;
-        let vertices = &self.model_vertices;
-        match &self.buffers.model_vertex {
-            Some(buffer) if buffer.size() >= std::mem::size_of_val(&vertices[..]) as u64 => {
-                write_vertex_range(queue, buffer, vertices, first_vertex, vertices.len());
-            }
-            _ => {
-                self.buffers.model_vertex = create_model_vertex_buffer(device, name, vertices);
-            }
-        }
-        let indices = &self.model_indices;
-        match &self.buffers.model_index {
-            Some(buffer) if buffer.size() >= std::mem::size_of_val(&indices[..]) as u64 => {
-                write_vertex_range(queue, buffer, indices, first_index, indices.len());
-            }
-            _ => self.buffers.model_index = create_model_index_buffer(device, name, indices),
-        }
+        add_to_buffer(
+            device,
+            queue,
+            &format!("{} model vertex buffer", upload.scene_name),
+            &mut self.buffers.model_vertex,
+            &self.model_vertices,
+            first_vertex,
+            ROOM_FOR_VERTICES,
+            wgpu::BufferUsages::VERTEX,
+        );
+        add_to_buffer(
+            device,
+            queue,
+            &format!("{} model index buffer", upload.scene_name),
+            &mut self.buffers.model_index,
+            &self.model_indices,
+            first_index,
+            ROOM_FOR_INDICES,
+            wgpu::BufferUsages::INDEX,
+        );
+        self.add_joined_shadows(device, queue, upload, first);
         Ok(())
+    }
+
+    /// Adds the shadows of the things whose drawables in `upload` start at `first`.
+    fn add_joined_shadows(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        upload: &RenderSceneUpload,
+        first: usize,
+    ) {
+        let joined = &upload.drawables[first..];
+        let things = joined.iter().filter(|drawable| drawable.casts_shadow);
+        let things = things
+            .map(|drawable| drawable.thing_index)
+            .collect::<BTreeSet<_>>();
+        if things.is_empty() {
+            return;
+        }
+        let full = joined.iter().filter(|drawable| drawable.casts_full_shadow);
+        self.blueprint
+            .full_shadow_casters
+            .extend(full.map(|drawable| (drawable.thing_index, drawable.thing_guid)));
+        if let Some(world) = &upload.world {
+            let casters = world.shadow_casters.iter().cloned();
+            self.blueprint
+                .world_shadow_casters
+                .extend(casters.filter(|caster| things.contains(&caster.thing_index)));
+            let sources = world.shadow_sources.iter().cloned();
+            self.blueprint
+                .world_shadow_sources
+                .extend(sources.filter(|source| things.contains(&source.thing_index)));
+        }
+        self.rebuild_world_shadowblob_membership_for_thing_indices(&things);
+
+        let known = self.silhouette_shadows.len();
+        for shadow in &upload.silhouette_shadows[known..] {
+            let rgba = rasterize_silhouette_shadow_mask_from_model(
+                shadow,
+                &self.model_vertices,
+                &self.model_indices,
+            );
+            self.silhouette_shadow_masks
+                .push(upload_silhouette_shadow_mask_texture(
+                    device,
+                    queue,
+                    &upload.scene_name,
+                    self.silhouette_shadows.len(),
+                    &rgba,
+                ));
+            self.silhouette_shadow_receiver_ranges
+                .push(shadow_receiver_ranges(
+                    &self.blueprint,
+                    &self.shadow_receivers_by_sector,
+                    shadow,
+                ));
+            self.silhouette_shadow_last_update_ms.push(None);
+            self.silhouette_shadows.push(shadow.clone());
+        }
     }
 }
 

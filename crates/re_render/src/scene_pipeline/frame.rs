@@ -948,6 +948,21 @@ impl SceneRenderPipeline {
                 &self.resources.model_drawables[joined.clone()],
             ));
 
+        let shadows = create_silhouette_shadow_receiver_bind_groups(
+            device,
+            &self.material_bind_group_layout,
+            &self.fallback_view,
+            &self.resources,
+            self.silhouette_shadow_receiver_bind_groups.len(),
+        );
+        self.silhouette_shadow_receiver_bind_groups.extend(shadows);
+        let new = &upload.drawables[first..];
+        if new.iter().any(|drawable| drawable.casts_shadow) {
+            self.update_world_shadowblob_bind_groups(queue);
+            // Those shadows have yet to pick their lights.
+            self.thing_lights_changed = true;
+        }
+
         self.posed_model_drawables
             .get_or_insert_with(|| (0..first).collect());
         let animated = self.resources.model_animation_drawables.iter();
@@ -1162,6 +1177,7 @@ impl SceneRenderPipeline {
             &material_bind_group_layout,
             &fallback_view,
             &resources,
+            0,
         );
         let animated_material_bind_group_indices = animated_sets(&draw_bind_groups);
 
