@@ -1153,6 +1153,13 @@ fn wounds_and_deaths_look_their_part() -> Result<()> {
     let guid = make(&mut shell, &mut clock, "golem")?;
     let (_, marks) = wound(&mut shell, guid, 500.0, 1, sword);
     assert!(count(&marks, "gib_4_") >= 16);
+    // The stones it breaks into are seen, not only the dust they trail.
+    let guids = marks.iter().filter(|(_, name)| name.starts_with("gib_4_"));
+    let drawables = &shell.scene_plan.as_ref().unwrap().drawables;
+    for &(guid, _) in guids {
+        let drawn = |it: &re_scene::RenderSceneDrawable| it.thing_guid == guid as u32;
+        assert!(drawables.iter().any(drawn));
+    }
     let golem = runtime_of(&mut shell).world_state.thing(guid);
     assert!(golem.is_none_or(|golem| golem.removed));
 

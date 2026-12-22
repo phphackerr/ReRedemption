@@ -83,6 +83,30 @@ impl WindowShell {
         appended
     }
 
+    /// Shows a thing just made in the world: its particles, its model or both.
+    fn spawn_runtime_drawn_thing(
+        &mut self,
+        source_session_index: usize,
+        thing_guid: i32,
+        owner_guid: i32,
+        template_name: Option<u32>,
+    ) -> bool {
+        let particles = self.spawn_runtime_particle_thing(
+            source_session_index,
+            thing_guid,
+            owner_guid,
+            template_name,
+        );
+        let model = self.template_is_drawn_as_model(source_session_index, template_name)
+            && self.spawn_runtime_model_thing(
+                source_session_index,
+                thing_guid,
+                owner_guid,
+                template_name,
+            );
+        particles || model
+    }
+
     /// Sets off an explosion just made in the world.
     fn start_spawned_explosion(
         &mut self,
@@ -136,12 +160,7 @@ impl WindowShell {
                 ) {
                     return true;
                 }
-                let drawn = self.spawn_runtime_particle_thing(
-                    source_session_index,
-                    thing_guid,
-                    owner_guid,
-                    template_name,
-                ) || self.spawn_runtime_model_thing(
+                let drawn = self.spawn_runtime_drawn_thing(
                     source_session_index,
                     thing_guid,
                     owner_guid,
@@ -163,7 +182,7 @@ impl WindowShell {
                 owner_guid,
                 template_name,
                 ..
-            } => self.spawn_runtime_particle_thing(
+            } => self.spawn_runtime_drawn_thing(
                 source_session_index,
                 projectile_guid,
                 owner_guid,
@@ -230,7 +249,7 @@ impl WindowShell {
                 if removed {
                     self.particle_renderer = None;
                 }
-                removed || self.remove_runtime_model_thing(thing_guid)
+                self.remove_runtime_model_thing(thing_guid) || removed
             }
             _ => false,
         }

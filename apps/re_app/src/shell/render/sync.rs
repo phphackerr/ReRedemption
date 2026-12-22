@@ -458,6 +458,13 @@ impl WindowShell {
                     thing_guid,
                     owner_guid,
                     template_name,
+                }
+                | ScriptRenderUpdate::ScriptProjectileFired {
+                    source_session_index,
+                    projectile_guid: thing_guid,
+                    owner_guid,
+                    template_name,
+                    ..
                 } if self.template_is_drawn_as_model(source_session_index, template_name) => {
                     (source_session_index, thing_guid, owner_guid, template_name)
                 }
@@ -481,8 +488,9 @@ impl WindowShell {
         }
     }
 
-    /// Whether things of a template are drawn as models, not as particles or an explosion.
-    fn template_is_drawn_as_model(
+    /// Whether things of a template are drawn as models, not just as particles or an
+    /// explosion. Pieces of a body and arrows are models with a trail of particles.
+    pub(crate) fn template_is_drawn_as_model(
         &mut self,
         source_session_index: usize,
         template_name: Option<u32>,
@@ -496,7 +504,23 @@ impl WindowShell {
             .ok()
             .flatten()
             .is_some_and(|metadata| metadata.thing_type == Some(THING_TYPE_EXPLOSION));
-        !explodes && self.runtime_particle_config_for_template(&name).is_none()
+        !explodes
+            && (self.template_names_a_model(&name)
+                || self.runtime_particle_config_for_template(&name).is_none())
+    }
+
+    fn template_names_a_model(&mut self, template_name: &str) -> bool {
+        const MODEL: u32 = 0x04;
+        let Ok(files) = self.render_build_cache.template_files(&self.provider) else {
+            return false;
+        };
+        re_formats::find_not_template(&files, template_name)
+            .and_then(|template| re_formats::flatten_not_template_modifiers(&files, template).ok())
+            .is_some_and(|modifiers| {
+                modifiers.iter().any(|modifier| {
+                    modifier.modifier_type == MODEL && !modifier.payload_string.trim().is_empty()
+                })
+            })
     }
 
     /// Adds a thing made in play to what is drawn. Says whether the scene has to be taken to
