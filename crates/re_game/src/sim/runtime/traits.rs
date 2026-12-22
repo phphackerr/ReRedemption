@@ -3,6 +3,15 @@ use super::*;
 use re_save::traits::{ActorTraits, PlayerTraits};
 
 impl GameRuntime {
+    /// The sectors of the scene, for scripts that look around in it.
+    pub fn set_sectors(&mut self, sectors: &[re_scene::RenderLevelSectorTopologyPlan]) {
+        let sectors = std::sync::Arc::new(sectors.to_vec());
+        for session in &mut self.sessions {
+            let host = session.session.script_runtime.host_mut();
+            host.seed_sectors(sectors.clone());
+        }
+    }
+
     fn actor_template_metadata(&self, guid: i32) -> Option<re_scene::ThingTemplateMetadata> {
         self.sessions.iter().find_map(|session| {
             session
@@ -27,7 +36,7 @@ impl GameRuntime {
         host.actor_teams(actor_guid)
     }
 
-    pub(crate) fn set_actor_teams(&mut self, actor_guid: i32, teams: crate::ActorTeams) {
+    pub fn set_actor_teams(&mut self, actor_guid: i32, teams: crate::ActorTeams) {
         if let Some(profile) = self.actor_ai_profiles.get_mut(&actor_guid) {
             profile.team = Some(teams.now.into());
         }

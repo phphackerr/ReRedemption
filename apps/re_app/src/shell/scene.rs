@@ -908,6 +908,9 @@ pub(crate) fn load_window_plan_pipeline(
                 Some((guid, instance.treasure_class?))
             })
             .collect();
+        if let Some(level) = &plan.level {
+            runtime.set_sectors(&level.sector_topology);
+        }
         runtime
     });
     if let Some(script_runtime) = script_runtime.as_ref() {

@@ -574,6 +574,13 @@ impl RuntimeCodexHost {
             | ("CodexActor", "SetActorPredefinedAura", "(I)V") => {
                 Some(self.set_actor_aura(call.args))
             }
+            ("CodexCollision", "Create", "()I") => Some(self.search_create()),
+            ("CodexCollision", "Free", "()V") => Some(self.search_free(call.args)),
+            ("CodexCollision", "IgnoreAll", "()V") => Some(self.search_ignore_all(call.args)),
+            ("CodexCollision", "AcceptType", "(I)V") => Some(self.search_accept_type(call.args)),
+            ("CodexCollision", "GetNumResults", "()I") => Some(self.search_count(call.args)),
+            ("CodexCollision", "GetResult", "(I)I") => Some(self.search_result(call.args)),
+            ("CodexCollision", "ThingsInSphere", "([FFI)I") => Some(self.search_sphere(call.args)),
             ("CodexActor", "GetActorTeam", "()I") => Some(self.actor_get_team(call.args, false)),
             ("CodexActor", "GetActorOriTeam", "()I") => Some(self.actor_get_team(call.args, true)),
             ("CodexActor", "SetActorTeam", "(I)I") => Some(self.actor_set_team(call.args, false)),

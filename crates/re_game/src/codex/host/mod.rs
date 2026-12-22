@@ -27,6 +27,7 @@ mod inventory;
 mod misc;
 mod party;
 mod quests;
+mod search;
 mod shop;
 mod sides;
 mod things;
@@ -226,6 +227,9 @@ pub struct RuntimeCodexHost {
     /// The teams of those who no longer have their template's.
     actor_teams: BTreeMap<i32, ActorTeams>,
     clans: std::sync::Arc<Vec<Clan>>,
+    /// The sectors of the scene and the searches scripts have going there.
+    sectors: std::sync::Arc<Vec<re_scene::RenderLevelSectorTopologyPlan>>,
+    searches: Vec<Option<search::Search>>,
     /// How the actors scripts make behave, by template.
     template_ai: std::sync::Arc<Vec<re_scene::RenderSceneActorAiPlan>>,
     actor_first_inventory_item_by_guid: BTreeMap<i32, i32>,

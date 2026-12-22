@@ -235,12 +235,9 @@ fn live(shell: &mut WindowShell, clock: &mut Instant, seconds: usize) {
         shell.advance_actor_effects();
     }
 }
-/// A soul called by the leader is on the leader's side and fights those who are not, and all
-/// of it still holds once the game is saved and loaded.
+/// The leader alone in the mines, with whoever is there already.
 #[cfg(target_os = "windows")]
-#[test]
-#[ignore = "GAME_DATA and a Windows GPU"]
-fn who_is_summoned_fights_for_the_summoner() -> Result<()> {
+fn in_the_mines(clock: &mut Instant) -> Result<WindowShell> {
     let root = PathBuf::from(std::env::var("GAME_DATA")?);
     let mut provider = re_assets::AssetProvider::new();
     re_assets::mount_default_game_data(&mut provider, &root)?;
@@ -256,19 +253,81 @@ fn who_is_summoned_fights_for_the_summoner() -> Result<()> {
         entrance: None,
     };
     shell.try_scene_request(request, None, None)?;
-    let mut clock = Instant::now();
-    live(&mut shell, &mut clock, 1);
-    let runtime = shell.script_runtime.as_mut().unwrap();
+    live(&mut shell, clock, 1);
+    Ok(shell)
+}
+
+/// The leader tries a discipline until it works.
+#[cfg(target_os = "windows")]
+fn cast(runtime: &mut GameRuntime, discipline: &str) -> bool {
     let leader = runtime.current_player_guid();
-    let before: BTreeSet<i32> = runtime.world_state.actors.keys().copied().collect();
     let scripts = &mut runtime.sessions[0].session.script_runtime;
-    let name = scripts.register_host_string("test", "SummonSoul");
-    let cast = (0..50).any(|_| {
+    let name = scripts.register_host_string("test", discipline);
+    (0..50).any(|_| {
         let cast = runtime.invoke_discipline_cast(0, leader, 0, None, Some(name), 4, 0);
         let done = cast.map(|(invocation, _)| invocation.return_value);
         matches!(done, Ok(Some(CodexHostValue::Int(1))))
-    });
-    assert!(cast, "nobody comes");
+    })
+}
+
+/// Majesty awes those who stand by, and shadows gather around friends and no one else.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn disciplines_reach_those_around() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let leader = runtime.current_player_guid();
+    let at = runtime.thing_position(leader).context("Nowhere")?;
+    let mut put = |template: &str, away: f32| {
+        let there = [at[0] + away, at[1], at[2]];
+        let made = runtime.spawn_unowned_nex_thing(leader, template, there, [0.0; 3]);
+        made.projectile_guid.context("nobody")
+    };
+    let (foe, friend, far) = (
+        put("szlachta", 100.0)?,
+        put("szlachta", -100.0)?,
+        put("szlachta", 450.0)?,
+    );
+    let side = runtime
+        .world_state
+        .actor(leader)
+        .and(runtime.actor_team(leader));
+    let side = side.context("no side")? as u8;
+    let teams = re_game::ActorTeams {
+        now: side,
+        own: side,
+    };
+    runtime.set_actor_teams(friend, teams);
+    assert!(cast(runtime, "CloakTheGathering") && cast(runtime, "Majesty"));
+    live(&mut shell, &mut clock, 3);
+    let runtime = shell.script_runtime.as_ref().unwrap();
+    // Whether each is cloaked and awed.
+    let under = |guid: i32| {
+        let effects = runtime.carried_effects(guid);
+        ["ef_disc_cloakthegathering", "ef_disc_majesty2"]
+            .map(|name| effects.iter().any(|effect| effect.name == name))
+    };
+    assert_eq!(under(leader), [true, false]);
+    assert_eq!(under(friend), [true, true]);
+    assert_eq!(under(foe), [false, true]);
+    assert_eq!(under(far), [false, false]);
+    Ok(())
+}
+
+/// A soul called by the leader is on the leader's side and fights those who are not, and all
+/// of it still holds once the game is saved and loaded.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn who_is_summoned_fights_for_the_summoner() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let leader = runtime.current_player_guid();
+    let before: BTreeSet<i32> = runtime.world_state.actors.keys().copied().collect();
+    assert!(cast(runtime, "SummonSoul"), "nobody comes");
     let mut actors = runtime.world_state.actors.keys().copied();
     let soul = actors.find(|guid| !before.contains(guid));
     let soul = soul.context("no soul")?;
