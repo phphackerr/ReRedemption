@@ -61,6 +61,16 @@ pub struct SceneVisualUpload {
 }
 
 pub fn build_scene_upload(plan: &crate::RenderScenePlan) -> RenderSceneUpload {
+    build_scene_upload_after(plan, None)
+}
+
+/// Builds the upload again after things joined or left the scene. What never changes of the
+/// level is taken from `previous`, the last upload of the same plan.
+pub fn build_scene_upload_after(
+    plan: &crate::RenderScenePlan,
+    previous: Option<RenderSceneUpload>,
+) -> RenderSceneUpload {
+    let previous_world = previous.and_then(|previous| previous.world);
     let sky = plan.sky.as_ref().map(build_model_upload);
     let sky_animation = plan.sky_animation.as_ref().map(build_sky_animation_upload);
     let visual = build_scene_visual_upload(&plan.visual);
@@ -80,8 +90,12 @@ pub fn build_scene_upload(plan: &crate::RenderScenePlan) -> RenderSceneUpload {
     let shadow_global_light = shadow_global_light_upload(plan);
     let shadow_casters = scene_shadow_casters(plan);
     let world = plan.level.as_ref().map(|level| {
+        let fixed = previous_world
+            .filter(|world| world.is_of(level))
+            .map_or_else(|| FixedWorldUpload::new(level), FixedWorldUpload::from);
         build_world_upload(
             level,
+            fixed,
             &world_dynamic_lights,
             &world_dynamic_light_reach,
             &shadow_caster_bases,

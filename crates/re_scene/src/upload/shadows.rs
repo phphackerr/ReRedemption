@@ -2197,70 +2197,7 @@ pub(crate) fn append_silhouette_shadow_quad(
     ]);
 }
 
-pub(crate) fn build_world_shadowblob_uploads(
-    geometry: &crate::RenderLevelGeometry,
-    batches: &[WorldUploadBatch],
-    casters: &[WorldShadowCaster],
-    shadow_height: f32,
-) -> Vec<WorldShadowblobUpload> {
-    if casters.is_empty() {
-        return Vec::new();
-    }
-
-    let mut out = Vec::new();
-    for caster in casters {
-        for batch in batches {
-            if is_projected_blob_blocked_world_material(batch.material_name.as_deref()) {
-                continue;
-            }
-            for polygon_offset in 0..batch.polygon_count {
-                let Some(polygon) = geometry
-                    .polygons
-                    .get(batch.first_polygon.saturating_add(polygon_offset) as usize)
-                else {
-                    continue;
-                };
-                if polygon.index_count == 0 || polygon.vertex_count < 3 {
-                    continue;
-                }
-                if let Some(shadowblob) =
-                    world_shadowblob_for_polygon(caster, geometry, polygon, shadow_height)
-                {
-                    out.push(shadowblob);
-                    if out.len() >= MAX_WORLD_SHADOWBLOB_DRAWS {
-                        return out;
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-pub(crate) fn world_shadowblob_for_polygon(
-    caster: &WorldShadowCaster,
-    geometry: &crate::RenderLevelGeometry,
-    polygon: &crate::RenderLevelPolygon,
-    shadow_height: f32,
-) -> Option<WorldShadowblobUpload> {
-    let vertices = polygon_positions(geometry, polygon)?;
-    let (center, radius, alpha, u_axis, v_axis) =
-        world_shadowblob_projection(caster, &vertices, shadow_height)?;
-
-    Some(WorldShadowblobUpload {
-        thing_guid: caster.thing_guid,
-        thing_index: caster.thing_index,
-        first_index: polygon.first_index,
-        index_count: polygon.index_count,
-        center,
-        radius,
-        alpha,
-        u_axis,
-        v_axis,
-        runtime: world_shadowblob_runtime_from_caster(*caster),
-    })
-}
-
+#[cfg(test)]
 pub(crate) fn world_shadowblob_projection(
     caster: &WorldShadowCaster,
     vertices: &[glam::Vec3],

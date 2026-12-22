@@ -112,7 +112,7 @@ impl WindowShell {
         let Some(renderer) = self.renderer.as_ref() else {
             return false;
         };
-        let mut upload = re_scene::build_scene_upload(plan);
+        let mut upload = re_scene::build_scene_upload_after(plan, self.scene_upload.take());
         if self.console.disable_prelights {
             for drawable in &mut upload.drawables {
                 drawable.has_prelit_colors = false;
@@ -129,6 +129,7 @@ impl WindowShell {
                 "dynamic model rebuild bitmap failure: missing={} decode_errors={}",
                 bitmap_report.missing, bitmap_report.decode_errors
             ));
+            self.scene_upload = Some(upload);
             return false;
         }
         let Ok(resources) = re_render::upload_scene_static_resources_with_bitmaps(
@@ -140,6 +141,7 @@ impl WindowShell {
             self.console
                 .runtime
                 .print_error("dynamic model rebuild GPU upload failed");
+            self.scene_upload = Some(upload);
             return false;
         };
         // Shaders and pipelines do not depend on the scene: the previous renderer's are kept so

@@ -1546,7 +1546,9 @@ fn model_lighting_records_runtime_light_style_contributions() {
 fn a_surface_without_a_lightmap_is_lit_by_its_vertices() {
     let mut level = test_level_floor();
     level.geometry.vertices[1].flags = 0xff33_6600;
-    let build = |level: &crate::RenderLevelPlan| build_world_upload(level, &[], &[], &[], &[], 0.0);
+    let build = |level: &crate::RenderLevelPlan| {
+        build_world_upload(level, FixedWorldUpload::new(level), &[], &[], &[], &[], 0.0)
+    };
     let upload = build(&level);
     assert_eq!(upload.vertices[1].color_rgba, [0.2, 0.4, 0.0, 1.0]);
     assert_eq!(upload.vertices[0].color_rgba, [0.0; 4]);
@@ -1561,10 +1563,29 @@ fn a_surface_without_a_lightmap_is_lit_by_its_vertices() {
 }
 
 #[test]
+fn an_upload_after_another_is_as_good_as_a_new_one() {
+    let mut plan = crate::RenderScenePlan {
+        level: Some(test_level_floor()),
+        ..Default::default()
+    };
+    let first = build_scene_upload(&plan);
+    let mut drawable = test_drawable("model", None, None, Some("mat"));
+    drawable.frame_position = Some([50.0, 50.0, 0.0]);
+    plan.drawables.push(drawable);
+    let fresh = build_scene_upload(&plan);
+    assert_eq!(build_scene_upload_after(&plan, Some(first.clone())), fresh);
+
+    plan.level.as_mut().unwrap().level_name = "elsewhere".into();
+    plan.level.as_mut().unwrap().geometry.vertices[0].position[2] += 1.0;
+    let fresh = build_scene_upload(&plan);
+    assert_eq!(build_scene_upload_after(&plan, Some(first)), fresh);
+}
+
+#[test]
 fn a_surface_is_seen_from_in_front_only_unless_it_has_two_sides() {
     let mut level = test_level_floor();
     let planes = |level: &crate::RenderLevelPlan| {
-        build_world_upload(level, &[], &[], &[], &[], 0.0)
+        build_world_upload(level, FixedWorldUpload::new(level), &[], &[], &[], &[], 0.0)
             .vertices
             .iter()
             .map(|vertex| vertex.facing_plane)
