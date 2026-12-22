@@ -2163,6 +2163,24 @@ pub(crate) fn attack_contact_delays_land_a_blow_for_every_contact_tag() {
 }
 
 #[test]
+pub(crate) fn automatic_fire_goes_over_the_marked_stretch_of_a_clip() {
+    let clip = |tags: &[(f32, u32)]| re_scene::ModelAnimationUpload {
+        event_tags: tags
+            .iter()
+            .map(|&(frame, tag_type)| re_scene::ModelAnimationEventUpload { frame, tag_type })
+            .collect(),
+        ..re_scene::ModelAnimationUpload::default()
+    };
+    let at = |frame: f32| Duration::from_secs_f32(frame / 30.0);
+    let marked = clip(&[(9.0, 17), (10.5, 4), (24.0, 16)]);
+    assert_eq!(automatic_fire_loop(&marked, 1.0), Some((at(9.0), at(24.0))));
+    assert_eq!(automatic_fire_loop(&marked, 2.0), Some((at(4.5), at(12.0))));
+    assert_eq!(automatic_fire_loop(&marked, 0.0), None);
+    assert_eq!(automatic_fire_loop(&clip(&[(10.5, 4)]), 1.0), None);
+    assert_eq!(automatic_fire_loop(&clip(&[(24.0, 16)]), 1.0), None);
+}
+
+#[test]
 pub(crate) fn attack_swing_duration_uses_nad_frames_and_playback_speed() {
     let animation = re_scene::ModelAnimationUpload {
         duration_ms: 25.5,

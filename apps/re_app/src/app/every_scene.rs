@@ -631,6 +631,114 @@ fn companions_see_to_their_shots() -> Result<()> {
     Ok(())
 }
 
+/// A submachine gun goes on firing for as long as the mouse button is held over its target, or
+/// wherever the cursor points at when it was fired at the ground.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn a_held_button_keeps_a_gun_firing() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_companion(&mut clock)?;
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let leader = runtime.current_player_guid();
+    let from = runtime.actor_position(leader).context("Nowhere")?;
+    let mut updates = Vec::new();
+    let mut spawn = |runtime: &mut GameRuntime, name: &str, x: f32| {
+        let at = [from[0] - x, from[1], from[2]];
+        let made = runtime.spawn_unowned_nex_thing(leader, name, at, [0.0; 3]);
+        updates.extend(made.render_updates);
+        made.projectile_guid.with_context(|| format!("no {name}"))
+    };
+    let foe = spawn(runtime, "tremereneo_da", 200.0)?;
+    let gun = spawn(runtime, "submachineGun", 0.0)?;
+    let mut effects = runtime.pickup_world_item(gun, leader);
+    updates.append(&mut effects.render_updates);
+    let mut change = ScriptEffects::default();
+    assert!(runtime.change_actor_weapon(leader, gun, &mut change));
+    updates.append(&mut change.render_updates);
+    // The foe takes it all standing still, its thoughts paused.
+    let actor = runtime.world_state.actors.get_mut(&foe).context("no foe")?;
+    actor.flags |= 4;
+    actor.health_bits = 1.0e6_f32.to_bits();
+    shell.apply_script_render_updates(&updates);
+    shell.repeat_attack = false;
+
+    let lines = |shell: &WindowShell, start: &str| {
+        let lines = shell.console.runtime.output().iter();
+        lines.filter(|line| line.text.starts_with(start)).count()
+    };
+    let begun = format!("combat_attack_start actor={leader} ");
+    let shots = format!("combat_projectile_fire actor={leader} ");
+    let order = |shell: &mut WindowShell| {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        let target = runtime.actor_target_for_guid(foe, from).unwrap();
+        shell.order_player_attack(target, from, false, false);
+    };
+    let load = |shell: &mut WindowShell, rounds: u32| {
+        let runtime = runtime_of(shell);
+        runtime.weapon_attack_ammo_current.insert((gun, 0), rounds);
+    };
+
+    // One click, one shot.
+    load(&mut shell, 30);
+    order(&mut shell);
+    live(&mut shell, &mut clock, 3);
+    assert_eq!((lines(&shell, &begun), lines(&shell, &shots)), (1, 1));
+
+    // Held for three seconds, it fires three rounds a second.
+    shell.desktop_input.pointer.left_button = true;
+    shell.model_rollover_target = Some(foe);
+    order(&mut shell);
+    live(&mut shell, &mut clock, 3);
+    let fired = lines(&shell, &shots) - 1;
+    assert!((7..=10).contains(&fired), "{fired}");
+    assert_eq!(lines(&shell, &begun), 2);
+    // Each shot spends a burst of three bullets.
+    let runtime = runtime_of(&mut shell);
+    let burst = runtime.weapon_combat_stats["submachinegun"].attack_modes[0].ammo_cost;
+    assert_eq!(burst, Some(3));
+    let left = runtime.weapon_attack_ammo_current[&(gun, 0)];
+    assert_eq!(left as usize, 30 - 3 * (fired + 1));
+    assert!(shell.player_attack_busy());
+
+    // Off its target, or with the button let go, it falls silent.
+    shell.model_rollover_target = None;
+    live(&mut shell, &mut clock, 1);
+    let fired = lines(&shell, &shots);
+    live(&mut shell, &mut clock, 2);
+    assert_eq!(lines(&shell, &shots), fired);
+    assert!(!shell.player_attack_busy());
+
+    // An empty one clicks away.
+    let clicks = format!("combat_attack_whiff actor={leader} target={foe} ");
+    load(&mut shell, 0);
+    shell.model_rollover_target = Some(foe);
+    order(&mut shell);
+    live(&mut shell, &mut clock, 2);
+    assert_eq!(lines(&shell, &shots), fired);
+    assert!(lines(&shell, &clicks) >= 4, "{}", lines(&shell, &clicks));
+    shell.desktop_input.pointer.left_button = false;
+    live(&mut shell, &mut clock, 2);
+
+    // Fired at the ground, it goes on there and not at whoever the cursor is over.
+    load(&mut shell, 30);
+    let (width, height) = shell.surface_size().context("no surface")?;
+    let middle = winit::dpi::PhysicalPosition::new(width as f64 / 2.0, height as f64 / 2.0);
+    shell.desktop_input.pointer.last_cursor = Some(middle);
+    let spot = shell.mouse_world_hit().context("no ground")?.position;
+    shell.desktop_input.pointer.middle_button = true;
+    assert!(shell.start_player_ground_shot(spot, false));
+    live(&mut shell, &mut clock, 2);
+    let more = lines(&shell, &shots) - fired;
+    assert!((4..=7).contains(&more), "{more}");
+    shell.desktop_input.pointer.last_cursor = None;
+    live(&mut shell, &mut clock, 1);
+    let fired = lines(&shell, &shots);
+    live(&mut shell, &mut clock, 2);
+    assert_eq!(lines(&shell, &shots), fired);
+    Ok(())
+}
+
 /// `SCENE_LOG` is a folder the record goes to; `SCENE_PART` ("2/8") names the share of the
 /// scenes to play, so several can run at once.
 #[cfg(target_os = "windows")]

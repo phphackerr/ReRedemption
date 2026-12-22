@@ -607,6 +607,30 @@ impl GpuSceneStaticResources {
         )
     }
 
+    /// Takes the clip a thing plays to `frame`, from where it carries on. Returns whether it
+    /// plays any.
+    pub fn move_model_animation_to_frame(
+        &mut self,
+        thing_guid: u32,
+        frame: f32,
+        animation_time_ms: u64,
+    ) -> bool {
+        let drawable_index = self
+            .model_drawables
+            .iter()
+            .find(|drawable| drawable.thing_guid == thing_guid)
+            .map(|drawable| drawable.drawable_index);
+        let Some(drawable) = self
+            .model_animation_drawables
+            .iter_mut()
+            .find(|drawable| drawable_index.is_some() && drawable.drawable_index == drawable_index)
+        else {
+            return false;
+        };
+        drawable.move_to_frame(frame, animation_time_ms);
+        true
+    }
+
     /// Starts a clip on a drawable at `animation_time_ms`, as if begun at
     /// `animation_start_time_ms`.
     #[allow(clippy::too_many_arguments)]

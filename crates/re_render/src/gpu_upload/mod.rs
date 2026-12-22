@@ -107,6 +107,13 @@ impl GpuModelAnimationDrawable {
         })
     }
 
+    /// Has the clip stand at `frame` at `animation_time_ms`.
+    pub(crate) fn move_to_frame(&mut self, frame: f32, animation_time_ms: u64) {
+        let played_ms = frame.max(0.0) * 1000.0
+            / (NAD_ANIMATION_FRAMES_PER_SECOND * self.animation_speed.max(f32::EPSILON));
+        self.animation_start_time_ms = animation_time_ms.saturating_sub(played_ms as u64);
+    }
+
     pub fn local_animation_time_ms(&self, animation_time_ms: u64) -> u64 {
         if self.animation.hold_first_frame {
             return 0;

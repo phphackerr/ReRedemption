@@ -686,6 +686,12 @@ fn model_animation_drawable_uses_local_start_time_and_speed() {
     assert_eq!(drawable.local_animation_time_ms(900), 0);
     assert_eq!(drawable.local_animation_time_ms(1_000), 0);
     assert_eq!(drawable.local_animation_time_ms(1_125), 250);
+
+    // Taken to its sixth frame it carries on from there.
+    let mut drawable = drawable;
+    drawable.move_to_frame(6.0, 1_500);
+    assert_eq!(drawable.local_animation_time_ms(1_500), 200);
+    assert_eq!(drawable.local_animation_time_ms(1_600), 400);
 }
 
 #[test]

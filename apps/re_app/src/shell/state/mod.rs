@@ -94,7 +94,13 @@ impl WindowCombatState {
             .insert(actor_guid, now + recovery);
     }
 
+    pub(crate) fn stop_automatic_fire(&mut self, actor_guid: i32) {
+        self.automatic_fire
+            .take_if(|fire| fire.source.player_guid == actor_guid);
+    }
+
     pub(crate) fn clear_pending_attack(&mut self, actor_guid: i32) -> bool {
+        self.stop_automatic_fire(actor_guid);
         if self.pending_attacks.remove(&actor_guid).is_some() {
             self.last_actor_attacks.remove(&actor_guid);
             self.action_recovery_until.remove(&actor_guid);

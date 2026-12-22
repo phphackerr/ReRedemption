@@ -107,6 +107,18 @@ impl SceneRenderPipeline {
         )
     }
 
+    /// Takes the clip a thing plays to `frame`, from where it carries on. Returns whether it
+    /// plays any.
+    pub fn move_model_animation_to_frame(
+        &mut self,
+        thing_guid: u32,
+        frame: f32,
+        animation_time_ms: u64,
+    ) -> bool {
+        self.resources
+            .move_model_animation_to_frame(thing_guid, frame, animation_time_ms)
+    }
+
     pub fn set_model_animation_for_thing_guid(
         &mut self,
         queue: &wgpu::Queue,

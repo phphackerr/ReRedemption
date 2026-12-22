@@ -199,6 +199,119 @@ impl WindowShell {
     }
 
     pub(crate) fn advance_pending_combat_attacks(&mut self) {
+        self.land_due_blows();
+        self.advance_automatic_fire();
+    }
+
+    /// A weapon with automatic fire keeps at it while a mouse button is held: towards the end
+    /// of each round the attack clip goes back to just before the shot. It fires at its target
+    /// for as long as that is under the cursor; with none, wherever the cursor points at. Once
+    /// it does not go back, the clip plays out.
+    fn advance_automatic_fire(&mut self) {
+        let now = re_core::clock::now();
+        let Some(mut fire) = self
+            .combat
+            .automatic_fire
+            .take_if(|fire| now >= fire.clip_began_at + fire.goes_back_from)
+        else {
+            return;
+        };
+        let player_guid = fire.source.player_guid;
+        let pointer = &self.desktop_input.pointer;
+        if !pointer.left_button && !pointer.middle_button {
+            return;
+        }
+        let Some((position, recovery)) = self.script_runtime.as_ref().and_then(|runtime| {
+            let recovery =
+                runtime.automatic_fire_recovery(player_guid, fire.source.weapon_attack_mode)?;
+            (runtime.current_player_guid() == player_guid
+                && !runtime.actor_mind_controlled(player_guid))
+            .then_some((runtime.actor_position(player_guid)?, recovery))
+        }) else {
+            return;
+        };
+        if self.combat.swung_player != Some(player_guid) {
+            return;
+        }
+        let Some(target) = self.automatic_fire_target(&fire, position) else {
+            return;
+        };
+        self.face_actor_towards_position(player_guid, target.position);
+        fire.source.distance = interaction_distance(position, target.position);
+        fire.source.target = target;
+        self.combat.begin_recovery(player_guid, recovery, now);
+        if let Some(thing_guid) = self.render_motion_thing_guid_for_actor(player_guid) {
+            let animation_time_ms = self.current_scene_animation_time_ms();
+            if let Some(scene_renderer) = &mut self.scene_renderer {
+                scene_renderer.move_model_animation_to_frame(
+                    thing_guid,
+                    fire.goes_back_to.as_secs_f32() * COMBAT_MOTION_SPEED * 30.0,
+                    animation_time_ms,
+                );
+            }
+        }
+        self.combat
+            .pending_motion_restores
+            .retain(|restore| restore.actor_guid != player_guid);
+        fire.clip_began_at = now.checked_sub(fire.goes_back_to).unwrap_or(now);
+        let mut blows = fire
+            .blows
+            .iter()
+            .filter(|blow| **blow >= fire.goes_back_to)
+            .map(|blow| fire.clip_began_at + *blow);
+        if let Some(release_at) = blows.next() {
+            self.combat.pending_attacks.insert(
+                player_guid,
+                WindowPendingCombatAttack {
+                    started_at: now,
+                    release_at,
+                    later_contacts: blows.collect(),
+                    clip_ends_at: fire
+                        .clip_duration
+                        .map(|duration| fire.clip_began_at + duration),
+                    source: WindowPendingCombatSource::Player(fire.source.clone()),
+                },
+            );
+        }
+        self.console.runtime.print(format!(
+            "combat_attack_goes_on actor={player_guid} target={}",
+            fire.target_guid
+        ));
+        self.combat.automatic_fire = Some(fire);
+    }
+
+    /// What the next round of automatic fire goes at, or `None` to stop firing.
+    fn automatic_fire_target(
+        &self,
+        fire: &WindowAutomaticFire,
+        position: [f32; 3],
+    ) -> Option<CombatTarget> {
+        let runtime = self.script_runtime.as_ref()?;
+        let spot = |spot| CombatTarget {
+            actor_guid: 0,
+            position: spot,
+            distance: interaction_distance(position, spot),
+            ..fire.source.target.clone()
+        };
+        let target_guid = fire.target_guid;
+        if target_guid == 0
+            || runtime
+                .world_state
+                .removed_thing_guids
+                .contains(&target_guid)
+        {
+            return self.mouse_world_hit().map(|hit| spot(hit.position));
+        }
+        if self.model_rollover_target != Some(target_guid) {
+            return None;
+        }
+        // One that has fallen meanwhile is fired at where it lies.
+        runtime
+            .actor_target_for_guid(target_guid, position)
+            .or_else(|| runtime.thing_position(target_guid).map(spot))
+    }
+
+    fn land_due_blows(&mut self) {
         let now = re_core::clock::now();
         let ready_actors = self
             .combat
@@ -520,6 +633,19 @@ impl WindowShell {
             turned_drawables,
         ));
         self.play_attack_start_foley(source.player_guid, source.weapon_attack_mode);
+        self.combat.automatic_fire = attack_animation
+            .as_ref()
+            .filter(|_| self.combat.swung_player == Some(source.player_guid))
+            .and_then(|animation| automatic_fire_loop(animation, COMBAT_MOTION_SPEED))
+            .map(|(goes_back_to, goes_back_from)| WindowAutomaticFire {
+                target_guid: source.target.actor_guid,
+                source: source.clone(),
+                clip_began_at: now,
+                goes_back_to,
+                goes_back_from,
+                blows: contact_delays,
+                clip_duration: clip_ends_at.map(|ends_at| ends_at - now),
+            });
         self.combat
             .begin_recovery(source.player_guid, source.cooldown, now);
         self.combat.pending_attacks.insert(
@@ -586,7 +712,10 @@ impl WindowShell {
             return;
         };
         if source.target.actor_guid == 0 {
-            self.resolve_player_ground_shot(source, attacker_position, started_at, now);
+            // There is nothing there for a chainsaw to cut.
+            if source.weapon_attack_flags & WEAPON_SHOOTS != 0 {
+                self.resolve_player_ground_shot(source, attacker_position, started_at, now);
+            }
             return;
         }
         if !self.script_runtime.as_ref().is_some_and(|script_runtime| {

@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// A weapon's attack goes on for as long as the mouse button is held.
+const WEAPON_FIRES_ON: u32 = 4;
+
 impl GameRuntime {
     pub fn projectile_target_aim_position(
         &self,
@@ -10,6 +13,19 @@ impl GameRuntime {
     ) -> [f32; 3] {
         let [x, y, z] = base_position;
         [x, y, z + self.thing_top_height(actor_guid) * 0.5]
+    }
+
+    /// How long the weapon in hand takes to recover from each round of automatic fire, or
+    /// `None` for one that fires once to an order. No haste shortens it.
+    pub fn automatic_fire_recovery(&self, actor_guid: i32, attack_mode: u32) -> Option<Duration> {
+        let (_, template_name) = self.actor_active_weapon_item(actor_guid)?;
+        let stats = self
+            .weapon_combat_stats
+            .get(&template_name.to_ascii_lowercase())?;
+        let mode = stats.attack_modes.get(attack_mode.min(1) as usize)?;
+        let recovery_ms = mode.recovery_time_ms.unwrap_or(0).max(0);
+        (mode.attack_flags & WEAPON_FIRES_ON != 0)
+            .then(|| Duration::from_millis(recovery_ms as u64))
     }
 
     pub fn weapon_projectile_ammo_ready(

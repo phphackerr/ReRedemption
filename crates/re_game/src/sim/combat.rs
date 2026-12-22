@@ -2310,6 +2310,24 @@ pub fn attack_contact_delays(
         .collect()
 }
 
+/// The stretch of an attack clip that automatic fire goes over and over: where the clip goes
+/// back to and where it goes back from.
+pub fn automatic_fire_loop(
+    animation: &re_scene::ModelAnimationUpload,
+    playback_speed: f32,
+) -> Option<(Duration, Duration)> {
+    if !playback_speed.is_finite() || playback_speed <= 0.0 {
+        return None;
+    }
+    let at = |tag_type: u32| {
+        let mut tags = animation.event_tags.iter();
+        let tag = tags.find(|tag| tag.tag_type == tag_type && tag.frame.is_finite())?;
+        (tag.frame >= 0.0).then(|| Duration::from_secs_f32(tag.frame / 30.0 / playback_speed))
+    };
+    let (from, to) = (at(17)?, at(16)?);
+    (from < to).then_some((from, to))
+}
+
 /// How long a clip takes to play through once at `playback_speed`. Its length is counted in
 /// frames, thirty to the second.
 pub fn clip_play_duration(

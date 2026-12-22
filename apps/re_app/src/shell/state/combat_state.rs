@@ -10,6 +10,8 @@ pub(crate) struct WindowCombatState {
     /// The controlled player whose ordered attack has been swung: the order is good for one
     /// attack, and ends once the player has recovered from it.
     pub(crate) swung_player: Option<i32>,
+    /// The controlled player's attack that goes on for as long as a mouse button is held.
+    pub(crate) automatic_fire: Option<WindowAutomaticFire>,
     /// Whom each companion that has settled on a strike is to strike as soon as it can.
     pub(crate) settled_strikes: BTreeMap<i32, i32>,
     pub(crate) active_projectiles: Vec<WindowActiveProjectile>,
@@ -76,6 +78,21 @@ pub(crate) struct WindowPendingCombatAttack {
     pub(crate) later_contacts: Vec<Instant>,
     /// When the attack clip ends, if it is known.
     pub(crate) clip_ends_at: Option<Instant>,
+}
+
+/// An attack whose clip goes back and fires again until the mouse button is let go. The times
+/// are those within the clip.
+#[derive(Debug, Clone)]
+pub(crate) struct WindowAutomaticFire {
+    /// Whom the attack was ordered at, or zero for a spot on the ground.
+    pub(crate) target_guid: i32,
+    pub(crate) source: PlayerCombatSource,
+    /// When the clip would have begun, had it played straight to where it is now.
+    pub(crate) clip_began_at: Instant,
+    pub(crate) goes_back_to: Duration,
+    pub(crate) goes_back_from: Duration,
+    pub(crate) blows: Vec<Duration>,
+    pub(crate) clip_duration: Option<Duration>,
 }
 
 #[derive(Debug, Clone)]

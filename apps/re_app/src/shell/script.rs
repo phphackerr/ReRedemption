@@ -1616,6 +1616,7 @@ impl WindowShell {
         self.combat
             .pending_attacks
             .retain(|_, attack| !attack.source.involves_actor(actor_guid));
+        self.combat.stop_automatic_fire(actor_guid);
         self.combat.last_actor_attacks.remove(&actor_guid);
         self.combat.action_recovery_until.remove(&actor_guid);
         self.game_control
