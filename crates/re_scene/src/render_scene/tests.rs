@@ -1942,3 +1942,43 @@ fn an_item_a_player_was_made_with_keeps_the_guid_it_took() {
     assert_eq!(plan.starting_items[0].actor_guid, 38);
     assert_eq!(plan.starting_items[0].guid, Some(36));
 }
+
+#[test]
+fn solid_materials_hide_the_back_of_faces() {
+    let plain = crate::RenderModelMaterialPlan {
+        material_slot: None,
+        name: "coat".to_owned(),
+        definition_loaded: true,
+        implied_from_tga: true,
+        texture_names: Vec::new(),
+        pass_sources: Vec::new(),
+        default_slide_uv_bits: [0; 2],
+        texture_count: 0,
+        pass_count: 0,
+        num_frames: 0,
+        page_flip_ms: 0,
+        glow_ramp_style: 0,
+        flicker_style: 0,
+        fully_lit: false,
+        add_blend: false,
+        sub_blend: false,
+        alpha_test: false,
+        masked: false,
+        two_sided: false,
+        one_sided: false,
+    };
+    let shows = |material: &crate::RenderModelMaterialPlan, alpha| {
+        super::materials::shows_front_faces_only(material, || alpha)
+    };
+    assert!(shows(&plain, false));
+    assert!(!shows(&plain, true));
+    let mut lining = plain.clone();
+    lining.two_sided = true;
+    assert!(!shows(&lining, false));
+    let mut leaves = lining.clone();
+    leaves.masked = true;
+    assert!(shows(&leaves, true));
+    let mut flame = plain;
+    flame.add_blend = true;
+    assert!(!shows(&flame, false));
+}

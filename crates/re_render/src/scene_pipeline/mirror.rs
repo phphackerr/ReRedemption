@@ -173,6 +173,8 @@ impl SceneRenderPipeline {
         mirror_globals.sky_view_proj = sky.to_cols_array_2d();
         mirror_globals.camera_position_gamma[..3].copy_from_slice(&position.to_array());
         mirror_globals.camera_forward[..3].copy_from_slice(&forward.to_array());
+        // A mirror turns faces round.
+        mirror_globals.camera_forward[3] = 1.0;
         queue.write_buffer(
             &self.mirror.globals_buffer,
             0,

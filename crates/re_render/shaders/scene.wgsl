@@ -12,6 +12,7 @@ struct Globals {
     view_proj: mat4x4<f32>,
     sky_view_proj: mat4x4<f32>,
     camera_position_gamma: vec4<f32>,
+    // w: 1 where the scene is seen in a mirror.
     camera_forward: vec4<f32>,
     fog_color_mode: vec4<f32>,
     fog_params: vec4<f32>,
@@ -30,6 +31,8 @@ struct MaterialParams {
     lightblob_color_scale: vec4<f32>,
     // x: highlight of a thing under the cursor (0..1); yzw: colour added over its texture.
     model_rollover: vec4<f32>,
+    // x: 1 where only the front of a model's faces is seen.
+    faces: vec4<f32>,
 };
 
 struct ShellParams {
@@ -438,9 +441,12 @@ fn fs_silhouette_shadow(input: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_model(input: VertexOut) -> @location(0) vec4<f32> {
+fn fs_model(input: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let base = textureSample(base_texture, linear_sampler, input.base_uv);
-    if (base.a <= 0.003) {
+    // A model fading away is seen from both sides.
+    let behind = front == (globals.camera_forward.w > 0.5);
+    let hidden = behind && material.faces.x > 0.5 && material.lightblob_color_scale.w >= 1.0;
+    if (hidden || base.a <= 0.003) {
         discard;
     }
     let base_rgb = linear_to_srgb(base.rgb) * material.lightblob_color_scale.rgb;

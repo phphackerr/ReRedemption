@@ -66,6 +66,8 @@ pub struct SceneDrawItem {
     pub saturate_decal: bool,
     pub alpha_test: bool,
     pub masked: bool,
+    /// Whether only the front of its faces is seen.
+    pub one_sided: bool,
     /// Drawn after everything solid, the farthest first.
     pub see_through: bool,
 }
@@ -156,6 +158,7 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
             let pass_mod_plus_dest = material_pass.mod_plus_dest;
             let pass_saturate_decal = material_pass.saturate_decal;
             let pass_fully_lit = fully_lit || material_pass.fully_lit;
+            let one_sided = draw.kind == DrawResourceKind::Model && material_pass.one_sided;
             let pass_pipeline = if draw.kind == DrawResourceKind::World
                 && material_pass.texture_semantic == TextureSemantic::Lightmap
             {
@@ -215,6 +218,7 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
                         saturate_decal: pass_saturate_decal,
                         alpha_test,
                         masked,
+                        one_sided,
                         see_through,
                     });
                 }
@@ -251,6 +255,7 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
                     saturate_decal: pass_saturate_decal,
                     alpha_test,
                     masked,
+                    one_sided,
                     see_through,
                 });
             }
@@ -336,6 +341,7 @@ struct DrawMaterialPass {
     modulate: bool,
     mod_plus_dest: bool,
     saturate_decal: bool,
+    one_sided: bool,
 }
 
 fn draw_passes_for_material(material: Option<&MaterialBindContract>) -> Vec<DrawMaterialPass> {
@@ -356,6 +362,7 @@ fn draw_passes_for_material(material: Option<&MaterialBindContract>) -> Vec<Draw
             modulate: false,
             mod_plus_dest: false,
             saturate_decal: false,
+            one_sided: true,
         }];
     };
 
@@ -401,6 +408,10 @@ fn draw_passes_for_material(material: Option<&MaterialBindContract>) -> Vec<Draw
             modulate: blend_mode_is_modulate(pass.blend_mode.as_deref()),
             mod_plus_dest: blend_mode_is_mod_plus_dest(pass.blend_mode.as_deref()),
             saturate_decal: blend_mode_is_saturate_decal(pass.blend_mode.as_deref()),
+            one_sided: pass
+                .blend_mode
+                .as_deref()
+                .map_or(material.one_sided, blend_mode_is_one_sided),
         })
         .collect::<Vec<_>>();
     if !passes.is_empty() {
@@ -423,7 +434,29 @@ fn draw_passes_for_material(material: Option<&MaterialBindContract>) -> Vec<Draw
         modulate: false,
         mod_plus_dest: false,
         saturate_decal: false,
+        one_sided: material.one_sided,
     }]
+}
+
+/// Whether a pass drawn this way shows only the front of a model's faces. What is mixed into
+/// the picture shows both sides, but for the few ways of colouring what is already solid.
+fn blend_mode_is_one_sided(blend_mode: &str) -> bool {
+    matches!(
+        blend_mode.to_ascii_lowercase().as_str(),
+        "rgb"
+            | "rgb_addvert"
+            | "rgb_add"
+            | "rgb_decal"
+            | "rgb_masked"
+            | "fullmodulate"
+            | "fullbright"
+            | "full_addconstant"
+            | "glow"
+            | "solidglow"
+            | "lightmapadd"
+            | "outline"
+            | "saturate_decal"
+    )
 }
 
 fn page_flip_texture_indices_for_material(material: &MaterialBindContract) -> Vec<usize> {
@@ -624,6 +657,7 @@ mod tests {
             sub_blend: false,
             alpha_test: false,
             masked: false,
+            one_sided: false,
         };
 
         let passes = draw_passes_for_material(Some(&material));
@@ -686,6 +720,7 @@ mod tests {
                 sub_blend: false,
                 alpha_test: false,
                 masked: false,
+                one_sided: false,
             }],
             bind_group_layouts: vec![BindGroupLayoutContract {
                 group_index: 0,
@@ -789,6 +824,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
                 MaterialBindContract {
                     scope: MaterialBindScope::World,
@@ -808,6 +844,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
             ],
             draws: vec![
@@ -872,6 +909,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
                 MaterialBindContract {
                     scope: MaterialBindScope::Sky,
@@ -891,6 +929,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
             ],
             draws: vec![
@@ -955,6 +994,7 @@ mod tests {
                 sub_blend: false,
                 alpha_test: false,
                 masked: false,
+                one_sided: false,
             }],
             draws: vec![DrawResourceDesc {
                 kind: DrawResourceKind::World,
@@ -1032,6 +1072,7 @@ mod tests {
                 sub_blend: false,
                 alpha_test: false,
                 masked: false,
+                one_sided: false,
             }],
             draws: vec![DrawResourceDesc {
                 kind: DrawResourceKind::World,
@@ -1083,6 +1124,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: true,
                     masked: true,
+                    one_sided: false,
                 },
                 MaterialBindContract {
                     scope: MaterialBindScope::World,
@@ -1102,6 +1144,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
             ],
             draws: vec![
@@ -1174,6 +1217,7 @@ mod tests {
                 sub_blend: false,
                 alpha_test: false,
                 masked: false,
+                one_sided: false,
             }],
             draws: vec![DrawResourceDesc {
                 kind: DrawResourceKind::World,
@@ -1232,6 +1276,7 @@ mod tests {
                 sub_blend: false,
                 alpha_test: false,
                 masked: false,
+                one_sided: false,
             }],
             draws: vec![DrawResourceDesc {
                 kind: DrawResourceKind::World,
@@ -1294,6 +1339,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
                 MaterialBindContract {
                     scope: MaterialBindScope::Model { drawable_index: 0 },
@@ -1322,6 +1368,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
                 MaterialBindContract {
                     scope: MaterialBindScope::World,
@@ -1350,6 +1397,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
             ],
             draws: vec![
@@ -1463,6 +1511,7 @@ mod tests {
                 sub_blend: false,
                 alpha_test: false,
                 masked: false,
+                one_sided: false,
             }],
             draws: vec![DrawResourceDesc {
                 kind: DrawResourceKind::World,
@@ -1535,6 +1584,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
                 MaterialBindContract {
                     scope: MaterialBindScope::World,
@@ -1563,6 +1613,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
             ],
             draws: vec![
@@ -1657,6 +1708,7 @@ mod tests {
                 sub_blend: false,
                 alpha_test: false,
                 masked: false,
+                one_sided: false,
             }],
             draws: vec![DrawResourceDesc {
                 kind: DrawResourceKind::World,
@@ -1717,6 +1769,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
                 MaterialBindContract {
                     scope: MaterialBindScope::Model { drawable_index: 0 },
@@ -1736,6 +1789,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: false,
                     masked: false,
+                    one_sided: false,
                 },
             ],
             draws: vec![
@@ -1792,5 +1846,21 @@ mod tests {
         assert_eq!(plan.missing_bitmap_textures, 1);
         assert_eq!(plan.world_items, 2);
         assert_eq!(plan.model_items, 1);
+    }
+
+    #[test]
+    fn a_pass_hides_the_back_of_faces_as_it_is_drawn() {
+        for shown in [
+            "rgba",
+            "rgb_texalpha",
+            "full_add",
+            "addparticle",
+            "rgb2sided",
+        ] {
+            assert!(!blend_mode_is_one_sided(shown), "{shown}");
+        }
+        for hidden in ["rgb", "RGB_Masked", "fullbright", "glow"] {
+            assert!(blend_mode_is_one_sided(hidden), "{hidden}");
+        }
     }
 }

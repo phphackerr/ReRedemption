@@ -33,6 +33,7 @@ fn shell_full_add_material_uses_additive_fullbright_mode_and_slides() {
         sub_blend: false,
         alpha_test: false,
         masked: false,
+        one_sided: false,
     };
 
     assert_eq!(
@@ -65,6 +66,7 @@ fn shell_plain_material_falls_back_to_alpha_lit_mode() {
         sub_blend: false,
         alpha_test: false,
         masked: false,
+        one_sided: false,
     };
     assert_eq!(
         shell_material_render_mode(&material),
@@ -594,4 +596,25 @@ fn a_farther_box_has_the_greater_nearest_depth() {
     };
     assert_eq!(frustum.nearest_depth(at(0.25)), 1.25);
     assert!(frustum.nearest_depth(at(0.25)) < frustum.nearest_depth(at(0.5)));
+}
+
+/// A model's faces wind so that the camera sees their fronts as fronts.
+#[test]
+fn a_face_turned_to_the_camera_shows_its_front() {
+    let mut camera = SceneDebugCamera::from_bounds(None);
+    camera.target = [0.0; 3];
+    camera.yaw_radians = 0.4;
+    camera.pitch_radians = 0.3;
+    camera.distance = 50.0;
+    let view = glam::Mat4::from_cols_array_2d(&camera.view_projection_matrix(640, 480));
+    let out = -glam::Vec3::from_array(camera.forward_direction());
+    let across = out.any_orthonormal_vector();
+    let along = out.cross(across);
+    // Wound about its normal, which points at the camera.
+    let [a, b, c] = [glam::Vec3::ZERO, across, along].map(|point| {
+        let clip = view * point.extend(1.0);
+        glam::vec2(clip.x, clip.y) / clip.w
+    });
+    assert!((b - a).perp_dot(c - a) > 0.0);
+    assert!(SCENE_SHADER.contains("let behind = front == (globals.camera_forward.w > 0.5);"));
 }

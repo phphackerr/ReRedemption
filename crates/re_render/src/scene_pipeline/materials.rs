@@ -33,6 +33,8 @@ pub(crate) struct MaterialParamsUniform {
     pub(crate) lightblob_v_axis: [f32; 4],
     pub(crate) lightblob_color_scale: [f32; 4],
     pub(crate) model_rollover: [f32; 4],
+    /// First: whether only the front of a model's faces is seen.
+    pub(crate) faces: [f32; 4],
 }
 
 #[repr(C)]
@@ -53,7 +55,12 @@ pub(crate) fn default_material_params_uniform() -> MaterialParamsUniform {
         lightblob_v_axis: [0.0, 1.0, 0.0, 0.0],
         lightblob_color_scale: [1.0, 1.0, 1.0, 1.0],
         model_rollover: [0.0; 4],
+        faces: [0.0; 4],
     }
+}
+
+pub(crate) fn faces_uniform(one_sided: bool) -> [f32; 4] {
+    [f32::from(u8::from(one_sided)), 0.0, 0.0, 0.0]
 }
 
 #[derive(Debug)]
@@ -62,6 +69,7 @@ pub(crate) struct DrawBindGroupSet {
     pub(crate) params: UniformSlot,
     pub(crate) slide_uv_per_second: [f32; 2],
     pub(crate) model_light_scale: f32,
+    pub(crate) one_sided: bool,
     pub(crate) page_flip_ms: u32,
     pub(crate) glow_ramp_style: u32,
     pub(crate) flicker_style: u32,
@@ -160,6 +168,7 @@ pub(crate) fn create_draw_bind_groups(
             .iter()
             .map(|item| MaterialParamsUniform {
                 model_light_scale: model_light_scale_for_draw_item(item),
+                faces: faces_uniform(item.one_sided),
                 ..default_material_params_uniform()
             })
             .collect::<Vec<_>>(),
@@ -232,6 +241,7 @@ pub(crate) fn create_draw_bind_groups(
                 params,
                 slide_uv_per_second: slide_uv_per_second(item.slide_uv_bits),
                 model_light_scale: model_light_scale_for_draw_item(item),
+                one_sided: item.one_sided,
                 page_flip_ms: item.page_flip_ms,
                 glow_ramp_style: item.glow_ramp_style,
                 flicker_style: item.flicker_style,
@@ -351,6 +361,7 @@ pub(crate) fn create_shell_material_bind_groups(
                 .map(|pass| slide_uv_per_second(pass.slide_uv_bits))
                 .unwrap_or([0.0; 2]),
             model_light_scale: 1.0,
+            one_sided: false,
             page_flip_ms: material.page_flip_ms,
             glow_ramp_style: material.glow_ramp_style,
             flicker_style: material.flicker_style,
@@ -680,6 +691,7 @@ impl SceneRenderPipeline {
                 uv_scroll_fraction(set.slide_uv_per_second[1] * seconds),
             ],
             model_light_scale: set.model_light_scale,
+            faces: faces_uniform(set.one_sided),
             lightblob_color_scale: [
                 glow_scale,
                 glow_scale,

@@ -500,6 +500,7 @@ pub(crate) fn model_material_upload_desc(
         sub_blend: material.sub_blend,
         alpha_test: material.alpha_test,
         masked: material.masked,
+        one_sided: material.one_sided,
         see_through: false,
     }
 }

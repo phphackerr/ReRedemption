@@ -116,6 +116,8 @@ pub struct RenderModelMaterialPlan {
     pub alpha_test: bool,
     pub masked: bool,
     pub two_sided: bool,
+    /// Whether only the front of a face is seen where no pass says otherwise.
+    pub one_sided: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -256,7 +258,7 @@ pub(crate) fn load_model_material_plan(
     }
 
     let path = re_core::path::with_extension(material_name, ".nam");
-    let material = match provider.open(&path, AssetClass::Material) {
+    let mut material = match provider.open(&path, AssetClass::Material) {
         Ok(blob) => {
             let text = String::from_utf8_lossy(&blob.bytes);
             let material_definition = parse_nam(&text)?;
@@ -279,6 +281,7 @@ pub(crate) fn load_model_material_plan(
                 alpha_test: material_definition.alpha_test,
                 masked: material_definition.masked,
                 two_sided: material_definition.two_sided,
+                one_sided: false,
                 texture_names,
                 pass_sources,
                 default_slide_uv_bits: slide_uv_bits_for_pass(&material_definition, 0),
@@ -304,9 +307,16 @@ pub(crate) fn load_model_material_plan(
             alpha_test: false,
             masked: false,
             two_sided: false,
+            one_sided: false,
         },
         Err(error) => return Err(error.into()),
     };
+    material.one_sided = shows_front_faces_only(&material, || {
+        material
+            .texture_names
+            .first()
+            .is_some_and(|texture| texture_has_alpha(provider, texture))
+    });
     cache.model_material_plans.insert(key, material.clone());
     Ok(material)
 }
@@ -485,6 +495,22 @@ pub(crate) fn load_level_material_plan(
         .is_some_and(|texture| texture_has_alpha(provider, texture));
     cache.level_material_plans.insert(key, material.clone());
     Ok(material)
+}
+
+/// Whether a material hides the back of the faces it is on. Light added to the picture or taken
+/// from it, and a texture with a see-through part, show both sides, and so does a plain
+/// material said to be two-sided.
+pub(crate) fn shows_front_faces_only(
+    material: &RenderModelMaterialPlan,
+    texture_has_alpha: impl FnOnce() -> bool,
+) -> bool {
+    if material.add_blend || material.sub_blend {
+        false
+    } else if material.masked {
+        true
+    } else {
+        (material.fully_lit || !material.two_sided) && !texture_has_alpha()
+    }
 }
 
 fn texture_has_alpha(provider: &AssetProvider, texture_name: &str) -> bool {

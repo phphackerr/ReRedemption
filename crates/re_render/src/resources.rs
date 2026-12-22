@@ -131,6 +131,8 @@ pub struct MaterialBindContract {
     pub sub_blend: bool,
     pub alpha_test: bool,
     pub masked: bool,
+    /// Whether only the front of a face is seen where no pass says otherwise.
+    pub one_sided: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -887,6 +889,7 @@ fn append_material_binds(
             sub_blend: material.sub_blend,
             alpha_test: material.alpha_test,
             masked: material.masked,
+            one_sided: material.one_sided,
         });
         ranges.push(Some(bind_index));
     }
@@ -1156,6 +1159,7 @@ mod tests {
                     sub_blend: false,
                     alpha_test: true,
                     masked: true,
+                    one_sided: false,
                     see_through: false,
                 }],
             }),

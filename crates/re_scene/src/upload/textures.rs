@@ -20,6 +20,7 @@ pub struct MaterialUploadDesc {
     pub sub_blend: bool,
     pub alpha_test: bool,
     pub masked: bool,
+    pub one_sided: bool,
     pub see_through: bool,
 }
 
