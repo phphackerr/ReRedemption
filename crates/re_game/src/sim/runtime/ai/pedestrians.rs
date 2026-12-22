@@ -189,6 +189,9 @@ impl GameRuntime {
                         random,
                     )
                 });
+                let destination = destination.and_then(|destination| {
+                    self.walk_order_goal(actor_guid, destination, collision)
+                });
                 if let Some(destination) = destination {
                     self.actor_pedwander_destinations
                         .insert(actor_guid, destination);

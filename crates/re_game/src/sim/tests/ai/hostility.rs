@@ -720,7 +720,7 @@ pub(crate) fn idle_guard_wanted_search_marks_suspicious_actor_and_acquires_neare
 }
 
 #[test]
-pub(crate) fn guard_loses_invalid_saved_target_and_returns_base_mode_immediately() {
+pub(crate) fn guard_goes_after_an_unseen_target_until_its_time_is_up() {
     let mut world_state = crate::RuntimeWorldState::default();
     for actor_guid in [5, 20] {
         world_state.seed_actor_health_profile_bits(
@@ -748,6 +748,26 @@ pub(crate) fn guard_loses_invalid_saved_target_and_returns_base_mode_immediately
         .insert(20, AI_MODE_RAW_PEDWANDER);
     let wall = super::super::combat::sight_wall([-1.0, 0.0, 0.0, -50.0], -20.0, 80.0);
 
+    runtime.advance_npc_chase(
+        5,
+        [100.0, 0.0, 0.0],
+        1.0 / 60.0,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        Some(&wall),
+    );
+
+    let actor = runtime.world_state.actor(20).expect("guard actor");
+    assert_eq!(actor.target_guid, Some(5));
+    assert_eq!(actor.ai_mode_raw, Some(AI_MODE_RAW_GUARD));
+    assert_eq!(
+        runtime.actor_guard_move_destinations.get(&20),
+        Some(&[100.0, 0.0, 0.0])
+    );
+
+    let now = Instant::now();
+    runtime.actor_guard_until.insert(20, now);
+    runtime.actor_next_guard_update_at.insert(20, now);
     runtime.advance_npc_chase(
         5,
         [100.0, 0.0, 0.0],

@@ -743,40 +743,6 @@ impl GameRuntime {
                         continue;
                     }
 
-                    // The guard update validates the saved target on every due update. A
-                    // failed visibility/perception check does not keep the actor in GUARD
-                    // until the suspicion timeout: it immediately clears the target and
-                    // returns to AiState's base mode.
-                    if !target_visible {
-                        let return_mode = self
-                            .actor_guard_return_mode
-                            .remove(&actor_guid)
-                            .unwrap_or(ai_profile.initial_mode_raw);
-                        self.world_state.apply_command(
-                            &crate::RuntimeWorldCommand::ActorSetTarget {
-                                actor_guid,
-                                target_guid: 0,
-                            },
-                        );
-                        self.world_state.apply_command(
-                            &crate::RuntimeWorldCommand::ActorSetAiMode {
-                                actor_guid,
-                                old_mode: Some(AI_MODE_RAW_GUARD),
-                                new_mode: return_mode,
-                            },
-                        );
-                        self.seed_actor_target(actor_guid, 0);
-                        self.seed_actor_ai_mode(actor_guid, Some(return_mode));
-                        self.set_ai_update_deadline(actor_guid, now);
-                        self.actor_guard_until.remove(&actor_guid);
-                        self.actor_next_guard_update_at.remove(&actor_guid);
-                        self.actor_guard_move_destinations.remove(&actor_guid);
-                        self.actor_next_guard_move_at.remove(&actor_guid);
-                        self.actor_guard_move_running.remove(&actor_guid);
-                        self.actor_nav_paths.remove(&actor_guid);
-                        continue;
-                    }
-
                     let attack_profile = self.actor_attack_profile(
                         actor_guid,
                         None,
@@ -792,7 +758,9 @@ impl GameRuntime {
                         target_position,
                         attack_range,
                     );
-                    if in_range {
+                    // A target out of sight is still gone after, to where it is, until the
+                    // guard gives up.
+                    if target_visible && in_range {
                         self.world_state.apply_command(
                             &crate::RuntimeWorldCommand::ActorSetAiMode {
                                 actor_guid,
@@ -968,17 +936,11 @@ impl GameRuntime {
                         random,
                     )
                 });
+                // An order that cannot be followed leaves the enemy to the walk it is on.
+                let destination = destination.and_then(|destination| {
+                    self.walk_order_goal(actor_guid, destination, collision)
+                });
                 if let Some(destination) = destination {
-                    let destination = if collision.is_some_and(|collision| {
-                        collision.has_sector_topology()
-                            && collision
-                                .find_containing_sector_with_hint(destination, None)
-                                .is_none()
-                    }) {
-                        target_position
-                    } else {
-                        destination
-                    };
                     self.actor_enemy_move_destinations
                         .insert(actor_guid, destination);
                 }
@@ -1001,7 +963,7 @@ impl GameRuntime {
             let delta =
                 glam::Vec3::from_array(destination) - glam::Vec3::from_array(actor_position);
             let planar_distance = glam::Vec2::new(delta.x, delta.y).length();
-            if !planar_distance.is_finite() || planar_distance <= NPC_NAV_WAYPOINT_REACHED {
+            if !planar_distance.is_finite() || planar_distance <= 1.0 {
                 self.actor_enemy_move_destinations.remove(&actor_guid);
                 self.actor_nav_paths.remove(&actor_guid);
                 continue;

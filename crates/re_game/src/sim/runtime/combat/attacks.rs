@@ -700,15 +700,22 @@ impl GameRuntime {
                 break_distance: Some(break_distance),
             });
         }
-        if collision.is_some_and(|collision| {
-            !self.combat_target_reachable(
-                actor_guid,
-                actor_position,
-                target_guid,
-                target_position,
-                collision,
-            )
-        }) {
+        // An enemy that loses sight of its target goes after it as a guard does.
+        let keeps_after = matches!(
+            actor.ai_mode_raw,
+            Some(AI_MODE_RAW_ENEMY | AI_MODE_RAW_GUARD)
+        );
+        if !keeps_after
+            && collision.is_some_and(|collision| {
+                !self.combat_target_reachable(
+                    actor_guid,
+                    actor_position,
+                    target_guid,
+                    target_position,
+                    collision,
+                )
+            })
+        {
             return Some(ActorTargetClearReport {
                 actor_guid,
                 target_guid,
