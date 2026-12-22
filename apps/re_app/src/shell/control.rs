@@ -497,15 +497,16 @@ impl WindowShell {
                 self.sequence_exit_state.location_flags = Default::default();
             }
         }
-        let previous_scene_path = self.scene_path.clone();
         let screen_effects = self
             .scene_renderer
             .as_ref()
             .map(|scene_renderer| scene_renderer.screen_effects().carried_into_next_scene())
             .unwrap_or_default();
-        if save.is_none() {
-            self.stash_current_static_scene();
-        }
+        let departed = if save.is_none() {
+            self.take_shown_scene()
+        } else {
+            None
+        };
         let renderer = self.renderer.as_ref().expect("renderer checked above");
         let request_label = request.label();
         let load_start = Instant::now();
@@ -731,68 +732,29 @@ impl WindowShell {
                 Ok(())
             }
             Err(error) => {
-                if save.is_none()
-                    && let Some(path) = previous_scene_path
-                {
-                    self.restore_static_scene_from_cache(&path);
+                if let Some(scene) = departed {
+                    self.put_back_shown_scene(scene);
                 }
                 Err(error).with_context(|| format!("failed to load {request_label}"))
             }
         }
     }
 
-    pub(crate) fn stash_current_static_scene(&mut self) {
-        let Some(scene_path) = self.scene_path.clone() else {
-            return;
-        };
-        let (Some(scene_renderer), Some(upload)) =
-            (self.scene_renderer.take(), self.scene_upload.take())
-        else {
-            return;
-        };
-        let bounds = self.scene_bounds.take();
-        self.static_scene_cache.insert(
-            scene_path,
-            WindowStaticSceneCacheEntry {
-                upload,
-                bounds,
-                scene_renderer,
-                player_visual: self.player.as_ref().and_then(|player| player.visual),
-                player_models: self
-                    .scene_plan
-                    .as_ref()
-                    .map(window_player_models)
-                    .unwrap_or_default(),
-                thing_guids: self
-                    .scene_plan
-                    .as_ref()
-                    .map(scene_thing_guids)
-                    .unwrap_or_default(),
-            },
-        );
-        while self.static_scene_cache.len()
-            > self
-                .console
-                .max_scenes
-                .unwrap_or(MAX_WINDOW_STATIC_SCENE_CACHE_ENTRIES)
-        {
-            let Some(oldest_key) = self.static_scene_cache.keys().next().cloned() else {
-                break;
-            };
-            self.static_scene_cache.remove(&oldest_key);
-        }
+    /// Takes the scene on screen away, to be put back if the next one fails to load. It is not
+    /// kept for a later visit: its things have moved, turned and changed since it was built,
+    /// and a scene is entered with everything where the scene file puts it.
+    fn take_shown_scene(&mut self) -> Option<ShownScene> {
+        Some(ShownScene {
+            renderer: self.scene_renderer.take()?,
+            upload: self.scene_upload.take(),
+            bounds: self.scene_bounds.take(),
+        })
     }
 
-    pub(crate) fn restore_static_scene_from_cache(&mut self, scene_path: &str) {
-        let Some(entry) = self.static_scene_cache.remove(scene_path) else {
-            return;
-        };
-        self.scene_renderer = Some(entry.scene_renderer);
-        self.scene_upload = Some(entry.upload);
-        self.scene_bounds = entry.bounds;
-        if let Some(player) = &mut self.player {
-            player.visual = entry.player_visual;
-        }
+    fn put_back_shown_scene(&mut self, scene: ShownScene) {
+        self.scene_renderer = Some(scene.renderer);
+        self.scene_upload = scene.upload;
+        self.scene_bounds = scene.bounds;
     }
 
     pub(crate) fn schedule_neighbor_static_preloads(&mut self) {
@@ -878,6 +840,7 @@ impl WindowShell {
             &mut self.static_scene_cache,
             &self.static_scene_preload_keep,
             &self.static_scene_preload_queue,
+            self.console.max_scenes,
         );
         self.dispatch_static_scene_preload_schedule();
     }
@@ -936,6 +899,7 @@ impl WindowShell {
                         &mut self.static_scene_cache,
                         &self.static_scene_preload_keep,
                         &self.static_scene_preload_queue,
+                        self.console.max_scenes,
                     );
                     println!(
                         "window_preload_static_scene path={} location={} status=loaded plan_ms={:.1} upload_ms={:.1} bitmaps_ms={:.1} gpu_resources_ms={:.1} scene_renderer_ms={:.1} total_ms={:.1} cache_entries={} queue={} thread=background",

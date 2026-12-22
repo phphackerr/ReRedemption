@@ -210,8 +210,9 @@ pub(crate) fn prune_static_scene_cache_to_budget(
     cache: &mut BTreeMap<String, WindowStaticSceneCacheEntry>,
     keep: &BTreeSet<String>,
     queue: &VecDeque<WindowStaticScenePreloadTarget>,
+    limit: Option<usize>,
 ) {
-    while cache.len() > MAX_WINDOW_STATIC_SCENE_CACHE_ENTRIES {
+    while cache.len() > limit.unwrap_or(MAX_WINDOW_STATIC_SCENE_CACHE_ENTRIES) {
         let remove_key = cache
             .keys()
             .find(|path| {

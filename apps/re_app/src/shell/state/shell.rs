@@ -43,6 +43,14 @@ pub(crate) struct WindowActorShapeShiftRenderSnapshot {
     pub(crate) head_motion_set_name: Option<String>,
 }
 
+/// The scene on screen, out of the way while the next one loads.
+pub(crate) struct ShownScene {
+    pub(crate) renderer: re_render::SceneRenderPipeline,
+    pub(crate) upload: Option<re_scene::RenderSceneUpload>,
+    pub(crate) bounds: Option<re_scene::SceneBounds>,
+}
+
+/// A scene built ahead of time and not entered yet.
 pub(crate) struct WindowStaticSceneCacheEntry {
     pub(crate) upload: re_scene::RenderSceneUpload,
     pub(crate) bounds: Option<re_scene::SceneBounds>,
