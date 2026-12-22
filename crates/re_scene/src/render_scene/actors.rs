@@ -1359,7 +1359,8 @@ pub(crate) fn apply_npc_starting_item_to_equipment(
     Ok(())
 }
 
-pub(crate) fn append_actor_ai_plan(
+/// How the AI class an actor's template names has it behave.
+pub(crate) fn actor_ai_plan(
     provider: &AssetProvider,
     cache: &mut RenderSceneBuildCache,
     thing_index: usize,
@@ -1367,21 +1368,14 @@ pub(crate) fn append_actor_ai_plan(
     actor_template_name: Option<String>,
     thing_type: Option<u32>,
     actor_modifiers: Option<&[NotModifier]>,
-    actor_ai: &mut Vec<RenderSceneActorAiPlan>,
-) {
+) -> Option<RenderSceneActorAiPlan> {
     if !is_actor_render_thing_type(thing_type) {
-        return;
+        return None;
     }
-    let Some(actor_modifiers) = actor_modifiers else {
-        return;
-    };
-    let Some(ai_class_name) = modifier_payload_string(actor_modifiers, MOD_ACTOR_AI_CLASS) else {
-        return;
-    };
-    let Some(ai_class) = cache.ai_class(provider, &ai_class_name) else {
-        return;
-    };
-    actor_ai.push(RenderSceneActorAiPlan {
+    let actor_modifiers = actor_modifiers?;
+    let ai_class_name = modifier_payload_string(actor_modifiers, MOD_ACTOR_AI_CLASS)?;
+    let ai_class = cache.ai_class(provider, &ai_class_name)?;
+    Some(RenderSceneActorAiPlan {
         thing_index,
         thing_guid,
         actor_template_name,
@@ -1423,7 +1417,7 @@ pub(crate) fn append_actor_ai_plan(
             .map(|discipline| (discipline.discipline_name.clone(), discipline.level))
             .collect(),
         mind_flags: ai_class.mind_flags,
-    });
+    })
 }
 
 /// The health, and the most of it, an actor has when its template does not say.
@@ -2864,6 +2858,38 @@ impl RenderSceneBuildCache {
             catalog.push((template.name.clone(), metadata));
         }
         self.thing_template_metadata_catalog = Some(catalog.clone());
+        Ok(catalog)
+    }
+
+    /// How an actor of each template behaves when a script makes one.
+    pub fn actor_ai_catalog(
+        &mut self,
+        provider: &AssetProvider,
+    ) -> Result<std::sync::Arc<Vec<RenderSceneActorAiPlan>>, DataError> {
+        if let Some(catalog) = &self.actor_ai_catalog {
+            return Ok(catalog.clone());
+        }
+        let template_files = self.template_files(provider)?;
+        let mut seen = BTreeSet::new();
+        let mut catalog = Vec::new();
+        for template in template_files.iter().flat_map(|file| file.templates.iter()) {
+            if !seen.insert(template.name.to_ascii_lowercase()) {
+                continue;
+            }
+            let flattened = flatten_not_template_modifiers(&template_files, template)?;
+            let thing_type = crate::templates::find_template_thing_type(&flattened);
+            catalog.extend(actor_ai_plan(
+                provider,
+                self,
+                0,
+                0,
+                Some(template.name.clone()),
+                thing_type,
+                Some(&flattened),
+            ));
+        }
+        let catalog = std::sync::Arc::new(catalog);
+        self.actor_ai_catalog = Some(catalog.clone());
         Ok(catalog)
     }
 

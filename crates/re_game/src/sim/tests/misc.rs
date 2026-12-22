@@ -101,9 +101,10 @@ pub(crate) fn team_compatibility_matches_special_cases() {
     assert!(!actor_teams_allied(Some(12), Some(5), None));
     assert!(!actor_teams_allied(None, Some(5), Some(12)));
     assert!(actor_teams_allied(Some(11), Some(3), Some(10)));
-    assert!(!actor_teams_allied(Some(11), Some(3), Some(11)));
+    assert!(actor_teams_allied(Some(11), Some(3), Some(11)));
     assert!(actor_teams_allied(Some(10), Some(3), Some(11)));
-    assert!(!actor_teams_allied(Some(10), Some(3), Some(10)));
+    assert!(actor_teams_allied(Some(10), Some(3), Some(10)));
+    assert!(actor_teams_allied(Some(8), Some(3), None));
     assert!(actor_teams_allied(Some(4), Some(3), Some(4)));
 }
 

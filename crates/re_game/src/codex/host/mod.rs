@@ -28,6 +28,7 @@ mod misc;
 mod party;
 mod quests;
 mod shop;
+mod sides;
 mod things;
 mod timers;
 mod types;
@@ -222,6 +223,11 @@ pub struct RuntimeCodexHost {
     /// that is none of the game's.
     actor_auras: BTreeMap<i32, (u8, String)>,
     actor_archetypes_by_guid: BTreeMap<i32, u8>,
+    /// The teams of those who no longer have their template's.
+    actor_teams: BTreeMap<i32, ActorTeams>,
+    clans: std::sync::Arc<Vec<Clan>>,
+    /// How the actors scripts make behave, by template.
+    template_ai: std::sync::Arc<Vec<re_scene::RenderSceneActorAiPlan>>,
     actor_first_inventory_item_by_guid: BTreeMap<i32, i32>,
     actor_held_item_by_guid: BTreeMap<i32, i32>,
     actor_override_saved_inventory_by_guid: BTreeMap<i32, (i32, i32)>,
@@ -565,6 +571,28 @@ pub(crate) use timers::*;
 
 /// Loads the game's scripts with a fully seeded game host: effect, discipline,
 /// treasure and quest definitions.
+fn load_clans(provider: &AssetProvider) -> Vec<Clan> {
+    let Ok(clans) = provider.open("game.ncd", AssetClass::Misc) else {
+        return Vec::new();
+    };
+    let texts = provider.open("system.nls", AssetClass::StringTable).ok();
+    let texts = texts.map(|table| re_formats::parse_nls("system.nls", &table.bytes).entries);
+    re_formats::parse_ncd(&clans.bytes)
+        .definitions
+        .into_iter()
+        .map(|clan| Clan {
+            title: texts
+                .iter()
+                .flatten()
+                .find(|text| text.key.eq_ignore_ascii_case(&clan.name))
+                .map_or_else(|| clan.name.clone(), |text| text.text.clone()),
+            name: clan.name,
+            beckons: clan.beckoning_template,
+            shape: clan.shape_template,
+        })
+        .collect()
+}
+
 pub fn load_game_script_runtime(
     provider: &AssetProvider,
 ) -> Result<crate::CodexScriptRuntime, DataError> {
@@ -578,6 +606,7 @@ pub fn load_game_script_runtime(
                 .map(|e| e.text)
                 .collect();
         }
+        host.clans = load_clans(provider).into();
         if let Ok(effect_definitions) = provider.open("effects.ned", AssetClass::Misc) {
             host.seed_effect_definitions(re_formats::parse_ned(&effect_definitions.bytes));
         }

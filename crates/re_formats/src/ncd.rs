@@ -2,6 +2,10 @@
 pub struct ClanDefinition {
     pub name: String,
     pub icon: String,
+    /// The creature a vampire of the clan calls with Beckoning.
+    pub beckoning_template: Option<String>,
+    /// The beast a vampire of the clan turns into.
+    pub shape_template: Option<String>,
     pub flags: u32,
     pub advantage_flags: u32,
     pub weakness_flags: u32,
@@ -47,6 +51,7 @@ fn parse_clan_definition_line(raw_line: &str) -> Option<ClanDefinition> {
     if tokens.len() != 29 {
         return None;
     }
+    let named = |name: &str| (!name.eq_ignore_ascii_case("none")).then(|| name.to_owned());
     let mut stat_caps = [None; 19];
     for (index, cap) in stat_caps.iter_mut().enumerate() {
         let value = tokens[10 + index].parse::<f32>().ok()?;
@@ -55,6 +60,8 @@ fn parse_clan_definition_line(raw_line: &str) -> Option<ClanDefinition> {
     Some(ClanDefinition {
         name: tokens[0].to_ascii_lowercase(),
         icon: tokens[1].to_owned(),
+        beckoning_template: named(tokens[2]),
+        shape_template: named(tokens[3]),
         flags: parse_u32_base0(tokens[4])?,
         advantage_flags: parse_u32_base0(tokens[5])?,
         weakness_flags: parse_u32_base0(tokens[6])?,

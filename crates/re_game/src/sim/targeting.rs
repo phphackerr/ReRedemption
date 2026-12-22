@@ -477,11 +477,15 @@ pub fn actor_teams_allied(
     if target_team == Some(actor_team) {
         return true;
     }
-    match actor_team {
-        10 => target_team == Some(11) || target_dominated_team == Some(11),
-        11 => target_team == Some(10) || target_dominated_team == Some(10),
-        _ => target_dominated_team == Some(actor_team),
+    let friends = match actor_team {
+        10 => Some(11),
+        11 => Some(10),
+        _ => None,
+    };
+    if friends.is_some() && (target_team == friends || target_dominated_team == friends) {
+        return true;
     }
+    target_dominated_team.unwrap_or(ACTOR_TEAM_NONE) == actor_team
 }
 
 pub(crate) fn attack_target_blocked_by_flags(actor_flags: i32, thing_flags: i32) -> bool {

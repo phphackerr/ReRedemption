@@ -574,6 +574,28 @@ impl RuntimeCodexHost {
             | ("CodexActor", "SetActorPredefinedAura", "(I)V") => {
                 Some(self.set_actor_aura(call.args))
             }
+            ("CodexActor", "GetActorTeam", "()I") => Some(self.actor_get_team(call.args, false)),
+            ("CodexActor", "GetActorOriTeam", "()I") => Some(self.actor_get_team(call.args, true)),
+            ("CodexActor", "SetActorTeam", "(I)I") => Some(self.actor_set_team(call.args, false)),
+            ("CodexActor", "SetActorOriTeam", "(I)I") => Some(self.actor_set_team(call.args, true)),
+            ("CodexActor", "GetActorClanId", "()I") => Some(self.actor_get_clan_number(call.args)),
+            ("CodexActor", "GetActorClan", "()Ljava/lang/String;") => {
+                Some(self.actor_get_clan_text(call.args, |clan| Some(&clan.title), "None"))
+            }
+            ("CodexActor", "GetActorClanBeckoningTemplate", "()Ljava/lang/String;") => {
+                Some(self.actor_get_clan_text(
+                    call.args,
+                    |clan| clan.beckons.as_deref(),
+                    "***ERR:NoBeckoningTemplate***",
+                ))
+            }
+            ("CodexActor", "GetActorClanShapeTemplate", "()Ljava/lang/String;") => {
+                Some(self.actor_get_clan_text(
+                    call.args,
+                    |clan| clan.shape.as_deref(),
+                    "***ERR:NoShapeTemplate***",
+                ))
+            }
             ("CodexActor", "GetActorFlags", "()I") => Some(self.actor_get_flags(call.args, false)),
             ("CodexActor", "GetActorFlags2", "()I") => Some(self.actor_get_flags(call.args, true)),
             ("CodexActor", "SetActorFlags", "(I)I") => Some(self.actor_set_flags(call.args, false)),

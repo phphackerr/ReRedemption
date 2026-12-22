@@ -77,11 +77,7 @@ impl GameRuntime {
 
     /// Whether `target_guid` is the player or on the player's side.
     fn actors_allied(&self, player_guid: i32, target_guid: i32) -> bool {
-        let team = |guid| {
-            self.actor_ai_profiles
-                .get(&guid)
-                .and_then(|profile| profile.team)
-        };
+        let team = |guid| self.actor_team(guid);
         let target_team_override = self
             .actor_additive_effect_type_value(target_guid, EFFECT_TYPE_TEAMFRIENDLY, 0)
             .filter(|value| value.is_finite() && *value == (*value as i32) as f32)

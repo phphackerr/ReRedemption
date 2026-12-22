@@ -140,11 +140,7 @@ impl GameRuntime {
     }
 
     fn actors_share_team(&self, first_guid: i32, second_guid: i32) -> bool {
-        let team = |guid: i32| {
-            self.actor_ai_profiles
-                .get(&guid)
-                .and_then(|profile| profile.team)
-        };
+        let team = |guid: i32| self.actor_team(guid);
         team(first_guid).is_some() && team(first_guid) == team(second_guid)
     }
 
@@ -204,10 +200,9 @@ impl GameRuntime {
         let Some(victim) = self.world_state.actor(victim_guid) else {
             return FeedResistance::BreaksFree;
         };
-        let profile = self.actor_ai_profiles.get(&victim_guid);
         if victim.ai_mode_raw == Some(AI_MODE_RAW_MESMERIZED)
             || victim.flags & (THING_AF_NEUTRAL | THING_AF_TALKTO) != 0
-            || profile.and_then(|profile| profile.team) == Some(UNRESISTING_TEAM)
+            || self.actor_team(victim_guid) == Some(UNRESISTING_TEAM)
             || self.actors_share_team(feeder_guid, victim_guid)
             || self.actor_active_weapon_item(victim_guid).is_none()
         {

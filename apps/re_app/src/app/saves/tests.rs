@@ -140,6 +140,7 @@ fn save_slot_roundtrip() -> Result<()> {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            Default::default(),
             &plan.starting_items,
             &[],
             &Default::default(),

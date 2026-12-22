@@ -1409,6 +1409,7 @@ impl GameRuntime {
                     host.seed_actor_start(*actor_guid, start);
                 }
             }
+            self.give_made_actor_ai(session_index, *actor_guid);
         }
         self.world_state.apply_commands(&new_commands);
         self.apply_script_session_world_command_side_effects(session_index, &new_commands);
@@ -1592,6 +1593,9 @@ impl GameRuntime {
                             host.seed_actor_gold(actor_guid, gold);
                         }
                     }
+                }
+                crate::RuntimeWorldCommand::ActorSetTeam { actor_guid, teams } => {
+                    self.set_actor_teams(actor_guid, teams);
                 }
                 crate::RuntimeWorldCommand::ActorSetType {
                     actor_guid,

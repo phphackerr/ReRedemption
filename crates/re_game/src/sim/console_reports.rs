@@ -4,7 +4,7 @@ use super::*;
 impl GameRuntime {
     pub fn console_scene_report(&mut self, counts: bool) -> Vec<String> {
         let player = self.current_player_guid();
-        let team = |id| self.actor_ai_profiles.get(&id).and_then(|p| p.team);
+        let team = |id| self.actor_team(id);
         let mut groups: Vec<(String, usize)> = Vec::new();
         let mut truncated = false;
         let mut lines = Vec::new();

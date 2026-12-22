@@ -1183,6 +1183,8 @@ impl RuntimeWorldState {
             | RuntimeWorldCommand::AiClearMainFlags { new_flags, .. } => {
                 self.ai_main_flags = new_flags;
             }
+            // Kept with how the actors behave.
+            RuntimeWorldCommand::ActorSetTeam { .. } => {}
             RuntimeWorldCommand::ActorSetType {
                 actor_guid,
                 new_type,

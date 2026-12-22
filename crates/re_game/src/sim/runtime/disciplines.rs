@@ -202,14 +202,8 @@ impl GameRuntime {
             return false;
         }
         let target_dead = target.flags & THING_AF_DEAD != 0;
-        let actor_team = self
-            .actor_ai_profiles
-            .get(&actor_guid)
-            .and_then(|profile| profile.team);
-        let target_team = self
-            .actor_ai_profiles
-            .get(&target_guid)
-            .and_then(|profile| profile.team);
+        let actor_team = self.actor_team(actor_guid);
+        let target_team = self.actor_team(target_guid);
         let target_team_override = self
             .actor_additive_effect_type_value(target_guid, EFFECT_TYPE_TEAMFRIENDLY, 0)
             .and_then(|value| {

@@ -740,7 +740,7 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(old_state))
     }
 
-    fn is_actor_or_player_guid(&self, guid: i32) -> bool {
+    pub(crate) fn is_actor_or_player_guid(&self, guid: i32) -> bool {
         guid != 0
             && ((self.current_player_guid != 0 && guid == self.current_player_guid)
                 || self

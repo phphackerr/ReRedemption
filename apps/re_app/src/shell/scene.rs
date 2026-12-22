@@ -796,6 +796,9 @@ pub(crate) fn load_window_plan_pipeline(
     }
     let actor_weapon_templates = build_window_actor_weapon_templates(&plan.actor_weapons);
     let actor_ai_profiles = build_window_actor_ai_profiles(&plan.actor_ai);
+    let template_ai = render_build_cache
+        .actor_ai_catalog(provider)
+        .with_context(|| format!("reading how actors behave for {loaded_path}"))?;
     let actor_mind_flags = build_window_actor_mind_flags(&plan.actor_ai);
     let actor_health_bits = build_actor_health_bits(&plan.instances);
     let thing_motion_tags = build_window_thing_motion_tags(&plan);
@@ -856,6 +859,7 @@ pub(crate) fn load_window_plan_pipeline(
         &thing_collision_profiles,
         &actor_weapon_templates,
         &actor_ai_profiles,
+        template_ai,
         &plan.starting_items,
         &plan.interest_points,
         &actor_mind_flags,

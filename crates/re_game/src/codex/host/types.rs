@@ -810,6 +810,10 @@ pub enum RuntimeWorldCommand {
         new_flags: i32,
         changed_flags: i32,
     },
+    ActorSetTeam {
+        actor_guid: i32,
+        teams: ActorTeams,
+    },
     ActorSetType {
         actor_guid: i32,
         old_type: i32,
@@ -1087,4 +1091,49 @@ pub enum RuntimeWorldCommand {
     CameraClearAllEffects {
         client_guid: i32,
     },
+}
+
+/// The side an actor is on, and the one it goes back to when what turned it wears off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActorTeams {
+    pub now: u8,
+    pub own: u8,
+}
+
+/// A clan of vampires, as scripts ask of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Clan {
+    pub(crate) name: String,
+    /// The name players read.
+    pub(crate) title: String,
+    pub(crate) beckons: Option<String>,
+    pub(crate) shape: Option<String>,
+}
+
+impl Clan {
+    /// The number scripts know the clan by.
+    pub(crate) fn number(&self) -> i32 {
+        const NUMBERED: [&str; 15] = [
+            "brujah",
+            "cappadocian",
+            "gangrel",
+            "nosferatu",
+            "toreador",
+            "assamite",
+            "giovanni",
+            "lasombra",
+            "malkavian",
+            "ravnos",
+            "setite",
+            "tremere",
+            "tzimisce",
+            "ventrue",
+            "caitiff",
+        ];
+        NUMBERED
+            .iter()
+            .position(|name| self.name.eq_ignore_ascii_case(name))
+            .unwrap_or(NUMBERED.len()) as i32
+            + 1
+    }
 }

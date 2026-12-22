@@ -480,6 +480,9 @@ impl RuntimeCodexHost {
         }
         if let Some(start) = &metadata.actor_start {
             self.seed_actor_start(thing_guid, start);
+            if let Some(ai) = self.made_actor_ai(thing_guid) {
+                ai.seed(self, thing_guid);
+            }
         }
         self.seed_thing_flags(thing_guid, metadata.thing_flags.unwrap_or(0) as i32);
         self.thing_move_type_by_guid
@@ -654,6 +657,8 @@ impl RuntimeCodexHost {
             self.make_unarmed_weapon(spawned_guid, weapon_guid, &weapon);
             self.weapon_became_current(spawned_guid, &weapon);
         }
+        self.thing_template_names_by_guid
+            .insert(spawned_guid, template_name);
         spawned_guid
     }
 

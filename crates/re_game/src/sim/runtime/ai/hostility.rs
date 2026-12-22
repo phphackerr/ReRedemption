@@ -174,10 +174,7 @@ impl GameRuntime {
         if actor_perception_blocks_target(actor_sense, target_visibility as f32) {
             return true;
         }
-        let target_team = self
-            .actor_ai_profiles
-            .get(&target_guid)
-            .and_then(|profile| profile.team);
+        let target_team = self.actor_team(target_guid);
         let target_team_override = self
             .actor_additive_effect_type_value(target_guid, EFFECT_TYPE_TEAMFRIENDLY, 0)
             .and_then(|value| {
@@ -193,10 +190,7 @@ impl GameRuntime {
         if target_actor.restrained {
             let feeder_guid = target_actor.target_guid.unwrap_or(0);
             if feeder_guid != 0 && feeder_guid != actor_guid {
-                let feeder_team = self
-                    .actor_ai_profiles
-                    .get(&feeder_guid)
-                    .and_then(|profile| profile.team);
+                let feeder_team = self.actor_team(feeder_guid);
                 if actor_teams_allied(actor_team, feeder_team, None) {
                     return true;
                 }

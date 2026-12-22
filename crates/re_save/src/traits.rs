@@ -36,6 +36,8 @@ pub struct ActorTraits {
     pub aura_text: Option<String>,
     pub clan: Option<String>,
     pub team: u8,
+    /// The team the actor goes back to when what turned it wears off.
+    pub own_team: u8,
     pub treasure_class: u32,
     pub walk_speed: u32,
     pub run_speed: u32,
@@ -59,6 +61,7 @@ impl Default for ActorTraits {
             aura_text: None,
             clan: None,
             team: 8,
+            own_team: 8,
             treasure_class: 0,
             walk_speed: 0,
             run_speed: 0,
@@ -93,6 +96,7 @@ impl ActorTraits {
                 .then(|| re_core::decode_game_text(&actor.description)),
             clan: actor.group.as_ref().map(Name::text),
             team: actor.field_1ff,
+            own_team: actor.field_200,
             treasure_class: actor.field_22c,
             walk_speed: actor.vitals[2],
             run_speed: actor.vitals[3],
@@ -118,8 +122,6 @@ impl ActorTraits {
     /// Writes what the actor's template gave it, which its record keeps from then on.
     fn write_template(&self, actor: &mut Actor) {
         actor.group = self.clan.as_deref().map(Name::new);
-        actor.field_1ff = self.team;
-        actor.field_200 = self.team;
         actor.field_22c = self.treasure_class;
         actor.vitals[2] = self.walk_speed;
         actor.vitals[3] = self.run_speed;
@@ -131,6 +133,8 @@ impl ActorTraits {
         if actor.selected_discipline.is_empty() {
             self.write_template(actor);
         }
+        actor.field_1ff = self.team;
+        actor.field_200 = self.own_team;
         if let Some(archetype) = self.archetype {
             actor.archetype = archetype;
         }
@@ -215,6 +219,7 @@ mod tests {
         let mut traits = ActorTraits {
             clan: Some("brujah".into()),
             team: 3,
+            own_team: 3,
             walk_speed: 100f32.to_bits(),
             disciplines: vec![state("Potence", -1, -1), state("Celerity", 1, -1)],
             ..Default::default()

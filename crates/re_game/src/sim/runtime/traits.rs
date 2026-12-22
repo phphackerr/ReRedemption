@@ -13,6 +13,49 @@ impl GameRuntime {
         })
     }
 
+    /// The team an actor is on.
+    pub fn actor_team(&self, actor_guid: i32) -> Option<i32> {
+        match self.actor_ai_profiles.get(&actor_guid) {
+            Some(profile) => profile.team,
+            None => self.actor_teams(actor_guid).map(|teams| teams.now.into()),
+        }
+    }
+
+    fn actor_teams(&self, actor_guid: i32) -> Option<crate::ActorTeams> {
+        let session = self.sessions.first()?;
+        let host = session.session.script_runtime.host();
+        host.actor_teams(actor_guid)
+    }
+
+    pub(crate) fn set_actor_teams(&mut self, actor_guid: i32, teams: crate::ActorTeams) {
+        if let Some(profile) = self.actor_ai_profiles.get_mut(&actor_guid) {
+            profile.team = Some(teams.now.into());
+        }
+        for session in &mut self.sessions {
+            let host = session.session.script_runtime.host_mut();
+            host.seed_actor_teams(actor_guid, teams);
+        }
+    }
+
+    /// An actor made in play behaves as others of its template do.
+    /// The layer whose script made it knows already.
+    pub(crate) fn give_made_actor_ai(&mut self, session_index: usize, actor_guid: i32) {
+        let host = self.sessions[session_index].session.script_runtime.host();
+        let Some(ai) = host.made_actor_ai(actor_guid) else {
+            return;
+        };
+        self.world_state
+            .seed_actor_ai_mode(actor_guid, Some(ai.initial_mode_raw));
+        self.world_state
+            .seed_actor_mind_flags(actor_guid, ai.mind_flags as i32);
+        for (index, session) in self.sessions.iter_mut().enumerate() {
+            if index != session_index {
+                ai.seed(session.session.script_runtime.host_mut(), actor_guid);
+            }
+        }
+        self.actor_ai_profiles.insert(actor_guid, ai);
+    }
+
     pub(crate) fn actor_traits(&self, actor_guid: i32) -> ActorTraits {
         let mut traits = ActorTraits::default();
         if let Some(template) = self.actor_template_metadata(actor_guid) {
@@ -22,16 +65,10 @@ impl GameRuntime {
             traits.walk_speed = template.actor_walk_speed_bits;
             traits.run_speed = template.actor_run_speed_bits;
             traits.kill_experience = template.actor_experience as u32;
-            if let Some(team) = template.actor_team {
-                traits.team = team as u8;
-            }
         }
-        if let Some(team) = self
-            .actor_ai_profiles
-            .get(&actor_guid)
-            .and_then(|profile| profile.team)
-        {
-            traits.team = team.clamp(0, 19) as u8;
+        if let Some(teams) = self.actor_teams(actor_guid) {
+            traits.team = teams.now;
+            traits.own_team = teams.own;
         }
         traits.body_fades_at = self.body_fade_times.get(&actor_guid).copied().unwrap_or(0);
         let hosts = || {
@@ -112,6 +149,13 @@ impl GameRuntime {
         } else {
             self.body_fade_times
                 .insert(actor_guid, traits.body_fades_at);
+        }
+        let teams = crate::ActorTeams {
+            now: traits.team,
+            own: traits.own_team,
+        };
+        if self.actor_teams(actor_guid) != Some(teams) {
+            self.set_actor_teams(actor_guid, teams);
         }
         self.world_state
             .seed_actor_base_soak_bits(actor_guid, traits.base_soaks);

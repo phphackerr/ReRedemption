@@ -1145,6 +1145,76 @@ pub struct ActorAiProfile {
     pub disciplines: Vec<(String, u32)>,
 }
 
+/// The team of an actor whose template names none.
+pub(crate) const ACTOR_TEAM_NONE: i32 = 8;
+
+/// What an actor of the behaviour does when nothing is asked of it.
+pub fn initial_ai_mode(thing_type: Option<u32>, behavior_class: u32) -> i32 {
+    if thing_type == Some(7) {
+        return AI_MODE_RAW_PARTY;
+    }
+    match behavior_class {
+        1 => AI_MODE_RAW_PEDWANDER,
+        3 => AI_MODE_RAW_PEDFLY,
+        4 => AI_MODE_RAW_STATIC,
+        _ => AI_MODE_RAW_ENEMYSEARCH,
+    }
+}
+
+impl ActorAiProfile {
+    /// Tells scripts what the actor does and which disciplines it has.
+    pub(crate) fn seed(&self, host: &mut crate::RuntimeCodexHost, actor_guid: i32) {
+        host.seed_actor_ai_mode(actor_guid, Some(self.initial_mode_raw));
+        for (name, level) in &self.disciplines {
+            let level = i32::try_from(*level).unwrap_or(i32::MAX);
+            host.seed_actor_discipline_name(actor_guid, name, level, None);
+        }
+    }
+
+    pub fn from_plan(ai: &re_scene::RenderSceneActorAiPlan) -> Self {
+        Self {
+            class_name: ai.ai_class_name.clone(),
+            // Who has no side of its own is on the one that has no enemies.
+            team: Some(ai.team.unwrap_or(ACTOR_TEAM_NONE)),
+            behavior_class: ai.behavior_class,
+            interest_num: ai.interest_num,
+            wander_radius: f32::from_bits(ai.wander_radius_bits),
+            walk_speed: ai
+                .walk_speed_bits
+                .map(f32::from_bits)
+                .filter(|speed| speed.is_finite() && *speed > 0.0)
+                .unwrap_or(NPC_CHASE_SPEED),
+            run_speed: ai
+                .run_speed_bits
+                .map(f32::from_bits)
+                .filter(|speed| speed.is_finite() && *speed > 0.0)
+                .unwrap_or(NPC_CHASE_SPEED),
+            move_flags: ai.move_flags,
+            move_rate_ms: ai.move_rate_ms,
+            move_distance: f32::from_bits(ai.move_distance_bits),
+            mind_flags: ai.mind_flags,
+            initial_mode_raw: initial_ai_mode(ai.thing_type, ai.behavior_class),
+            attack_type: ai.attack_type,
+            attack_flags: ai.attack_flags,
+            attack_rate_ms: ai.attack_rate_ms,
+            attack_alt_probability: f32::from_bits(ai.attack_alt_probability_bits),
+            chase_distance: f32::from_bits(ai.chase_distance_bits),
+            search_style: ai.search_style,
+            search_distance: f32::from_bits(ai.search_distance_bits),
+            break_distance: f32::from_bits(ai.break_distance_bits),
+            very_low_health_percent: f32::from_bits(ai.very_low_health_percent_bits),
+            low_health_percent: f32::from_bits(ai.low_health_percent_bits),
+            high_damage_percent: f32::from_bits(ai.high_damage_percent_bits),
+            low_blood_percent: f32::from_bits(ai.low_blood_percent_bits),
+            discipline_heal_rate_ms: ai.discipline_heal_rate_ms,
+            item_heal_rate_ms: ai.item_heal_rate_ms,
+            item_blood_rate_ms: ai.item_blood_rate_ms,
+            feed_duration_ms: ai.feed_duration_ms,
+            disciplines: ai.disciplines.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ActorTargetAcquireReport {
     pub actor_guid: i32,

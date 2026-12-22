@@ -591,14 +591,8 @@ impl WindowShell {
                                 Some(THING_TYPE_ACTOR | THING_TYPE_PLAYER)
                             )
                         {
-                            let source_team = runtime
-                                .actor_ai_profiles
-                                .get(&resolved_source_guid)
-                                .and_then(|profile| profile.team);
-                            let target_team = runtime
-                                .actor_ai_profiles
-                                .get(&thing.guid)
-                                .and_then(|profile| profile.team);
+                            let source_team = runtime.actor_team(resolved_source_guid);
+                            let target_team = runtime.actor_team(thing.guid);
                             let target_team_override = runtime
                                 .actor_additive_effect_type_value(
                                     thing.guid,

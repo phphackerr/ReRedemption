@@ -1042,18 +1042,6 @@ pub(crate) fn build_window_actor_mind_flags(
         .collect()
 }
 
-pub(crate) fn initial_ai_mode(thing_type: Option<u32>, behavior_class: u32) -> i32 {
-    if thing_type == Some(7) {
-        return AI_MODE_RAW_PARTY;
-    }
-    match behavior_class {
-        1 => AI_MODE_RAW_PEDWANDER,
-        3 => AI_MODE_RAW_PEDFLY,
-        4 => AI_MODE_RAW_STATIC,
-        _ => AI_MODE_RAW_ENEMYSEARCH,
-    }
-}
-
 pub(crate) fn build_window_actor_ai_profiles(
     actor_ai: &[re_scene::RenderSceneActorAiPlan],
 ) -> BTreeMap<i32, ActorAiProfile> {
@@ -1061,48 +1049,7 @@ pub(crate) fn build_window_actor_ai_profiles(
         .iter()
         .filter_map(|ai| {
             let actor_guid = i32::try_from(ai.thing_guid).ok()?;
-            Some((
-                actor_guid,
-                ActorAiProfile {
-                    class_name: ai.ai_class_name.clone(),
-                    team: ai.team,
-                    behavior_class: ai.behavior_class,
-                    interest_num: ai.interest_num,
-                    wander_radius: f32::from_bits(ai.wander_radius_bits),
-                    walk_speed: ai
-                        .walk_speed_bits
-                        .map(f32::from_bits)
-                        .filter(|speed| speed.is_finite() && *speed > 0.0)
-                        .unwrap_or(NPC_CHASE_SPEED),
-                    run_speed: ai
-                        .run_speed_bits
-                        .map(f32::from_bits)
-                        .filter(|speed| speed.is_finite() && *speed > 0.0)
-                        .unwrap_or(NPC_CHASE_SPEED),
-                    move_flags: ai.move_flags,
-                    move_rate_ms: ai.move_rate_ms,
-                    move_distance: f32::from_bits(ai.move_distance_bits),
-                    mind_flags: ai.mind_flags,
-                    initial_mode_raw: initial_ai_mode(ai.thing_type, ai.behavior_class),
-                    attack_type: ai.attack_type,
-                    attack_flags: ai.attack_flags,
-                    attack_rate_ms: ai.attack_rate_ms,
-                    attack_alt_probability: f32::from_bits(ai.attack_alt_probability_bits),
-                    chase_distance: f32::from_bits(ai.chase_distance_bits),
-                    search_style: ai.search_style,
-                    search_distance: f32::from_bits(ai.search_distance_bits),
-                    break_distance: f32::from_bits(ai.break_distance_bits),
-                    very_low_health_percent: f32::from_bits(ai.very_low_health_percent_bits),
-                    low_health_percent: f32::from_bits(ai.low_health_percent_bits),
-                    high_damage_percent: f32::from_bits(ai.high_damage_percent_bits),
-                    low_blood_percent: f32::from_bits(ai.low_blood_percent_bits),
-                    discipline_heal_rate_ms: ai.discipline_heal_rate_ms,
-                    item_heal_rate_ms: ai.item_heal_rate_ms,
-                    item_blood_rate_ms: ai.item_blood_rate_ms,
-                    feed_duration_ms: ai.feed_duration_ms,
-                    disciplines: ai.disciplines.clone(),
-                },
-            ))
+            Some((actor_guid, ActorAiProfile::from_plan(ai)))
         })
         .collect()
 }

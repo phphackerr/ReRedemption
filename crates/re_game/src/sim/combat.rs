@@ -366,6 +366,7 @@ pub fn load_script_runtime(
     thing_collision_profiles: &BTreeMap<i32, (i32, u32, u32, u32, i32, u32)>,
     actor_weapon_templates: &BTreeMap<i32, String>,
     actor_ai_profiles: &BTreeMap<i32, ActorAiProfile>,
+    template_ai: std::sync::Arc<Vec<re_scene::RenderSceneActorAiPlan>>,
     starting_items: &[re_scene::RenderSceneStartingItemPlan],
     interest_points: &[re_scene::RenderSceneInterestPointPlan],
     actor_mind_flags: &BTreeMap<i32, i32>,
@@ -533,6 +534,9 @@ pub fn load_script_runtime(
     let mut startup_actor_kinds: Vec<(i32, u8)> = Vec::new();
     // The actors scripts make while the scene starts.
     let mut startup_actors: Vec<(i32, re_scene::ActorStart)> = Vec::new();
+    // How those behave whom the starting scripts make, and the teams they give anyone.
+    let mut made_ai = BTreeMap::<i32, ActorAiProfile>::new();
+    let mut startup_teams = BTreeMap::<i32, crate::ActorTeams>::new();
     for layer in scene_layers {
         let ScriptSceneLayer {
             scene_path,
@@ -586,6 +590,9 @@ pub fn load_script_runtime(
                 .host_mut()
                 .seed_voice_duration_seconds(voice_id, *duration_seconds);
         }
+        script_runtime
+            .host_mut()
+            .seed_template_ai(template_ai.clone());
         for (template_name, metadata) in item_template_metadata {
             script_runtime
                 .host_mut()
@@ -670,17 +677,7 @@ pub fn load_script_runtime(
             );
         }
         for (&actor_guid, profile) in actor_ai_profiles {
-            script_runtime
-                .host_mut()
-                .seed_actor_ai_mode(actor_guid, Some(profile.initial_mode_raw));
-            for (discipline_name, level) in &profile.disciplines {
-                script_runtime.host_mut().seed_actor_discipline_name(
-                    actor_guid,
-                    discipline_name,
-                    i32::try_from(*level).unwrap_or(i32::MAX),
-                    None,
-                );
-            }
+            profile.seed(script_runtime.host_mut(), actor_guid);
         }
         for (&player_guid, profile) in &player_profiles {
             seed_player_profile_disciplines(script_runtime.host_mut(), player_guid, profile);
@@ -1126,6 +1123,13 @@ pub fn load_script_runtime(
             let host = session.session.script_runtime.host_mut();
             host.seed_actor_start(*actor_guid, start);
         }
+        for (&actor_guid, ai) in &made_ai {
+            ai.seed(session.session.script_runtime.host_mut(), actor_guid);
+        }
+        for (&actor_guid, &teams) in &startup_teams {
+            let host = session.session.script_runtime.host_mut();
+            host.seed_actor_teams(actor_guid, teams);
+        }
         // So are the kinds an earlier layer gave its actors.
         for &(actor_guid, kind) in &startup_actor_kinds {
             session
@@ -1258,8 +1262,27 @@ pub fn load_script_runtime(
                     .seed_actor_start(actor_guid, &start);
             }
             startup_actors.push((actor_guid, start));
+            let host = session.session.script_runtime.host();
+            if let Some(ai) = host.made_actor_ai(actor_guid) {
+                world_state.seed_actor_ai_mode(actor_guid, Some(ai.initial_mode_raw));
+                world_state.seed_actor_mind_flags(actor_guid, ai.mind_flags as i32);
+                for earlier in &mut sessions {
+                    ai.seed(earlier.session.script_runtime.host_mut(), actor_guid);
+                }
+                made_ai.insert(actor_guid, ai);
+            }
         }
-        // A kind this layer's start gives an actor holds in the layers that began before it.
+        // The teams this layer's start gives hold in the layers that began before it, as do the
+        // kinds it gives.
+        for command in &effective_commands {
+            if let crate::RuntimeWorldCommand::ActorSetTeam { actor_guid, teams } = *command {
+                for earlier in &mut sessions {
+                    let host = earlier.session.script_runtime.host_mut();
+                    host.seed_actor_teams(actor_guid, teams);
+                }
+                startup_teams.insert(actor_guid, teams);
+            }
+        }
         for command in &effective_commands {
             if let crate::RuntimeWorldCommand::ActorSetType {
                 actor_guid,
@@ -1329,6 +1352,13 @@ pub fn load_script_runtime(
         .iter()
         .filter_map(|(&thing_guid, thing)| thing.position_bits.is_some().then_some(thing_guid))
         .collect();
+    let mut actor_ai_profiles = actor_ai_profiles.clone();
+    actor_ai_profiles.extend(made_ai);
+    for (actor_guid, teams) in startup_teams {
+        if let Some(profile) = actor_ai_profiles.get_mut(&actor_guid) {
+            profile.team = Some(teams.now.into());
+        }
+    }
     let mut runtime = GameRuntime {
         sessions,
         world_state,
@@ -1370,7 +1400,7 @@ pub fn load_script_runtime(
         discipline_group_order,
         discipline_group_definitions,
         item_rollover_refresh_generation: BTreeMap::new(),
-        actor_ai_profiles: actor_ai_profiles.clone(),
+        actor_ai_profiles,
         actor_staked_at: BTreeMap::new(),
         actor_action_recovery_deadlines: BTreeMap::new(),
         actor_effect_action_disabled: BTreeSet::new(),

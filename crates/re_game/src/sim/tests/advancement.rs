@@ -123,6 +123,8 @@ pub(crate) fn advancement_honors_clan_stat_caps_and_appearance_weakness() {
     runtime.player_clan_definitions.insert(
         7,
         re_formats::ClanDefinition {
+            beckoning_template: None,
+            shape_template: None,
             name: "cappadocian".to_owned(),
             icon: "cappadocianIcon".to_owned(),
             flags: 0,
@@ -141,6 +143,8 @@ pub(crate) fn advancement_honors_clan_stat_caps_and_appearance_weakness() {
     runtime.player_clan_definitions.insert(
         7,
         re_formats::ClanDefinition {
+            beckoning_template: None,
+            shape_template: None,
             name: "nosferatu".to_owned(),
             icon: "nosferatuIcon".to_owned(),
             flags: 0,

@@ -202,6 +202,7 @@ pub struct RenderSceneVisualPlan {
 pub struct RenderSceneBuildCache {
     pub(crate) template_files: Option<Vec<NotTemplateFile>>,
     pub(crate) thing_template_metadata_catalog: Option<Vec<(String, ThingTemplateMetadata)>>,
+    pub(crate) actor_ai_catalog: Option<std::sync::Arc<Vec<RenderSceneActorAiPlan>>>,
     pub(crate) item_template_metadata_catalog: Option<Vec<(String, ThingTemplateMetadata)>>,
     pub(crate) level_entries: Option<Vec<String>>,
     pub(crate) level_plans: BTreeMap<String, Option<RenderLevelPlan>>,
@@ -351,7 +352,7 @@ pub fn build_render_scene_plan_with_cache(
             selected_thing_type,
             selected_flattened_modifiers.as_deref(),
         ));
-        append_actor_ai_plan(
+        actor_ai.extend(actor_ai_plan(
             provider,
             cache,
             thing_index,
@@ -359,8 +360,7 @@ pub fn build_render_scene_plan_with_cache(
             selected_template_name.clone(),
             selected_thing_type,
             selected_flattened_modifiers.as_deref(),
-            &mut actor_ai,
-        );
+        ));
         let render_model_name = actor_body_model_name(
             provider,
             &render_refs,

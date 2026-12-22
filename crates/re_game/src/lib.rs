@@ -20,7 +20,7 @@ pub use codex::CodexScriptRuntime;
 pub use codex::host::RuntimeActorDisciplineCastMetadata;
 use codex::host::scan_codex_host_abi;
 pub use codex::host::{
-    ChronicleFlags, GuidCounter, LocationFlags, RuntimeBuySellEvent, RuntimeCodexHost,
+    ActorTeams, ChronicleFlags, GuidCounter, LocationFlags, RuntimeBuySellEvent, RuntimeCodexHost,
     RuntimeConversationEvent, RuntimePurchaseFailure, RuntimeQuestState, RuntimeThingKind,
     RuntimeWorldCommand, ScriptCallLog, load_game_script_runtime,
 };

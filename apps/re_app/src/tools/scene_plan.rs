@@ -1014,6 +1014,10 @@ pub(crate) fn print_scene_plan(args: &Args, scene_path: &str) -> Result<()> {
                     "codex_scene_world_ai_clear_main_flags old=0x{:08x} new=0x{:08x} changed=0x{:08x}",
                     old_flags, new_flags, changed_flags
                 ),
+                re_game::RuntimeWorldCommand::ActorSetTeam { actor_guid, teams } => println!(
+                    "codex_scene_world_actor_set_team actor={} now={} own={}",
+                    actor_guid, teams.now, teams.own
+                ),
                 re_game::RuntimeWorldCommand::ActorSetType {
                     actor_guid,
                     old_type,
