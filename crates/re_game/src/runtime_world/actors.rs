@@ -49,6 +49,13 @@ impl RuntimeThingState {
         self.container_flags & CONTAINER_OPENED != 0
     }
 
+    /// Whether anything can run into the thing: a walker, a blow or the ray under the cursor.
+    pub(crate) fn has_collision_shape(&self) -> bool {
+        self.flags & crate::sim::THING_FLAG_DISABLECOLLIDE == 0
+            && (crate::sim::THING_COLLIDE_SPHERE..=crate::sim::THING_COLLIDE_BBOX)
+                .contains(&self.collide_type)
+    }
+
     /// Whether this is a container still closed that has to be broken to get at what it holds.
     pub fn is_breakable_container(&self) -> bool {
         !self.removed

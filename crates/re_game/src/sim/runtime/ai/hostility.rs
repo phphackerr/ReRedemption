@@ -152,6 +152,15 @@ impl GameRuntime {
         if target_actor.flags & COMBAT_TARGET_INACTIVE_MASK != 0 {
             return true;
         }
+        // Actors are found by their collision shapes, so one a script took it from, as those it
+        // hides until later, is not there to be found.
+        if self
+            .world_state
+            .thing(target_guid)
+            .is_some_and(|thing| !thing.has_collision_shape())
+        {
+            return true;
+        }
         let target_visibility = actor_effective_visibility(
             self.actor_additive_effect_type_value(target_guid, EFFECT_TYPE_HIDE, 0)
                 .unwrap_or(0.0),

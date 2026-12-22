@@ -418,8 +418,8 @@ impl GameRuntime {
             .map(ClickTarget::Item)
     }
 
-    /// Whether the cursor ray misses a thing that has a collision shape. A click only reaches
-    /// such a thing through its shape; things without one are picked by nearness instead.
+    /// Whether the cursor ray misses a thing. A click only reaches a thing through its collision
+    /// shape, so one without a shape is always missed.
     pub fn cursor_ray_misses_thing(
         &self,
         camera: &re_scene::SceneDebugCamera,
@@ -438,10 +438,8 @@ impl GameRuntime {
         let Some(thing) = self.world_state.thing(thing_guid) else {
             return false;
         };
-        let has_shape = thing.flags & THING_FLAG_DISABLECOLLIDE == 0
-            && (THING_COLLIDE_SPHERE..=THING_COLLIDE_BBOX).contains(&thing.collide_type);
-        if !has_shape {
-            return false;
+        if !thing.has_collision_shape() {
+            return true;
         }
         let Some(position) = self.thing_position(thing_guid) else {
             return false;

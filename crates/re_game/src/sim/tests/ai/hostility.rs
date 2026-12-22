@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// Gives every actor the upright shape actors have in the game.
+fn give_actors_bodies(world_state: &mut crate::RuntimeWorldState) {
+    for guid in world_state.actors.keys().copied().collect::<Vec<_>>() {
+        world_state.seed_thing_collision_profile(
+            guid,
+            THING_COLLIDE_CYL,
+            16.0f32.to_bits(),
+            64.0f32.to_bits(),
+        );
+    }
+}
+
 #[test]
 pub(crate) fn npc_attack_reach_uses_planar_body_clearance() {
     let mut world_state = crate::RuntimeWorldState::default();
@@ -169,6 +181,7 @@ pub(crate) fn party_mode_zero_search_acquires_nearest_hostile_before_follow() {
         .expect("party player")
         .party_mode = 0;
 
+    give_actors_bodies(&mut world_state);
     let mut runtime = GameRuntime::from_world_state(world_state);
     for (actor_guid, team) in [(5, 1), (7, 1), (20, 2), (21, 2)] {
         let mut profile = test_actor_ai_profile();
@@ -309,6 +322,7 @@ pub(crate) fn idle_enemy_search_acquires_nearest_visible_player_side_target() {
     }
     world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
     world_state.apply_command(&crate::RuntimeWorldCommand::PlayerAddToParty { player_guid: 6 });
+    give_actors_bodies(&mut world_state);
     let mut runtime = GameRuntime::from_world_state(world_state);
     runtime
         .actor_ai_profiles
@@ -366,6 +380,7 @@ pub(crate) fn idle_enemy_search_skips_same_team_candidate() {
     }
     world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
     world_state.party_player_guids = vec![5, 6];
+    give_actors_bodies(&mut world_state);
     let mut runtime = GameRuntime::from_world_state(world_state);
     let mut enemy_profile = test_actor_ai_profile();
     enemy_profile.team = Some(2);
@@ -417,6 +432,7 @@ pub(crate) fn enemy_search_excludes_inactive_and_restrained_allied_victims() {
             100.0f32.to_bits(),
         );
     }
+    give_actors_bodies(&mut world_state);
     let mut runtime = GameRuntime::from_world_state(world_state);
     let mut searcher = test_actor_ai_profile();
     searcher.team = Some(12);
@@ -478,6 +494,18 @@ pub(crate) fn enemy_search_excludes_inactive_and_restrained_allied_victims() {
         &BTreeSet::new(),
         &BTreeSet::new()
     ));
+
+    // One a script leaves without a shape until later is not there to be found.
+    runtime
+        .world_state
+        .seed_thing_collision_profile(6, THING_COLLIDE_NONE, 0, 0);
+    assert!(runtime.enemy_search_candidate_excluded(
+        20,
+        6,
+        Some(12),
+        &BTreeSet::new(),
+        &BTreeSet::new()
+    ));
 }
 
 #[test]
@@ -513,6 +541,7 @@ pub(crate) fn idle_enemy_search_respects_main_flag_and_cadence() {
     }
     world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
     world_state.ai_main_flags = AIMAIN_FLAG_NOENEMYSEARCH;
+    give_actors_bodies(&mut world_state);
     let mut runtime = GameRuntime::from_world_state(world_state);
     runtime
         .actor_ai_profiles
@@ -640,6 +669,7 @@ pub(crate) fn idle_guard_wanted_search_marks_suspicious_actor_and_acquires_neare
         attack_mode: 0,
         control_mod: 0,
     });
+    give_actors_bodies(&mut world_state);
     let mut runtime = GameRuntime::from_world_state(world_state);
     let mut guard_profile = test_actor_ai_profile();
     guard_profile.team = Some(2);
@@ -1106,6 +1136,7 @@ pub(crate) fn idle_enemy_search_can_choose_nearer_hostile_ai_actor_before_player
         );
     }
     world_state.apply_command(&crate::RuntimeWorldCommand::PlayerSetCurrent { player_guid: 5 });
+    give_actors_bodies(&mut world_state);
     let mut runtime = GameRuntime::from_world_state(world_state);
     let mut searcher = test_actor_ai_profile();
     searcher.team = Some(2);

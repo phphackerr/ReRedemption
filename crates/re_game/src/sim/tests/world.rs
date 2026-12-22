@@ -466,7 +466,7 @@ pub(crate) fn click_reaches_a_thing_with_a_shape_only_through_that_shape() {
         .get_mut(&20)
         .expect("thing")
         .collide_type = THING_COLLIDE_NONE;
-    assert!(!runtime.screen_ray_misses_thing(ray(40.0), 20));
+    assert!(runtime.screen_ray_misses_thing(ray(0.0), 20));
 
     assert!(matches!(
         runtime.click_target_for_thing(20, [0.0, -100.0, 0.0]),
