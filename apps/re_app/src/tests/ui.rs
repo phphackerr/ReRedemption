@@ -43,7 +43,7 @@ pub(crate) fn a_chronicle_brings_its_own_texts() {
     re_assets::mount_default_game_data(&mut provider, std::env::var("GAME_DATA").unwrap()).unwrap();
     let mut shell = WindowShell {
         localized_strings: load_window_nls_catalog(&provider),
-        provider,
+        provider: provider.into(),
         ..WindowShell::default()
     };
     let locked = |shell: &WindowShell| {

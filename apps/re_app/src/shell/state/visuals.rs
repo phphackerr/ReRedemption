@@ -73,7 +73,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     }
     let mut app = WindowShell {
         options,
-        provider,
+        provider: provider.into(),
         audio,
         voice_catalog,
         voice_subtitle_catalog,
@@ -121,7 +121,7 @@ pub(crate) fn run_window_shell_with_event_loop(
 #[derive(Default)]
 pub(crate) struct WindowShell {
     pub(crate) game_data: PathBuf,
-    pub(crate) provider: re_assets::AssetProvider,
+    pub(crate) provider: Arc<re_assets::AssetProvider>,
     pub(crate) audio: Option<AudioRuntime>,
     pub(crate) voice_catalog: BTreeMap<String, String>,
     pub(crate) voice_subtitle_catalog: BTreeMap<String, String>,
@@ -308,6 +308,8 @@ pub(crate) struct WindowShell {
     pub(crate) motion_animation_cache: BTreeMap<String, Option<re_formats::NadAnimation>>,
     pub(crate) status_bar_heads: StatusBarHeadsState,
     pub(crate) sequence_exit_state: SequenceExitState,
+    /// The scene loading while a movie plays.
+    pub(crate) loading_ahead: Option<SceneLoadAhead>,
     pub(crate) static_scene_cache: BTreeMap<String, WindowStaticSceneCacheEntry>,
     /// The guids the things of each scene went by when it was last loaded, by its path.
     pub(crate) thing_guid_tables: BTreeMap<String, re_scene::templates::ThingGuids>,

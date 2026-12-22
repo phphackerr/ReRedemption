@@ -36,7 +36,7 @@ fn slot_numbers_and_scroll() {
 fn a_new_leader_takes_guids_as_the_game_gave_them() -> Result<()> {
     let root = PathBuf::from(std::env::var("GAME_DATA")?);
     let mut shell = WindowShell::default();
-    re_assets::mount_default_game_data(&mut shell.provider, &root)?;
+    re_assets::mount_default_game_data(Arc::get_mut(&mut shell.provider).unwrap(), &root)?;
     let player = shell
         .render_build_cache
         .player_template_runtime_plan(&shell.provider, "christof", PLAYER_VISUAL_THING_GUID)?
@@ -74,7 +74,7 @@ fn save_slot_roundtrip() -> Result<()> {
     let root = PathBuf::from(std::env::var("GAME_DATA")?);
     let temp = tempfile::tempdir()?;
     let mut shell = WindowShell::default();
-    re_assets::mount_default_game_data(&mut shell.provider, &root)?;
+    re_assets::mount_default_game_data(Arc::get_mut(&mut shell.provider).unwrap(), &root)?;
     let mut count = 0;
     let mut shapes = 0;
     for n in 0..30 {
@@ -335,7 +335,7 @@ fn save_window_roundtrip() -> Result<()> {
     shell.renderer = Some(pollster::block_on(re_render::SurfaceRenderer::new(
         window, config,
     ))?);
-    re_assets::mount_default_game_data(&mut shell.provider, &root)?;
+    re_assets::mount_default_game_data(Arc::get_mut(&mut shell.provider).unwrap(), &root)?;
     let temp = tempfile::tempdir()?;
     let mut tested = 0;
     for n in 0..30 {
@@ -952,16 +952,13 @@ fn quitting_a_game_leads_to_the_main_menu(shell: &mut WindowShell) -> Result<()>
     assert!(shell.script_runtime.is_none() && shell.scene_renderer.is_none());
     assert!(shell.player.is_none() && shell.current_request.is_none());
     assert!(shell.game_over.is_none());
-    // The next game starts over.
-    shell.try_scene_request(
-        WindowLoadRequest::Chronicle {
-            chronicle: "prague.nsc".into(),
-            location: None,
-            entrance: None,
-        },
-        None,
-        None,
-    )?;
+    // The next game starts over, and loads while something else is on screen.
+    shell.forget_game();
+    shell.load_ahead(crate::app::video::new_game_request());
+    assert!(shell.loading_ahead.is_some() && shell.script_runtime.is_none());
+    shell.try_scene_request(crate::app::video::new_game_request(), None, None)?;
+    assert!(shell.loading_ahead.is_none() && shell.scene_renderer.is_some());
+    assert!(shell.codex_runtime_template.is_some() && !shell.thing_guid_tables.is_empty());
     let runtime = shell.script_runtime.as_ref().context("No runtime")?;
     assert!(runtime.quest_journal_rows().is_empty());
     assert_eq!(runtime.current_player_guid(), 5);

@@ -7,6 +7,7 @@ mod commands;
 mod console;
 mod control;
 mod disciplines;
+mod load_ahead;
 mod render;
 mod scene;
 mod script;
@@ -20,6 +21,7 @@ pub(crate) use console::*;
 #[allow(unused_imports)]
 pub(crate) use control::*;
 pub(crate) use disciplines::*;
+pub(crate) use load_ahead::*;
 #[allow(unused_imports)]
 pub(crate) use render::*;
 pub(crate) use scene::*;

@@ -81,7 +81,7 @@ impl ApplicationHandler for WindowShell {
                 match load_window_request_pipeline(
                     &self.provider,
                     request,
-                    &renderer,
+                    &SceneGpu::of(&renderer),
                     &mut self.static_scene_cache,
                     &mut self.bitmap_cache,
                     &mut self.particle_texture_cache,

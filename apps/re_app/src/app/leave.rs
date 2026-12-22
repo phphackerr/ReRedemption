@@ -98,6 +98,9 @@ impl WindowShell {
         self.sequence_exit_state = SequenceExitState::default();
         // A new game numbers its things from the first guid again.
         self.thing_guid_tables.clear();
+        // Nor does it want the scenes the last one was about to walk into.
+        self.static_scene_preload_queue.clear();
+        self.dispatch_static_scene_preload_schedule();
         if let Some(runtime) = &self.codex_runtime_template {
             runtime.host().thing_guids().set(1);
             runtime.host().effect_guids().set(1);

@@ -477,7 +477,10 @@ impl WindowShell {
             .as_ref()
             .map(GameRuntime::console_switches)
             .unwrap_or_default();
-        self.show_loading_plate();
+        if self.loading_ahead.as_ref().is_none_or(|a| !a.ready()) {
+            self.show_loading_plate();
+        }
+        let loaded_ahead = self.take_loaded_ahead(&request);
         self.collect_static_scene_preload_results();
         let restored = save.is_some();
         if let Some(chronicle) = request.chronicle() {
@@ -511,36 +514,38 @@ impl WindowShell {
         } else {
             None
         };
-        let renderer = self.renderer.as_ref().expect("renderer checked above");
+        let renderer = SceneGpu::of(self.renderer.as_ref().expect("renderer checked above"));
         let request_label = request.label();
         let load_start = Instant::now();
-        let loaded = load_window_request_pipeline(
-            &self.provider,
-            &request,
-            renderer,
-            &mut self.static_scene_cache,
-            &mut self.bitmap_cache,
-            &mut self.particle_texture_cache,
-            &mut self.render_build_cache,
-            &mut self.particle_fx_plan_cache,
-            &mut self.particle_runtime_config_cache,
-            &mut self.codex_runtime_template,
-            self.game_fast_random.clone(),
-            save.as_ref().map_or(&self.sequence_exit_state, |s| &s.1),
-            save.as_ref().map_or(&self.persistent_rpg_state, |s| &s.2),
-            if save.is_some() {
-                None
-            } else {
-                self.pending_teleporter_arrival
-            },
-            &mut SceneGuidContext::new(
-                match save.as_ref() {
-                    Some((snapshot, ..)) => Some((*snapshot, true)),
-                    None => self.saves.loaded.as_ref().map(|snapshot| (snapshot, false)),
+        let loaded = loaded_ahead.unwrap_or_else(|| {
+            load_window_request_pipeline(
+                &self.provider,
+                &request,
+                &renderer,
+                &mut self.static_scene_cache,
+                &mut self.bitmap_cache,
+                &mut self.particle_texture_cache,
+                &mut self.render_build_cache,
+                &mut self.particle_fx_plan_cache,
+                &mut self.particle_runtime_config_cache,
+                &mut self.codex_runtime_template,
+                self.game_fast_random.clone(),
+                save.as_ref().map_or(&self.sequence_exit_state, |s| &s.1),
+                save.as_ref().map_or(&self.persistent_rpg_state, |s| &s.2),
+                if save.is_some() {
+                    None
+                } else {
+                    self.pending_teleporter_arrival
                 },
-                &mut self.thing_guid_tables,
-            ),
-        );
+                &mut SceneGuidContext::new(
+                    match save.as_ref() {
+                        Some((snapshot, ..)) => Some((*snapshot, true)),
+                        None => self.saves.loaded.as_ref().map(|snapshot| (snapshot, false)),
+                    },
+                    &mut self.thing_guid_tables,
+                ),
+            )
+        });
         match loaded {
             Ok(mut loaded) => {
                 if let Some(runtime) = loaded.script_runtime.as_mut() {

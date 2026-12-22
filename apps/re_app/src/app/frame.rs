@@ -216,12 +216,24 @@ impl WindowShell {
         if self.console_overlay.is_none() {
             return;
         }
-        let mut frame = self.console_overlay_frame(width, height);
+        // What comes after a movie comes out of the dark, not out of what was there before it.
+        let after_movie = self.loading_ahead.is_some();
+        let mut frame = if after_movie {
+            Default::default()
+        } else {
+            self.console_overlay_frame(width, height)
+        };
         frame.panels.push(self.panel_skin.loading.clone());
         if let (Some(renderer), Some(overlay)) = (&self.renderer, &mut self.console_overlay) {
             overlay.update_frame(renderer.device(), renderer.queue(), width, height, &frame);
         }
-        if let Some(Err(error)) = self.draw_picture() {
+        let drawn = match (&mut self.renderer, &self.console_overlay) {
+            (Some(renderer), Some(overlay)) if after_movie => {
+                Some(renderer.render_clear_color_with_console(overlay, wgpu::Color::BLACK))
+            }
+            _ => self.draw_picture(),
+        };
+        if let Some(Err(error)) = drawn {
             tracing::warn!("no loading plate: {error}");
         }
     }

@@ -155,7 +155,11 @@ impl WindowShell {
         if !self.video.disabled {
             self.video.pending.push_back("intro.bik".into());
         }
-        self.poll_video();
+        // The game is on its way while the movie plays.
+        if self.poll_video() {
+            self.forget_game();
+            self.load_ahead(new_game_request());
+        }
     }
 
     pub(super) fn poll_video(&mut self) -> bool {
@@ -243,18 +247,25 @@ impl WindowShell {
                 self.play_menu_music(WindowFrontendMenu::Main);
             }
             AfterVideo::NewGame => {
-                self.forget_game();
-                self.console_load_request(WindowLoadRequest::Chronicle {
-                    chronicle: "prague.nsc".to_owned(),
-                    location: None,
-                    entrance: None,
-                });
+                if self.loading_ahead.is_none() {
+                    self.forget_game();
+                }
+                self.console_load_request(new_game_request());
                 if self.current_request.is_some() {
                     self.frontend_menu = None;
                 }
             }
         }
         false
+    }
+}
+
+/// Where a new game begins.
+pub(crate) fn new_game_request() -> WindowLoadRequest {
+    WindowLoadRequest::Chronicle {
+        chronicle: "prague.nsc".to_owned(),
+        location: None,
+        entrance: None,
     }
 }
 
