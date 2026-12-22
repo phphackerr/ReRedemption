@@ -2410,26 +2410,6 @@ pub(crate) fn weapon_attack_motion_mode(has_weapon: bool, motion_index: Option<u
     MOTION_CLAW.saturating_add(index)
 }
 
-/// An attack's motion: a motion a script named outright, else the weapon's.
-pub(crate) fn script_or_weapon_attack_motion_mode(
-    action_attack_mode: i32,
-    weapon_motion: i32,
-) -> i32 {
-    if action_attack_mode > 1 {
-        action_attack_mode
-    } else {
-        weapon_motion
-    }
-}
-
-pub fn combat_attack_motion_mode(action_attack_mode: i32) -> i32 {
-    if action_attack_mode > 1 {
-        action_attack_mode
-    } else {
-        MOTION_SWORDSLASH
-    }
-}
-
 pub(crate) fn ai_selected_attack_mode(
     actor_guid: i32,
     target_guid: i32,

@@ -566,22 +566,14 @@ impl WindowShell {
         self.combat.active_projectiles = active;
     }
 
-    pub(crate) fn projectile_launch_state(
+    /// Where a shot leaves an actor's weapon as the actor stands now.
+    pub(crate) fn shot_start(
         &mut self,
         actor_guid: i32,
-        attack_mode: i32,
-        target_position: [f32; 3],
+        motion_mode: i32,
         fallback_source_position: [f32; 3],
-        local_velocity: Option<[f32; 3]>,
-        fallback_speed: Option<f32>,
-        weapon_accuracy: f32,
-    ) -> ([f32; 3], [f32; 3], [f32; 3]) {
-        // Firing a projectile attack re-faces the attacker toward the freshly
-        // resolved target before it builds the shot basis. This matters when the
-        // target moved during the attack windup: the attacker re-faces at release.
-        let _ = self.face_actor_towards_position(actor_guid, target_position);
-        let motion_resolution = self
-            .resolve_actor_attack_motion_mode(actor_guid, combat_attack_motion_mode(attack_mode));
+    ) -> [f32; 3] {
+        let motion_resolution = self.resolve_actor_attack_motion_mode(actor_guid, motion_mode);
         let animation = self.load_actor_motion_animation(actor_guid, &motion_resolution);
         let (frame_position, frame_aux_vector) = self
             .script_runtime
@@ -593,7 +585,7 @@ impl WindowShell {
             .and_then(|animation| attack_contact_delay(animation, COMBAT_MOTION_SPEED))
             .map(|delay| delay.as_millis() as u64)
             .unwrap_or(0);
-        let muzzle_position = animation
+        animation
             .as_ref()
             .and_then(|animation| {
                 re_scene::sample_model_animation_motion_tag_position(
@@ -605,7 +597,24 @@ impl WindowShell {
                     Some(frame_aux_vector),
                 )
             })
-            .unwrap_or(frame_position);
+            .unwrap_or(frame_position)
+    }
+
+    pub(crate) fn projectile_launch_state(
+        &mut self,
+        actor_guid: i32,
+        motion_mode: i32,
+        target_position: [f32; 3],
+        fallback_source_position: [f32; 3],
+        local_velocity: Option<[f32; 3]>,
+        fallback_speed: Option<f32>,
+        weapon_accuracy: f32,
+    ) -> ([f32; 3], [f32; 3], [f32; 3]) {
+        // Firing a projectile attack re-faces the attacker toward the freshly
+        // resolved target before it builds the shot basis. This matters when the
+        // target moved during the attack windup: the attacker re-faces at release.
+        let _ = self.face_actor_towards_position(actor_guid, target_position);
+        let muzzle_position = self.shot_start(actor_guid, motion_mode, fallback_source_position);
         let mut local_velocity = local_velocity
             .or_else(|| {
                 fallback_speed

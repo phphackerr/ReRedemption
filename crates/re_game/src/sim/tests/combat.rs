@@ -2224,10 +2224,6 @@ pub(crate) fn attack_mode_helpers_keep_codex_motion_ids_out_of_weapon_modes() {
     assert_eq!(player_requested_weapon_attack_mode(1), Some(1));
     assert_eq!(player_requested_weapon_attack_mode(66), None);
     assert_eq!(player_requested_weapon_attack_mode(-1), None);
-    assert_eq!(combat_attack_motion_mode(0), MOTION_SWORDSLASH);
-    assert_eq!(combat_attack_motion_mode(1), MOTION_SWORDSLASH);
-    assert_eq!(combat_attack_motion_mode(66), MOTION_SWORDSLASH);
-    assert_eq!(combat_attack_motion_mode(72), 72);
 
     assert_eq!(ai_selected_attack_mode(10, 20, 0, 0.0), 0);
     assert_eq!(ai_selected_attack_mode(10, 20, 0, -1.0), 0);
@@ -2244,9 +2240,6 @@ pub(crate) fn a_weapon_attack_plays_the_motion_its_mode_names() {
     assert_eq!(weapon_attack_motion_mode(true, Some(7)), 72);
     assert_eq!(weapon_attack_motion_mode(true, None), MOTION_CLAW);
     assert_eq!(weapon_attack_motion_mode(false, None), MOTION_SWORDSLASH);
-    // A script naming a motion outright keeps it.
-    assert_eq!(script_or_weapon_attack_motion_mode(72, 89), 72);
-    assert_eq!(script_or_weapon_attack_motion_mode(1, 89), 89);
 }
 
 #[test]

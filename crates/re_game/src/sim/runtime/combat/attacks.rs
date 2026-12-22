@@ -1298,7 +1298,7 @@ fn player_combat_source(
         weapon_script_class_name: profile.weapon_script_class_name,
         weapon_attack_mode: profile.attack_mode,
         attack_mode,
-        motion_mode: script_or_weapon_attack_motion_mode(attack_mode, profile.motion_mode),
+        motion_mode: profile.motion_mode,
         control_mod,
     }
 }
