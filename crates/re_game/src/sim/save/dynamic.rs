@@ -20,17 +20,26 @@ pub(super) fn finish(
         .values()
         .flat_map(|a| a.inventory.iter().copied().chain(a.held_item_guid))
         .collect();
-    let removed: BTreeSet<_> = ids
+    let is_here = |id: &i32| {
+        runtime
+            .world_state
+            .things
+            .get(id)
+            .is_some_and(|t| t.in_world && t.is_saved() && !inventory.contains(id))
+    };
+    let mut removed: BTreeSet<_> = ids
         .iter()
-        .filter_map(|(&guid, id)| {
-            (!runtime
-                .world_state
-                .things
-                .get(id)
-                .is_some_and(|t| t.in_world && t.is_saved() && !inventory.contains(id)))
-            .then_some(guid)
-        })
+        .filter_map(|(&guid, id)| (!is_here(id)).then_some(guid))
         .collect();
+    // What the scene had and someone has since taken, or that is gone, is no longer of it.
+    removed.extend(
+        world
+            .objects
+            .iter()
+            .filter(|obj| obj.layer != SceneLayer::Dynamic)
+            .filter(|obj| restore_world::resolve(runtime, obj).is_some_and(|(_, id)| !is_here(&id)))
+            .map(|obj| obj.guid),
+    );
     // An item carried here and put down is not of the scene, unless its record is kept.
     let of_scene: BTreeSet<i32> = world
         .objects

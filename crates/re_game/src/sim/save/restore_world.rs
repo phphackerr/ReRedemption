@@ -46,11 +46,16 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             runtime.saved_spawns.insert(obj.guid, id);
             continue;
         }
-        // The thing is made again with the guid it was saved with.
+        // The thing is made again with the guid it was saved with. An actor's unarmed weapon is
+        // made just before it.
+        let first = obj
+            .unarmed
+            .filter(|weapon| weapon.checked_add(1) == Some(obj.guid))
+            .unwrap_or(obj.guid);
         let counter = runtime.thing_guid_counter().cloned();
         let after = counter.as_ref().map(|counter| {
             let after = counter.next().max(obj.guid.saturating_add(1));
-            counter.set(obj.guid);
+            counter.set(first);
             after
         });
         let report = runtime.spawn_unowned_nex_thing(

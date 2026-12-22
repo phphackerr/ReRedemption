@@ -548,12 +548,6 @@ impl<'a> WorldWriter<'a> {
                 thing_script.data.clone_from(&script.data);
             }
         }
-        for thing in &saved.things {
-            ensure!(
-                !removed.contains(&thing.guid) || thing.layer == LAYER_DYNAMIC,
-                "Only things made in play can be removed"
-            );
-        }
         saved.things.retain(|t| !removed.contains(&t.guid));
         Ok(Self {
             make,

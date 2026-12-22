@@ -443,6 +443,15 @@ fn save_window_roundtrip() -> Result<()> {
                 assert!(world.captures.iter().any(|c| c.id == 731), "SP{n} capture");
             }
         }
+        // Nothing is both carried and lying about.
+        let world = parse_nsw(&rebuilt.worlds[&current], current)?;
+        for item in rebuilt.campaign.party.iter().flat_map(|m| &m.items) {
+            assert!(
+                world.objects.iter().all(|o| o.guid != item.guid),
+                "SP{n} {} is in two places",
+                item.template
+            );
+        }
         let templates = |bytes: &[u8]| -> Result<Vec<_>> {
             let mut names: Vec<_> = re_save::nsw::parse_nsw(bytes, current)?
                 .objects
@@ -1281,9 +1290,40 @@ fn containers_give_up_what_they_hold(shell: &mut WindowShell) -> Result<()> {
     items_keep_what_play_made_of_them(shell)
 }
 
+/// Takes a thing the scene came with after the location was saved, then puts it down again.
+#[cfg(all(test, target_os = "windows"))]
+fn what_is_taken_leaves_the_scene(shell: &mut WindowShell) -> Result<()> {
+    let player = shell.player.as_ref().context("No player")?;
+    let at = player.controller.position;
+    let collision = player.collision.clone();
+    let saved = shell.saves.loaded.as_ref().context("No save")?;
+    let current = saved.campaign.current;
+    let world = re_save::nsw::parse_nsw(&saved.worlds[&current], current)?;
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let item = world
+        .objects
+        .iter()
+        .filter(|o| o.layer != re_save::nsw::SceneLayer::Dynamic && o.item_flags.is_some())
+        .map(|o| o.guid as i32)
+        .find(|guid| runtime.world_state.thing(*guid).is_some_and(|t| t.in_world))
+        .context("The scene has no items")?;
+    let leader = runtime.current_player_guid();
+    let effects = runtime.pickup_world_item_into_hand(item, leader);
+    shell.apply_window_script_effects("test", effects);
+    let save = shell.snapshot_slot(None)?;
+    let world = re_save::nsw::parse_nsw(&save.worlds[&current], current)?;
+    assert!(world.objects.iter().all(|o| o.guid as i32 != item));
+    shell.saves.loaded = Some(save);
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let effects = runtime.drop_current_player_held_inventory_item(at, at, &collision);
+    shell.apply_window_script_effects("test", effects);
+    Ok(())
+}
+
 /// Puts down one thing the player carries and fires another, then saves and loads.
 #[cfg(all(test, target_os = "windows"))]
 fn items_keep_what_play_made_of_them(shell: &mut WindowShell) -> Result<()> {
+    what_is_taken_leaves_the_scene(shell)?;
     let carried = |shell: &WindowShell, template: &str| {
         let runtime = shell.script_runtime.as_ref()?;
         let items = runtime.carried_items(runtime.current_player_guid());
