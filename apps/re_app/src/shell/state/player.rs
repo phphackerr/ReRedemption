@@ -13,6 +13,16 @@ pub(crate) struct WindowPlayerState {
     pub(crate) max_health: f32,
 }
 
+impl WindowPlayerState {
+    /// What the surface of a hit triangle sounds like. One without a material sounds like wood.
+    pub(crate) fn surface_foley_id(&self, triangle_index: usize) -> u8 {
+        self.collision
+            .source_triangle(triangle_index)
+            .and_then(|source| *self.collision_triangle_foley_ids.get(source)?)
+            .unwrap_or(7)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WindowPlayerVisualState {
     pub(crate) thing_index: usize,

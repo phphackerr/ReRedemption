@@ -523,6 +523,13 @@ impl WorldCollisionMesh {
             .min_by(nearer)
     }
 
+    /// Which triangle of the indices the mesh was built from a hit one is. The two part ways
+    /// after a triangle too thin to be kept.
+    pub fn source_triangle(&self, triangle_index: usize) -> Option<usize> {
+        let triangle = self.triangles.get(triangle_index)?;
+        Some(triangle.source_index)
+    }
+
     /// The floor under a walker of `radius` whose feet are at `position`.
     pub fn walker_floor(&self, position: [f32; 3], radius: f32) -> Option<WorldFloorHit> {
         self.walk_floor_near(

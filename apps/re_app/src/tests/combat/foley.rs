@@ -101,6 +101,24 @@ pub(crate) fn moving_foley_tracks_mover_handle_lifecycle() {
 }
 
 #[test]
+pub(crate) fn a_surface_sounds_as_its_own_material() {
+    let mut player = test_player_state();
+    // The first triangle has no area, and the mesh leaves it out.
+    let square = |x: f32| [[x, 0.0, 0.0], [x + 10.0, 0.0, 0.0], [x, 10.0, 0.0]];
+    let vertices = [square(0.0), square(20.0), square(40.0)].concat();
+    player.collision = re_game::WorldCollisionMesh::from_indexed_vertices(
+        &vertices,
+        &[0, 0, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8],
+    );
+    player.collision_triangle_foley_ids = vec![Some(5), Some(1), Some(4), None];
+    let sound = |x: f32| {
+        let hit = player.collision.walk_floor_near(x, 2.0, 0.0, 1.0, 1.0);
+        player.surface_foley_id(hit.unwrap().triangle_index)
+    };
+    assert_eq!([sound(2.0), sound(22.0), sound(42.0)], [1, 4, 7]);
+}
+
+#[test]
 pub(crate) fn foley_surface_rng_requires_multiple_variants_of_same_mode() {
     let one = "walk_wood Sounds\\one.wav\nwalk_stone Sounds\\stone.wav\n";
     assert!(!foley_mode_has_multiple_variants(one, "walk_wood"));

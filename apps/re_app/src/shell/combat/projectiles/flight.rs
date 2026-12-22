@@ -345,17 +345,9 @@ impl WindowShell {
                     projectile.velocity,
                 );
             }
-            let material_foley_id = self
-                .player
-                .as_ref()
-                .and_then(|player| {
-                    player
-                        .collision_triangle_foley_ids
-                        .get(world_hit.triangle_index)
-                        .copied()
-                        .flatten()
-                })
-                .unwrap_or(7);
+            let material_foley_id = self.player.as_ref().map_or(7, |player| {
+                player.surface_foley_id(world_hit.triangle_index)
+            });
             let _ = self.consume_projectile_wall_effect_rng(&projectile);
             if projectile.source.projectile_flags() & PROJECTILE_FLAG_EXPLODE_ON_WALL != 0 {
                 // Projectile surface hits dispatch the generic Thing foley event before

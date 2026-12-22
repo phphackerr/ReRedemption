@@ -422,18 +422,12 @@ impl WindowShell {
             .as_ref()
             .and_then(|runtime| runtime.actor_position(actor_guid))?;
         let player = self.player.as_ref()?;
-        let hit = player.collision.floor_at_xy_near(
-            position[0],
-            position[1],
-            position[2],
-            96.0,
-            192.0,
-        )?;
-        let foley_id = player
-            .collision_triangle_foley_ids
-            .get(hit.triangle_index)
-            .copied()
-            .flatten()?;
+        // With no floor underfoot a step sounds as on a carpet.
+        let floor =
+            player
+                .collision
+                .walk_floor_near(position[0], position[1], position[2], 96.0, 192.0);
+        let foley_id = floor.map_or(0, |hit| player.surface_foley_id(hit.triangle_index));
         match foley_id {
             0 => Some("carpet"),
             1 => Some("dirt"),
