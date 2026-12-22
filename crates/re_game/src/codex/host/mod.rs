@@ -135,6 +135,8 @@ impl GuidCounter {
 pub struct RuntimeCodexHost {
     stub: StubCodexHost,
     game_random: SharedRandom,
+    /// What scripts draw from when they roll dice of their own.
+    script_random: re_core::rng::SharedFastRandom,
     quest_log: QuestLog,
     quest_definitions: BTreeMap<String, QuestDefinition>,
     timers: BTreeMap<(i32, i32), RuntimeTimerState>,
@@ -433,6 +435,10 @@ impl CodexHost for RuntimeCodexHost {
         Some(self.intern_host_string(value))
     }
 
+    fn next_script_random(&mut self) -> f64 {
+        f64::from(self.script_random.next_u32()) / 4_294_967_296.0
+    }
+
     fn detached_clone(&self) -> Self {
         RuntimeCodexHost::detached_clone(self)
     }
@@ -577,6 +583,7 @@ pub fn load_game_script_runtime(
                 .as_millis()
                 % 3_600_000;
             host.seed_treasure_random_state(treasure_seed as u32);
+            host.script_random = re_core::rng::SharedFastRandom::from_seed(treasure_seed as u32);
         }
         for entry in provider.enumerate("Quests") {
             if entry.directory || !entry.relative_path.to_ascii_lowercase().ends_with(".nqd") {

@@ -637,7 +637,14 @@ pub(crate) fn execute_code_with_native_host_context(
                         }
                     }
                     if structural_members {
-                        match execute_java_runtime_invoke(class, method, &mut frame, pc, opcode) {
+                        match execute_java_runtime_invoke(
+                            native_host_context.as_deref_mut(),
+                            class,
+                            method,
+                            &mut frame,
+                            pc,
+                            opcode,
+                        ) {
                             Some(true) => continue,
                             Some(false) => {
                                 return result(ExecutionExit::Fault, frame.steps, pc, opcode);

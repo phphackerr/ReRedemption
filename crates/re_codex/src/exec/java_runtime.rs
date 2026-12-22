@@ -3,6 +3,7 @@
 use super::*;
 
 pub(crate) fn execute_java_runtime_invoke(
+    context: Option<&mut NativeHostContext<'_, '_>>,
     current_class: Option<&JavaClassFile>,
     method: &JavaClassMethod,
     frame: &mut VmFrame,
@@ -22,7 +23,7 @@ pub(crate) fn execute_java_runtime_invoke(
     let reference = resolve_member_reference(current_class, cp_index, expected)?;
 
     if reference.target_class == "java/lang/Math" {
-        if opcode != 0xb8 || !execute_java_math_invoke(&reference, frame) {
+        if opcode != 0xb8 || !execute_java_math_invoke(context, &reference, frame) {
             return None;
         }
     } else if reference.target_class == "java/lang/StringBuffer" {
@@ -40,12 +41,19 @@ pub(crate) fn execute_java_runtime_invoke(
     Some(true)
 }
 
-pub(crate) fn execute_java_math_invoke(reference: &MemberRef, frame: &mut VmFrame) -> bool {
+pub(crate) fn execute_java_math_invoke(
+    context: Option<&mut NativeHostContext<'_, '_>>,
+    reference: &MemberRef,
+    frame: &mut VmFrame,
+) -> bool {
     match (
         reference.target_name.as_str(),
         reference.target_descriptor.as_str(),
     ) {
-        ("random", "()D") => frame.push(VmValue::Double(0.5)),
+        ("random", "()D") => {
+            let drawn = context.map_or(0.5, |context| context.host.next_script_random());
+            frame.push(VmValue::Double(drawn));
+        }
         ("sqrt", "(D)D") => {
             let Some(value) = frame.pop_double() else {
                 return false;

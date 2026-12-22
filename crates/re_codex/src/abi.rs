@@ -390,6 +390,11 @@ pub trait CodexHost {
         None
     }
 
+    /// The next number of the stream scripts draw from, from 0 up to but not including 1.
+    fn next_script_random(&mut self) -> f64 {
+        0.5
+    }
+
     /// A copy whose random streams no longer advance together with `self`.
     fn detached_clone(&self) -> Self
     where

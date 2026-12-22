@@ -58,6 +58,11 @@ impl FastRandom {
         Self { state: seed }
     }
 
+    /// Where the stream stands: the seed of one that goes on as this one does.
+    pub fn state(&self) -> u32 {
+        self.state
+    }
+
     pub fn next_u32(&mut self) -> u32 {
         self.state = self
             .state

@@ -6,6 +6,8 @@ impl RuntimeCodexHost {
     pub(crate) fn detached_clone(&self) -> Self {
         let mut cloned = self.clone();
         cloned.game_random = self.game_random.detached_clone();
+        cloned.script_random =
+            re_core::rng::SharedFastRandom::from_seed(self.script_random.with_mut(|r| *r).state());
         cloned.quest_log = self.quest_log.detached_clone();
         cloned.thing_guids = GuidCounter::default();
         cloned.thing_guids.set(self.thing_guids.next());
