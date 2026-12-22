@@ -86,6 +86,14 @@ pub struct SceneDrawPassPlan {
 }
 
 pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDrawPassPlan {
+    draw_pass_plan_from(blueprint, 0)
+}
+
+/// How the draws from `first_draw` on are drawn.
+pub(crate) fn draw_pass_plan_from(
+    blueprint: &SceneResourceBlueprint,
+    first_draw: usize,
+) -> SceneDrawPassPlan {
     let mut plan = SceneDrawPassPlan {
         scene_name: blueprint.scene_name.clone(),
         ..SceneDrawPassPlan::default()
@@ -95,7 +103,7 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
         .iter()
         .any(|draw| draw.kind == DrawResourceKind::Sky);
 
-    for (draw_index, draw) in blueprint.draws.iter().enumerate() {
+    for (draw_index, draw) in blueprint.draws.iter().enumerate().skip(first_draw) {
         let material = draw
             .material_bind_index
             .and_then(|index| blueprint.material_binds.get(index));
@@ -278,14 +286,16 @@ pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDr
         }
     }
 
-    plan.items.sort_by_key(|item| {
-        (
-            blend_sort_rank(item),
-            item.draw_index,
-            item.material_pass_index,
-        )
-    });
+    plan.items.sort_by_key(draw_order);
     plan
+}
+
+pub(crate) fn draw_order(item: &SceneDrawItem) -> (u8, usize, u32) {
+    (
+        blend_sort_rank(item),
+        item.draw_index,
+        item.material_pass_index,
+    )
 }
 
 /// The rank of the last layers that make up what cannot be seen through.

@@ -414,9 +414,9 @@ impl WindowShell {
             template_name_handle,
         ) {
             Some(true) => {
-                let rebuilt = self.rebuild_scene_renderer_from_retained_plan();
+                let shown = self.show_joined_models();
                 self.hide_carried_model_thing(thing_guid);
-                rebuilt
+                shown
             }
             Some(false) => true,
             None => false,
@@ -442,8 +442,8 @@ impl WindowShell {
         }
     }
 
-    /// Adds the things `updates` make to the scene all at once. Each would take the whole
-    /// scene to the GPU again otherwise, and a save can bring dozens of them.
+    /// Adds the things `updates` make to the scene all at once: a save can bring
+    /// dozens of them, and some take the whole scene to the GPU again.
     fn add_spawned_model_things(&mut self, updates: &[ScriptRenderUpdate]) {
         let mut added = Vec::new();
         for update in updates {
@@ -481,7 +481,7 @@ impl WindowShell {
             }
         }
         if !added.is_empty() {
-            self.rebuild_scene_renderer_from_retained_plan();
+            self.show_joined_models();
         }
         for thing_guid in added {
             self.hide_carried_model_thing(thing_guid);

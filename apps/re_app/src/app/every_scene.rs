@@ -1447,6 +1447,89 @@ fn a_changed_scene_looks_as_it_did() -> Result<()> {
     Ok(())
 }
 
+/// Models added to a scene on the graphics card look as they do in a scene made with them.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn models_join_a_scene_as_if_always_there() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let config = re_render::OffscreenRenderConfig::default();
+    let renderer = pollster::block_on(re_render::HeadlessRenderer::new(config))?;
+    let (device, queue) = (renderer.device(), renderer.queue());
+    for name in ["P1_IN4D.nsd", "UNIV_7_7.nsd"] {
+        let mut plan = re_scene::build_render_scene_plan(&provider, name)?;
+        let shown = re_scene::build_scene_upload(&plan);
+        let mut cache = Default::default();
+        let bitmaps = load_bitmap_textures_for_upload(&provider, &shown, &mut cache).textures;
+        let make = |upload: &re_scene::RenderSceneUpload, bitmaps: &[_]| -> Result<_> {
+            let resources = re_render::upload_scene_static_resources_with_bitmaps(
+                device, queue, upload, bitmaps,
+            )?;
+            let bounds = re_scene::SceneBounds::from_upload(upload);
+            let format = renderer.scene_format();
+            Ok(re_render::SceneRenderPipeline::new(
+                device, queue, format, resources, bounds,
+            ))
+        };
+        let mut scene = make(&shown, &bitmaps)?;
+        let before = renderer.render_scene_offscreen(&mut scene)?;
+
+        // In front of the camera, and more of them than there is room for.
+        let start = plan.debug_camera_start.context("No camera")?;
+        let ahead = glam::Vec3::from_array(start.forward).normalize_or_zero();
+        let side = ahead.cross(glam::Vec3::Z).normalize_or_zero();
+        let mut index = plan
+            .instances
+            .iter()
+            .map(|it| it.thing_index)
+            .max()
+            .unwrap();
+        let mut upload = shown;
+        let mut models = re_scene::RenderSceneBuildCache::default();
+        for templates in [&["gib_4_0"][..], &["arrow", "gib_2_1"], &["gib_4_1"; 60]] {
+            for (place, template) in templates.iter().enumerate() {
+                index += 1;
+                let aside = (place % 9) as f32 * 12.0 - 48.0;
+                let position =
+                    glam::Vec3::from_array(start.position) + ahead * 120.0 + side * aside;
+                let added = re_scene::append_template_instance_to_render_scene_plan_with_cache(
+                    &provider,
+                    &mut plan,
+                    &mut models,
+                    index,
+                    900_000 + index as u32,
+                    template,
+                    position.to_array(),
+                    [0.0, 0.0, 30.0],
+                )?;
+                assert!(added, "{template}");
+            }
+            let pictures = upload.textures.len();
+            assert!(re_scene::add_joined_models_to_upload(&plan, &mut upload));
+            let brought = load_bitmap_textures(&provider, &upload.textures[pictures..], &mut cache);
+            scene.add_joined_models(device, queue, &upload, &brought.textures)?;
+        }
+        let joined = renderer.render_scene_offscreen(&mut scene)?;
+
+        let upload = re_scene::build_scene_upload(&plan);
+        let bitmaps = load_bitmap_textures_for_upload(&provider, &upload, &mut cache).textures;
+        let mut made = make(&upload, &bitmaps)?;
+        let made = renderer.render_scene_offscreen(&mut made)?;
+        println!(
+            "{name}: {} {} {}",
+            before.brightness, joined.brightness, made.brightness
+        );
+        assert_eq!(joined.visible_draw_items, made.visible_draw_items);
+        // One picture differs a little from the next even when nothing changes.
+        let seen = made.brightness.abs_diff(before.brightness);
+        assert!(seen > before.brightness / 100);
+        assert!(made.brightness.abs_diff(joined.brightness) < seen / 1000);
+    }
+    Ok(())
+}
+
 /// A staked vampire stays as the stake left it until someone pulls the stake out.
 #[cfg(target_os = "windows")]
 #[test]

@@ -338,11 +338,13 @@ impl<'a> KeptDraws<'a> {
     }
 }
 
+/// What draws shells of the scene's materials, apart from those `made` before.
 pub(crate) fn create_shell_material_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     fallback_view: &wgpu::TextureView,
     resources: &GpuSceneStaticResources,
+    made: &BTreeMap<String, ShellMaterialBindGroupSet>,
 ) -> BTreeMap<String, ShellMaterialBindGroupSet> {
     let mut materials = BTreeMap::new();
     // A shell can be of the floor under one's feet too.
@@ -361,6 +363,7 @@ pub(crate) fn create_shell_material_bind_groups(
             .entry(material.name.to_ascii_lowercase())
             .or_insert(material);
     }
+    materials.retain(|name, _| !made.contains_key(name));
     let params = UniformSlot::many(
         device,
         "ReRedemption shell material params",
@@ -482,11 +485,10 @@ pub(crate) fn shell_material_render_mode(
 pub(crate) fn create_shell_alpha_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    resources: &GpuSceneStaticResources,
+    drawables: &[crate::gpu_upload::GpuModelDrawableInfo],
 ) -> BTreeMap<u32, ShellAlphaBindGroupSet> {
     let mut groups = BTreeMap::new();
-    let thing_guids = resources
-        .model_drawables
+    let thing_guids = drawables
         .iter()
         .map(|drawable| drawable.thing_guid)
         .filter(|guid| *guid != 0)

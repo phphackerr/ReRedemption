@@ -828,6 +828,12 @@ impl ScenePipelineSet {
     }
 }
 
+fn animated_sets(sets: &[DrawBindGroupSet]) -> Vec<usize> {
+    let sets = sets.iter().enumerate();
+    sets.filter_map(|(index, set)| set.has_animation().then_some(index))
+        .collect()
+}
+
 impl SceneRenderPipeline {
     pub fn set_random_stream(&mut self, random: re_core::rng::SharedRandom) {
         self.light_styles.set_random_stream(random);
@@ -884,6 +890,78 @@ impl SceneRenderPipeline {
             .relight_models_near_thing_lights(queue, &rebuilt.light_styles, None);
         rebuilt.carry_animations_from(queue, self, changed_drawables);
         rebuilt
+    }
+
+    /// Adds the models at the end of `upload` that are not drawn yet, along with the pictures
+    /// they brought, `bitmaps`. Everything else stays as it is.
+    pub fn add_joined_models(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        upload: &crate::RenderSceneUpload,
+        bitmaps: &[crate::BitmapTextureUpload],
+    ) -> Result<(), crate::GpuUploadError> {
+        let first = self.resources.model_drawables.len();
+        let first_draw = self.resources.blueprint.draws.len();
+        let now_ms = self.animation_time_ms;
+        self.resources
+            .add_joined_models(device, queue, upload, bitmaps, now_ms)?;
+        let joined = first..self.resources.model_drawables.len();
+        self.bounds = SceneBounds::with_drawables(self.bounds, &upload.drawables[first..]);
+
+        let plan = draw_pass_plan_from(&self.resources.blueprint, first_draw);
+        let (sets, bind_groups, base_textures, lightmap_textures) = create_draw_bind_groups(
+            device,
+            &self.material_bind_group_layout,
+            &self.fallback_view,
+            &self.resources,
+            &plan,
+            None,
+        );
+        self.fallback_bind_groups += bind_groups;
+        self.fallback_base_textures += base_textures;
+        self.fallback_lightmap_textures += lightmap_textures;
+        self.draw_plan.model_items += plan.model_items;
+        self.draw_plan.missing_material_binds += plan.missing_material_binds;
+        self.draw_plan.missing_bitmap_textures += plan.missing_bitmap_textures;
+        let mut draws = std::mem::take(&mut self.draw_plan.items)
+            .into_iter()
+            .chain(plan.items)
+            .zip(self.draw_bind_groups.drain(..).chain(sets))
+            .collect::<Vec<_>>();
+        draws.sort_by_key(|(item, _)| draw_order(item));
+        (self.draw_plan.items, self.draw_bind_groups) = draws.into_iter().unzip();
+        self.animated_material_bind_group_indices = animated_sets(&self.draw_bind_groups);
+
+        let shells = create_shell_material_bind_groups(
+            device,
+            &self.material_bind_group_layout,
+            &self.fallback_view,
+            &self.resources,
+            &self.shell_material_bind_groups,
+        );
+        self.shell_material_bind_groups.extend(shells);
+        self.shell_alpha_bind_groups
+            .extend(create_shell_alpha_bind_groups(
+                device,
+                &self.pipeline_set.shell_alpha_bind_group_layout,
+                &self.resources.model_drawables[joined.clone()],
+            ));
+
+        self.posed_model_drawables
+            .get_or_insert_with(|| (0..first).collect());
+        let animated = self.resources.model_animation_drawables.iter();
+        self.unposed_model_drawables.extend(
+            animated
+                .filter_map(|animation| animation.drawable_index)
+                .filter(|index| joined.contains(index)),
+        );
+        self.resources.relight_models_near_thing_lights(
+            queue,
+            &self.light_styles,
+            Some(&joined.collect()),
+        );
+        Ok(())
     }
 
     fn with_pipeline_set(
@@ -1063,9 +1141,13 @@ impl SceneRenderPipeline {
             &material_bind_group_layout,
             &fallback_view,
             &resources,
+            &BTreeMap::new(),
         );
-        let shell_alpha_bind_groups =
-            create_shell_alpha_bind_groups(device, &shell_alpha_bind_group_layout, &resources);
+        let shell_alpha_bind_groups = create_shell_alpha_bind_groups(
+            device,
+            &shell_alpha_bind_group_layout,
+            &resources.model_drawables,
+        );
         let world_shadowblob_bind_groups = create_world_shadowblob_bind_groups(
             device,
             &material_bind_group_layout,
@@ -1081,11 +1163,7 @@ impl SceneRenderPipeline {
             &fallback_view,
             &resources,
         );
-        let animated_material_bind_group_indices = draw_bind_groups
-            .iter()
-            .enumerate()
-            .filter_map(|(index, set)| set.has_animation().then_some(index))
-            .collect::<Vec<_>>();
+        let animated_material_bind_group_indices = animated_sets(&draw_bind_groups);
 
         let unposed_model_drawables = resources
             .model_animation_drawables

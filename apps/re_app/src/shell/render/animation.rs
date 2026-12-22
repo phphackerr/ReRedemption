@@ -34,6 +34,15 @@ pub(crate) fn script_motion_render_speed(speed_fps: f32) -> f32 {
     }
 }
 
+fn ignore_prelit_colors(drawables: &mut [re_scene::ModelUploadDrawable]) {
+    for drawable in drawables {
+        drawable.has_prelit_colors = false;
+        for batch in &mut drawable.batches {
+            batch.has_prelit_colors = false;
+        }
+    }
+}
+
 /// Models that joined the scene and wait to be drawn all at once.
 #[derive(Default)]
 pub(crate) struct SceneChanges {
@@ -42,9 +51,8 @@ pub(crate) struct SceneChanges {
 }
 
 impl WindowShell {
-    /// Has models that join the scene wait, as each time the scene goes to the graphics card
-    /// again. They show with the first one after `release_scene_changes`, with a model that
-    /// changes, or when settled.
+    /// Has models that join the scene wait. They show with the first one to join after
+    /// `release_scene_changes`, with a model that changes, or when settled.
     pub(crate) fn hold_scene_changes(&mut self) {
         self.scene_changes.held = true;
     }
@@ -57,8 +65,56 @@ impl WindowShell {
     pub(crate) fn settle_scene_changes(&mut self) {
         self.release_scene_changes();
         if self.scene_changes.waiting {
-            self.rebuild_scene_renderer_from_retained_plan();
+            self.show_joined_models();
         }
+    }
+
+    /// Shows the models that joined the end of the scene's plan. What is drawn already stays
+    /// as it is, unless they change more than themselves.
+    pub(crate) fn show_joined_models(&mut self) -> bool {
+        self.scene_changes.waiting = self.scene_changes.held;
+        self.scene_changes.held || self.add_joined_models() || {
+            self.rebuild_scene_renderer_from_retained_plan()
+        }
+    }
+
+    fn add_joined_models(&mut self) -> bool {
+        let (Some(renderer), Some(scene_renderer), Some(plan), Some(upload)) = (
+            self.renderer.as_ref(),
+            self.scene_renderer.as_mut(),
+            self.scene_plan.as_ref(),
+            self.scene_upload.as_mut(),
+        ) else {
+            return false;
+        };
+        let (first, pictures) = (upload.drawables.len(), upload.textures.len());
+        if !re_scene::add_joined_models_to_upload(plan, upload) {
+            return false;
+        }
+        if self.console.disable_prelights {
+            ignore_prelit_colors(&mut upload.drawables[first..]);
+        }
+        let textures = &upload.textures[pictures..];
+        let bitmaps = load_bitmap_textures(&self.provider, textures, &mut self.bitmap_cache);
+        // Building the scene again tells what is wrong with a picture.
+        if bitmaps.missing != 0 || bitmaps.decode_errors != 0 {
+            return false;
+        }
+        let (device, queue) = (renderer.device(), renderer.queue());
+        if scene_renderer
+            .add_joined_models(device, queue, upload, &bitmaps.textures)
+            .is_err()
+        {
+            return false;
+        }
+        self.scene_bounds =
+            re_scene::SceneBounds::with_drawables(self.scene_bounds, &upload.drawables[first..]);
+        self.place_models(first);
+        let now = re_core::clock::now();
+        self.sync_runtime_model_alpha(now);
+        self.sync_runtime_model_scale(now);
+        self.sync_runtime_model_shells(now);
+        true
     }
 
     pub(crate) fn rebuild_scene_renderer_from_retained_plan_skipping_animation(
@@ -75,11 +131,7 @@ impl WindowShell {
         &mut self,
         skip_animation_drawable_indices: &[usize],
     ) -> bool {
-        self.scene_changes.waiting =
-            self.scene_changes.held && skip_animation_drawable_indices.is_empty();
-        if self.scene_changes.waiting {
-            return true;
-        }
+        self.scene_changes.waiting = false;
         let hidden_thing_indices = self
             .scene_renderer
             .as_ref()
@@ -90,21 +142,6 @@ impl WindowShell {
             .as_ref()
             .map(re_render::SceneRenderPipeline::hidden_model_drawable_indices)
             .unwrap_or_default();
-        let script_transforms = self
-            .script_runtime
-            .as_ref()
-            .map(GameRuntime::current_render_transforms)
-            .unwrap_or_default();
-        let player_visual = self.player.as_ref().and_then(|player| player.visual);
-        // The player is lit by the sector under their feet; a fresh upload lights them where
-        // they first stood.
-        let player_sector = self.player.as_ref().and_then(|player| {
-            let position = player.visual?.position;
-            player
-                .collision
-                .floor_at_xy_near(position[0], position[1], position[2], 96.0, 512.0)
-                .and_then(|hit| hit.sector_index)
-        });
         let Some(plan) = self.scene_plan.as_ref() else {
             return false;
         };
@@ -113,12 +150,7 @@ impl WindowShell {
         };
         let mut upload = re_scene::build_scene_upload_after(plan, self.scene_upload.take());
         if self.console.disable_prelights {
-            for drawable in &mut upload.drawables {
-                drawable.has_prelit_colors = false;
-                for batch in &mut drawable.batches {
-                    batch.has_prelit_colors = false;
-                }
-            }
+            ignore_prelit_colors(&mut upload.drawables);
         }
         let bounds = re_scene::SceneBounds::from_upload(&upload);
         let bitmap_report =
@@ -176,22 +208,63 @@ impl WindowShell {
             renderer.queue().submit([]);
             let _ = renderer.device().poll(wgpu::PollType::Poll);
         }
-        if let (Some(renderer), Some(scene_renderer), Some(plan)) = (
-            self.renderer.as_ref(),
-            self.scene_renderer.as_mut(),
-            self.scene_plan.as_ref(),
-        ) {
+        if let Some(scene_renderer) = self.scene_renderer.as_mut() {
             for thing_index in hidden_thing_indices {
                 scene_renderer.set_model_thing_hidden(thing_index, true);
             }
             for drawable_index in hidden_drawable_indices {
                 scene_renderer.set_model_drawable_hidden(drawable_index, true);
             }
+        }
+        self.place_models(0);
+        let now = re_core::clock::now();
+        self.sync_runtime_model_alpha(now);
+        self.sync_runtime_model_scale(now);
+        self.sync_runtime_model_shells(now);
+        if let Some(scene_renderer) = self.scene_renderer.as_mut()
+            && let Some(plan) = self.scene_plan.as_ref()
+        {
+            for guid in &self.removed_dynamic_model_guids {
+                if let Some(instance) = plan
+                    .instances
+                    .iter()
+                    .find(|instance| i32::try_from(instance.thing_guid).ok() == Some(*guid))
+                {
+                    scene_renderer.set_model_thing_hidden(instance.thing_index, true);
+                }
+            }
+        }
+        true
+    }
+
+    /// Puts the models from the plan's drawable `first` on where their things are by now.
+    fn place_models(&mut self, first: usize) {
+        let script_transforms = self
+            .script_runtime
+            .as_ref()
+            .map(GameRuntime::current_render_transforms)
+            .unwrap_or_default();
+        let player_visual = self.player.as_ref().and_then(|player| player.visual);
+        // The player is lit by the sector under their feet; a fresh upload lights them where
+        // they first stood.
+        let player = self.player.as_ref().filter(|_| first == 0);
+        let player_sector = player.and_then(|player| {
+            let position = player.visual?.position;
+            player
+                .collision
+                .floor_at_xy_near(position[0], position[1], position[2], 96.0, 512.0)
+                .and_then(|hit| hit.sector_index)
+        });
+        if let (Some(renderer), Some(scene_renderer), Some(plan)) = (
+            self.renderer.as_ref(),
+            self.scene_renderer.as_mut(),
+            self.scene_plan.as_ref(),
+        ) {
             let mut translations = Vec::new();
             let mut rotations = Vec::new();
+            let drawables = plan.drawables.get(first..).unwrap_or_default();
             for (thing_index, position, orientation) in script_transforms {
-                let Some(drawable) = plan
-                    .drawables
+                let Some(drawable) = drawables
                     .iter()
                     .find(|drawable| drawable.thing_index == thing_index)
                 else {
@@ -218,8 +291,7 @@ impl WindowShell {
                 }
             }
             if let Some(visual) = player_visual
-                && let Some(drawable) = plan
-                    .drawables
+                && let Some(drawable) = drawables
                     .iter()
                     .find(|drawable| drawable.thing_index == visual.thing_index)
             {
@@ -249,31 +321,15 @@ impl WindowShell {
                 renderer.queue(),
                 &rotations,
             );
-            if let Some(visual) = player_visual {
+            if let Some(visual) = player_visual
+                && first == 0
+            {
                 scene_renderer.relight_model_drawables_by_thing_sectors(
                     renderer.queue(),
                     &[(visual.thing_index, player_sector)],
                 );
             }
         }
-        let now = re_core::clock::now();
-        self.sync_runtime_model_alpha(now);
-        self.sync_runtime_model_scale(now);
-        self.sync_runtime_model_shells(now);
-        if let Some(scene_renderer) = self.scene_renderer.as_mut()
-            && let Some(plan) = self.scene_plan.as_ref()
-        {
-            for guid in &self.removed_dynamic_model_guids {
-                if let Some(instance) = plan
-                    .instances
-                    .iter()
-                    .find(|instance| i32::try_from(instance.thing_guid).ok() == Some(*guid))
-                {
-                    scene_renderer.set_model_thing_hidden(instance.thing_index, true);
-                }
-            }
-        }
-        true
     }
 
     pub(crate) fn consume_footstep_animation_events(&mut self, events: &[(u32, u32)]) {

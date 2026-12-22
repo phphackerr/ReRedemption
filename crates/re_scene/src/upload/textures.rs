@@ -134,49 +134,11 @@ pub(crate) fn collect_texture_requests(plan: &crate::RenderScenePlan) -> Vec<Tex
     }
 
     for drawable in &plan.drawables {
-        for material in &drawable.render_plan.materials {
-            for texture in &material.texture_names {
-                append_texture_request(&mut requests, texture, TextureSemantic::Bitmap, false);
-            }
-            for pass in &material.pass_sources {
-                append_pass_texture(
-                    &mut requests,
-                    pass.texture_kind,
-                    &pass.texture_name,
-                    pass.no_mip,
-                );
-            }
-        }
+        append_model_textures(&mut requests, &drawable.render_plan.materials);
     }
-
-    for material in &plan.shell_materials {
-        for texture in &material.texture_names {
-            append_texture_request(&mut requests, texture, TextureSemantic::Bitmap, false);
-        }
-        for pass in &material.pass_sources {
-            append_pass_texture(
-                &mut requests,
-                pass.texture_kind,
-                &pass.texture_name,
-                pass.no_mip,
-            );
-        }
-    }
-
+    append_model_textures(&mut requests, &plan.shell_materials);
     if let Some(sky) = &plan.sky {
-        for material in &sky.render_plan.materials {
-            for texture in &material.texture_names {
-                append_texture_request(&mut requests, texture, TextureSemantic::Bitmap, false);
-            }
-            for pass in &material.pass_sources {
-                append_pass_texture(
-                    &mut requests,
-                    pass.texture_kind,
-                    &pass.texture_name,
-                    pass.no_mip,
-                );
-            }
-        }
+        append_model_textures(&mut requests, &sky.render_plan.materials);
     }
 
     if plan.level.is_some() {
@@ -205,6 +167,40 @@ pub(crate) fn collect_texture_requests(plan: &crate::RenderScenePlan) -> Vec<Tex
             .then(left.semantic.cmp(&right.semantic))
     });
     out
+}
+
+/// The pictures that models joining a scene need on top of `loaded`, or `None` if they need one
+/// of those in another way.
+pub(crate) fn joining_texture_requests(
+    joining: &[crate::RenderSceneDrawable],
+    loaded: &[TextureUploadRequest],
+) -> Option<Vec<TextureUploadRequest>> {
+    let mut requests = BTreeMap::new();
+    for drawable in joining {
+        append_model_textures(&mut requests, &drawable.render_plan.materials);
+    }
+    for loaded in loaded {
+        let key = (loaded.name.to_ascii_lowercase(), loaded.semantic);
+        let wanted = requests.remove(&key);
+        if wanted.is_some_and(|wanted| wanted.no_mip && !loaded.no_mip) {
+            return None;
+        }
+    }
+    Some(requests.into_values().collect())
+}
+
+fn append_model_textures(
+    requests: &mut BTreeMap<(String, TextureSemantic), TextureUploadRequest>,
+    materials: &[crate::RenderModelMaterialPlan],
+) {
+    for material in materials {
+        for texture in &material.texture_names {
+            append_texture_request(requests, texture, TextureSemantic::Bitmap, false);
+        }
+        for pass in &material.pass_sources {
+            append_pass_texture(requests, pass.texture_kind, &pass.texture_name, pass.no_mip);
+        }
+    }
 }
 
 pub(crate) fn append_material_textures(

@@ -73,7 +73,7 @@ pub fn upload_changed_scene_static_resources(
 ) -> Result<GpuSceneStaticResources, GpuUploadError> {
     validate_lightmap_payloads(upload)?;
     validate_bitmap_payloads(bitmap_textures)?;
-    let models = || upload.sky.iter().chain(upload.drawables.iter());
+    let drawn = || upload.sky.iter().chain(upload.drawables.iter());
     let (blueprint, world_vertices, model_vertices) = std::thread::scope(|scope| {
         let blueprint = scope.spawn(|| build_scene_resource_blueprint(upload));
         let world_vertices = upload
@@ -81,10 +81,11 @@ pub fn upload_changed_scene_static_resources(
             .as_ref()
             .map(|world| world.vertices.clone())
             .unwrap_or_default();
+        let vertex_count = drawn().map(|drawable| drawable.vertices.len());
         let mut model_vertices = Vec::<ModelUploadVertex>::with_capacity(
-            models().map(|drawable| drawable.vertices.len()).sum(),
+            vertex_count.sum::<usize>() + ROOM_FOR_VERTICES,
         );
-        for drawable in models() {
+        for drawable in drawn() {
             model_vertices.extend_from_slice(&drawable.vertices);
         }
         let blueprint = blueprint.join().expect("the scene's blueprint is built");
@@ -107,18 +108,11 @@ pub fn upload_changed_scene_static_resources(
         )
     });
 
-    let mut model_light_style_vertices = Vec::new();
-    let mut model_drawables = Vec::new();
-    let mut model_lod_surfaces = Vec::new();
-    let mut model_animation_drawables = Vec::new();
-    let mut vertex_base = 0u32;
-    let mut index_base = upload
-        .sky
-        .as_ref()
-        .map_or(0u32, |sky| sky.indices.len() as u32);
+    let mut models = ModelRecords::default();
+    let (mut vertex_base, mut index_base) = (0u32, 0u32);
     if let Some(sky) = &upload.sky {
         if let Some(animation) = &sky.animation {
-            model_animation_drawables.push(GpuModelAnimationDrawable {
+            models.animations.push(GpuModelAnimationDrawable {
                 vertex_base,
                 vertex_count: sky.vertices.len() as u32,
                 drawable_index: None,
@@ -130,103 +124,20 @@ pub fn upload_changed_scene_static_resources(
                 crossfade: None,
             });
         }
-        for animated in &sky.light_style_vertices {
-            model_light_style_vertices.push(GpuModelLightStyleVertex {
-                vertex_index: vertex_base.saturating_add(animated.vertex_index),
-                drawable_index: None,
-                base_color_rgba: animated.base_color_rgba,
-                contributions: animated.contributions.clone(),
-            });
-        }
-        vertex_base = vertex_base.saturating_add(sky.vertices.len() as u32);
+        models.add_light_style_vertices(None, sky, vertex_base);
+        vertex_base = sky.vertices.len() as u32;
+        index_base = sky.indices.len() as u32;
     }
-    for (drawable_index, drawable) in upload.drawables.iter().enumerate() {
-        model_drawables.push(GpuModelDrawableInfo {
-            drawable_index,
-            thing_index: drawable.thing_index,
-            thing_guid: drawable.thing_guid,
-            thing_type: drawable.thing_type,
-            parent_pose_drawable_index: drawable.parent_pose_drawable_index,
-            frame_position: drawable.frame_position,
-            frame_aux_vector: drawable.frame_aux_vector,
-            current_scale: [1.0; 3],
-            has_prelit_colors: drawable.has_prelit_colors,
-            ambient_rgb: drawable.ambient_rgb,
-            global_light_rgb: drawable.global_light_rgb,
-            global_light_direction: drawable.global_light_direction,
-            global_light_intensity: drawable.global_light_intensity,
-            global_light_style_id: drawable.global_light_style_id,
-            sector_index: drawable.sector_index,
-            vertex_base,
-            vertex_count: drawable.vertices.len() as u32,
-            lod_last_camera_depth: None,
-        });
-        for batch in &drawable.batches {
-            if batch.lod_collapse_indices.len() < batch.vertex_count as usize
-                || batch.min_vertex_count >= batch.vertex_count
-            {
-                continue;
-            }
-            let start = batch.first_index as usize;
-            let end = start.saturating_add(batch.index_count as usize);
-            let Some(original_indices) = drawable.indices.get(start..end) else {
-                continue;
-            };
-            model_lod_surfaces.push(GpuModelLodSurface {
-                drawable_index,
-                batch_index: batch.batch_index,
-                first_index: index_base.saturating_add(batch.first_index),
-                original_indices: original_indices.to_vec(),
-                first_vertex: batch.first_vertex,
-                vertex_count: batch.vertex_count,
-                min_vertex_count: batch.min_vertex_count,
-                collapse_indices: batch.lod_collapse_indices.clone(),
-                current_vertex_count: batch.vertex_count,
-                current_index_count: batch.index_count,
-            });
-        }
-        if let Some(animation) = &drawable.animation {
-            model_animation_drawables.push(GpuModelAnimationDrawable {
-                vertex_base,
-                vertex_count: drawable.vertices.len() as u32,
-                drawable_index: Some(drawable_index),
-                parent_pose_drawable_index: drawable.parent_pose_drawable_index,
-                animation: animation.clone(),
-                animation_start_time_ms: 0,
-                animation_speed: 1.0,
-                looping: !animation.plays_once,
-                crossfade: None,
-            });
-        }
-        for animated in &drawable.light_style_vertices {
-            model_light_style_vertices.push(GpuModelLightStyleVertex {
-                vertex_index: vertex_base.saturating_add(animated.vertex_index),
-                drawable_index: Some(drawable_index),
-                base_color_rgba: animated.base_color_rgba,
-                contributions: animated.contributions.clone(),
-            });
-        }
-        vertex_base = vertex_base.saturating_add(drawable.vertices.len() as u32);
-        index_base = index_base.saturating_add(drawable.indices.len() as u32);
-    }
+    models.add(&upload.drawables, 0, vertex_base, index_base);
+    let index_count = drawn().map(|drawable| drawable.indices.len());
     let mut model_indices =
-        Vec::<u32>::with_capacity(models().map(|drawable| drawable.indices.len()).sum());
-    for drawable in models() {
+        Vec::<u32>::with_capacity(index_count.sum::<usize>() + ROOM_FOR_INDICES);
+    for drawable in drawn() {
         model_indices.extend_from_slice(&drawable.indices);
     }
 
-    let model_vertex = create_buffer_init_if_not_empty(
-        device,
-        &format!("{} model vertex buffer", upload.scene_name),
-        bytemuck::cast_slice(&model_vertices),
-        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-    );
-    let model_index = create_buffer_init_if_not_empty(
-        device,
-        &format!("{} model index buffer", upload.scene_name),
-        bytemuck::cast_slice(&model_indices),
-        wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-    );
+    let model_vertex = create_model_vertex_buffer(device, &upload.scene_name, &model_vertices);
+    let model_index = create_model_index_buffer(device, &upload.scene_name, &model_indices);
     let silhouette_shadow_vertex = create_buffer_init_if_not_empty(
         device,
         &format!("{} silhouette shadow vertex buffer", upload.scene_name),
@@ -395,14 +306,214 @@ pub fn upload_changed_scene_static_resources(
         ],
         silhouette_shadow_projected_scratch: Vec::new(),
         model_animation_scratch: AnimationScratch::default(),
-        model_light_style_vertices,
+        model_light_style_vertices: models.light_style_vertices,
         thing_lit_drawables: BTreeSet::new(),
-        model_drawables,
-        model_lod_surfaces,
-        model_animation_drawables,
+        model_drawables: models.drawables,
+        model_lod_surfaces: models.lod_surfaces,
+        model_animation_drawables: models.animations,
         model_lipsync_samples: BTreeMap::new(),
         active_shadow_sectors: BTreeSet::new(),
     })
+}
+
+/// How much may join a scene before its buffers are made anew.
+const ROOM_FOR_VERTICES: usize = 16 * 1024;
+const ROOM_FOR_INDICES: usize = 4 * ROOM_FOR_VERTICES;
+
+fn create_model_vertex_buffer(
+    device: &wgpu::Device,
+    scene_name: &str,
+    vertices: &[ModelUploadVertex],
+) -> Option<wgpu::Buffer> {
+    create_buffer_with_room(
+        device,
+        &format!("{scene_name} model vertex buffer"),
+        vertices,
+        ROOM_FOR_VERTICES,
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+    )
+}
+
+fn create_model_index_buffer(
+    device: &wgpu::Device,
+    scene_name: &str,
+    indices: &[u32],
+) -> Option<wgpu::Buffer> {
+    create_buffer_with_room(
+        device,
+        &format!("{scene_name} model index buffer"),
+        indices,
+        ROOM_FOR_INDICES,
+        wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+    )
+}
+
+/// What is kept of each model of a scene besides its vertices and indices.
+#[derive(Default)]
+struct ModelRecords {
+    light_style_vertices: Vec<GpuModelLightStyleVertex>,
+    drawables: Vec<GpuModelDrawableInfo>,
+    lod_surfaces: Vec<GpuModelLodSurface>,
+    animations: Vec<GpuModelAnimationDrawable>,
+}
+
+impl ModelRecords {
+    /// Adds the drawables from `first` on; their vertices and indices start at `vertex_base`
+    /// and `index_base`.
+    fn add(
+        &mut self,
+        drawables: &[re_scene::ModelUploadDrawable],
+        first: usize,
+        mut vertex_base: u32,
+        mut index_base: u32,
+    ) {
+        for (drawable_index, drawable) in drawables.iter().enumerate().skip(first) {
+            self.drawables.push(GpuModelDrawableInfo {
+                drawable_index,
+                thing_index: drawable.thing_index,
+                thing_guid: drawable.thing_guid,
+                thing_type: drawable.thing_type,
+                parent_pose_drawable_index: drawable.parent_pose_drawable_index,
+                frame_position: drawable.frame_position,
+                frame_aux_vector: drawable.frame_aux_vector,
+                current_scale: [1.0; 3],
+                has_prelit_colors: drawable.has_prelit_colors,
+                ambient_rgb: drawable.ambient_rgb,
+                global_light_rgb: drawable.global_light_rgb,
+                global_light_direction: drawable.global_light_direction,
+                global_light_intensity: drawable.global_light_intensity,
+                global_light_style_id: drawable.global_light_style_id,
+                sector_index: drawable.sector_index,
+                vertex_base,
+                vertex_count: drawable.vertices.len() as u32,
+                lod_last_camera_depth: None,
+            });
+            self.add_lod_surfaces(drawable_index, drawable, index_base);
+            if let Some(animation) = &drawable.animation {
+                self.animations.push(GpuModelAnimationDrawable {
+                    vertex_base,
+                    vertex_count: drawable.vertices.len() as u32,
+                    drawable_index: Some(drawable_index),
+                    parent_pose_drawable_index: drawable.parent_pose_drawable_index,
+                    animation: animation.clone(),
+                    animation_start_time_ms: 0,
+                    animation_speed: 1.0,
+                    looping: !animation.plays_once,
+                    crossfade: None,
+                });
+            }
+            self.add_light_style_vertices(Some(drawable_index), drawable, vertex_base);
+            vertex_base = vertex_base.saturating_add(drawable.vertices.len() as u32);
+            index_base = index_base.saturating_add(drawable.indices.len() as u32);
+        }
+    }
+
+    fn add_lod_surfaces(
+        &mut self,
+        drawable_index: usize,
+        drawable: &re_scene::ModelUploadDrawable,
+        index_base: u32,
+    ) {
+        for batch in &drawable.batches {
+            if batch.lod_collapse_indices.len() < batch.vertex_count as usize
+                || batch.min_vertex_count >= batch.vertex_count
+            {
+                continue;
+            }
+            let start = batch.first_index as usize;
+            let end = start.saturating_add(batch.index_count as usize);
+            let Some(original_indices) = drawable.indices.get(start..end) else {
+                continue;
+            };
+            self.lod_surfaces.push(GpuModelLodSurface {
+                drawable_index,
+                batch_index: batch.batch_index,
+                first_index: index_base.saturating_add(batch.first_index),
+                original_indices: original_indices.to_vec(),
+                first_vertex: batch.first_vertex,
+                vertex_count: batch.vertex_count,
+                min_vertex_count: batch.min_vertex_count,
+                collapse_indices: batch.lod_collapse_indices.clone(),
+                current_vertex_count: batch.vertex_count,
+                current_index_count: batch.index_count,
+            });
+        }
+    }
+
+    fn add_light_style_vertices(
+        &mut self,
+        drawable_index: Option<usize>,
+        drawable: &re_scene::ModelUploadDrawable,
+        vertex_base: u32,
+    ) {
+        for animated in &drawable.light_style_vertices {
+            self.light_style_vertices.push(GpuModelLightStyleVertex {
+                vertex_index: vertex_base.saturating_add(animated.vertex_index),
+                drawable_index,
+                base_color_rgba: animated.base_color_rgba,
+                contributions: animated.contributions.clone(),
+            });
+        }
+    }
+}
+
+impl GpuSceneStaticResources {
+    /// Adds the drawables at the end of `upload` that are not here yet, along with the
+    /// pictures they brought, `bitmaps`. Clips that play once start at `now_ms`.
+    pub(crate) fn add_joined_models(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        upload: &RenderSceneUpload,
+        bitmaps: &[BitmapTextureUpload],
+        now_ms: u64,
+    ) -> Result<(), GpuUploadError> {
+        validate_bitmap_payloads(bitmaps)?;
+        for bitmap in bitmaps {
+            self.bitmaps
+                .push(upload_bitmap_texture(device, queue, bitmap)?);
+        }
+        let first = self.model_drawables.len();
+        let (first_vertex, first_index) = (self.model_vertices.len(), self.model_indices.len());
+        let (vertex_base, index_base) = (first_vertex as u32, first_index as u32);
+        add_models_to_blueprint(&mut self.blueprint, upload, first, vertex_base, index_base);
+
+        let mut models = ModelRecords::default();
+        models.add(&upload.drawables, first, vertex_base, index_base);
+        for animation in &mut models.animations {
+            if !animation.looping {
+                animation.animation_start_time_ms = now_ms;
+            }
+        }
+        self.model_light_style_vertices
+            .extend(models.light_style_vertices);
+        self.model_drawables.extend(models.drawables);
+        self.model_lod_surfaces.extend(models.lod_surfaces);
+        self.model_animation_drawables.extend(models.animations);
+
+        for drawable in &upload.drawables[first..] {
+            self.model_vertices.extend_from_slice(&drawable.vertices);
+            self.model_indices.extend_from_slice(&drawable.indices);
+        }
+        let name = &upload.scene_name;
+        let vertices = &self.model_vertices;
+        match &self.buffers.model_vertex {
+            Some(buffer) if buffer.size() >= std::mem::size_of_val(&vertices[..]) as u64 => {
+                write_vertex_range(queue, buffer, vertices, first_vertex, vertices.len());
+            }
+            _ => {
+                self.buffers.model_vertex = create_model_vertex_buffer(device, name, vertices);
+            }
+        }
+        let indices = &self.model_indices;
+        match &self.buffers.model_index {
+            Some(buffer) if buffer.size() >= std::mem::size_of_val(&indices[..]) as u64 => {
+                write_vertex_range(queue, buffer, indices, first_index, indices.len());
+            }
+            _ => self.buffers.model_index = create_model_index_buffer(device, name, indices),
+        }
+        Ok(())
+    }
 }
 
 impl GpuBitmapTexture {

@@ -22,12 +22,20 @@ pub(crate) fn load_bitmap_textures_for_upload(
     upload: &re_scene::RenderSceneUpload,
     cache: &mut BitmapTextureLoadCache,
 ) -> BitmapTextureLoadReport {
+    load_bitmap_textures(provider, &upload.textures, cache)
+}
+
+pub(crate) fn load_bitmap_textures(
+    provider: &re_assets::AssetProvider,
+    requests: &[re_scene::TextureUploadRequest],
+    cache: &mut BitmapTextureLoadCache,
+) -> BitmapTextureLoadReport {
     let mut report = BitmapTextureLoadReport::default();
     let mut seen = BTreeSet::<String>::new();
     // Read when there is something to load: a changed scene mostly shows what it did before.
     let mut mip_options = None;
 
-    for request in &upload.textures {
+    for request in requests {
         if request.semantic != re_scene::TextureSemantic::Bitmap {
             continue;
         }

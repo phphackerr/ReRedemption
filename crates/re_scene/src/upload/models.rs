@@ -454,8 +454,9 @@ pub(crate) fn build_empty_model_upload(
     upload
 }
 
-pub(crate) fn assign_attachment_pose_sources(drawables: &mut [ModelUploadDrawable]) {
-    for child_index in 0..drawables.len() {
+/// Has the drawables from `first` on follow the pose of the actor they belong to.
+pub(crate) fn assign_attachment_pose_sources(drawables: &mut [ModelUploadDrawable], first: usize) {
+    for child_index in first..drawables.len() {
         if is_actor_or_player_thing_type(drawables[child_index].thing_type) {
             continue;
         }

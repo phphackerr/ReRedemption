@@ -99,6 +99,33 @@ fn build_drawable_uploads(drawables: &[crate::RenderSceneDrawable]) -> Vec<Model
     built.into_iter().map(|(_, drawable)| drawable).collect()
 }
 
+/// Adds the models that joined the end of `plan` to `upload`, which was built from it before.
+/// Leaves it alone and returns false if they change more of the scene than that: whoever casts
+/// a shadow does.
+pub fn add_joined_models_to_upload(
+    plan: &crate::RenderScenePlan,
+    upload: &mut RenderSceneUpload,
+) -> bool {
+    let first = upload.drawables.len();
+    let Some(joined) = plan.drawables.get(first..) else {
+        return false;
+    };
+    if joined.iter().any(should_cast_world_shadow) {
+        return false;
+    }
+    let Some(textures) = joining_texture_requests(joined, &upload.textures) else {
+        return false;
+    };
+    upload.textures.extend(textures);
+    upload.drawables.extend(build_drawable_uploads(joined));
+    assign_attachment_pose_sources(&mut upload.drawables, first);
+    for drawable in &upload.drawables[first..] {
+        upload.total_vertex_bytes += std::mem::size_of_val(drawable.vertices.as_slice());
+        upload.total_index_bytes += std::mem::size_of_val(drawable.indices.as_slice());
+    }
+    true
+}
+
 /// Builds the upload again after things joined or left the scene. What never changes of the
 /// level is taken from `previous`, the last upload of the same plan.
 pub fn build_scene_upload_after(
@@ -144,7 +171,7 @@ pub fn build_scene_upload_after(
         let world = world.map(|world| world.join().expect("the level's upload is built"));
         (world, drawables)
     });
-    assign_attachment_pose_sources(&mut drawables);
+    assign_attachment_pose_sources(&mut drawables, 0);
     let shell_materials = plan
         .shell_materials
         .iter()

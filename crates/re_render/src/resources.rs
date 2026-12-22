@@ -397,7 +397,6 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
         bind_group_layouts: vec![material_bind_group_layout_contract()],
         ..SceneResourceBlueprint::default()
     };
-    let mut bitmap_texture_indices = BTreeMap::<String, usize>::new();
     let mut lightmap_texture_indices = BTreeMap::<u32, usize>::new();
 
     if let Some(world) = &upload.world {
@@ -481,28 +480,8 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
         wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
     );
 
-    for texture in &upload.textures {
-        let texture_index = blueprint.textures.len();
-        if texture.semantic == TextureSemantic::Bitmap {
-            bitmap_texture_indices.insert(texture.name.to_ascii_lowercase(), texture_index);
-        }
-        blueprint.textures.push(TextureResourceDesc {
-            kind: match texture.semantic {
-                TextureSemantic::Bitmap => TextureResourceKind::Bitmap,
-                TextureSemantic::Lightmap => TextureResourceKind::Lightmap,
-                TextureSemantic::LightAdd => TextureResourceKind::LightAdd,
-            },
-            label: format!("{} texture {}", upload.scene_name, texture.name),
-            name: texture.name.clone(),
-            width: None,
-            height: None,
-            rgba_byte_len: None,
-            format: texture_format_for_request(texture.semantic, &texture.name),
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            no_mip: texture.no_mip,
-            user_count: texture.user_count,
-        });
-    }
+    append_texture_descs(&mut blueprint, &upload.textures);
+    let bitmap_texture_indices = bitmap_texture_indices(&blueprint);
 
     append_material_binds(
         &mut blueprint,
@@ -524,28 +503,8 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
                 motions: motion_set.motions.clone(),
             });
     }
-    for (drawable_index, drawable) in upload.drawables.iter().enumerate() {
-        let Some(motion_set) = &drawable.motion_set else {
-            continue;
-        };
-        blueprint
-            .model_motion_sets
-            .push(ModelMotionSetResourceDesc {
-                drawable_index: Some(drawable_index),
-                thing_guid: drawable.thing_guid,
-                thing_index: drawable.thing_index,
-                model_name: drawable.model_name.clone(),
-                motion_set_name: motion_set.name.clone(),
-                motions: motion_set.motions.clone(),
-            });
-    }
-    blueprint.model_motion_set_by_thing_guid = blueprint
-        .model_motion_sets
-        .iter()
-        .enumerate()
-        .filter(|(_, motion_set)| motion_set.thing_guid != 0)
-        .map(|(index, motion_set)| (motion_set.thing_guid, index))
-        .collect();
+    append_model_motion_sets(&mut blueprint, &upload.drawables, 0);
+    blueprint.model_motion_set_by_thing_guid = motion_sets_by_thing_guid(&blueprint);
 
     if let Some(world) = &upload.world {
         let world_material_binds = append_material_binds(
@@ -655,12 +614,126 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
         index_base = index_base.saturating_add(sky.indices.len() as u32);
     }
 
-    for (drawable_index, drawable) in upload.drawables.iter().enumerate() {
+    append_model_draws(
+        &mut blueprint,
+        &upload.drawables,
+        0,
+        vertex_base,
+        index_base,
+        &bitmap_texture_indices,
+    );
+
+    blueprint
+}
+
+/// Adds the drawables of `upload` from `first` on, whose vertices and indices come after the
+/// `vertex_base` and `index_base` ones there are, along with the textures they brought.
+pub(crate) fn add_models_to_blueprint(
+    blueprint: &mut SceneResourceBlueprint,
+    upload: &RenderSceneUpload,
+    first: usize,
+    vertex_base: u32,
+    index_base: u32,
+) {
+    let lightmaps = upload
+        .world
+        .as_ref()
+        .map_or(0, |world| world.lightmaps.len());
+    let shown = blueprint.textures.len() - lightmaps;
+    append_texture_descs(blueprint, &upload.textures[shown..]);
+    append_model_motion_sets(blueprint, &upload.drawables, first);
+    blueprint.model_motion_set_by_thing_guid = motion_sets_by_thing_guid(blueprint);
+    let bitmap_texture_indices = bitmap_texture_indices(blueprint);
+    append_model_draws(
+        blueprint,
+        &upload.drawables,
+        first,
+        vertex_base,
+        index_base,
+        &bitmap_texture_indices,
+    );
+}
+
+fn append_texture_descs(
+    blueprint: &mut SceneResourceBlueprint,
+    textures: &[re_scene::TextureUploadRequest],
+) {
+    let scene_name = &blueprint.scene_name;
+    let descs = textures.iter().map(|texture| TextureResourceDesc {
+        kind: match texture.semantic {
+            TextureSemantic::Bitmap => TextureResourceKind::Bitmap,
+            TextureSemantic::Lightmap => TextureResourceKind::Lightmap,
+            TextureSemantic::LightAdd => TextureResourceKind::LightAdd,
+        },
+        label: format!("{scene_name} texture {}", texture.name),
+        name: texture.name.clone(),
+        width: None,
+        height: None,
+        rgba_byte_len: None,
+        format: texture_format_for_request(texture.semantic, &texture.name),
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        no_mip: texture.no_mip,
+        user_count: texture.user_count,
+    });
+    blueprint.textures.extend(descs);
+}
+
+fn bitmap_texture_indices(blueprint: &SceneResourceBlueprint) -> BTreeMap<String, usize> {
+    blueprint
+        .textures
+        .iter()
+        .enumerate()
+        .filter(|(_, texture)| texture.kind == TextureResourceKind::Bitmap)
+        .map(|(index, texture)| (texture.name.to_ascii_lowercase(), index))
+        .collect()
+}
+
+fn append_model_motion_sets(
+    blueprint: &mut SceneResourceBlueprint,
+    drawables: &[re_scene::ModelUploadDrawable],
+    first: usize,
+) {
+    for (drawable_index, drawable) in drawables.iter().enumerate().skip(first) {
+        let Some(motion_set) = &drawable.motion_set else {
+            continue;
+        };
+        blueprint
+            .model_motion_sets
+            .push(ModelMotionSetResourceDesc {
+                drawable_index: Some(drawable_index),
+                thing_guid: drawable.thing_guid,
+                thing_index: drawable.thing_index,
+                model_name: drawable.model_name.clone(),
+                motion_set_name: motion_set.name.clone(),
+                motions: motion_set.motions.clone(),
+            });
+    }
+}
+
+fn motion_sets_by_thing_guid(blueprint: &SceneResourceBlueprint) -> BTreeMap<u32, usize> {
+    blueprint
+        .model_motion_sets
+        .iter()
+        .enumerate()
+        .filter(|(_, motion_set)| motion_set.thing_guid != 0)
+        .map(|(index, motion_set)| (motion_set.thing_guid, index))
+        .collect()
+}
+
+fn append_model_draws(
+    blueprint: &mut SceneResourceBlueprint,
+    drawables: &[re_scene::ModelUploadDrawable],
+    first: usize,
+    mut vertex_base: u32,
+    mut index_base: u32,
+    bitmap_texture_indices: &BTreeMap<String, usize>,
+) {
+    for (drawable_index, drawable) in drawables.iter().enumerate().skip(first) {
         let material_binds = append_material_binds(
-            &mut blueprint,
+            blueprint,
             MaterialBindScope::Model { drawable_index },
             &drawable.materials,
-            &bitmap_texture_indices,
+            bitmap_texture_indices,
         );
         for batch in &drawable.batches {
             if let Some(mesh_name) = &batch.mesh_name {
@@ -679,7 +752,7 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
                 24.0,
             );
             push_draw_desc(
-                &mut blueprint,
+                blueprint,
                 DrawResourceDesc {
                     kind: DrawResourceKind::Model,
                     drawable_index: Some(drawable_index),
@@ -700,8 +773,6 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
         vertex_base = vertex_base.saturating_add(drawable.vertices.len() as u32);
         index_base = index_base.saturating_add(drawable.indices.len() as u32);
     }
-
-    blueprint
 }
 
 const WORLD_BATCH_FLAG_HIDDEN_DEBUG_ONLY: u32 = 0x8;
