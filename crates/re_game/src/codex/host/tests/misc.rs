@@ -147,3 +147,12 @@ fn a_thing_is_made_where_a_script_wants_it() {
     let none = CodexNativeOutcome::Returned(CodexHostValue::Int(0));
     assert_eq!(make(&mut host, 8), none);
 }
+
+#[test]
+fn scripts_can_tell_players_from_other_things() {
+    let mut host = RuntimeCodexHost::new(test_catalog(Vec::new()));
+    host.register_thing_kind(5, RuntimeThingKind::Player);
+    host.register_thing_kind(6, RuntimeThingKind::Prop);
+    let numbers = [5, 6, 7].map(|guid| host.thing_type_number(guid));
+    assert_eq!(numbers, [Some(7), Some(2), None]);
+}

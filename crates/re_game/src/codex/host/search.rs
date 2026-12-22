@@ -31,6 +31,12 @@ fn type_number(kind: RuntimeThingKind) -> Option<u32> {
 }
 
 impl RuntimeCodexHost {
+    /// The number of a thing's type, `None` for what is no thing at all.
+    pub(crate) fn thing_type_number(&self, guid: i32) -> Option<u32> {
+        let kind = *self.thing_kinds_by_guid.get(&guid)?;
+        type_number(kind).or_else(|| self.thing_template_metadata(guid)?.thing_type)
+    }
+
     /// The sectors of the scene, which a search spreads through.
     pub(crate) fn seed_sectors(
         &mut self,

@@ -404,6 +404,11 @@ impl RuntimeCodexHost {
                 let name = CodexHostValue::Object(handle);
                 Some(CodexNativeOutcome::Returned(name))
             }
+            ("CodexThing", "GetThingType", "()I") => {
+                let number = self.thing_type_number(receiver_guid(call.args).unwrap_or(0));
+                let number = number.map_or(-1, |number| number as i32);
+                Some(CodexNativeOutcome::Returned(CodexHostValue::Int(number)))
+            }
             ("CodexThing", "GetSurfaceMaterial", "()Ljava/lang/String;") => {
                 let name = self.floor_material(receiver_guid(call.args).unwrap_or(0));
                 let handle = self.intern_host_string(name);
