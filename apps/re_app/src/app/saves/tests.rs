@@ -1567,8 +1567,15 @@ fn the_smith_buys_and_sells(shell: &mut WindowShell) -> Result<()> {
         .context("Out of sight")?;
     click(shell, [50.0, list[1] + line.baseline + font_height * 0.25]);
     assert_eq!(shell.buy_sell.as_ref().unwrap().selected, Some(row));
+    // Buying leaves the list where it was.
+    shell.scroll_buy_sell(7);
+    let before = shell.buy_sell_overlay_frame().context("No pane")?.lines;
+    assert!(before[0].baseline != lines[0].baseline || before[0].text != lines[0].text);
     click(shell, buy);
     assert_eq!(gold(shell), Some(had - price));
+    let after = shell.buy_sell_overlay_frame().context("No pane")?.lines;
+    assert_eq!(after[0].baseline, before[0].baseline);
+    assert_eq!(after[0].text, before[0].text);
     let bought = carried(shell)
         .into_iter()
         .find(|guid| !held.contains(guid))

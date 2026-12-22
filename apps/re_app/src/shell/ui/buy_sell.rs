@@ -439,21 +439,27 @@ impl WindowShell {
             return;
         };
         let row_index = shop.rows[row].row_index;
-        if !self.buy_shop_row(row_index) {
+        if self.buy_shop_row(row_index) {
+            self.refill_buy_sell_in_place();
+        }
+    }
+
+    /// Lists the goods anew after a deal, leaving the list where the player scrolled it and the
+    /// same goods picked, if any of them are left.
+    fn refill_buy_sell_in_place(&mut self) {
+        let Some(shop) = &self.buy_sell else {
             return;
-        }
+        };
+        let scroll = shop.scroll;
+        let picked = shop.selected.map(|row| shop.rows[row].row_index);
         self.refill_buy_sell();
-        let left = self
-            .buy_sell
-            .as_mut()
-            .and_then(|shop| {
-                shop.shown = None;
-                shop.rows.get(row)
-            })
-            .is_some_and(|row| row.row_index == row_index);
-        if left {
-            self.pick_shop_row(row);
+        if let Some(shop) = &mut self.buy_sell {
+            shop.selected =
+                picked.and_then(|picked| shop.rows.iter().position(|row| row.row_index == picked));
+            shop.shown = shop.selected.map(WindowShopItem::Goods);
+            shop.scroll = 0;
         }
+        self.scroll_buy_sell(scroll);
     }
 
     fn buy_shop_row(&mut self, row_index: usize) -> bool {
@@ -520,7 +526,7 @@ impl WindowShell {
             outcome.item_guid, outcome.price,
         ));
         self.apply_window_script_effects("buysell_sell", effects);
-        self.refill_buy_sell();
+        self.refill_buy_sell_in_place();
     }
 
     /// The player's thing in the box, while the pointer is over it.
