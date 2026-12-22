@@ -1645,12 +1645,8 @@ impl GameRuntime {
                     ..
                 } => {
                     self.seed_actor_target(actor_guid, target_guid);
-                    if let Some((weapon_guid, _)) = self.actor_active_weapon_item(actor_guid)
-                        && let Ok(attack_mode) = u32::try_from(attack_mode)
-                        && attack_mode <= 1
-                    {
-                        self.weapon_active_attack_modes
-                            .insert(weapon_guid, attack_mode);
+                    if let Ok(attack_mode) = u32::try_from(attack_mode) {
+                        self.select_actor_weapon_attack_mode(actor_guid, attack_mode);
                     }
                 }
                 crate::RuntimeWorldCommand::ActorAddToInventory {

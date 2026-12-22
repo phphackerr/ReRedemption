@@ -153,7 +153,9 @@ impl GameRuntime {
         // The mode picked on the weapon itself (Shift-click, a script's attack order)
         // wins over the template's default.
         let selected_attack_mode = attack_mode
-            .filter(|mode| *mode <= 1)
+            .filter(|&mode| {
+                mode == 0 || mode == 1 && stats.is_none_or(|stats| stats.has_second_attack)
+            })
             .or_else(|| {
                 self.actor_active_weapon_item(actor_guid)
                     .and_then(|(weapon_guid, _)| {

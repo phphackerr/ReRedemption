@@ -21,10 +21,7 @@ impl GameRuntime {
         let defined = self
             .weapon_combat_stats
             .get(&template_name.to_ascii_lowercase())
-            .and_then(|stats| stats.attack_modes.get(mode as usize))
-            .is_some_and(|stats| {
-                mode == 0 || *stats != re_scene::WeaponAttackModeCombatStats::default()
-            });
+            .is_some_and(|stats| mode == 0 || mode == 1 && stats.has_second_attack);
         if !defined {
             return false;
         }

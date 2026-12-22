@@ -285,7 +285,7 @@ pub struct RenderSceneActorAiPlan {
     pub mind_flags: u32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct WeaponTemplateCombatStats {
     pub template_name: String,
     pub script_class_name: Option<String>,
@@ -293,6 +293,8 @@ pub struct WeaponTemplateCombatStats {
     pub max_damage: Option<f32>,
     pub average_damage: Option<f32>,
     pub attack_modes: [WeaponAttackModeCombatStats; 2],
+    /// Whether the template gives the weapon a second attack at all.
+    pub has_second_attack: bool,
     pub selected_damage: Option<f32>,
     pub selected_damage_type: Option<i32>,
     pub selected_projectile_template_name: Option<String>,
@@ -2539,6 +2541,24 @@ fn weapon_mode_range(modifiers: &[NotModifier], modifier_type: u32) -> Option<f3
         .filter(|value| value.is_finite() && *value >= 0.0)
 }
 
+/// Whatever a template says of a weapon's second attack gives the weapon one.
+const MODS_OF_SECOND_ATTACK: [u32; 14] = [
+    0x2c,
+    0x2e,
+    MOD_WEAPON_ATTACK1_DAMAGE_TYPE,
+    MOD_WEAPON_ATTACK1_MUZZLE_FLASH_TEMPLATE,
+    MOD_WEAPON_ATTACK1_AMMO_TYPE,
+    MOD_WEAPON_ATTACK1_AMMO,
+    MOD_WEAPON_ATTACK1_RECOVERY_TIME,
+    MOD_WEAPON_ATTACK1_PROJECTILE_TEMPLATE,
+    MOD_WEAPON_ATTACK1_RANGE_NEAR,
+    MOD_WEAPON_ATTACK1_RANGE_FAR,
+    MOD_WEAPON_ATTACK1_MOTION,
+    MOD_WEAPON_ATTACK1_AMMO_COST,
+    MOD_WEAPON_ATTACK1_ACCURACY,
+    MOD_WEAPON_ATTACK1_FLAGS,
+];
+
 pub fn weapon_template_combat_stats_from_templates(
     template_files: &[NotTemplateFile],
     template_name: &str,
@@ -2583,6 +2603,9 @@ pub fn weapon_template_combat_stats_from_templates(
         max_damage,
         average_damage,
         attack_modes,
+        has_second_attack: modifiers
+            .iter()
+            .any(|modifier| MODS_OF_SECOND_ATTACK.contains(&modifier.modifier_type)),
         selected_damage: selected_mode.damage,
         selected_damage_type: selected_mode.damage_type,
         selected_projectile_template_name: selected_mode.projectile_template_name,

@@ -2310,6 +2310,7 @@ pub(crate) fn weapon_projectile_ammo_consumption_shares_modes_and_auto_reloads_s
     runtime.weapon_combat_stats.insert(
         "testgun".to_owned(),
         re_scene::WeaponTemplateCombatStats {
+            has_second_attack: true,
             template_name: "testgun".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2369,13 +2370,14 @@ pub(crate) fn weapon_projectile_ammo_consumption_shares_modes_and_auto_reloads_s
     assert!(runtime.select_actor_weapon_attack_mode(5, 1));
     assert_eq!(runtime.actor_active_weapon_damage_display(5), Some((34, 4)));
     let stats = runtime.weapon_combat_stats.get_mut("testgun").unwrap();
-    let second_mode = std::mem::take(&mut stats.attack_modes[1]);
+    // One attack is all some weapons have.
+    stats.has_second_attack = false;
     assert!(!runtime.select_actor_weapon_attack_mode(5, 1));
     runtime
         .weapon_combat_stats
         .get_mut("testgun")
         .unwrap()
-        .attack_modes[1] = second_mode;
+        .has_second_attack = true;
     assert!(runtime.select_actor_weapon_attack_mode(5, 1));
 
     assert_eq!(
@@ -2443,6 +2445,7 @@ pub(crate) fn weapon_projectile_ammo_consumption_skips_non_player_owner() {
     runtime.weapon_combat_stats.insert(
         "npcgun".to_owned(),
         re_scene::WeaponTemplateCombatStats {
+            has_second_attack: true,
             template_name: "npcgun".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2494,6 +2497,7 @@ pub(crate) fn player_attack_approach_radius_uses_active_weapon_range() {
     runtime.weapon_combat_stats.insert(
         "shortsword".to_owned(),
         re_scene::WeaponTemplateCombatStats {
+            has_second_attack: true,
             template_name: "shortsword".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2587,6 +2591,7 @@ fn runtime_with_test_weapon(modes: [re_scene::WeaponAttackModeCombatStats; 2]) -
     runtime.weapon_combat_stats.insert(
         "testbow".to_owned(),
         re_scene::WeaponTemplateCombatStats {
+            has_second_attack: true,
             template_name: "testbow".to_owned(),
             script_class_name: None,
             min_damage: None,
@@ -2748,6 +2753,7 @@ fn a_blow_at_a_moving_target_must_land_from_closer_in() {
     runtime.weapon_combat_stats.insert(
         "claw".to_owned(),
         re_scene::WeaponTemplateCombatStats {
+            has_second_attack: true,
             template_name: "claw".to_owned(),
             script_class_name: None,
             min_damage: None,
