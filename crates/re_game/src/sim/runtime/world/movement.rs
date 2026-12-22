@@ -95,10 +95,7 @@ impl GameRuntime {
         })
     }
 
-    pub(crate) fn thing_render_position(
-        &self,
-        thing_guid: i32,
-    ) -> Option<(usize, u32, usize, [f32; 3])> {
+    pub fn thing_render_position(&self, thing_guid: i32) -> Option<(usize, u32, usize, [f32; 3])> {
         let thing_handle = u32::try_from(thing_guid).ok()?;
         let resolve = |session_index: usize, session: &ScriptSession| {
             let position = self
@@ -171,13 +168,21 @@ impl GameRuntime {
             })
     }
 
-    /// Current render position of every scripted thing, with its orientation when the runtime
-    /// knows one (set explicitly or authored in the scene frames).
+    /// Current render position of every scripted thing moved or turned, with its orientation
+    /// when the runtime knows one (set explicitly or authored in the scene frames).
     pub fn current_render_transforms(&self) -> Vec<(usize, [f32; 3], Option<[f32; 3]>)> {
         self.render_positions
-            .iter()
-            .filter_map(|(&(session_index, thing_handle), &position)| {
+            .keys()
+            .chain(self.render_orientations.keys())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|&(session_index, thing_handle)| {
                 let session = self.sessions.get(session_index)?;
+                let position = self
+                    .render_positions
+                    .get(&(session_index, thing_handle))
+                    .or_else(|| session.frame_positions.get(&thing_handle)?.first())
+                    .copied()?;
                 let thing_index = render_thing_index_for_session(session, thing_handle)?;
                 let orientation = self
                     .render_orientations

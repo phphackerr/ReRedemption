@@ -1426,13 +1426,22 @@ impl SceneRenderPipeline {
 
     /// Where a thing's model stands now, after every move and turn it was given.
     pub fn model_thing_origin(&self, thing_index: usize) -> Option<[f32; 3]> {
+        self.model_thing_placement(thing_index)
+            .map(|(position, _)| position)
+    }
+
+    /// Where the model of a thing is drawn, and how it is turned where that is known.
+    pub fn model_thing_placement(
+        &self,
+        thing_index: usize,
+    ) -> Option<([f32; 3], Option<[f32; 3]>)> {
         self.resources
             .model_drawables
             .iter()
             .filter(|drawable| {
                 drawable.thing_index == thing_index && drawable.parent_pose_drawable_index.is_none()
             })
-            .find_map(|drawable| drawable.frame_position)
+            .find_map(|drawable| Some((drawable.frame_position?, drawable.frame_aux_vector)))
     }
 
     pub fn hidden_model_thing_indices(&self) -> Vec<usize> {

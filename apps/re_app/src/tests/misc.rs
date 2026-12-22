@@ -1623,6 +1623,53 @@ fn a_thing_turned_then_moved_turns_about_where_the_move_leaves_it() {
 }
 
 #[test]
+fn a_model_already_where_its_thing_stands_is_moved_no_further() {
+    let updates = [
+        ScriptRenderUpdate::RotatePivot {
+            thing_index: 4,
+            thing_handle: 63,
+            pivot: [100.0, 0.0, 0.0],
+            rotation_degrees: [0.0, 0.0, 30.0],
+        },
+        ScriptRenderUpdate::Translate {
+            thing_index: 4,
+            thing_handle: 63,
+            from: [100.0, 0.0, 0.0],
+            to: [150.0, 40.0, 0.0],
+        },
+        ScriptRenderUpdate::Translate {
+            thing_index: 7,
+            thing_handle: 64,
+            from: [0.0; 3],
+            to: [50.0, 0.0, 0.0],
+        },
+    ];
+    let standing = |thing_index: usize, _| {
+        (thing_index == 4).then_some(([150.0, 40.0, 0.0], Some([0.0, 0.0, 30.0])))
+    };
+
+    // Moved and turned as told, and a thing nothing is known of by as much as the update says.
+    assert_eq!(
+        model_moves(&updates, standing, |_| Some((
+            [100.0, 0.0, 0.0],
+            Some([0.0; 3])
+        ))),
+        (
+            vec![(4, [50.0, 40.0, 0.0]), (7, [50.0, 0.0, 0.0])],
+            vec![(4, [150.0, 40.0, 0.0], [0.0, 0.0, 30.0])]
+        )
+    );
+    // A scene built anew in between has it there already.
+    assert_eq!(
+        model_moves(&updates[..2], standing, |_| Some((
+            [150.0, 40.0, 0.0],
+            Some([0.0, 0.0, 30.0])
+        ))),
+        (vec![(4, [0.0; 3])], vec![(4, [150.0, 40.0, 0.0], [0.0; 3])])
+    );
+}
+
+#[test]
 fn the_driven_player_model_is_left_to_the_controller() {
     assert!(player_model_follows_controller(9_999_000, 9_999_000, true));
     // A player the controller has let go of is moved as a model of its own.

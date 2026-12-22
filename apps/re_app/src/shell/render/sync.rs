@@ -1107,51 +1107,17 @@ impl WindowShell {
                 );
             }
         }
-        let deltas = updates
-            .iter()
-            .filter_map(|update| match *update {
-                ScriptRenderUpdate::Translate { thing_index, .. }
-                | ScriptRenderUpdate::MoveToFrame { thing_index, .. } => {
-                    Some((thing_index, update.delta()))
-                }
-                ScriptRenderUpdate::RotatePivot { .. }
-                | ScriptRenderUpdate::SetHidden { .. }
-                | ScriptRenderUpdate::DynamicModelSetPosition { .. }
-                | ScriptRenderUpdate::DynamicModelSetOrientation { .. }
-                | ScriptRenderUpdate::DynamicModelSetHidden { .. }
-                | ScriptRenderUpdate::ModelMotionSetMode { .. }
-                | ScriptRenderUpdate::ModelSet { .. }
-                | ScriptRenderUpdate::PlayerHeadModelSet { .. }
-                | ScriptRenderUpdate::ActorNoItemArmorSet { .. }
-                | ScriptRenderUpdate::ActorArmorVariantSet { .. }
-                | ScriptRenderUpdate::ActorArmorVisibilitySet { .. }
-                | ScriptRenderUpdate::ActorWeaponVariantSet { .. }
-                | ScriptRenderUpdate::ActorWeaponVisibilitySet { .. }
-                | ScriptRenderUpdate::ActorShieldVariantSet { .. }
-                | ScriptRenderUpdate::ActorShieldVisibilitySet { .. }
-                | ScriptRenderUpdate::ActorShapeShiftSet { .. }
-                | ScriptRenderUpdate::ActorShapeShiftClear { .. }
-                | ScriptRenderUpdate::ParticleThingSpawned { .. }
-                | ScriptRenderUpdate::DynamicModelSpawn { .. }
-                | ScriptRenderUpdate::ScriptProjectileFired { .. }
-                | ScriptRenderUpdate::ParticleEmitterEnabled { .. }
-                | ScriptRenderUpdate::ParticleAttached { .. }
-                | ScriptRenderUpdate::ParticleDetached { .. }
-                | ScriptRenderUpdate::ParticleThingRemoved { .. }
-                | ScriptRenderUpdate::ActorActionStopped { .. }
-                | ScriptRenderUpdate::ActorFeed { .. }
-                | ScriptRenderUpdate::ActorStopFeeding { .. }
-                | ScriptRenderUpdate::ModelActionStopped { .. }
-                | ScriptRenderUpdate::ModelMotionStopped { .. }
-                | ScriptRenderUpdate::ActorCast { .. }
-                | ScriptRenderUpdate::CameraScreenEffect { .. }
-                | ScriptRenderUpdate::ModelAlpha { .. }
-                | ScriptRenderUpdate::ModelScale { .. }
-                | ScriptRenderUpdate::ModelShellSet { .. }
-                | ScriptRenderUpdate::ModelShellClear { .. } => None,
-            })
-            .collect::<Vec<_>>();
-        let rotations = rotations_after_translations(updates);
+        let runtime = self.script_runtime.as_ref();
+        let (deltas, rotations) = model_moves(
+            updates,
+            |thing_index, thing_handle| {
+                let guid = i32::try_from(thing_handle).ok()?;
+                let runtime = runtime?;
+                let (_, _, index, position) = runtime.thing_render_position(guid)?;
+                (index == thing_index).then(|| (position, runtime.thing_orientation(guid)))
+            },
+            |thing_index| scene_renderer.model_thing_placement(thing_index),
+        );
         let visibility = updates
             .iter()
             .filter_map(|update| match *update {
@@ -1210,6 +1176,80 @@ impl WindowShell {
             + visibility_changes
             + player_visual_updates
     }
+}
+
+/// The moves and turns that bring the models a batch of updates moves to where their things
+/// stand. The scene may have been built anew since the updates were made, with everything
+/// already in its place, so each goes from where it is drawn. The updates themselves are only
+/// gone by for a thing or a model whose place is not known.
+#[allow(clippy::type_complexity)]
+pub(crate) fn model_moves(
+    updates: &[ScriptRenderUpdate],
+    standing: impl Fn(usize, u32) -> Option<([f32; 3], Option<[f32; 3]>)>,
+    drawn: impl Fn(usize) -> Option<([f32; 3], Option<[f32; 3]>)>,
+) -> (Vec<(usize, [f32; 3])>, Vec<(usize, [f32; 3], [f32; 3])>) {
+    let mut things = BTreeMap::new();
+    for update in updates {
+        let (thing_index, thing_handle, turned) = match *update {
+            ScriptRenderUpdate::Translate {
+                thing_index,
+                thing_handle,
+                ..
+            } => (thing_index, thing_handle, false),
+            ScriptRenderUpdate::MoveToFrame {
+                thing_index,
+                thing_handle,
+                ..
+            }
+            | ScriptRenderUpdate::RotatePivot {
+                thing_index,
+                thing_handle,
+                ..
+            } => (thing_index, thing_handle, true),
+            _ => continue,
+        };
+        things.entry(thing_index).or_insert((thing_handle, false)).1 |= turned;
+    }
+    let mut moves = Vec::new();
+    let mut turns = Vec::new();
+    let mut by_updates = BTreeSet::new();
+    for (thing_index, (thing_handle, turned)) in things {
+        let placed = standing(thing_index, thing_handle).zip(drawn(thing_index));
+        let Some(((position, faced), (from, drawn_facing))) = placed else {
+            by_updates.insert(thing_index);
+            continue;
+        };
+        let turn = match faced.zip(drawn_facing) {
+            Some((faced, from)) => re_scene::thing_orientation_rotation_between(from, faced),
+            None if turned => {
+                by_updates.insert(thing_index);
+                continue;
+            }
+            None => [0.0; 3],
+        };
+        moves.push((
+            thing_index,
+            std::array::from_fn(|axis| position[axis] - from[axis]),
+        ));
+        if turned {
+            turns.push((thing_index, position, turn));
+        }
+    }
+    moves.extend(updates.iter().filter_map(|update| match *update {
+        ScriptRenderUpdate::Translate { thing_index, .. }
+        | ScriptRenderUpdate::MoveToFrame { thing_index, .. }
+            if by_updates.contains(&thing_index) =>
+        {
+            Some((thing_index, update.delta()))
+        }
+        _ => None,
+    }));
+    turns.extend(
+        rotations_after_translations(updates)
+            .into_iter()
+            .filter(|(thing_index, ..)| by_updates.contains(thing_index)),
+    );
+    (moves, turns)
 }
 
 /// The turns of a batch of updates, each about the pivot it has once the batch's moves are

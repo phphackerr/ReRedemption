@@ -1029,7 +1029,17 @@ fn blood_is_drunk_from_the_neck(shell: &mut WindowShell) -> Result<()> {
         runtime.apply_actor_base_stat_delta(victim, 6, change);
         let beside = [at[0] + 50.0, at[1], at[2]];
         let updates = runtime.stand_actor_at(victim, beside, glam::Vec2::X);
+        // The scene built anew before they are told of puts everyone in place by itself.
+        assert!(shell.rebuild_scene_renderer_from_retained_plan());
         shell.apply_script_render_updates(&updates);
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        for (guid, thing, at) in runtime.actor_model_anchors() {
+            let drawn = shell.scene_renderer.as_ref().unwrap();
+            if let Some(drawn) = drawn.model_thing_origin(thing) {
+                let away = glam::Vec3::from(drawn).distance(at.into());
+                assert!(away < 1.0, "{guid} drawn at {drawn:?}, not {at:?}");
+            }
+        }
         shell.order_feed(player, victim);
         assert_eq!(shell.game_control.pending_feed_target, Some(victim));
     }
