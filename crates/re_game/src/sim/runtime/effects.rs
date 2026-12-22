@@ -198,31 +198,18 @@ impl GameRuntime {
         game_time_ms.wrapping_add(tick_ms as u32)
     }
 
+    /// The script an effect runs by its definition, and the layer that has it.
     pub(crate) fn effect_script_class_for_name(
         &self,
         effect_name: &str,
     ) -> Option<(usize, String)> {
-        let effect_candidates = normalized_effect_script_suffixes(effect_name);
-        if effect_candidates.is_empty() {
-            return None;
-        }
-        self.sessions
-            .iter()
-            .enumerate()
-            .find_map(|(session_index, session)| {
-                session
-                    .session
-                    .script_runtime
-                    .class_names()
-                    .filter(|class_name| class_name.starts_with("Effect"))
-                    .find(|class_name| {
-                        let class_suffix = normalized_effect_class_suffix(class_name);
-                        effect_candidates
-                            .iter()
-                            .any(|candidate| candidate == &class_suffix)
-                    })
-                    .map(|class_name| (session_index, class_name.to_owned()))
-            })
+        let script = self.effect_definition(effect_name)?.script?;
+        let mut layers = self.sessions.iter().enumerate();
+        layers.find_map(|(session_index, session)| {
+            let mut classes = session.session.script_runtime.class_names();
+            let class = classes.find(|class| class.eq_ignore_ascii_case(&script))?;
+            Some((session_index, class.to_owned()))
+        })
     }
 
     pub fn advance_actor_effects(&mut self, now: Instant) -> ActorEffectAdvanceReport {
