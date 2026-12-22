@@ -1087,6 +1087,16 @@ impl GameRuntime {
         let thing_position = self
             .thing_position(thing_guid)
             .unwrap_or(interactable.position);
+        self.thing_in_reach(user_guid, user_position, thing_guid, thing_position)
+    }
+
+    pub(crate) fn thing_in_reach(
+        &self,
+        user_guid: i32,
+        user_position: [f32; 3],
+        thing_guid: i32,
+        thing_position: [f32; 3],
+    ) -> bool {
         if self.world_state.thing(thing_guid).is_some() {
             return self.actor_collision_shapes_overlap_within_range(
                 user_guid,
@@ -1183,6 +1193,22 @@ impl GameRuntime {
         })
     }
 
+    /// `user_guid` clicks a thing. Answers with how many scripts heard of it.
+    pub(crate) fn click(&mut self, thing_handle: u32, user_guid: i32) -> (usize, ScriptEffects) {
+        let mut effects = ScriptEffects::default();
+        let mut invocations = 0;
+        // A script of any scene layer may have taken hold of the thing.
+        for session_index in 0..self.sessions.len() {
+            let session = &mut self.sessions[session_index].session;
+            let heard = session.clicked(thing_handle, user_guid).len();
+            if heard != 0 {
+                invocations += heard;
+                effects.extend(self.collect_post_callback_effects(session_index));
+            }
+        }
+        (invocations, effects)
+    }
+
     pub fn activate_interactable(&mut self, interactable: &Interactable) -> InteractionReport {
         let thing_guid = i32::try_from(interactable.thing_handle).unwrap_or(0);
         if self.is_container(thing_guid) {
@@ -1197,24 +1223,23 @@ impl GameRuntime {
         }
         let clicked = interactable.callbacks.contains("clicked");
         let player_guid = self.current_player_guid();
-        let mut effects = ScriptEffects::default();
-        let mut invocations = 0;
-        // A script of any scene layer may have taken hold of the thing.
-        for session_index in 0..self.sessions.len() {
-            let session = &mut self.sessions[session_index].session;
-            let heard = if clicked {
-                session.clicked(interactable.thing_handle, player_guid)
-            } else if session_index == interactable.session_index {
-                session.entered(interactable.thing_handle, player_guid)
-            } else {
-                continue;
+        let (invocations, effects) = if clicked {
+            self.click(interactable.thing_handle, player_guid)
+        } else {
+            let session_index = interactable.session_index;
+            let session = self.sessions.get_mut(session_index);
+            let heard = session.map_or(0, |session| {
+                let session = &mut session.session;
+                session
+                    .entered(interactable.thing_handle, player_guid)
+                    .len()
+            });
+            let effects = match heard {
+                0 => ScriptEffects::default(),
+                _ => self.collect_post_callback_effects(session_index),
             };
-            if heard.is_empty() {
-                continue;
-            }
-            invocations += heard.len();
-            effects.extend(self.collect_post_callback_effects(session_index));
-        }
+            (heard, effects)
+        };
         let callback_name = if clicked { "clicked" } else { "entered" };
         InteractionReport {
             callback_name: callback_name.to_owned(),

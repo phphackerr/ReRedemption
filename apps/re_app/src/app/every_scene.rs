@@ -588,3 +588,96 @@ fn the_purse_is_empty_on_waking() -> Result<()> {
     assert_eq!(gold(&shell), Some(0));
     Ok(())
 }
+
+/// The dead man in the knights' cells gets up while the camera stands still, walks to the lever
+/// and opens the door with it.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn the_dead_man_opens_the_door() -> Result<()> {
+    const GET_UP: i32 = 2;
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = with_wilhem(&Arc::new(provider), hidden_renderer()?)?;
+    let request = WindowLoadRequest::Chronicle {
+        chronicle: "vienna.nsc".into(),
+        location: Some("TeutonicKnightBase4".into()),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+    let runtime = shell.script_runtime.as_mut().context("nothing runs")?;
+    while runtime.abort_live_conversation(true).is_some() {}
+    let mut values = vec![CodexHostValue::Int(GET_UP)];
+    values.resize(5, CodexHostValue::FloatBits(0));
+    for session in &mut runtime_of(&mut shell).sessions {
+        session.session.invoke_callbacks_with_args("timer", &values);
+    }
+    shell.script_camera_owned = false;
+    let mut clock = Instant::now();
+    let mut held = false;
+    let mut swung = std::collections::BTreeSet::new();
+    let mut swung_when_shown = 0;
+    for _ in 0..30 * 20 {
+        clock += Duration::from_millis(50);
+        re_core::clock::tick(clock);
+        let player = shell.player.take();
+        let collision = player.as_ref().map(|player| &player.collision);
+        let runtime = runtime_of(&mut shell);
+        let report = runtime.advance_timers(collision);
+        for update in &report.render_updates {
+            if let ScriptRenderUpdate::RotatePivot { thing_handle, .. } = *update {
+                let name = runtime.thing_template_name(thing_handle as i32);
+                if name.is_some_and(|name| name == "metal_swing_2") {
+                    swung.insert(thing_handle);
+                }
+            }
+        }
+        shell.player = player;
+        for event in &report.sequence_events {
+            held |= matches!(event, ScriptSequenceEvent::CameraHeld);
+            if let ScriptSequenceEvent::CameraPathStarted { path_name, .. } = event
+                && path_name.as_deref() == Some("DoorOpen.ncp")
+            {
+                swung_when_shown = swung.len();
+            }
+        }
+        shell.apply_local_script_sequence_event_effects(&report.sequence_events);
+    }
+    assert!(held && shell.script_camera_owned);
+    // The door the count left by, and the one of the cell.
+    assert_eq!(swung_when_shown, 2);
+    Ok(())
+}
+
+/// Who melds with the earth looks like the floor there.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn earth_covers_who_melds_with_it() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let strings = load_window_nls_catalog(&shell.provider);
+    let runtime = runtime_of(&mut shell);
+    let leader = runtime.current_player_guid();
+    cast(runtime, &strings, "EarthMeld").context("no meld")?;
+    live(&mut shell, &mut clock, 1);
+    let runtime = runtime_of(&mut shell);
+    let thing = runtime.world_state.thing(leader).context("nobody")?;
+    let earth = thing.shell.as_ref().and_then(|shell| shell.material_name);
+    let mut hosts = runtime.sessions.iter();
+    let earth = hosts.find_map(|session| {
+        let host = session.session.script_runtime.host();
+        host.string_value(earth?).map(str::to_owned)
+    });
+    let earth = earth.context("no shell")?;
+    let queue = shell.renderer.as_ref().context("no renderer")?.queue();
+    let scene = shell.scene_renderer.as_mut().context("no scene")?;
+    let shown = scene.set_model_shell_for_thing_guid(queue, leader as u32, &earth, 1.0, 0);
+    assert!(shown, "{earth}");
+    Ok(())
+}
+
+fn runtime_of(shell: &mut WindowShell) -> &mut GameRuntime {
+    shell.script_runtime.as_mut().expect("nothing runs")
+}

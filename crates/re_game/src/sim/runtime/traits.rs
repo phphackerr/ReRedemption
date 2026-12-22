@@ -19,12 +19,14 @@ impl GameRuntime {
         }
     }
 
-    /// The sectors of the scene, for scripts that look around in it.
-    pub fn set_sectors(&mut self, sectors: &[re_scene::RenderLevelSectorTopologyPlan]) {
-        let sectors = std::sync::Arc::new(sectors.to_vec());
+    /// The scene's level, for scripts that look around in it.
+    pub fn set_level(&mut self, level: &re_scene::RenderLevelPlan) {
+        let sectors = std::sync::Arc::new(level.sector_topology.clone());
+        let floors = std::sync::Arc::new(crate::codex::host::Floors::of(level));
         for session in &mut self.sessions {
             let host = session.session.script_runtime.host_mut();
             host.seed_sectors(sectors.clone());
+            host.seed_floors(floors.clone());
         }
     }
 

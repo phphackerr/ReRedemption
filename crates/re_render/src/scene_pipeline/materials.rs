@@ -277,17 +277,18 @@ pub(crate) fn create_shell_material_bind_groups(
     resources: &GpuSceneStaticResources,
 ) -> BTreeMap<String, ShellMaterialBindGroupSet> {
     let mut materials = BTreeMap::new();
-    for material in resources
-        .blueprint
-        .material_binds
-        .iter()
-        .filter(|material| {
-            matches!(
-                material.scope,
-                crate::MaterialBindScope::Shell | crate::MaterialBindScope::Model { .. }
-            )
-        })
-    {
+    // A shell can be of the floor under one's feet too.
+    let binds = &resources.blueprint.material_binds;
+    let of_level =
+        |material: &&crate::MaterialBindContract| material.scope == crate::MaterialBindScope::World;
+    let of_things = |material: &&crate::MaterialBindContract| {
+        matches!(
+            material.scope,
+            crate::MaterialBindScope::Shell | crate::MaterialBindScope::Model { .. }
+        )
+    };
+    let things = binds.iter().filter(of_things);
+    for material in things.chain(binds.iter().filter(of_level)) {
         materials
             .entry(material.name.to_ascii_lowercase())
             .or_insert(material);

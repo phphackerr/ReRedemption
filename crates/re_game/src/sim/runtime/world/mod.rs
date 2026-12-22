@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod errands;
 mod interaction;
 mod motion;
 mod movement;
@@ -9,6 +10,7 @@ mod paths;
 mod things;
 mod visuals;
 
+pub(crate) use errands::Errand;
 pub(crate) use interaction::*;
 #[allow(unused_imports)]
 pub(crate) use motion::*;

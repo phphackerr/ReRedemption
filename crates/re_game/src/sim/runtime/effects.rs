@@ -731,7 +731,18 @@ impl GameRuntime {
                 ),
                 crate::RuntimeWorldCommand::ActorActionAttack { actor_guid, .. }
                 | crate::RuntimeWorldCommand::ActorSendToPos { actor_guid, .. } => {
+                    self.errands.remove(&actor_guid);
                     self.dispatch_actor_unstill(actor_guid, effects, depth + 1)
+                }
+                crate::RuntimeWorldCommand::ActorUse {
+                    actor_guid,
+                    target_guid,
+                } => {
+                    self.begin_errand(actor_guid, target_guid);
+                    self.dispatch_actor_unstill(actor_guid, effects, depth + 1)
+                }
+                crate::RuntimeWorldCommand::ActorStopAction { actor_guid } => {
+                    self.errands.remove(&actor_guid);
                 }
                 crate::RuntimeWorldCommand::ActorSetStill {
                     actor_guid,

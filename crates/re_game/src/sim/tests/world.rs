@@ -1197,6 +1197,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         saved_poses: Vec::new(),
         held_poses: BTreeMap::new(),
         first_places: BTreeMap::new(),
+        errands: BTreeMap::new(),
         carried_looks: BTreeMap::new(),
         initial_events: Vec::new(),
         render_positions: BTreeMap::from([(key, [0.0, 0.0, 0.0])]),

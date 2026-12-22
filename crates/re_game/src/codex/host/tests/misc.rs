@@ -122,3 +122,28 @@ pub(crate) fn sequence_vault_asks_for_the_vault_screen() {
         })
     ));
 }
+
+#[test]
+fn a_thing_is_made_where_a_script_wants_it() {
+    let mut host = RuntimeCodexHost::new(test_catalog(Vec::new()));
+    host.register_string(7, "szlachta");
+    host.register_string(8, "nobody");
+    host.seed_thing_template_defaults("Szlachta", ThingTemplateMetadata::default());
+    let there = CodexHostValue::FloatArray3Handle(3, [1.0f32, 2.0, 3.0].map(f32::to_bits));
+    let make = |host: &mut RuntimeCodexHost, template: u32| {
+        let world = CodexHostValue::Int(0);
+        host.world_create_thing(&[world, CodexHostValue::Object(template), there, there])
+    };
+    let CodexNativeOutcome::Returned(CodexHostValue::Int(guid)) = make(&mut host, 7) else {
+        panic!("nothing made");
+    };
+    assert_ne!(guid, 0);
+    assert_eq!(host.thing_template_name(guid), Some("szlachta"));
+    assert!(host.world_commands().iter().any(|command| matches!(
+        command,
+        RuntimeWorldCommand::ThingSetPosition { thing_guid, position_bits: Some(at), .. }
+            if *thing_guid == guid && f32::from_bits(at[1]) == 2.0
+    )));
+    let none = CodexNativeOutcome::Returned(CodexHostValue::Int(0));
+    assert_eq!(make(&mut host, 8), none);
+}

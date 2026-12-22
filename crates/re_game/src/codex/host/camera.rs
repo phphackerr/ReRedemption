@@ -59,10 +59,16 @@ impl RuntimeCodexHost {
         CodexNativeOutcome::Returned(CodexHostValue::Void)
     }
 
-    pub(crate) fn camera_release(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
-        if args.len() != 1 {
+    pub(crate) fn begin_cutscene(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
+        let Some(client_guid) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
-        }
+        };
+        self.world_commands
+            .push(RuntimeWorldCommand::CameraHold { client_guid });
+        CodexNativeOutcome::Returned(CodexHostValue::Void)
+    }
+
+    pub(crate) fn camera_release(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
         let Some(client_guid) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };

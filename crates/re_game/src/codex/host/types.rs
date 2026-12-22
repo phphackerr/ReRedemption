@@ -649,6 +649,11 @@ pub enum RuntimeWorldCommand {
     ActorStopFeeding {
         actor_guid: i32,
     },
+    /// An actor goes to a thing and uses it.
+    ActorUse {
+        actor_guid: i32,
+        target_guid: i32,
+    },
     ActorEnableWeapon {
         actor_guid: i32,
         enable: bool,
@@ -1081,6 +1086,10 @@ pub enum RuntimeWorldCommand {
         lerp_time_bits: u32,
     },
     CameraRelease {
+        client_guid: i32,
+    },
+    /// A script takes the camera and leaves it where it is.
+    CameraHold {
         client_guid: i32,
     },
     CameraPlayPath {

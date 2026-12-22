@@ -29,14 +29,7 @@ impl WindowShell {
         });
         // A path takes over from a cutscene shot, at the usual field of view.
         self.release_cutscene_camera();
-        // Taking the camera closes the status bar's panes along with hiding the bar.
-        self.script_camera_owned = true;
-        self.close_status_bar_panes();
-        self.desktop_input.keys.clear();
-        self.desktop_input.pointer.looking = false;
-        self.touch_input.joystick_touch = None;
-        self.touch_input.look_touch = None;
-        self.touch_input.last_look_position = None;
+        self.take_camera();
         self.apply_camera_path_sample();
         true
     }
@@ -701,6 +694,9 @@ impl WindowShell {
                         script_guid, client_guid, invocations,
                     ));
                 }
+                ScriptSequenceEvent::CameraHeld => {
+                    self.console.runtime.print("script_camera_held");
+                }
                 ScriptSequenceEvent::CameraReleased { client_guid } => {
                     self.console
                         .runtime
@@ -1159,7 +1155,12 @@ impl WindowShell {
             {
                 self.set_cutscene_camera_shot(*shot, *angle, *distance, *side != 0, *lerp_ms);
             }
-            if let ScriptSequenceEvent::CameraReleased { .. } = event {
+            if matches!(event, ScriptSequenceEvent::CameraHeld) && !self.script_camera_owned {
+                self.take_camera();
+            }
+            if matches!(event, ScriptSequenceEvent::CameraReleased { .. })
+                && self.script_camera_owned
+            {
                 self.release_cutscene_camera();
                 self.script_camera_owned = false;
                 self.camera_path = None;
@@ -1674,6 +1675,7 @@ impl WindowShell {
             | ScriptSequenceEvent::CameraPathStarted { .. }
             | ScriptSequenceEvent::CameraPathEnded { .. }
             | ScriptSequenceEvent::CameraReleased { .. }
+            | ScriptSequenceEvent::CameraHeld
             | ScriptSequenceEvent::CameraCutsceneSetup { .. }
             | ScriptSequenceEvent::CameraShotSet { .. }
             | ScriptSequenceEvent::Text { .. }

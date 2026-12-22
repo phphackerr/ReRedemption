@@ -599,6 +599,8 @@ pub struct GameRuntime {
     /// How things stood when they were first put in a scene, for those made or loaded since
     /// this one began.
     pub(crate) first_places: BTreeMap<i32, [f32; 12]>,
+    /// The things actors are on their way to use.
+    pub(crate) errands: BTreeMap<i32, crate::sim::runtime::Errand>,
     /// Where the things that have moved between their frames stand on their way.
     pub(crate) paths: BTreeMap<i32, re_save::PathState>,
     pub(crate) actor_move_animations: BTreeMap<(usize, u32), ScriptActorWalk>,
@@ -1507,6 +1509,8 @@ pub enum ScriptSequenceEvent {
     CameraReleased {
         client_guid: i32,
     },
+    /// A script takes the camera and leaves it where it is.
+    CameraHeld,
     /// A script takes the camera for a cutscene framed on one or two actors.
     CameraCutsceneSetup {
         client_guid: i32,
@@ -2122,6 +2126,7 @@ impl GameRuntime {
             saved_poses: Vec::new(),
             held_poses: BTreeMap::new(),
             first_places: BTreeMap::new(),
+            errands: BTreeMap::new(),
             carried_looks: BTreeMap::new(),
             initial_events: Vec::new(),
             render_positions: BTreeMap::new(),

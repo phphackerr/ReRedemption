@@ -370,6 +370,8 @@ impl RuntimeCodexHost {
                 Some(self.camera_setup_cutscene(call.args))
             }
             ("CodexCamera", "SetShot", "(IIIIIF)V") => Some(self.camera_set_shot(call.args)),
+            ("Codex", "BeginCutscene", "(II)V") => Some(self.begin_cutscene(call.args)),
+            ("Codex", "EndCutscene", "(II)V") => Some(self.camera_release(call.args)),
             ("CodexCamera", "Release", "(I)V") => Some(self.camera_release(call.args)),
             ("CodexCamera", "PlayPath", "(IILjava/lang/String;F)Z") => {
                 Some(self.camera_play_path(call.args))
@@ -401,6 +403,15 @@ impl RuntimeCodexHost {
                 let handle = self.intern_host_string(name);
                 let name = CodexHostValue::Object(handle);
                 Some(CodexNativeOutcome::Returned(name))
+            }
+            ("CodexThing", "GetSurfaceMaterial", "()Ljava/lang/String;") => {
+                let name = self.floor_material(receiver_guid(call.args).unwrap_or(0));
+                let handle = self.intern_host_string(name);
+                let name = CodexHostValue::Object(handle);
+                Some(CodexNativeOutcome::Returned(name))
+            }
+            ("CodexWorld", "CreateThing", "(Ljava/lang/String;[F[F)I") => {
+                Some(self.world_create_thing(call.args))
             }
             ("CodexThing", "GetTemplateName", "()Ljava/lang/String;") => {
                 Some(self.thing_get_template_name(call.args))
@@ -669,6 +680,7 @@ impl RuntimeCodexHost {
             }
             ("CodexActor", "ActorStill", "()Z") => Some(self.actor_still(call.args)),
             ("CodexActor", "SendActorToPos", "([FF)Z") => Some(self.actor_send_to_pos(call.args)),
+            ("CodexActor", "ActorActionActivate", "(II)Z") => Some(self.actor_use(call.args)),
             ("CodexActor", "StopActorAction", "()V") => Some(self.actor_stop_action(call.args)),
             ("CodexActor", "Feed", "(I)Z") => Some(self.actor_feed(call.args)),
             ("CodexActor", "StopFeeding", "()V") => Some(self.actor_stop_feeding(call.args)),

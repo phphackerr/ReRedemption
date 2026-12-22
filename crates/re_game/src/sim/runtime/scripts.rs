@@ -543,6 +543,7 @@ impl GameRuntime {
             report.render_updates.extend(actor_move_updates);
             actor_move_arrivals
         };
+        self.advance_errands(now, collision, &mut report);
         for arrival in frame_arrivals {
             let invocations = {
                 let Some(session) = self.sessions.get_mut(arrival.session_index) else {
@@ -2762,6 +2763,7 @@ pub(crate) fn camera_sequence_event(
         crate::RuntimeWorldCommand::CameraRelease { client_guid } => {
             Some(ScriptSequenceEvent::CameraReleased { client_guid })
         }
+        crate::RuntimeWorldCommand::CameraHold { .. } => Some(ScriptSequenceEvent::CameraHeld),
         crate::RuntimeWorldCommand::CameraSetupCutscene {
             client_guid,
             target0_guid,

@@ -1380,6 +1380,7 @@ pub fn load_script_runtime(
         saved_poses: Vec::new(),
         held_poses: BTreeMap::new(),
         first_places: BTreeMap::new(),
+        errands: BTreeMap::new(),
         carried_looks: persistent_rpg_state.carried_looks(),
         initial_events,
         render_positions,

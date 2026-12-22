@@ -60,6 +60,17 @@ pub(crate) struct WindowCutsceneCameraMove {
 }
 
 impl WindowShell {
+    /// Takes the camera from the player. The status bar goes, its panes with it.
+    pub(crate) fn take_camera(&mut self) {
+        self.script_camera_owned = true;
+        self.close_status_bar_panes();
+        self.desktop_input.keys.clear();
+        self.desktop_input.pointer.looking = false;
+        self.touch_input.joystick_touch = None;
+        self.touch_input.look_touch = None;
+        self.touch_input.last_look_position = None;
+    }
+
     /// Takes the camera for a cutscene framed on `first_guid` and `second_guid` (0 for
     /// none), opening on its first shot.
     pub(crate) fn setup_cutscene_camera(&mut self, first_guid: i32, second_guid: i32) {
@@ -73,13 +84,7 @@ impl WindowShell {
             shot_move: None,
         });
         self.camera_path = None;
-        self.script_camera_owned = true;
-        self.close_status_bar_panes();
-        self.desktop_input.keys.clear();
-        self.desktop_input.pointer.looking = false;
-        self.touch_input.joystick_touch = None;
-        self.touch_input.look_touch = None;
-        self.touch_input.last_look_position = None;
+        self.take_camera();
         let (shot, angle, distance, side, lerp_ms) = CUTSCENE_OPENING_SHOT;
         self.set_cutscene_camera_shot(shot, angle, distance, side, lerp_ms);
     }

@@ -23,6 +23,7 @@ mod disciplines;
 mod dispatch;
 mod effects;
 mod flags;
+mod floors;
 mod inventory;
 mod misc;
 mod party;
@@ -37,6 +38,7 @@ mod types;
 pub(crate) use args::*;
 pub(crate) use catalog::*;
 pub use flags::{ChronicleFlags, ChronicleMemory, ChronicleState, LocationFlags};
+pub(crate) use floors::Floors;
 pub use types::*;
 
 const CODEX_GAME_NATIVE_METHOD_COUNT: usize = 447;
@@ -243,6 +245,7 @@ pub struct RuntimeCodexHost {
     /// The sectors of the scene and the searches scripts have going there.
     sectors: std::sync::Arc<Vec<re_scene::RenderLevelSectorTopologyPlan>>,
     searches: Vec<Option<search::Search>>,
+    floors: std::sync::Arc<Floors>,
     /// How the actors scripts make behave, by template.
     template_ai: std::sync::Arc<Vec<re_scene::RenderSceneActorAiPlan>>,
     actor_first_inventory_item_by_guid: BTreeMap<i32, i32>,

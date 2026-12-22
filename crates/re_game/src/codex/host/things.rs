@@ -739,6 +739,25 @@ impl RuntimeCodexHost {
         Some(spawned_guid)
     }
 
+    /// Makes a thing of a template at a place in the scene.
+    pub(crate) fn world_create_thing(&mut self, args: &[CodexHostValue]) -> CodexNativeOutcome {
+        let &[_, CodexHostValue::Object(template), position, orientation] = args else {
+            return CodexNativeOutcome::Returned(CodexHostValue::Int(0));
+        };
+        let known = self.string_value(template).filter(|name| {
+            let name = name.trim().to_ascii_lowercase();
+            self.thing_template_defaults.contains_key(&name)
+        });
+        let known = known.map(str::to_owned);
+        let made = known.and_then(|name| self.spawn_unowned_thing_from_template(name));
+        let guid = CodexHostValue::Int(made.unwrap_or(0));
+        if made.is_some() {
+            self.thing_set_position(&[guid, position]);
+            self.thing_set_orientation(&[guid, orientation]);
+        }
+        CodexNativeOutcome::Returned(guid)
+    }
+
     pub(crate) fn record_unhandled_native_call(&mut self, call: CodexNativeCall<'_>) {
         self.unhandled_native_calls.push(RuntimeEvent {
             class_name: call.class_name.to_owned(),
