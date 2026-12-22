@@ -5,6 +5,7 @@ use super::*;
 #[test]
 pub(crate) fn sound_runtime_emits_playback_control_commands() {
     let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+    let title = host.intern_host_string("Anezka_Theme.mp3");
 
     assert_eq!(
         host.call_native(CodexNativeCall {
@@ -80,16 +81,14 @@ pub(crate) fn sound_runtime_emits_playback_control_commands() {
             method_name: "StartMusic",
             descriptor: "(Ljava/lang/String;I)Z",
             static_method: true,
-            args: &[CodexHostValue::Object(99), CodexHostValue::Int(64)],
+            args: &[CodexHostValue::Object(title), CodexHostValue::Int(64)],
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     );
     assert!(matches!(
         host.world_commands().last(),
-        Some(RuntimeWorldCommand::SoundStartMusic {
-            name: Some(99),
-            volume: 64
-        })
+        Some(RuntimeWorldCommand::SoundStartMusic { name: Some(name), volume: 64 })
+            if *name == title
     ));
 
     assert_eq!(
@@ -128,16 +127,14 @@ pub(crate) fn sound_runtime_emits_playback_control_commands() {
             method_name: "StartAmbient",
             descriptor: "(Ljava/lang/String;I)Z",
             static_method: true,
-            args: &[CodexHostValue::Object(77), CodexHostValue::Int(82)],
+            args: &[CodexHostValue::Object(title), CodexHostValue::Int(82)],
         }),
         CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
     );
     assert!(matches!(
         host.world_commands().last(),
-        Some(RuntimeWorldCommand::SoundStartAmbient {
-            name: Some(77),
-            volume: 82
-        })
+        Some(RuntimeWorldCommand::SoundStartAmbient { name: Some(name), volume: 82 })
+            if *name == title
     ));
 
     assert_eq!(
@@ -154,4 +151,55 @@ pub(crate) fn sound_runtime_emits_playback_control_commands() {
         host.world_commands().last(),
         Some(RuntimeWorldCommand::SoundStop { sound_guid: 1234 })
     ));
+}
+
+/// Music for a talk gives way to the scene's own once the talk is over, whichever layer asks.
+#[test]
+fn what_played_before_can_be_brought_back() {
+    let mut host = RuntimeCodexHost::new(world_state_test_catalog());
+    let mut other = host.clone();
+    let track = |name: &str| Track {
+        name: name.into(),
+        volume: 100,
+    };
+    let playing = std::sync::Arc::new(std::sync::Mutex::new(Playing {
+        music: track("MD_Explore_1.mp3"),
+        ambient: Track::default(),
+    }));
+    for host in [&mut host, &mut other] {
+        host.seed_playing(playing.clone());
+    }
+    let (name, volume) = (
+        host.track_name(|playing| &playing.music),
+        host.track_volume(|playing| &playing.music),
+    );
+    let (
+        CodexNativeOutcome::Returned(name),
+        CodexNativeOutcome::Returned(volume @ CodexHostValue::Int(100)),
+    ) = (name, volume)
+    else {
+        panic!("the scene plays nothing");
+    };
+    host.stop_music(&[]);
+    let quiet = other.track_name(|playing| &playing.music);
+    let empty = other.intern_host_string("");
+    assert_eq!(
+        quiet,
+        CodexNativeOutcome::Returned(CodexHostValue::Object(empty))
+    );
+    let talk = host.intern_host_string("MD_Conversation_1.mp3");
+    host.start_music(&[CodexHostValue::Object(talk), CodexHostValue::Int(50)]);
+    let louder = other.track_volume(|playing| &playing.music);
+    assert_eq!(
+        louder,
+        CodexNativeOutcome::Returned(CodexHostValue::Int(50))
+    );
+    host.stop_music(&[]);
+    let back = host.start_music(&[name, volume]);
+    assert_eq!(
+        back,
+        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
+    );
+    let now = playing.lock().unwrap().music.clone();
+    assert_eq!(now, track("MD_Explore_1.mp3"));
 }

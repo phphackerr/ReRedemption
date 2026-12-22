@@ -2,7 +2,56 @@
 
 use super::*;
 
+/// The volume music and ambience play at when asked for `volume`: 100 at most, and for less than
+/// none.
+fn track_volume(volume: i32) -> i32 {
+    if (0..=100).contains(&volume) {
+        volume
+    } else {
+        100
+    }
+}
+
 impl RuntimeCodexHost {
+    /// What the scene itself plays, unless its scripts have begun something else already. Every
+    /// layer of the scene is to be given the same `playing`.
+    pub(crate) fn seed_playing(&mut self, playing: std::sync::Arc<std::sync::Mutex<Playing>>) {
+        let own = std::mem::replace(&mut self.playing, playing);
+        let own = own.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let own = own.clone();
+        self.change_playing(|playing| {
+            for (now, own) in [
+                (&mut playing.music, own.music),
+                (&mut playing.ambient, own.ambient),
+            ] {
+                if !own.name.is_empty() {
+                    *now = own;
+                }
+            }
+        });
+    }
+
+    fn change_playing(&self, change: impl FnOnce(&mut Playing)) {
+        let playing = self.playing.lock();
+        change(&mut playing.unwrap_or_else(|poisoned| poisoned.into_inner()));
+    }
+
+    fn track(&self, of: impl FnOnce(&Playing) -> &Track) -> Track {
+        let playing = self.playing.lock();
+        of(&playing.unwrap_or_else(|poisoned| poisoned.into_inner())).clone()
+    }
+
+    /// The name of what plays, empty when nothing does.
+    pub(crate) fn track_name(&mut self, of: impl FnOnce(&Playing) -> &Track) -> CodexNativeOutcome {
+        let name = self.track(of).name;
+        let handle = self.intern_host_string(name);
+        CodexNativeOutcome::Returned(CodexHostValue::Object(handle))
+    }
+
+    pub(crate) fn track_volume(&self, of: impl FnOnce(&Playing) -> &Track) -> CodexNativeOutcome {
+        CodexNativeOutcome::Returned(CodexHostValue::Int(self.track(of).volume))
+    }
+
     pub fn video_events(&self) -> &[RuntimeVideoEvent] {
         &self.video_events
     }
@@ -192,9 +241,17 @@ impl RuntimeCodexHost {
         let Some((name, volume)) = sound_name_and_volume_args(args) else {
             return CodexNativeOutcome::Fault;
         };
-        self.music_name = name;
-        self.music_volume = volume;
+        let title = name.and_then(|name| self.string_value(name));
+        let title = title.unwrap_or_default().to_owned();
+        let volume = track_volume(volume);
+        let name = name.filter(|_| !title.is_empty());
         if name.is_some() {
+            self.change_playing(|playing| {
+                playing.music = Track {
+                    name: title,
+                    volume,
+                }
+            });
             self.world_commands
                 .push(RuntimeWorldCommand::SoundStartMusic { name, volume });
         }
@@ -205,7 +262,7 @@ impl RuntimeCodexHost {
         if !args.is_empty() {
             return CodexNativeOutcome::Fault;
         }
-        self.music_name = None;
+        self.change_playing(|playing| playing.music.name.clear());
         self.world_commands
             .push(RuntimeWorldCommand::SoundStopMusic);
         CodexNativeOutcome::Returned(CodexHostValue::Void)
@@ -218,7 +275,8 @@ impl RuntimeCodexHost {
         let Some(volume) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        self.music_volume = volume;
+        let volume = track_volume(volume);
+        self.change_playing(|playing| playing.music.volume = volume);
         self.world_commands
             .push(RuntimeWorldCommand::SoundSetMusicVolume { volume });
         CodexNativeOutcome::Returned(CodexHostValue::Void)
@@ -228,9 +286,17 @@ impl RuntimeCodexHost {
         let Some((name, volume)) = sound_name_and_volume_args(args) else {
             return CodexNativeOutcome::Fault;
         };
-        self.ambient_name = name;
-        self.ambient_volume = volume;
+        let title = name.and_then(|name| self.string_value(name));
+        let title = title.unwrap_or_default().to_owned();
+        let volume = track_volume(volume);
+        let name = name.filter(|_| !title.is_empty());
         if name.is_some() {
+            self.change_playing(|playing| {
+                playing.ambient = Track {
+                    name: title,
+                    volume,
+                }
+            });
             self.world_commands
                 .push(RuntimeWorldCommand::SoundStartAmbient { name, volume });
         }
@@ -241,7 +307,7 @@ impl RuntimeCodexHost {
         if !args.is_empty() {
             return CodexNativeOutcome::Fault;
         }
-        self.ambient_name = None;
+        self.change_playing(|playing| playing.ambient.name.clear());
         self.world_commands
             .push(RuntimeWorldCommand::SoundStopAmbient);
         CodexNativeOutcome::Returned(CodexHostValue::Void)
@@ -254,7 +320,8 @@ impl RuntimeCodexHost {
         let Some(volume) = int_arg(args, 0) else {
             return CodexNativeOutcome::Fault;
         };
-        self.ambient_volume = volume;
+        let volume = track_volume(volume);
+        self.change_playing(|playing| playing.ambient.volume = volume);
         self.world_commands
             .push(RuntimeWorldCommand::SoundSetAmbientVolume { volume });
         CodexNativeOutcome::Returned(CodexHostValue::Void)

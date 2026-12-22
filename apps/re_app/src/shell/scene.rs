@@ -908,6 +908,7 @@ pub(crate) fn load_window_plan_pipeline(
                 Some((guid, instance.treasure_class?))
             })
             .collect();
+        runtime.set_scene_sounds(&plan.music_name, &plan.ambient_sound_name);
         if let Some(level) = &plan.level {
             runtime.set_sectors(&level.sector_topology);
         }

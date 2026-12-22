@@ -3,6 +3,22 @@ use super::*;
 use re_save::traits::{ActorTraits, PlayerTraits};
 
 impl GameRuntime {
+    /// The music and the ambience the scene starts with, for scripts that bring them back.
+    pub fn set_scene_sounds(&mut self, music: &str, ambient: &str) {
+        let track = |name: &str| crate::codex::host::Track {
+            name: name.to_owned(),
+            volume: 100,
+        };
+        let playing = std::sync::Arc::new(std::sync::Mutex::new(crate::codex::host::Playing {
+            music: track(music),
+            ambient: track(ambient),
+        }));
+        for session in &mut self.sessions {
+            let host = session.session.script_runtime.host_mut();
+            host.seed_playing(playing.clone());
+        }
+    }
+
     /// The sectors of the scene, for scripts that look around in it.
     pub fn set_sectors(&mut self, sectors: &[re_scene::RenderLevelSectorTopologyPlan]) {
         let sectors = std::sync::Arc::new(sectors.to_vec());

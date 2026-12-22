@@ -57,6 +57,19 @@ const DEFAULT_ACTOR_MAX_HEALTH: f32 = 100.0;
 const DEFAULT_PLAYER_NAME: &str = "Player";
 const ERROR_PLAYER_NAME: &str = "***ERR:PlayerName***";
 
+/// A piece that plays on and on, unnamed when none does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Track {
+    pub name: String,
+    pub volume: i32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Playing {
+    pub music: Track,
+    pub ambient: Track,
+}
+
 /// The guid the next thing, or the next effect, made in the game takes. One counter of each
 /// serves every scene layer and every scene, as one serves the whole game, and a save keeps it.
 #[derive(Debug, Clone)]
@@ -315,10 +328,8 @@ pub struct RuntimeCodexHost {
     string_handles: GuidCounter,
     ai_main_flags: i32,
     weather_effect: Option<u32>,
-    music_name: Option<u32>,
-    music_volume: i32,
-    ambient_name: Option<u32>,
-    ambient_volume: i32,
+    /// The music and the ambience playing now, the same for every layer of a scene.
+    playing: std::sync::Arc<std::sync::Mutex<Playing>>,
     voice_duration_seconds_by_id: BTreeMap<String, u32>,
     thing_guids: GuidCounter,
     pub(crate) calls: usize,

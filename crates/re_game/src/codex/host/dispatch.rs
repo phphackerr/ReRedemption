@@ -827,23 +827,23 @@ impl RuntimeCodexHost {
                 Some(self.start_music(call.args))
             }
             ("CodexSound", "StopMusic", "()V") => Some(self.stop_music(call.args)),
-            ("CodexSound", "GetMusicName", "()Ljava/lang/String;") => Some(
-                CodexNativeOutcome::Returned(optional_object_value(self.music_name)),
-            ),
-            ("CodexSound", "GetMusicVolume", "()I") => Some(CodexNativeOutcome::Returned(
-                CodexHostValue::Int(self.music_volume),
-            )),
+            ("CodexSound", "GetMusicName", "()Ljava/lang/String;") => {
+                Some(self.track_name(|playing| &playing.music))
+            }
+            ("CodexSound", "GetMusicVolume", "()I") => {
+                Some(self.track_volume(|playing| &playing.music))
+            }
             ("CodexSound", "SetMusicVolume", "(I)V") => Some(self.set_music_volume(call.args)),
             ("CodexSound", "StartAmbient", "(Ljava/lang/String;I)Z") => {
                 Some(self.start_ambient(call.args))
             }
             ("CodexSound", "StopAmbient", "()V") => Some(self.stop_ambient(call.args)),
-            ("CodexSound", "GetAmbientName", "()Ljava/lang/String;") => Some(
-                CodexNativeOutcome::Returned(optional_object_value(self.ambient_name)),
-            ),
-            ("CodexSound", "GetAmbientVolume", "()I") => Some(CodexNativeOutcome::Returned(
-                CodexHostValue::Int(self.ambient_volume),
-            )),
+            ("CodexSound", "GetAmbientName", "()Ljava/lang/String;") => {
+                Some(self.track_name(|playing| &playing.ambient))
+            }
+            ("CodexSound", "GetAmbientVolume", "()I") => {
+                Some(self.track_volume(|playing| &playing.ambient))
+            }
             ("CodexSound", "SetAmbientVolume", "(I)V") => Some(self.set_ambient_volume(call.args)),
             _ => None,
         }

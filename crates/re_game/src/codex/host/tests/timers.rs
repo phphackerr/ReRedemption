@@ -257,56 +257,6 @@ pub(crate) fn runtime_dispatch_tracks_world_state() {
     );
     assert_eq!(
         host.call_native(CodexNativeCall {
-            class_name: "CodexSound",
-            method_name: "StartMusic",
-            descriptor: "(Ljava/lang/String;I)Z",
-            static_method: true,
-            args: &[CodexHostValue::Object(99), CodexHostValue::Int(64)],
-        }),
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(true))
-    );
-    assert_eq!(
-        host.call_native(CodexNativeCall {
-            class_name: "CodexSound",
-            method_name: "GetMusicName",
-            descriptor: "()Ljava/lang/String;",
-            static_method: true,
-            args: &[],
-        }),
-        CodexNativeOutcome::Returned(CodexHostValue::Object(99))
-    );
-    assert_eq!(
-        host.call_native(CodexNativeCall {
-            class_name: "CodexSound",
-            method_name: "StartMusic",
-            descriptor: "(Ljava/lang/String;I)Z",
-            static_method: true,
-            args: &[CodexHostValue::Null, CodexHostValue::Int(55)],
-        }),
-        CodexNativeOutcome::Returned(CodexHostValue::Boolean(false))
-    );
-    assert_eq!(
-        host.call_native(CodexNativeCall {
-            class_name: "CodexSound",
-            method_name: "GetMusicName",
-            descriptor: "()Ljava/lang/String;",
-            static_method: true,
-            args: &[],
-        }),
-        CodexNativeOutcome::Returned(CodexHostValue::Null)
-    );
-    assert_eq!(
-        host.call_native(CodexNativeCall {
-            class_name: "CodexSound",
-            method_name: "GetMusicVolume",
-            descriptor: "()I",
-            static_method: true,
-            args: &[],
-        }),
-        CodexNativeOutcome::Returned(CodexHostValue::Int(55))
-    );
-    assert_eq!(
-        host.call_native(CodexNativeCall {
             class_name: "CodexSequence",
             method_name: "SetChronicleFlag",
             descriptor: "(I)Z",
