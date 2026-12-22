@@ -49,7 +49,7 @@ pub(crate) fn walk_target_runtime_starts_replaces_and_expires_pulse() {
     assert_eq!(initial[0].texture_indices, vec![11]);
     assert_eq!(
         initial[0].material_blend,
-        re_scene::ParticleMaterialBlend::Alpha
+        re_scene::ParticleMaterialBlend::Glow
     );
     assert_eq!(initial[0].center, [1.0, 2.0, 3.0]);
     assert_eq!(initial[0].color_rgba, [1.0, 1.0, 1.0, 1.0]);

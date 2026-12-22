@@ -38,6 +38,8 @@ pub enum ParticleMaterialBlend {
     Alpha,
     Additive,
     Subtractive,
+    /// Added over the whole picture, seen through whatever stands before it.
+    Glow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

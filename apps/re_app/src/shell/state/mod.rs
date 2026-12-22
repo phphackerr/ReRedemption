@@ -925,7 +925,7 @@ impl WindowSceneParticleRuntime {
             emitter_name: "__engine_walk_target".to_owned(),
             particle_id: 0xf200_0000,
             material_index: None,
-            material_blend: re_scene::ParticleMaterialBlend::Alpha,
+            material_blend: re_scene::ParticleMaterialBlend::Glow,
             texture_indices: vec![texture_index],
             center: pulse.position,
             size: 0.0,

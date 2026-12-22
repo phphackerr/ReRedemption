@@ -63,6 +63,7 @@ pub enum ParticlePipelineKind {
     AlphaBlend,
     Additive,
     Subtractive,
+    Glow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +140,7 @@ pub struct ParticleRenderPipeline {
     alpha_pipeline: wgpu::RenderPipeline,
     additive_pipeline: wgpu::RenderPipeline,
     subtractive_pipeline: wgpu::RenderPipeline,
+    glow_pipeline: wgpu::RenderPipeline,
     _fallback_texture: wgpu::Texture,
     _fallback_view: wgpu::TextureView,
     fallback_bind_group: wgpu::BindGroup,
@@ -249,6 +251,7 @@ impl ParticleRenderPipeline {
             surface_format,
             "fs_particle",
             Some(wgpu::BlendState::ALPHA_BLENDING),
+            wgpu::CompareFunction::LessEqual,
         );
         let additive_pipeline = create_particle_pipeline(
             device,
@@ -258,6 +261,7 @@ impl ParticleRenderPipeline {
             surface_format,
             "fs_particle_additive_framebuffer",
             Some(particle_additive_blend_state()),
+            wgpu::CompareFunction::LessEqual,
         );
         let subtractive_pipeline = create_particle_pipeline(
             device,
@@ -267,6 +271,17 @@ impl ParticleRenderPipeline {
             surface_format,
             "fs_particle",
             Some(crate::scene_pipeline::subtractive_blend_state()),
+            wgpu::CompareFunction::LessEqual,
+        );
+        let glow_pipeline = create_particle_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            "ReRedemption particle glow pipeline",
+            surface_format,
+            "fs_particle_additive_framebuffer",
+            Some(particle_additive_blend_state()),
+            wgpu::CompareFunction::Always,
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ReRedemption particle sampler"),
@@ -321,6 +336,7 @@ impl ParticleRenderPipeline {
             alpha_pipeline,
             additive_pipeline,
             subtractive_pipeline,
+            glow_pipeline,
             _fallback_texture: fallback_texture,
             _fallback_view: fallback_view,
             fallback_bind_group,
@@ -552,6 +568,7 @@ impl ParticleRenderPipeline {
             ParticlePipelineKind::AlphaBlend => &self.alpha_pipeline,
             ParticlePipelineKind::Additive => &self.additive_pipeline,
             ParticlePipelineKind::Subtractive => &self.subtractive_pipeline,
+            ParticlePipelineKind::Glow => &self.glow_pipeline,
         }
     }
 }
@@ -920,6 +937,7 @@ fn particle_pipeline_for_material_blend(
         re_scene::ParticleMaterialBlend::Alpha => ParticlePipelineKind::AlphaBlend,
         re_scene::ParticleMaterialBlend::Additive => ParticlePipelineKind::Additive,
         re_scene::ParticleMaterialBlend::Subtractive => ParticlePipelineKind::Subtractive,
+        re_scene::ParticleMaterialBlend::Glow => ParticlePipelineKind::Glow,
     }
 }
 
@@ -1044,6 +1062,7 @@ fn create_particle_pipeline(
     surface_format: wgpu::TextureFormat,
     fragment_entry_point: &str,
     blend: Option<wgpu::BlendState>,
+    depth_compare: wgpu::CompareFunction,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -1062,7 +1081,7 @@ fn create_particle_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: crate::SCENE_DEPTH_FORMAT,
             depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            depth_compare: Some(depth_compare),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
