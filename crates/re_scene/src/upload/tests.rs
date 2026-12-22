@@ -1523,7 +1523,7 @@ fn a_surface_is_seen_from_in_front_only_unless_it_has_two_sides() {
 }
 
 #[test]
-fn a_surface_takes_the_light_of_things_within_reach() {
+fn a_surface_that_takes_the_light_of_things_knows_its_place() {
     let level = test_level_floor();
     let mut fixed = FixedWorldUpload::new(&level);
     for batch in &mut fixed.batches {
@@ -1533,12 +1533,9 @@ fn a_surface_takes_the_light_of_things_within_reach() {
         build_world_lightblob_receivers(&level.geometry, &fixed.batches, &level.render_materials);
     assert_eq!(receivers.len(), 1);
     let floor = &receivers[0];
-    let middle = floor.outline.iter().sum::<glam::Vec3>() / floor.outline.len() as f32;
-    let above = middle + glam::Vec3::Z * 40.0;
-    assert!(floor.is_lit_from(above, 41.0));
-    assert!(!floor.is_lit_from(above, 39.0));
-    assert!(!floor.is_lit_from(above + glam::Vec3::X * 10_000.0, 41.0));
-    assert!(!floor.is_lit_from(glam::Vec3::NAN, 41.0));
+    assert_eq!(floor.plane, [0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(floor.sector_index, level.geometry.polygons[0].sector_index);
+    assert_eq!(floor.outline.len(), 4);
 }
 
 #[test]

@@ -360,66 +360,6 @@ pub(crate) fn polygon_basis(vertices: &[glam::Vec3]) -> Option<(glam::Vec3, glam
     None
 }
 
-pub(crate) fn point_polygon_plane_distance(
-    point: glam::Vec3,
-    vertices: &[glam::Vec3],
-    u_axis: glam::Vec3,
-    v_axis: glam::Vec3,
-) -> f32 {
-    if vertices.len() < 3 {
-        return f32::MAX;
-    }
-    let coords = vertices
-        .iter()
-        .map(|vertex| {
-            let delta = *vertex - point;
-            glam::Vec2::new(delta.dot(u_axis), delta.dot(v_axis))
-        })
-        .collect::<Vec<_>>();
-    let point_2d = glam::Vec2::ZERO;
-    if point_inside_convex_polygon(point_2d, &coords) {
-        return 0.0;
-    }
-    let mut min_distance = f32::MAX;
-    for index in 0..coords.len() {
-        let a = coords[index];
-        let b = coords[(index + 1) % coords.len()];
-        min_distance = min_distance.min(distance_point_to_segment_2d(point_2d, a, b));
-    }
-    min_distance
-}
-
-pub(crate) fn point_inside_convex_polygon(point: glam::Vec2, vertices: &[glam::Vec2]) -> bool {
-    let mut has_positive = false;
-    let mut has_negative = false;
-    for index in 0..vertices.len() {
-        let a = vertices[index];
-        let b = vertices[(index + 1) % vertices.len()];
-        let edge = b - a;
-        let to_point = point - a;
-        let cross = edge.x * to_point.y - edge.y * to_point.x;
-        if cross > 0.0001 {
-            has_positive = true;
-        } else if cross < -0.0001 {
-            has_negative = true;
-        }
-        if has_positive && has_negative {
-            return false;
-        }
-    }
-    true
-}
-
-pub(crate) fn distance_point_to_segment_2d(point: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> f32 {
-    let segment = b - a;
-    let len_sq = segment.length_squared();
-    if len_sq <= 0.000001 {
-        return point.distance(a);
-    }
-    let t = ((point - a).dot(segment) / len_sq).clamp(0.0, 1.0);
-    point.distance(a + segment * t)
-}
-
 pub(crate) fn decode_argb_to_rgba(value: u32) -> [f32; 4] {
     let a = ((value >> 24) & 0xff) as f32 / 255.0;
     let r = ((value >> 16) & 0xff) as f32 / 255.0;

@@ -101,8 +101,20 @@ impl SceneRenderPipeline {
         'lights: for (slot, light) in lights.iter().enumerate() {
             let position = glam::Vec3::from_array(light.position);
             let reach = light.intensity - WORLD_DYNALIGHT_BLOB_THRESHOLD;
+            // Light goes through doorways, not through walls.
+            let sectors = light.sector_index.map(|sector| {
+                sectors_in_reach(
+                    &self.resources.blueprint.sector_topology,
+                    sector,
+                    position,
+                    reach,
+                )
+            });
             for (index, receiver) in receivers.iter().enumerate() {
-                if !receiver.is_lit_from(position, reach) {
+                let hidden = sectors
+                    .as_ref()
+                    .is_some_and(|sectors| !sectors.contains(&receiver.sector_index));
+                if hidden || !surface_in_reach(&receiver.outline, receiver.plane, position, reach) {
                     continue;
                 }
                 if self.world_lightblobs.len() >= MAX_WORLD_LIGHTBLOB_DRAWS {

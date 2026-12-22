@@ -48,8 +48,11 @@ pub struct WorldLightblobReceiverUpload {
     pub first_index: u32,
     pub index_count: u32,
     pub base_texture_name: Option<Arc<str>>,
-    pub outline: Vec<glam::Vec3>,
-    pub normal: glam::Vec3,
+    pub outline: Vec<[f32; 3]>,
+    /// The surface's plane `[nx, ny, nz, d]`: in front where `n . p - d > 0`.
+    pub plane: [f32; 4],
+    /// The sector the surface belongs to.
+    pub sector_index: u32,
     pub u_axis: glam::Vec3,
     pub v_axis: glam::Vec3,
 }
@@ -371,26 +374,15 @@ pub(crate) fn build_world_lightblob_receivers(
                 first_index: polygon.first_index,
                 index_count: polygon.index_count,
                 base_texture_name: base_texture_name.clone(),
-                outline,
-                normal,
+                outline: outline.iter().map(|corner| corner.to_array()).collect(),
+                plane: polygon.plane,
+                sector_index: polygon.sector_index,
                 u_axis,
                 v_axis,
             });
         }
     }
     receivers
-}
-
-impl WorldLightblobReceiverUpload {
-    /// Whether the surface is within `reach` of a light at `position`.
-    pub fn is_lit_from(&self, position: glam::Vec3, reach: f32) -> bool {
-        let height = (position - self.outline[0]).dot(self.normal);
-        if !height.is_finite() || height.abs() > reach {
-            return false;
-        }
-        let center = position - self.normal * height;
-        point_polygon_plane_distance(center, &self.outline, self.u_axis, self.v_axis) <= reach
-    }
 }
 
 pub(crate) fn scene_shadow_caster_bases(plan: &crate::RenderScenePlan) -> Vec<WorldShadowCaster> {

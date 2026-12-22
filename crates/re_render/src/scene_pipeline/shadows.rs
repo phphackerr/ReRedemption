@@ -44,7 +44,9 @@ pub(crate) fn create_world_lightblob_bind_groups(
     let params = receivers
         .iter()
         .map(|(_, receiver)| MaterialParamsUniform {
-            lightblob_center_radius: receiver.outline[0].extend(0.0).to_array(),
+            lightblob_center_radius: glam::Vec3::from_array(receiver.outline[0])
+                .extend(0.0)
+                .to_array(),
             lightblob_u_axis: receiver.u_axis.extend(0.0).to_array(),
             lightblob_v_axis: receiver.v_axis.extend(0.0).to_array(),
             ..default_material_params_uniform()
