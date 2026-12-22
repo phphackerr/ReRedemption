@@ -1001,6 +1001,25 @@ fn earth_covers_who_melds_with_it() -> Result<()> {
     let scene = shell.scene_renderer.as_mut().context("no scene")?;
     let shown = scene.set_model_shell_for_thing_guid(queue, leader as u32, &earth, 1.0, 0);
     assert!(shown, "{earth}");
+    // It is itself again wherever it goes from here, and once the game is loaded.
+    let melded = |shell: &WindowShell| {
+        let runtime = shell.script_runtime.as_ref().unwrap();
+        let actor = runtime.world_state.actor(leader).unwrap();
+        let effects = runtime.carried_effects(leader);
+        let effects = effects.iter().filter(|e| e.name.contains("earthmeld"));
+        (effects.count(), actor.flags, actor.flags2)
+    };
+    let before = melded(&shell);
+    assert_eq!(before.0, 3);
+    let temp = tempfile::tempdir()?;
+    shell.game_data = temp.path().to_owned();
+    shell.save_slot(1, None)?;
+    shell.load_slot(1)?;
+    live(&mut shell, &mut clock, 1);
+    let after = melded(&shell);
+    assert_eq!(after.0, 0);
+    let thing = runtime_of(&mut shell).world_state.thing(leader);
+    assert!(thing.is_some_and(|thing| thing.shell.is_none()));
     Ok(())
 }
 

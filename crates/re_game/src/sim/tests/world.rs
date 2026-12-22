@@ -1230,6 +1230,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         actor_healings: Vec::new(),
         watched_stats: BTreeMap::new(),
         actor_awakened: BTreeSet::new(),
+        arrivals_settled: false,
         interest_points: Vec::new(),
         weapon_combat_stats: BTreeMap::new(),
         weapon_attack_ammo_current: BTreeMap::new(),

@@ -34,6 +34,9 @@ const RANK_GAINS: [[[f32; 2]; 4]; 3] = [
     [[20., 20.], [40., 40.], [60., 60.], [80., 80.]],
 ];
 
+/// The effects that end as an actor comes to a place.
+const FORMS_LEFT_BEHIND: [&str; 2] = ["ef_disc_earthmeld", "ef_disc_mistform"];
+
 /// Coming by more money than this is worth a word now and then.
 const GOLD_WORTH_A_WORD: i32 = 10;
 const GOLD_WORD_CHANCE: f32 = 0.2;
@@ -118,6 +121,9 @@ impl GameRuntime {
     /// begins and ends their frenzies.
     pub fn advance_conditions(&mut self) -> ScriptEffects {
         let mut effects = ScriptEffects::default();
+        if !std::mem::replace(&mut self.arrivals_settled, true) {
+            self.settle_arrivals(&mut effects);
+        }
         for (player_guid, rank) in std::mem::take(&mut self.world_state.rank_gains) {
             self.give_rank(player_guid, rank);
         }
@@ -144,6 +150,14 @@ impl GameRuntime {
             }
         }
         effects
+    }
+
+    /// No one stays one with the earth of another place, or mist, on the way to this one or
+    /// out of a saved game.
+    fn settle_arrivals(&mut self, effects: &mut ScriptEffects) {
+        for actor_guid in self.world_state.actors.keys().copied().collect::<Vec<_>>() {
+            self.change_actor_effects(actor_guid, &FORMS_LEFT_BEHIND, &[], effects);
+        }
     }
 
     /// Wakes everyone who has come by an enemy for the first time.

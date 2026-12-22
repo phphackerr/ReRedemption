@@ -1423,6 +1423,7 @@ pub fn load_script_runtime(
         actor_healings: Vec::new(),
         watched_stats: BTreeMap::new(),
         actor_awakened: BTreeSet::new(),
+        arrivals_settled: false,
         interest_points: interest_points.to_vec(),
         weapon_combat_stats: weapon_combat_stats.clone(),
         weapon_attack_ammo_current: BTreeMap::new(),

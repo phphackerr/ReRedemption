@@ -597,6 +597,8 @@ pub struct GameRuntime {
     /// The frenzy and the blood of actors as they last were.
     pub(crate) watched_stats: BTreeMap<i32, [f32; 2]>,
     pub(crate) actor_awakened: BTreeSet<i32>,
+    /// Whoever came to this place in a form that does not travel has taken its own again.
+    pub(crate) arrivals_settled: bool,
     pub interest_points: Vec<re_scene::RenderSceneInterestPointPlan>,
     pub weapon_combat_stats: BTreeMap<String, re_scene::WeaponTemplateCombatStats>,
     pub weapon_attack_ammo_current: BTreeMap<(i32, u32), u32>,
@@ -2219,6 +2221,7 @@ impl GameRuntime {
             actor_healings: Vec::new(),
             watched_stats: BTreeMap::new(),
             actor_awakened: BTreeSet::new(),
+            arrivals_settled: false,
             interest_points: Vec::new(),
             weapon_combat_stats: BTreeMap::new(),
             weapon_attack_ammo_current: BTreeMap::new(),
