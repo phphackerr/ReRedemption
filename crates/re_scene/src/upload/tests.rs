@@ -1561,6 +1561,21 @@ fn a_surface_without_a_lightmap_is_lit_by_its_vertices() {
 }
 
 #[test]
+fn a_surface_is_seen_from_in_front_only_unless_it_has_two_sides() {
+    let mut level = test_level_floor();
+    let planes = |level: &crate::RenderLevelPlan| {
+        build_world_upload(level, &[], &[], &[], &[], 0.0)
+            .vertices
+            .iter()
+            .map(|vertex| vertex.facing_plane)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(planes(&level), [[0.0, 0.0, 1.0, 0.0]; 4]);
+    level.geometry.batches[0].flags = 0x0800_0000;
+    assert_eq!(planes(&level), [[0.0; 4]; 4]);
+}
+
+#[test]
 fn scene_upload_promotes_entity_dynamic_lights_for_shader_lightblobs() {
     let plan = crate::RenderScenePlan {
         local_lights: vec![crate::RenderLocalLightPlan {

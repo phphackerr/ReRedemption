@@ -263,8 +263,8 @@ pub fn world_vertex_layout_desc() -> VertexLayoutDesc {
             },
             VertexAttributeDesc {
                 shader_location: 4,
-                offset: std::mem::offset_of!(WorldUploadVertex, payload_words) as u64,
-                format: wgpu::VertexFormat::Uint32x4,
+                offset: std::mem::offset_of!(WorldUploadVertex, facing_plane) as u64,
+                format: wgpu::VertexFormat::Float32x4,
             },
             VertexAttributeDesc {
                 shader_location: 5,
@@ -943,7 +943,7 @@ mod tests {
         assert_eq!(world.attributes[1].format, wgpu::VertexFormat::Float32x2);
         assert_eq!(world.attributes[2].format, wgpu::VertexFormat::Float32x2);
         assert_eq!(world.attributes[3].format, wgpu::VertexFormat::Uint32x4);
-        assert_eq!(world.attributes[4].format, wgpu::VertexFormat::Uint32x4);
+        assert_eq!(world.attributes[4].format, wgpu::VertexFormat::Float32x4);
         assert_eq!(model.attributes[6].format, wgpu::VertexFormat::Float32x4);
     }
 

@@ -61,7 +61,8 @@ struct WorldVertexIn {
     @location(1) base_uv: vec2<f32>,
     @location(2) lightmap_uv: vec2<f32>,
     @location(3) source: vec4<u32>,
-    @location(4) payload: vec4<u32>,
+    // The polygon's plane, or all zero when it is seen from both sides.
+    @location(4) facing_plane: vec4<f32>,
     @location(5) color: vec4<f32>,
 };
 
@@ -146,6 +147,12 @@ fn apply_scene_visual(color: vec4<f32>, fog_distance: f32, apply_fog: bool) -> v
 fn vs_world(input: WorldVertexIn) -> VertexOut {
     var out: VertexOut;
     out.clip_position = globals.view_proj * vec4<f32>(input.position, 1.0);
+    let facing = input.facing_plane;
+    if (any(facing != vec4<f32>(0.0))
+        && dot(facing.xyz, globals.camera_position_gamma.xyz) <= facing.w) {
+        // Seen from behind: the whole polygon shrinks to a point out of view.
+        out.clip_position = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+    }
     out.base_uv = input.base_uv + material.base_uv_offset;
     out.lightmap_uv = clamp(input.lightmap_uv, vec2<f32>(0.0), vec2<f32>(1.0));
     out.color = input.color;

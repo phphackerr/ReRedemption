@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// A group whose polygons are also seen from behind.
+const WORLD_GROUP_FLAG_TWO_SIDED: u32 = 0x0800_0000;
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Pod, Zeroable)]
 pub struct WorldUploadVertex {
@@ -13,7 +16,9 @@ pub struct WorldUploadVertex {
     pub source_sector_vertex_index: u32,
     pub field_02: u32,
     pub flags: u32,
-    pub payload_words: [u32; 4],
+    /// The plane `normal . p = distance` of the polygon, which is only seen from in front of it;
+    /// all zero when it is seen from both sides.
+    pub facing_plane: [f32; 4],
     pub color_rgba: [f32; 4],
 }
 
@@ -79,11 +84,33 @@ pub(crate) fn build_world_upload(
                 source_sector_vertex_index: u32::from(vertex.source_sector_vertex_index),
                 field_02: u32::from(vertex.field_02),
                 flags: vertex.flags,
-                payload_words: vertex.payload_words,
+                facing_plane: [0.0; 4],
                 color_rgba: [1.0, 1.0, 1.0, opacity],
             }
         })
         .collect::<Vec<_>>();
+    for batch in &level.geometry.batches {
+        if batch.flags & WORLD_GROUP_FLAG_TWO_SIDED != 0 {
+            continue;
+        }
+        let first = batch.first_polygon as usize;
+        for polygon in level
+            .geometry
+            .polygons
+            .iter()
+            .skip(first)
+            .take(batch.polygon_count as usize)
+        {
+            let first = polygon.first_vertex as usize;
+            for vertex in vertices
+                .iter_mut()
+                .skip(first)
+                .take(polygon.vertex_count as usize)
+            {
+                vertex.facing_plane = polygon.plane;
+            }
+        }
+    }
     // A surface no lightmap falls on is lit by the light kept in its vertices.
     for batch in &level.geometry.batches {
         if !batch.lightmap_refs.is_empty() {

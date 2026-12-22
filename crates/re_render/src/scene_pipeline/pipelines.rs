@@ -393,8 +393,8 @@ pub(crate) fn world_vertex_buffer_layout() -> wgpu::VertexBufferLayout<'static> 
             shader_location: 3,
         },
         wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Uint32x4,
-            offset: std::mem::offset_of!(crate::WorldUploadVertex, payload_words) as u64,
+            format: wgpu::VertexFormat::Float32x4,
+            offset: std::mem::offset_of!(crate::WorldUploadVertex, facing_plane) as u64,
             shader_location: 4,
         },
         wgpu::VertexAttribute {
