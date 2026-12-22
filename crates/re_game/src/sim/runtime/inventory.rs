@@ -35,7 +35,7 @@ impl GameRuntime {
         Ok(())
     }
 
-    /// Puts a bag with `amount` of money at the current player's feet.
+    /// Puts a bag with `amount` of money in front of the current player.
     pub(crate) fn drop_gold_bag(&mut self, amount: i32) -> anyhow::Result<(i32, ScriptEffects)> {
         let player = self.current_player_guid();
         let place = self
@@ -49,6 +49,7 @@ impl GameRuntime {
             let host = session.session.script_runtime.host_mut();
             host.seed_item_charges(bag, amount);
         }
+        self.lay_in_front_of(bag, player);
         let effects = ScriptEffects {
             render_updates: report.render_updates,
             new_world_commands: report.new_world_commands,

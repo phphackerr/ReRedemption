@@ -504,6 +504,36 @@ impl WorldCollisionMesh {
         rise: f32,
         drop: f32,
     ) -> Option<WorldFloorHit> {
+        self.walk_floor_in(x, y, z, rise, drop, |_| true)
+    }
+
+    /// The floor a thing put down at `spot` beside another at `from` comes to lie on: one of
+    /// the room that one stands in, or of the room the spot is in. Inside a wall there is none.
+    pub fn floor_beside(&self, from: [f32; 3], spot: [f32; 3]) -> Option<WorldFloorHit> {
+        const SAME_ROOM_DROP: f32 = 128.0;
+        const OTHER_ROOM_DROP: f32 = 188.0;
+        let floor = |room: Option<u32>, drop: f32| {
+            self.walk_floor_in(spot[0], spot[1], spot[2], 0.0, drop, |sector| {
+                room.is_none() || sector.is_none() || sector == room
+            })
+        };
+        let from_room =
+            self.find_containing_sector_with_hint([from[0], from[1], from[2] + 1.0], None);
+        floor(from_room, SAME_ROOM_DROP).or_else(|| {
+            let room = self.find_containing_sector_with_hint(spot, from_room);
+            floor(room, OTHER_ROOM_DROP)
+        })
+    }
+
+    fn walk_floor_in(
+        &self,
+        x: f32,
+        y: f32,
+        z: f32,
+        rise: f32,
+        drop: f32,
+        in_room: impl Fn(Option<u32>) -> bool,
+    ) -> Option<WorldFloorHit> {
         let hit = |triangle_index: usize| {
             let triangle = &self.triangles[triangle_index];
             let floor_z = triangle.plane_z_at_xy(x, y)?;
@@ -520,6 +550,7 @@ impl WorldCollisionMesh {
             .at(x, y)
             .filter(|&index| self.can_walk_on(index))
             .filter_map(hit)
+            .filter(|floor| in_room(floor.sector_index))
             .min_by(nearer)
     }
 
@@ -2053,6 +2084,32 @@ mod tests {
 
     fn test_plane(normal: [f32; 3], distance: f32) -> crate::RenderLevelPlanePlan {
         crate::RenderLevelPlanePlan { normal, distance }
+    }
+
+    #[test]
+    fn what_is_put_down_stays_off_the_tops_of_walls() {
+        let floor = |x: f32, z: f32| [[x, 0.0, z], [x + 20.0, 0.0, z], [x, 20.0, z]];
+        let vertices = [floor(0.0, 0.0), floor(20.0, 40.0), floor(40.0, -100.0)].concat();
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices_with_triangle_sectors(
+            &vertices,
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+            &[Some(0), Some(2), Some(1)],
+        );
+        let room = |from: f32, to: f32| {
+            let sides = vec![
+                test_plane([1.0, 0.0, 0.0], from),
+                test_plane([-1.0, 0.0, 0.0], -to),
+            ];
+            test_sector(0, sides, Vec::new())
+        };
+        mesh.set_sector_topology(&[room(0.0, 20.0), room(40.0, 60.0), room(500.0, 501.0)]);
+        let height = |x: f32| {
+            mesh.floor_beside([1.0, 1.0, 0.0], [x, 1.0, 60.0])
+                .map(|floor| floor.z)
+        };
+        assert_eq!(height(5.0), Some(0.0));
+        assert_eq!(height(25.0), None);
+        assert_eq!(height(45.0), Some(-100.0));
     }
 
     #[test]

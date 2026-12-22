@@ -17,6 +17,7 @@ CITEM: blades 100 - 0 - 0 - 0
 
 fn template(name: &str) -> re_scene::ThingTemplateMetadata {
     let mut template = re_scene::ThingTemplateMetadata {
+        collide_type: THING_COLLIDE_CYL,
         collide_radius_bits: 10f32.to_bits(),
         ..Default::default()
     };
@@ -186,7 +187,7 @@ fn the_dead_leave_a_draw_from_their_treasure_class_beside_them() {
     let place = runtime.thing_position(*gold).unwrap();
     let off = [place[0] - 100.0, place[1] - 200.0];
     assert!(
-        off[0].abs() < 0.01 && (off[1] + 33.0).abs() < 0.01,
+        off[1].abs() < 0.01 && (off[0] + 33.0).abs() < 0.01,
         "{off:?}"
     );
     assert_eq!(runtime.thing_orientation(*gold), Some([0.0, 0.0, 90.0]));

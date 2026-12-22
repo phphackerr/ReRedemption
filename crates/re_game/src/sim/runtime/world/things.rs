@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The way something turned by `yaw_degrees` faces: along +Y when not turned at all.
+fn planar_forward(yaw_degrees: f32) -> Option<glam::Vec2> {
+    let (sin, cos) = yaw_degrees.to_radians().sin_cos();
+    let forward = glam::Vec2::new(-sin, cos);
+    forward.is_finite().then_some(forward)
+}
+
 impl GameRuntime {
     pub(crate) fn push_actor_shield_variant_update_if_changed(
         &self,
@@ -86,9 +93,7 @@ impl GameRuntime {
                     .and_then(|thing| thing.orientation_bits)
                     .map(|orientation| orientation.map(f32::from_bits))
             })?[2];
-        let yaw = yaw_degrees.to_radians();
-        let forward = glam::Vec2::new(-yaw.cos(), -yaw.sin());
-        forward.is_finite().then_some(forward)
+        planar_forward(yaw_degrees)
     }
 
     pub fn actor_body_planar_clearance(
@@ -168,9 +173,7 @@ impl GameRuntime {
     }
 
     pub fn actor_planar_forward(&self, actor_guid: i32) -> Option<glam::Vec2> {
-        let yaw = self.actor_orientation_degrees(actor_guid)?[2].to_radians();
-        let forward = glam::Vec2::new(-yaw.cos(), -yaw.sin());
-        forward.is_finite().then_some(forward)
+        planar_forward(self.actor_orientation_degrees(actor_guid)?[2])
     }
 
     pub fn actor_archetype_value(&self, actor_guid: i32) -> u8 {

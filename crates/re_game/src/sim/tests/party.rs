@@ -306,7 +306,7 @@ pub(crate) fn teleporter_arrival_restores_endpoint_and_moves_party_near_it() {
 
     let first = runtime.thing_position(10).expect("first party position");
     let second = runtime.thing_position(11).expect("second party position");
-    assert!(first[0] < -6.0 && first[1].abs() < 0.001);
+    assert!(first[1] > 6.0 && first[0].abs() < 0.001);
     assert_ne!(first, second);
     assert_eq!(
         runtime

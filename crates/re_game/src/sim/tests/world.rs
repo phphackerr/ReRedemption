@@ -17,16 +17,16 @@ pub(crate) fn move_near_uses_owner_facing_and_falls_through_yaw_order() {
     let mut runtime = GameRuntime::from_world_state(world);
     runtime.render_positions.insert((0, 10), [0.0, 0.0, 0.0]);
     runtime.render_orientations.insert((0, 10), [0.0, 0.0, 0.0]);
-    runtime.render_positions.insert((0, 30), [-10.0, 0.0, 0.0]);
+    runtime.render_positions.insert((0, 30), [0.0, 10.0, 0.0]);
     runtime
         .world_state
         .things
         .get_mut(&30)
         .unwrap()
-        .position_bits = Some([(-10.0f32).to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
+        .position_bits = Some([0.0f32.to_bits(), 10.0f32.to_bits(), 0.0f32.to_bits()]);
 
     // Flat floor underneath every candidate. Thing 30 occupies the first
-    // yaw=0 candidate at (-10, 0), so the probe order must fall through to +45.
+    // yaw=0 candidate at (0, 10), so the probe order must fall through to +45.
     let collision = crate::WorldCollisionMesh::from_indexed_vertices(
         &[
             [-100.0, -100.0, 0.0],
@@ -39,8 +39,8 @@ pub(crate) fn move_near_uses_owner_facing_and_falls_through_yaw_order() {
     let (candidate, facing) = runtime
         .move_near_candidate(20, 10, 10.0, 3, Some(&collision))
         .expect("move-near candidate");
-    let expected = -(10.0 / 2.0f32.sqrt());
-    assert!((candidate[0] - expected).abs() < 0.001);
+    let expected = 10.0 / 2.0f32.sqrt();
+    assert!((candidate[0] + expected).abs() < 0.001);
     assert!((candidate[1] - expected).abs() < 0.001);
     assert!(candidate[2].abs() < 0.001);
     assert_eq!(facing, [0.0, 0.0, 45.0]);
@@ -94,8 +94,23 @@ pub(crate) fn dynamic_thing_transform_resolves_from_runtime_world_without_author
 
     assert_eq!(runtime.thing_position(77), Some([12.0, 34.0, 56.0]));
     let forward = runtime.thing_planar_forward(77).expect("runtime forward");
-    assert!(forward.x.abs() < 0.001);
-    assert!((forward.y + 1.0).abs() < 0.001);
+    assert!((forward.x + 1.0).abs() < 0.001);
+    assert!(forward.y.abs() < 0.001);
+}
+
+#[test]
+fn what_nothing_runs_into_lies_no_further_off_for_its_size() {
+    let mut world = crate::RuntimeWorldState::default();
+    for (guid, collide_type) in [(10, THING_COLLIDE_CYL), (20, THING_COLLIDE_NONE)] {
+        world.seed_thing_kind(guid, crate::RuntimeThingKind::Prop);
+        world.seed_thing_collision_profile(guid, collide_type, 20f32.to_bits(), 0);
+    }
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.render_positions.insert((0, 10), [0.0; 3]);
+    let (place, _) = runtime
+        .move_near_candidate(20, 10, 0.0, 11, None)
+        .expect("a place");
+    assert!((place[1] - 22.0).abs() < 0.001, "{place:?}");
 }
 
 #[test]

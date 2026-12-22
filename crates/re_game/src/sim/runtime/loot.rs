@@ -36,14 +36,7 @@ impl GameRuntime {
         let charges = matches!(drop.thing_type, Some(1 | 5 | 6)).then_some(drop.item_charges);
         let loot_guid =
             self.make_thing_at(holder_guid, 0, &template_name, charges, effects, depth)?;
-        self.pending_move_near.insert(
-            loot_guid,
-            PendingMoveNear {
-                target_guid: holder_guid,
-                distance: 0.0,
-                flags: NEAR_PLACE_AND_TURN | NEAR_ANY_FLOOR,
-            },
-        );
+        self.lay_in_front_of(loot_guid, holder_guid);
         effects
             .sequence_events
             .push(ScriptSequenceEvent::ThingFoley {
@@ -51,6 +44,18 @@ impl GameRuntime {
                 mode: DROP_FOLEY,
             });
         Some(loot_guid)
+    }
+
+    /// Has a thing just made lie in front of another, or as near to that as there is a floor.
+    pub(crate) fn lay_in_front_of(&mut self, thing_guid: i32, holder_guid: i32) {
+        self.pending_move_near.insert(
+            thing_guid,
+            PendingMoveNear {
+                target_guid: holder_guid,
+                distance: 0.0,
+                flags: NEAR_PLACE_AND_TURN | NEAR_ANY_FLOOR,
+            },
+        );
     }
 
     pub fn is_container(&self, thing_guid: i32) -> bool {

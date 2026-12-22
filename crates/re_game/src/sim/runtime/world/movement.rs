@@ -208,7 +208,7 @@ impl GameRuntime {
         let thing = self.world_state.thing(thing_guid)?;
         let target = self.world_state.thing(target_guid)?;
         // A thing made just now may not have its template's shape yet.
-        let shape = (thing.collide_radius_bits == 0)
+        let (collide_type, radius_bits, height_bits) = (thing.collide_radius_bits == 0)
             .then(|| {
                 self.sessions.iter().find_map(|session| {
                     session
@@ -220,11 +220,29 @@ impl GameRuntime {
             })
             .flatten()
             .map_or(
-                (thing.collide_radius_bits, thing.collide_height_bits),
-                |template| (template.collide_radius_bits, template.collide_height_bits),
+                (
+                    thing.collide_type,
+                    thing.collide_radius_bits,
+                    thing.collide_height_bits,
+                ),
+                |template| {
+                    (
+                        template.collide_type,
+                        template.collide_radius_bits,
+                        template.collide_height_bits,
+                    )
+                },
             );
-        let thing_radius = f32::from_bits(shape.0).max(0.0);
-        let target_radius = f32::from_bits(target.collide_radius_bits).max(0.0);
+        // What nothing runs into takes no room, whatever radius it has.
+        let room = |collide_type: i32, radius_bits: u32| {
+            if collide_type == THING_COLLIDE_NONE {
+                0.0
+            } else {
+                f32::from_bits(radius_bits).max(0.0)
+            }
+        };
+        let thing_radius = room(collide_type, radius_bits);
+        let target_radius = room(target.collide_type, target.collide_radius_bits);
         let distance = if requested_distance.is_finite() && requested_distance > 0.0 {
             requested_distance
         } else {
@@ -235,27 +253,26 @@ impl GameRuntime {
         }
         let forward = self
             .thing_planar_forward(target_guid)
-            .unwrap_or(glam::Vec2::new(-1.0, 0.0));
-        let height = f32::from_bits(shape.1).max(1.0);
+            .unwrap_or(glam::Vec2::Y);
+        let height = f32::from_bits(height_bits).max(1.0);
         const YAW_OFFSETS: [f32; 8] = [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0];
 
         if target.flags & 0x8000 == 0 {
             for yaw_offset in YAW_OFFSETS {
                 let rotation = glam::Mat2::from_angle(yaw_offset.to_radians());
                 let planar = rotation * forward;
-                let ray_origin = [
+                let spot = [
                     target_position[0] + planar.x * distance,
                     target_position[1] + planar.y * distance,
                     target_position[2] + 60.0,
                 ];
                 let candidate = if let Some(collision) = collision {
-                    let Some(hit) = collision.raycast_walkable(ray_origin, [0.0, 0.0, -1.0], 60.0)
-                    else {
+                    let Some(floor) = collision.floor_beside(target_position, spot) else {
                         continue;
                     };
-                    hit.position
+                    [spot[0], spot[1], floor.z]
                 } else {
-                    [ray_origin[0], ray_origin[1], target_position[2]]
+                    [spot[0], spot[1], target_position[2]]
                 };
 
                 if flags & 8 == 0 {
@@ -319,6 +336,10 @@ impl GameRuntime {
             }
             if request.flags & 2 != 0 {
                 self.seed_thing_orientation(thing_guid, orientation);
+            }
+            if request.flags & 3 == 3 && self.first_places.contains_key(&thing_guid) {
+                let place = crate::sim::save::origins::thing_matrix(position, orientation);
+                self.first_places.insert(thing_guid, place);
             }
         }
         moved
