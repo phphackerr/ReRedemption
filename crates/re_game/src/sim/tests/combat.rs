@@ -523,6 +523,19 @@ pub(crate) fn sight_goes_from_the_eyes_to_the_middle_of_the_other() {
 }
 
 #[test]
+pub(crate) fn the_cursor_reaches_past_what_the_camera_sees_through() {
+    let reaches = |mesh: &crate::WorldCollisionMesh| {
+        rollover_world_occlusion_clear(mesh, glam::Vec3::ZERO, glam::Vec3::X, 100.0)
+    };
+    assert!(!reaches(&sight_wall([-1.0, 0.0, 0.0, -50.0], -30.0, 30.0)));
+    // The back of a wall the camera has gone behind, and a ray of light.
+    assert!(reaches(&sight_wall([1.0, 0.0, 0.0, 50.0], -30.0, 30.0)));
+    let mut light = sight_wall([-1.0, 0.0, 0.0, -50.0], -30.0, 30.0);
+    light.set_view_planes(vec![None; 2]);
+    assert!(reaches(&light));
+}
+
+#[test]
 pub(crate) fn actor_deaths_detect_only_positive_to_zero_health_crossing() {
     let commands = [
         crate::RuntimeWorldCommand::ActorSetHealth {

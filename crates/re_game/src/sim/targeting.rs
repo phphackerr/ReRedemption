@@ -271,8 +271,9 @@ pub(crate) fn rollover_world_occlusion_clear(
     let Some(direction) = direction.try_normalize() else {
         return false;
     };
+    // A wall the camera has gone behind hides nothing from it, nor does a ray of light.
     collision
-        .raycast_solid(
+        .raycast_facing(
             origin.to_array(),
             direction.to_array(),
             candidate_distance - 1.0,
