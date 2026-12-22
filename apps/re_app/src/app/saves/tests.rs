@@ -845,6 +845,25 @@ fn keys_open_panes_that_leave_the_world_its_clicks(shell: &mut WindowShell) -> R
     press(shell, KeyCode::F11);
 
     let (width, height) = shell.surface_size().context("No size")?;
+    // The portrait tells whose it is, but not while a scripted scene has put the bar away.
+    let party = shell.status_bar_party_guids().len();
+    let [x, y, w, h] = shell
+        .status_bar_layout()
+        .party_hotspot_rect(width, height, party, 0)
+        .context("No portrait")?;
+    let over = winit::dpi::PhysicalPosition::new((x + w * 0.5) as f64, (y + h * 0.5) as f64);
+    shell.on_cursor_moved(over);
+    let hinted = |shell: &mut WindowShell| {
+        shell.console_overlay_frame(width, height);
+        std::thread::sleep(Duration::from_millis(20));
+        let frame = shell.console_overlay_frame(width, height);
+        frame.rollover.is_some()
+    };
+    assert!(hinted(shell));
+    shell.script_camera_owned = true;
+    assert!(!hinted(shell) && !shell.click_status_bar());
+    shell.script_camera_owned = false;
+    assert!(hinted(shell));
     // Old messages are looked up with the bar beside them.
     for line in 0..20 {
         shell.push_status_message(&format!("line {line}"), STATUS_MESSAGE_COLOR);

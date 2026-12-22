@@ -17,12 +17,9 @@ impl WindowShell {
         // Item use is bound to UI element callback slot 2, which is routed from
         // the right mouse button down edge.
         if state == ElementState::Pressed
-            && self.current_request.is_some()
-            && self.frontend_menu.is_none()
-            && self.advancement.is_none()
+            && self.status_bar_shown()
             && self.read_text.is_none()
             && self.conversation_choices.is_none()
-            && self.map.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
         {
@@ -43,12 +40,9 @@ impl WindowShell {
             }
         }
         if state == ElementState::Pressed
-            && self.current_request.is_some()
-            && self.frontend_menu.is_none()
-            && self.advancement.is_none()
+            && self.status_bar_shown()
             && self.read_text.is_none()
             && self.conversation_choices.is_none()
-            && self.map.is_none()
             && let (Some(cursor), Some((width, height))) =
                 (self.desktop_input.pointer.last_cursor, self.surface_size())
             && let Some(slot) = self.status_bar_layout().quick_use_slot_at(

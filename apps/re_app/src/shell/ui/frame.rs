@@ -503,10 +503,7 @@ impl WindowShell {
         } else {
             None
         };
-        let status_discipline_hint = if self.frontend_menu.is_none()
-            && self.advancement.is_none()
-            && self.map.is_none()
-            && self.current_request.is_some()
+        let status_discipline_hint = if self.status_bar_shown()
             && self.read_text.is_none()
             && self.conversation_choices.is_none()
         {
@@ -542,10 +539,7 @@ impl WindowShell {
         } else {
             None
         };
-        let status_hotspot_hint = if self.frontend_menu.is_none()
-            && self.advancement.is_none()
-            && self.map.is_none()
-            && self.current_request.is_some()
+        let status_hotspot_hint = if self.status_bar_shown()
             && self.read_text.is_none()
             && self.conversation_choices.is_none()
         {
@@ -564,8 +558,10 @@ impl WindowShell {
         } else {
             None
         };
-        let description = if self.menu_blocks_rollover() {
-            // Never carry a fading world or HUD tooltip onto a menu.
+        let pointer_away = self.script_camera_owned && self.conversation_choices.is_none();
+        let description = if self.menu_blocks_rollover() || pointer_away {
+            // Never carry a fading world or HUD tooltip onto a menu or into a scripted scene,
+            // where there is no pointer.
             self.rollover_fade = Default::default();
             None
         } else if self.advancement.is_some() {
