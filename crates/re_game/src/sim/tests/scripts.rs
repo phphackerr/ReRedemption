@@ -601,3 +601,20 @@ pub(crate) fn a_conversation_does_not_repeat_earlier_orders() {
     assert_eq!(saves(&mut runtime), 0);
     assert_eq!(runtime.thing_position(7), Some([1.0, 2.0, 3.0]));
 }
+
+#[test]
+pub(crate) fn a_script_that_stops_someone_drops_their_orders() {
+    let mut runtime = super::party::scene_that_sets_player_models(&Default::default(), &[]);
+    let dropped = |runtime: &mut GameRuntime, command: crate::RuntimeWorldCommand| {
+        runtime.sequence_events_for_recent_world_commands(0, &[command])
+    };
+    for command in [
+        crate::RuntimeWorldCommand::ThingStop { thing_guid: 7 },
+        crate::RuntimeWorldCommand::ActorStopAction { actor_guid: 7 },
+    ] {
+        assert_eq!(
+            dropped(&mut runtime, command),
+            vec![ScriptSequenceEvent::ActorOrdersDropped { actor_guid: 7 }]
+        );
+    }
+}

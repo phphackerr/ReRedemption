@@ -2371,6 +2371,14 @@ impl GameRuntime {
                         actor_guid,
                         entrance_num,
                     }),
+                    crate::RuntimeWorldCommand::ThingStop { thing_guid } => {
+                        Some(ScriptSequenceEvent::ActorOrdersDropped {
+                            actor_guid: thing_guid,
+                        })
+                    }
+                    crate::RuntimeWorldCommand::ActorStopAction { actor_guid } => {
+                        Some(ScriptSequenceEvent::ActorOrdersDropped { actor_guid })
+                    }
                     crate::RuntimeWorldCommand::SequenceChangeChronicle { chronicle_name } => {
                         Some(ScriptSequenceEvent::ChangeChronicle {
                             chronicle: chronicle_name

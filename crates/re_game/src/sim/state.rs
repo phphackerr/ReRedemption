@@ -1557,6 +1557,10 @@ pub enum ScriptSequenceEvent {
         actor_guid: i32,
         entrance_num: i32,
     },
+    /// A script had someone stand still or drop what it was about to do.
+    ActorOrdersDropped {
+        actor_guid: i32,
+    },
     TeleporterActivate {
         teleporter_guid: i32,
         destination_guid: i32,

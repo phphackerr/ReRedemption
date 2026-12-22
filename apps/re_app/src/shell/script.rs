@@ -969,6 +969,7 @@ impl WindowShell {
                         self.push_status_message(&text, (*color as u32).wrapping_add(0xff00_0000));
                     }
                 }
+                ScriptSequenceEvent::ActorOrdersDropped { .. } => {}
                 ScriptSequenceEvent::PartyTeleport {
                     kind,
                     actor_guid,
@@ -1204,7 +1205,19 @@ impl WindowShell {
                 self.desktop_input.keys.clear();
                 self.desktop_input.pointer.looking = false;
             }
+            // Someone stopped by a script, or put on a spot of its choosing, forgets where they
+            // were going and what for.
+            if let ScriptSequenceEvent::ActorOrdersDropped { actor_guid }
+            | ScriptSequenceEvent::PartyTeleport { actor_guid, .. } = event
+                && self
+                    .script_runtime
+                    .as_ref()
+                    .is_some_and(|runtime| runtime.current_player_guid() == *actor_guid)
+            {
+                self.game_control.reset();
+            }
             if let ScriptSequenceEvent::ConversationUiOpen = event {
+                self.spoken_text_until = None;
                 self.conversation_ui_open = true;
                 self.conversation_subtitles.clear();
                 // A conversation hides the status bar and closes its panes, and the player
@@ -1476,32 +1489,7 @@ impl WindowShell {
                 volume,
             } = event
             {
-                let audio_name = self
-                    .voice_catalog
-                    .get(&voice_id.to_ascii_lowercase())
-                    .cloned()
-                    .or_else(|| {
-                        voice_id
-                            .to_ascii_lowercase()
-                            .ends_with(".mp3")
-                            .then(|| voice_id.clone())
-                    });
-                if let Some(audio_name) = audio_name {
-                    let volume = volume.unsigned_abs().min(100) as f32 * 0.01;
-                    if let Some(audio) = &self.audio
-                        && let Err(error) = audio.play_asset(
-                            &self.provider,
-                            &audio_name,
-                            re_assets::AssetClass::StreamedAudio,
-                            volume,
-                        )
-                    {
-                        eprintln!(
-                            "audio_voice failed source={} voice={} sound={}: {error:#}",
-                            source_guid, voice_id, audio_name
-                        );
-                    }
-                }
+                self.speak_line(*source_guid, voice_id, volume.unsigned_abs().min(100));
             }
             match event {
                 ScriptSequenceEvent::SoundStop { sound_guid } => {
@@ -1652,7 +1640,8 @@ impl WindowShell {
         event: &ScriptSequenceEvent,
     ) -> Result<Option<(WindowLoadRequest, String)>> {
         match event {
-            ScriptSequenceEvent::PartyTeleport { .. } => Ok(None),
+            ScriptSequenceEvent::PartyTeleport { .. }
+            | ScriptSequenceEvent::ActorOrdersDropped { .. } => Ok(None),
             ScriptSequenceEvent::ConversationExecute { .. }
             | ScriptSequenceEvent::ConversationChoices { .. }
             | ScriptSequenceEvent::ConversationVoice { .. }
