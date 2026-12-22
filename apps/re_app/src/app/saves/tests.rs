@@ -642,6 +642,7 @@ fn save_window_roundtrip() -> Result<()> {
     the_barkeep_puts_a_potion_on_the_bar(&mut shell)?;
     a_balm_found_on_the_way_heals(&mut shell)?;
     the_smith_buys_and_sells(&mut shell)?;
+    a_discipline_lasts_as_long_as_its_level_says(&mut shell)?;
     hands_open_while_the_player_talks(&mut shell)?;
     keys_open_panes_that_leave_the_world_its_clicks(&mut shell)?;
     boxes_ask_before_anything_is_lost(&mut shell)?;
@@ -1865,6 +1866,34 @@ fn the_smith_buys_and_sells(shell: &mut WindowShell) -> Result<()> {
         }),
         "the smith keeps silent"
     );
+    Ok(())
+}
+
+/// What a discipline gives wears off, and later the better it is known.
+#[cfg(all(test, target_os = "windows"))]
+fn a_discipline_lasts_as_long_as_its_level_says(shell: &mut WindowShell) -> Result<()> {
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let player = runtime.current_player_guid();
+    let mut ends = Vec::new();
+    for (name, level) in [("BloodStrength", 0), ("BloodStamina", 2)] {
+        let scripts = &mut runtime.sessions[0].session.script_runtime;
+        let handle = scripts.register_host_string("test", name);
+        // A cast may fail by chance.
+        let cast = (0..50).any(|_| {
+            let cast = runtime.invoke_discipline_cast(0, player, 0, None, Some(handle), level, 0);
+            let done = cast.map(|(invocation, _)| invocation.return_value);
+            matches!(done, Ok(Some(re_game::CodexHostValue::Int(1))))
+        });
+        assert!(cast, "{name} is not cast");
+        let effects = runtime.carried_effects(player);
+        let given = effects.iter().find(|effect| {
+            let wanted = format!("ef_disc_{name}");
+            effect.name.eq_ignore_ascii_case(&wanted)
+        });
+        ends.push(given.context("It gives nothing")?.ends_at);
+    }
+    assert!(ends[0] > 0, "{ends:?}");
+    assert_eq!(ends[1].saturating_sub(ends[0]), 30_000, "{ends:?}");
     Ok(())
 }
 
