@@ -2,7 +2,7 @@ use crate::{
     ModelAnimationUpload, ModelLightStyleContributionUpload, ModelUploadVertex, RenderSceneUpload,
     SceneResourceBlueprint, SceneVisualUpload, SilhouetteShadowUpload, WorldDynamicLightUpload,
     WorldShadowReceiverUpload, WorldUploadVertex, build_scene_resource_blueprint,
-    resources::{add_models_to_blueprint, texture_format_for_request},
+    resources::{DrawNumbers, texture_format_for_request, update_models_in_blueprint},
 };
 use re_scene::animation::*;
 use re_scene::upload::SectorModelAmbientUpload;

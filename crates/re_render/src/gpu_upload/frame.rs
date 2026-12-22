@@ -472,8 +472,7 @@ impl GpuSceneStaticResources {
     }
 
     pub(crate) fn recompute_model_draw_bounds(&mut self, drawable_index: usize) {
-        let draws = self.blueprint.draws.clone();
-        for (draw_index, draw) in draws.into_iter().enumerate() {
+        for (draw_index, draw) in self.blueprint.draws.iter().enumerate() {
             if draw.drawable_index != Some(drawable_index) || draw.vertex_count == 0 {
                 continue;
             }

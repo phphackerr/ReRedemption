@@ -61,7 +61,7 @@ pub fn build_scene_upload(plan: &crate::RenderScenePlan) -> RenderSceneUpload {
     build_scene_upload_after(plan, None)
 }
 
-fn build_drawable_uploads(drawables: &[crate::RenderSceneDrawable]) -> Vec<ModelUploadDrawable> {
+fn build_drawable_uploads(drawables: &[&crate::RenderSceneDrawable]) -> Vec<ModelUploadDrawable> {
     const MOST_THREADS: usize = 4;
     let build = |drawable: &crate::RenderSceneDrawable| {
         if should_upload_drawable_for_render(drawable) {
@@ -97,59 +97,107 @@ fn build_drawable_uploads(drawables: &[crate::RenderSceneDrawable]) -> Vec<Model
     built.into_iter().map(|(_, drawable)| drawable).collect()
 }
 
-/// Adds the models that joined the end of `plan` to `upload`, which was built from it before.
-/// Leaves it alone and returns false if they change more of the scene than that, as the first
-/// to cast a shadow does.
-pub fn add_joined_models_to_upload(
+/// Brings `upload`, which was built from `plan` before, up to date with the models that joined
+/// the end of the plan and with those under the numbers `changed`, which were replaced in it.
+/// Returns the numbers of the drawables built anew: all those of the things the models belong
+/// to. If more of the scene changes than that, as with the first to cast a shadow, returns
+/// `None`: the scene has to be built again.
+pub fn update_models_in_upload(
     plan: &crate::RenderScenePlan,
     upload: &mut RenderSceneUpload,
-) -> bool {
-    let first = upload.drawables.len();
-    let Some(joined) = plan.drawables.get(first..) else {
-        return false;
-    };
-    let bases = scene_shadow_caster_bases(plan, first);
-    let casters_joined = !bases.is_empty();
-    let has_shadows = |world: &WorldUploadPlan| !world.shadow_casters.is_empty();
-    if casters_joined && !upload.world.as_ref().is_some_and(has_shadows) {
-        return false;
+    changed: &[usize],
+) -> Option<BTreeSet<usize>> {
+    let known = upload.drawables.len();
+    let joined = plan.drawables.get(known..)?;
+    let replaced = changed
+        .iter()
+        .filter_map(|&index| plan.drawables.get(index));
+    let things = joined
+        .iter()
+        .chain(replaced)
+        .map(|drawable| drawable.thing_index)
+        .collect::<BTreeSet<_>>();
+    let drawables = plan.drawables.iter().enumerate();
+    let (remade, drawables): (BTreeSet<_>, Vec<_>) = drawables
+        .filter(|(_, drawable)| things.contains(&drawable.thing_index))
+        .unzip();
+
+    let bases = scene_shadow_caster_bases(plan, Some(&things));
+    let shown = upload.world.as_ref().map(|world| &world.shadow_casters);
+    if !bases.is_empty() && shown.is_none_or(Vec::is_empty) {
+        return None;
     }
-    let Some(textures) = joining_texture_requests(joined, &upload.textures) else {
-        return false;
-    };
+    let casts = |thing| bases.iter().any(|base| base.thing_index == thing);
+    let mut shown = shown.into_iter().flatten();
+    if shown.any(|caster| things.contains(&caster.thing_index) && !casts(caster.thing_index)) {
+        return None;
+    }
+
+    let textures = joining_texture_requests(&drawables, &upload.textures)?;
     upload.textures.extend(textures);
-    upload.drawables.extend(build_drawable_uploads(joined));
-    assign_attachment_pose_sources(&mut upload.drawables, first);
-    for drawable in &upload.drawables[first..] {
-        upload.total_vertex_bytes += std::mem::size_of_val(drawable.vertices.as_slice());
-        upload.total_index_bytes += std::mem::size_of_val(drawable.indices.as_slice());
-    }
-    if casters_joined {
-        let casters = scene_shadow_casters(plan, &bases);
-        if let Some(world) = &mut upload.world {
-            world.add_shadow_casters(&bases, &casters, plan.visual.shadow_height);
+    for (&index, made) in remade.iter().zip(build_drawable_uploads(&drawables)) {
+        upload.total_vertex_bytes += std::mem::size_of_val(made.vertices.as_slice());
+        upload.total_index_bytes += std::mem::size_of_val(made.indices.as_slice());
+        if let Some(shown) = upload.drawables.get_mut(index) {
+            upload.total_vertex_bytes -= std::mem::size_of_val(shown.vertices.as_slice());
+            upload.total_index_bytes -= std::mem::size_of_val(shown.indices.as_slice());
+            *shown = made;
+        } else {
+            upload.drawables.push(made);
         }
-        add_silhouette_shadows(plan, upload, first, &bases);
     }
-    true
+    assign_attachment_pose_sources(&mut upload.drawables, remade.iter().copied());
+    if let Some(world) = upload.world.as_mut().filter(|_| !bases.is_empty()) {
+        let casters = scene_shadow_casters(plan, &bases);
+        world.set_shadow_casters(&bases, &casters, plan.visual.shadow_height);
+    }
+    replace_silhouette_shadows(plan, upload, &things, &bases).then_some(remade)
 }
 
-fn add_silhouette_shadows(
+/// Builds the full shadows of `things` anew. Returns false if there would be more or fewer of
+/// them than before, unless a thing had none.
+fn replace_silhouette_shadows(
     plan: &crate::RenderScenePlan,
     upload: &mut RenderSceneUpload,
-    first: usize,
+    things: &BTreeSet<usize>,
     bases: &[WorldShadowCaster],
-) {
-    let shadows = build_silhouette_shadow_uploads(
-        &upload.sky,
+) -> bool {
+    let mut made = build_silhouette_shadow_uploads(
         &upload.drawables,
-        first,
+        Some(things),
         plan,
         bases,
         &upload.shadow_lights,
         upload.shadow_global_light,
     );
-    upload.silhouette_shadows.extend(shadows);
+    for &thing in things {
+        let is_its = |shadow: &SilhouetteShadowUpload| shadow.thing_index == thing;
+        let its = made
+            .extract_if(.., |shadow| is_its(shadow))
+            .collect::<Vec<_>>();
+        let shown = upload.silhouette_shadows.iter();
+        let shown = shown.filter(|shadow| is_its(shadow)).count();
+        if shown != 0 && shown != its.len() {
+            return false;
+        }
+        replace_where(&mut upload.silhouette_shadows, is_its, its);
+    }
+    true
+}
+
+/// Puts `replacement` in place of the items `is_replaced` tells, which stand together, or at
+/// the end if there are none.
+pub(crate) fn replace_where<T>(
+    items: &mut Vec<T>,
+    is_replaced: impl Fn(&T) -> bool,
+    replacement: Vec<T>,
+) {
+    let first = items.iter().position(&is_replaced).unwrap_or(items.len());
+    let count = items[first..]
+        .iter()
+        .take_while(|item| is_replaced(item))
+        .count();
+    items.splice(first..first + count, replacement);
 }
 
 /// Builds the upload again after things joined or left the scene. What never changes of the
@@ -170,7 +218,7 @@ pub fn build_scene_upload_after(
     let (default_model_ambient_rgb, sector_model_ambient) =
         build_model_ambient_uploads(plan.level.as_ref());
     let model_lights = build_model_light_uploads(&plan.local_lights);
-    let shadow_caster_bases = scene_shadow_caster_bases(plan, 0);
+    let shadow_caster_bases = scene_shadow_caster_bases(plan, None);
     let shadow_lights = build_shadow_light_uploads(plan);
     let shadow_global_light = shadow_global_light_upload(plan);
     let shadow_casters = scene_shadow_casters(plan, &shadow_caster_bases);
@@ -193,20 +241,20 @@ pub fn build_scene_upload_after(
             .level
             .as_ref()
             .map(|level| scope.spawn(|| build_world(level)));
-        let drawables = build_drawable_uploads(&plan.drawables);
+        let drawables = build_drawable_uploads(&plan.drawables.iter().collect::<Vec<_>>());
         let world = world.map(|world| world.join().expect("the level's upload is built"));
         (world, drawables)
     });
-    assign_attachment_pose_sources(&mut drawables, 0);
+    let numbers = 0..drawables.len();
+    assign_attachment_pose_sources(&mut drawables, numbers);
     let shell_materials = plan
         .shell_materials
         .iter()
         .map(model_material_upload_desc)
         .collect::<Vec<_>>();
     let silhouette_shadows = build_silhouette_shadow_uploads(
-        &sky,
         &drawables,
-        0,
+        None,
         plan,
         &shadow_caster_bases,
         &shadow_lights,

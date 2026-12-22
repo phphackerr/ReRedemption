@@ -25,15 +25,18 @@ impl SceneBounds {
     }
 
     /// The bounds of the scene once `drawables` joined it.
-    pub fn with_drawables(
+    pub fn with_drawables<'a>(
         bounds: Option<Self>,
-        drawables: &[crate::ModelUploadDrawable],
+        drawables: impl IntoIterator<Item = &'a crate::ModelUploadDrawable>,
     ) -> Option<Self> {
         let mut out = SceneBoundsAccumulator::default();
         for corner in bounds.iter().flat_map(|bounds| [bounds.min, bounds.max]) {
             out.include(corner);
         }
-        for vertex in drawables.iter().flat_map(|drawable| &drawable.vertices) {
+        for vertex in drawables
+            .into_iter()
+            .flat_map(|drawable| &drawable.vertices)
+        {
             out.include(vertex.position);
         }
         out.finish()

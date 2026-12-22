@@ -90,10 +90,7 @@ pub struct WorldShadowblobRuntimeUpload {
 pub struct SilhouetteShadowUpload {
     pub thing_guid: u32,
     pub thing_index: usize,
-    pub source_vertex_base: u32,
-    pub source_vertex_count: u32,
-    pub source_first_index: u32,
-    pub source_index_count: u32,
+    /// What casts it, the thing's own model first.
     pub source_ranges: Vec<SilhouetteShadowSourceRangeUpload>,
     pub direction_xy: [f32; 2],
     pub projection_direction: [f32; 3],
@@ -124,6 +121,8 @@ pub struct SilhouetteShadowUpload {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SilhouetteShadowSourceRangeUpload {
+    pub drawable_index: usize,
+    /// Where the vertices and indices are: in an upload counted from the drawable's first.
     pub vertex_base: u32,
     pub vertex_count: u32,
     pub first_index: u32,
@@ -376,18 +375,20 @@ pub(crate) fn build_world_lightblob_receivers(
     receivers
 }
 
-/// The things that cast shadows, of those whose drawables start at `first` or later.
+/// The things that cast shadows, or those of `things` that do.
 pub(crate) fn scene_shadow_caster_bases(
     plan: &crate::RenderScenePlan,
-    first: usize,
+    things: Option<&BTreeSet<usize>>,
 ) -> Vec<WorldShadowCaster> {
     if plan.visual.shadow_mode == 0 || plan.visual.max_thing_shadows == 0 {
         return Vec::new();
     }
     let mut seen = BTreeSet::<(usize, u32)>::new();
     let mut bases = Vec::new();
-    for drawable in &plan.drawables[first..] {
-        if !should_cast_world_shadow(drawable) {
+    for drawable in &plan.drawables {
+        if things.is_some_and(|things| !things.contains(&drawable.thing_index))
+            || !should_cast_world_shadow(drawable)
+        {
             continue;
         }
         let key = (drawable.thing_index, drawable.thing_guid);
@@ -1045,18 +1046,11 @@ pub(crate) fn replace_world_shadow_sources_for_thing(
     thing_index: usize,
     replacement: Vec<WorldShadowSourceUpload>,
 ) {
-    let first = sources
-        .iter()
-        .position(|source| source.thing_index == thing_index);
-    let Some(first) = first else {
-        sources.extend(replacement);
-        return;
-    };
-    let mut end = first;
-    while end < sources.len() && sources[end].thing_index == thing_index {
-        end += 1;
-    }
-    sources.splice(first..end, replacement);
+    replace_where(
+        sources,
+        |source| source.thing_index == thing_index,
+        replacement,
+    );
 }
 
 pub fn reselect_world_shadow_sources_for_light_styles(
@@ -1268,12 +1262,10 @@ pub(crate) fn projected_shadow_dual_basis(
     (radius.is_finite() && radius > 0.0).then_some((center, dual_u, dual_v, radius))
 }
 
-/// The full shadows of the things whose drawables start at `first` or later. Their vertices
-/// and indices are added to those given.
+/// The full shadows of the scene's things, or those of `things`.
 pub(crate) fn build_silhouette_shadow_uploads(
-    sky: &Option<ModelUploadDrawable>,
     drawables: &[ModelUploadDrawable],
-    first: usize,
+    things: Option<&BTreeSet<usize>>,
     plan: &crate::RenderScenePlan,
     shadow_caster_bases: &[WorldShadowCaster],
     model_lights: &[WorldDynamicLightUpload],
@@ -1283,31 +1275,23 @@ pub(crate) fn build_silhouette_shadow_uploads(
     if plan.visual.shadow_mode != 3 {
         return shadows;
     }
-    let mut source_vertex_base = sky
-        .as_ref()
-        .map_or(0u32, |drawable| drawable.vertices.len() as u32);
-    let mut source_first_index = sky
-        .as_ref()
-        .map_or(0u32, |drawable| drawable.indices.len() as u32);
-
-    let mut sources = Vec::with_capacity(drawables.len() - first);
-    for (index, drawable) in drawables.iter().enumerate() {
-        if index >= first {
-            sources.push((
-                drawable,
-                SilhouetteShadowSourceRangeUpload {
-                    vertex_base: source_vertex_base,
-                    vertex_count: drawable.vertices.len() as u32,
-                    first_index: source_first_index,
-                    index_count: drawable.indices.len() as u32,
-                    two_sided: false,
-                    shadow_indices: None,
-                },
-            ));
-        }
-        source_vertex_base = source_vertex_base.saturating_add(drawable.vertices.len() as u32);
-        source_first_index = source_first_index.saturating_add(drawable.indices.len() as u32);
-    }
+    let sources = drawables
+        .iter()
+        .enumerate()
+        .filter(|(_, drawable)| things.is_none_or(|it| it.contains(&drawable.thing_index)))
+        .map(|(drawable_index, drawable)| {
+            let range = SilhouetteShadowSourceRangeUpload {
+                drawable_index,
+                vertex_base: 0,
+                vertex_count: drawable.vertices.len() as u32,
+                first_index: 0,
+                index_count: drawable.indices.len() as u32,
+                two_sided: false,
+                shadow_indices: None,
+            };
+            (drawable, range)
+        })
+        .collect::<Vec<_>>();
 
     let mut processed = BTreeSet::new();
     for (source_index, (drawable, _)) in sources.iter().enumerate() {
@@ -1577,28 +1561,18 @@ pub(crate) fn silhouette_shadow_for_drawables(
             part.batches
                 .iter()
                 .map(|batch| SilhouetteShadowSourceRangeUpload {
-                    vertex_base: range.vertex_base,
-                    vertex_count: range.vertex_count,
                     first_index: range.first_index.saturating_add(batch.first_index),
                     index_count: batch.index_count,
                     two_sided: batch.two_sided,
                     shadow_indices: shadow_lod_indices(part, batch, shadow_detail),
+                    ..range.clone()
                 })
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let primary_range = parts
-        .first()
-        .map_or_else(SilhouetteShadowSourceRangeUpload::default, |(_, range)| {
-            range.clone()
-        });
     Some(SilhouetteShadowUpload {
         thing_guid: drawable.thing_guid,
         thing_index: drawable.thing_index,
-        source_vertex_base: primary_range.vertex_base,
-        source_vertex_count: primary_range.vertex_count,
-        source_first_index: primary_range.first_index,
-        source_index_count: primary_range.index_count,
         source_ranges,
         direction_xy: [direction.x, direction.y],
         projection_direction: direction.to_array(),

@@ -262,25 +262,37 @@ fn shadow_sources(casters: &[WorldShadowCaster]) -> Vec<WorldShadowSourceUpload>
 }
 
 impl WorldUploadPlan {
-    /// Adds the shadows of things that joined the scene.
-    pub(crate) fn add_shadow_casters(
+    /// Gives things that joined the scene or changed the shadows they cast now.
+    pub(crate) fn set_shadow_casters(
         &mut self,
         bases: &[WorldShadowCaster],
         casters: &[WorldShadowCaster],
         shadow_height: f32,
     ) {
-        let sources = shadow_sources(casters);
-        self.shadowblobs
-            .extend(world_shadowblobs_for_runtime_sources(
+        for &base in bases {
+            let thing = base.thing_index;
+            let its = casters.iter().filter(|caster| caster.thing_index == thing);
+            let sources = shadow_sources(&its.copied().collect::<Vec<_>>());
+            let blobs = world_shadowblobs_for_runtime_sources(
                 &sources,
                 &self.shadow_receivers,
                 &self.vertices,
                 shadow_height,
-            ));
+            );
+            replace_where(&mut self.shadowblobs, |it| it.thing_index == thing, blobs);
+            replace_where(
+                &mut self.shadow_sources,
+                |it| it.thing_index == thing,
+                sources,
+            );
+            let caster = vec![world_shadow_caster_upload(base)];
+            replace_where(
+                &mut self.shadow_casters,
+                |it| it.thing_index == thing,
+                caster,
+            );
+        }
         self.shadowblobs.truncate(MAX_WORLD_SHADOWBLOB_DRAWS);
-        self.shadow_sources.extend(sources);
-        self.shadow_casters
-            .extend(bases.iter().copied().map(world_shadow_caster_upload));
     }
 }
 

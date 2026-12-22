@@ -127,7 +127,15 @@ pub fn upload_changed_scene_static_resources(
         vertex_base = sky.vertices.len() as u32;
         index_base = sky.indices.len() as u32;
     }
-    models.add(&upload.drawables, 0, vertex_base, index_base);
+    for (index, drawable) in upload.drawables.iter().enumerate() {
+        models.add(
+            index,
+            drawable,
+            ModelPlace::of(drawable, vertex_base, index_base),
+        );
+        vertex_base += drawable.vertices.len() as u32;
+        index_base += drawable.indices.len() as u32;
+    }
     let index_count = drawn().map(|drawable| drawable.indices.len());
     let mut model_indices = Vec::<u32>::with_capacity(index_count.sum::<usize>() + SPARE_INDICES);
     for drawable in drawn() {
@@ -148,8 +156,12 @@ pub fn upload_changed_scene_static_resources(
         ROOM_FOR_INDICES,
         wgpu::BufferUsages::INDEX,
     );
-    let silhouette_shadow_masks = upload
+    let silhouette_shadows = upload
         .silhouette_shadows
+        .iter()
+        .map(|shadow| placed_shadow(shadow, &models.drawables))
+        .collect::<Vec<_>>();
+    let silhouette_shadow_masks = silhouette_shadows
         .iter()
         .enumerate()
         .map(|(index, shadow)| {
@@ -241,8 +253,7 @@ pub fn upload_changed_scene_static_resources(
         .collect::<Result<Vec<_>, GpuUploadError>>()?;
 
     let shadow_receivers_by_sector = shadow_receivers_by_sector(&blueprint.world_shadow_receivers);
-    let silhouette_shadow_receiver_ranges = upload
-        .silhouette_shadows
+    let silhouette_shadow_receiver_ranges = silhouette_shadows
         .iter()
         .map(|shadow| shadow_receiver_ranges(&blueprint, &shadow_receivers_by_sector, shadow))
         .collect::<Vec<_>>();
@@ -266,7 +277,7 @@ pub fn upload_changed_scene_static_resources(
         world_vertices,
         model_vertices,
         model_indices,
-        silhouette_shadows: upload.silhouette_shadows.clone(),
+        silhouette_shadows,
         silhouette_shadow_masks,
         active_silhouette_shadow_indices: upload
             .silhouette_shadows
@@ -324,6 +335,41 @@ const ROOM_FOR_INDICES: usize = 4 * ROOM_FOR_VERTICES;
 const SPARE_VERTICES: usize = 4 * ROOM_FOR_VERTICES;
 const SPARE_INDICES: usize = 4 * ROOM_FOR_INDICES;
 
+/// Where the vertices and indices of a model are, and how many fit there.
+#[derive(Clone, Copy)]
+struct ModelPlace {
+    vertex_base: u32,
+    index_base: u32,
+    vertex_room: u32,
+    index_room: u32,
+}
+
+impl ModelPlace {
+    /// A place with room for just this `drawable`.
+    fn of(drawable: &re_scene::ModelUploadDrawable, vertex_base: u32, index_base: u32) -> Self {
+        Self {
+            vertex_base,
+            index_base,
+            vertex_room: drawable.vertices.len() as u32,
+            index_room: drawable.indices.len() as u32,
+        }
+    }
+}
+
+/// A `shadow` of an upload with its sources where the scene keeps their models.
+fn placed_shadow(
+    shadow: &SilhouetteShadowUpload,
+    drawables: &[GpuModelDrawableInfo],
+) -> SilhouetteShadowUpload {
+    let mut shadow = shadow.clone();
+    for source in &mut shadow.source_ranges {
+        let drawable = &drawables[source.drawable_index];
+        source.vertex_base += drawable.vertex_base;
+        source.first_index += drawable.index_base;
+    }
+    shadow
+}
+
 /// What is kept of each model of a scene besides its vertices and indices.
 #[derive(Default)]
 struct ModelRecords {
@@ -334,54 +380,50 @@ struct ModelRecords {
 }
 
 impl ModelRecords {
-    /// Adds the drawables from `first` on; their vertices and indices start at `vertex_base`
-    /// and `index_base`.
     fn add(
         &mut self,
-        drawables: &[re_scene::ModelUploadDrawable],
-        first: usize,
-        mut vertex_base: u32,
-        mut index_base: u32,
+        drawable_index: usize,
+        drawable: &re_scene::ModelUploadDrawable,
+        place: ModelPlace,
     ) {
-        for (drawable_index, drawable) in drawables.iter().enumerate().skip(first) {
-            self.drawables.push(GpuModelDrawableInfo {
-                drawable_index,
-                thing_index: drawable.thing_index,
-                thing_guid: drawable.thing_guid,
-                thing_type: drawable.thing_type,
-                parent_pose_drawable_index: drawable.parent_pose_drawable_index,
-                frame_position: drawable.frame_position,
-                frame_aux_vector: drawable.frame_aux_vector,
-                current_scale: [1.0; 3],
-                has_prelit_colors: drawable.has_prelit_colors,
-                ambient_rgb: drawable.ambient_rgb,
-                global_light_rgb: drawable.global_light_rgb,
-                global_light_direction: drawable.global_light_direction,
-                global_light_intensity: drawable.global_light_intensity,
-                global_light_style_id: drawable.global_light_style_id,
-                sector_index: drawable.sector_index,
-                vertex_base,
+        self.drawables.push(GpuModelDrawableInfo {
+            drawable_index,
+            thing_index: drawable.thing_index,
+            thing_guid: drawable.thing_guid,
+            thing_type: drawable.thing_type,
+            parent_pose_drawable_index: drawable.parent_pose_drawable_index,
+            frame_position: drawable.frame_position,
+            frame_aux_vector: drawable.frame_aux_vector,
+            current_scale: [1.0; 3],
+            has_prelit_colors: drawable.has_prelit_colors,
+            ambient_rgb: drawable.ambient_rgb,
+            global_light_rgb: drawable.global_light_rgb,
+            global_light_direction: drawable.global_light_direction,
+            global_light_intensity: drawable.global_light_intensity,
+            global_light_style_id: drawable.global_light_style_id,
+            sector_index: drawable.sector_index,
+            vertex_base: place.vertex_base,
+            vertex_count: drawable.vertices.len() as u32,
+            index_base: place.index_base,
+            vertex_room: place.vertex_room,
+            index_room: place.index_room,
+            lod_last_camera_depth: None,
+        });
+        self.add_lod_surfaces(drawable_index, drawable, place.index_base);
+        if let Some(animation) = &drawable.animation {
+            self.animations.push(GpuModelAnimationDrawable {
+                vertex_base: place.vertex_base,
                 vertex_count: drawable.vertices.len() as u32,
-                lod_last_camera_depth: None,
+                drawable_index: Some(drawable_index),
+                parent_pose_drawable_index: drawable.parent_pose_drawable_index,
+                animation: animation.clone(),
+                animation_start_time_ms: 0,
+                animation_speed: 1.0,
+                looping: !animation.plays_once,
+                crossfade: None,
             });
-            self.add_lod_surfaces(drawable_index, drawable, index_base);
-            if let Some(animation) = &drawable.animation {
-                self.animations.push(GpuModelAnimationDrawable {
-                    vertex_base,
-                    vertex_count: drawable.vertices.len() as u32,
-                    drawable_index: Some(drawable_index),
-                    parent_pose_drawable_index: drawable.parent_pose_drawable_index,
-                    animation: animation.clone(),
-                    animation_start_time_ms: 0,
-                    animation_speed: 1.0,
-                    looping: !animation.plays_once,
-                    crossfade: None,
-                });
-            }
-            self.add_light_style_vertices(Some(drawable_index), drawable, vertex_base);
-            vertex_base = vertex_base.saturating_add(drawable.vertices.len() as u32);
-            index_base = index_base.saturating_add(drawable.indices.len() as u32);
         }
+        self.add_light_style_vertices(Some(drawable_index), drawable, place.vertex_base);
     }
 
     fn add_lod_surfaces(
@@ -434,103 +476,187 @@ impl ModelRecords {
 }
 
 impl GpuSceneStaticResources {
-    /// Adds the drawables at the end of `upload` that are not here yet, along with the
-    /// pictures they brought, `bitmaps`. Clips that play once start at `now_ms`.
-    pub(crate) fn add_joined_models(
+    /// Brings the drawables `remade` up to `upload`, along with the pictures it has that are not
+    /// here yet, `bitmaps`. The models carry on with their clips, apart from the `changed` ones;
+    /// clips that play once start at `now_ms`. Returns the new numbers of what is drawn.
+    pub(crate) fn update_models(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         upload: &RenderSceneUpload,
         bitmaps: &[BitmapTextureUpload],
+        remade: &BTreeSet<usize>,
+        changed: &[usize],
         now_ms: u64,
-    ) -> Result<(), GpuUploadError> {
+    ) -> Result<DrawNumbers, GpuUploadError> {
         validate_bitmap_payloads(bitmaps)?;
         for bitmap in bitmaps {
             self.bitmaps
                 .push(upload_bitmap_texture(device, queue, bitmap)?);
         }
-        let first = self.model_drawables.len();
         let (first_vertex, first_index) = (self.model_vertices.len(), self.model_indices.len());
-        let (vertex_base, index_base) = (first_vertex as u32, first_index as u32);
-        add_models_to_blueprint(&mut self.blueprint, upload, first, vertex_base, index_base);
-
         let mut models = ModelRecords::default();
-        models.add(&upload.drawables, first, vertex_base, index_base);
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        for &index in remade {
+            let drawable = &upload.drawables[index];
+            let place = self.place_model(index, drawable);
+            let (vertex, first) = (place.vertex_base as usize, place.index_base as usize);
+            if vertex < first_vertex {
+                vertices.push((vertex, vertex + drawable.vertices.len()));
+            }
+            if first < first_index {
+                indices.push((first, first + drawable.indices.len()));
+            }
+            models.add(index, drawable, place);
+        }
+        let numbers =
+            update_models_in_blueprint(&mut self.blueprint, upload, remade, &models.drawables);
+
+        for info in models.drawables {
+            match self.model_drawables.get_mut(info.drawable_index) {
+                Some(shown) => *shown = info,
+                None => self.model_drawables.push(info),
+            }
+        }
+        let is_remade = |index: Option<usize>| index.is_some_and(|index| remade.contains(&index));
+        self.model_light_style_vertices
+            .retain(|vertex| !is_remade(vertex.drawable_index));
+        self.model_light_style_vertices
+            .extend(models.light_style_vertices);
+        self.model_lod_surfaces
+            .retain(|surface| !remade.contains(&surface.drawable_index));
+        self.model_lod_surfaces.extend(models.lod_surfaces);
         for animation in &mut models.animations {
             if !animation.looping {
                 animation.animation_start_time_ms = now_ms;
             }
         }
-        self.model_light_style_vertices
-            .extend(models.light_style_vertices);
-        self.model_drawables.extend(models.drawables);
-        self.model_lod_surfaces.extend(models.lod_surfaces);
+        let shown = self
+            .model_animation_drawables
+            .extract_if(.., |animation| is_remade(animation.drawable_index))
+            .collect::<Vec<_>>();
+        carry_model_animations(
+            &mut models.animations,
+            &shown,
+            &self.model_drawables,
+            changed,
+        );
         self.model_animation_drawables.extend(models.animations);
 
-        for drawable in &upload.drawables[first..] {
-            self.model_vertices.extend_from_slice(&drawable.vertices);
-            self.model_indices.extend_from_slice(&drawable.indices);
-        }
+        let label = format!("{} model vertex buffer", upload.scene_name);
         add_to_buffer(
             device,
             queue,
-            &format!("{} model vertex buffer", upload.scene_name),
+            &label,
             &mut self.buffers.model_vertex,
             &self.model_vertices,
             first_vertex,
             ROOM_FOR_VERTICES,
             wgpu::BufferUsages::VERTEX,
         );
+        let label = format!("{} model index buffer", upload.scene_name);
         add_to_buffer(
             device,
             queue,
-            &format!("{} model index buffer", upload.scene_name),
+            &label,
             &mut self.buffers.model_index,
             &self.model_indices,
             first_index,
             ROOM_FOR_INDICES,
             wgpu::BufferUsages::INDEX,
         );
-        self.add_joined_shadows(device, queue, upload, first);
-        Ok(())
+        if let Some(buffer) = &self.buffers.model_vertex {
+            write_vertex_ranges(queue, buffer, &self.model_vertices, &mut vertices);
+        }
+        if let Some(buffer) = &self.buffers.model_index {
+            write_vertex_ranges(queue, buffer, &self.model_indices, &mut indices);
+        }
+        self.update_shadows_of_models(device, queue, upload, remade);
+        Ok(numbers)
     }
 
-    /// Adds the shadows of the things whose drawables in `upload` start at `first`.
-    fn add_joined_shadows(
+    /// Puts the vertices and indices of a model where those it had before were, or at the end
+    /// if there is no room for them.
+    fn place_model(
+        &mut self,
+        index: usize,
+        drawable: &re_scene::ModelUploadDrawable,
+    ) -> ModelPlace {
+        let (vertices, indices) = (&drawable.vertices, &drawable.indices);
+        let shown = self.model_drawables.get(index);
+        if let Some(shown) = shown.filter(|shown| {
+            vertices.len() <= shown.vertex_room as usize
+                && indices.len() <= shown.index_room as usize
+        }) {
+            let place = ModelPlace {
+                vertex_base: shown.vertex_base,
+                index_base: shown.index_base,
+                vertex_room: shown.vertex_room,
+                index_room: shown.index_room,
+            };
+            let (vertex, index) = (place.vertex_base as usize, place.index_base as usize);
+            self.model_vertices[vertex..][..vertices.len()].copy_from_slice(vertices);
+            self.model_indices[index..][..indices.len()].copy_from_slice(indices);
+            return place;
+        }
+        let (vertex, index) = (self.model_vertices.len(), self.model_indices.len());
+        self.model_vertices.extend_from_slice(vertices);
+        self.model_indices.extend_from_slice(indices);
+        ModelPlace::of(drawable, vertex as u32, index as u32)
+    }
+
+    /// Brings the shadows of the things that the drawables `remade` belong to up to `upload`.
+    fn update_shadows_of_models(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         upload: &RenderSceneUpload,
-        first: usize,
+        remade: &BTreeSet<usize>,
     ) {
-        let joined = &upload.drawables[first..];
-        let things = joined.iter().filter(|drawable| drawable.casts_shadow);
-        let things = things
+        let remade = remade.iter().map(|&index| &upload.drawables[index]);
+        let casting = remade.clone().filter(|drawable| drawable.casts_shadow);
+        let things = casting
             .map(|drawable| drawable.thing_index)
             .collect::<BTreeSet<_>>();
         if things.is_empty() {
             return;
         }
-        let full = joined.iter().filter(|drawable| drawable.casts_full_shadow);
-        self.blueprint
+        let full = remade.filter(|drawable| drawable.casts_full_shadow);
+        let blueprint = &mut self.blueprint;
+        blueprint
+            .full_shadow_casters
+            .retain(|(thing, _)| !things.contains(thing));
+        blueprint
             .full_shadow_casters
             .extend(full.map(|drawable| (drawable.thing_index, drawable.thing_guid)));
         if let Some(world) = &upload.world {
-            let casters = world.shadow_casters.iter().cloned();
-            self.blueprint
-                .world_shadow_casters
-                .extend(casters.filter(|caster| things.contains(&caster.thing_index)));
-            let sources = world.shadow_sources.iter().cloned();
-            self.blueprint
-                .world_shadow_sources
-                .extend(sources.filter(|source| things.contains(&source.thing_index)));
+            let casters = &mut blueprint.world_shadow_casters;
+            casters.retain(|caster| !things.contains(&caster.thing_index));
+            let made = world.shadow_casters.iter().cloned();
+            casters.extend(made.filter(|caster| things.contains(&caster.thing_index)));
+            let sources = &mut blueprint.world_shadow_sources;
+            sources.retain(|source| !things.contains(&source.thing_index));
+            let made = world.shadow_sources.iter().cloned();
+            sources.extend(made.filter(|source| things.contains(&source.thing_index)));
         }
         self.rebuild_world_shadowblob_membership_for_thing_indices(&things);
 
-        let known = self.silhouette_shadows.len();
-        for shadow in &upload.silhouette_shadows[known..] {
+        for (index, shadow) in upload.silhouette_shadows.iter().enumerate() {
+            if !things.contains(&shadow.thing_index) {
+                continue;
+            }
+            let shadow = placed_shadow(shadow, &self.model_drawables);
+            let receivers =
+                shadow_receiver_ranges(&self.blueprint, &self.shadow_receivers_by_sector, &shadow);
+            if index < self.silhouette_shadows.len() {
+                // Its mask is drawn anew before it is next seen.
+                self.silhouette_shadow_receiver_ranges[index] = receivers;
+                self.silhouette_shadow_last_update_ms[index] = None;
+                self.silhouette_shadows[index] = shadow;
+                continue;
+            }
             let rgba = rasterize_silhouette_shadow_mask_from_model(
-                shadow,
+                &shadow,
                 &self.model_vertices,
                 &self.model_indices,
             );
@@ -539,17 +665,12 @@ impl GpuSceneStaticResources {
                     device,
                     queue,
                     &upload.scene_name,
-                    self.silhouette_shadows.len(),
+                    index,
                     &rgba,
                 ));
-            self.silhouette_shadow_receiver_ranges
-                .push(shadow_receiver_ranges(
-                    &self.blueprint,
-                    &self.shadow_receivers_by_sector,
-                    shadow,
-                ));
+            self.silhouette_shadow_receiver_ranges.push(receivers);
             self.silhouette_shadow_last_update_ms.push(None);
-            self.silhouette_shadows.push(shadow.clone());
+            self.silhouette_shadows.push(shadow);
         }
     }
 }

@@ -485,12 +485,10 @@ pub(crate) fn shell_material_render_mode(
 pub(crate) fn create_shell_alpha_bind_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    drawables: &[crate::gpu_upload::GpuModelDrawableInfo],
+    thing_guids: impl Iterator<Item = u32>,
 ) -> BTreeMap<u32, ShellAlphaBindGroupSet> {
     let mut groups = BTreeMap::new();
-    let thing_guids = drawables
-        .iter()
-        .map(|drawable| drawable.thing_guid)
+    let thing_guids = thing_guids
         .filter(|guid| *guid != 0)
         .collect::<BTreeSet<_>>();
     let params = UniformSlot::many(

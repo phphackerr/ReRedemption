@@ -387,20 +387,13 @@ pub(crate) fn silhouette_shadow_source_intersects_ranges(
     shadow: &SilhouetteShadowUpload,
     ranges: &[(usize, usize)],
 ) -> bool {
-    if !shadow.source_ranges.is_empty() {
-        return shadow.source_ranges.iter().any(|source| {
-            let source_start = source.vertex_base as usize;
-            let source_end = source_start.saturating_add(source.vertex_count as usize);
-            ranges.iter().any(|&(range_start, range_end)| {
-                source_start < range_end && range_start < source_end
-            })
-        });
-    }
-    let source_start = shadow.source_vertex_base as usize;
-    let source_end = source_start.saturating_add(shadow.source_vertex_count as usize);
-    ranges
-        .iter()
-        .any(|&(range_start, range_end)| source_start < range_end && range_start < source_end)
+    shadow.source_ranges.iter().any(|source| {
+        let source_start = source.vertex_base as usize;
+        let source_end = source_start.saturating_add(source.vertex_count as usize);
+        ranges
+            .iter()
+            .any(|&(range_start, range_end)| source_start < range_end && range_start < source_end)
+    })
 }
 
 pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
@@ -446,21 +439,7 @@ pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
         SILHOUETTE_SHADOW_MASK_SIZE as f32 / (projection_half_extents.x * 2.0),
         SILHOUETTE_SHADOW_MASK_SIZE as f32 / (projection_half_extents.y * 2.0),
     );
-    let fallback_range = re_scene::upload::SilhouetteShadowSourceRangeUpload {
-        vertex_base: shadow.source_vertex_base,
-        vertex_count: shadow.source_vertex_count,
-        first_index: shadow.source_first_index,
-        index_count: shadow.source_index_count,
-        two_sided: true,
-        shadow_indices: None,
-    };
-    let source_ranges: &[re_scene::upload::SilhouetteShadowSourceRangeUpload] =
-        if shadow.source_ranges.is_empty() {
-            std::slice::from_ref(&fallback_range)
-        } else {
-            &shadow.source_ranges
-        };
-    for source in source_ranges {
+    for source in &shadow.source_ranges {
         let source_base = source.vertex_base as usize;
         let source_count = source.vertex_count as usize;
         let source_index_start = source.first_index as usize;
@@ -707,9 +686,11 @@ pub(crate) fn reframe_silhouette_shadow_from_runtime_source(
         shadow.alpha = 0.0;
         return (changed, false);
     };
-    let start = shadow.source_vertex_base as usize;
-    let end = start.saturating_add(shadow.source_vertex_count as usize);
-    let Some(vertices) = model_vertices.get(start..end) else {
+    let vertices = shadow.source_ranges.first().and_then(|own| {
+        let start = own.vertex_base as usize;
+        model_vertices.get(start..start.saturating_add(own.vertex_count as usize))
+    });
+    let Some(vertices) = vertices else {
         let changed = shadow.source_alpha != 0.0 || shadow.alpha != 0.0;
         shadow.source_alpha = 0.0;
         shadow.alpha = 0.0;

@@ -1,4 +1,4 @@
-use crate::draw_plan::{draw_order, draw_pass_plan_from};
+use crate::draw_plan::{draw_order, draw_pass_plan_of};
 use crate::{
     CameraScreenEffectCommand, CameraScreenEffectRuntime, DrawBounds, GpuSceneStaticResources,
     RenderPipelineKind, SceneDrawItem, SceneDrawPassPlan, SilhouetteShadowUpload,

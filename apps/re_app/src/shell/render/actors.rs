@@ -285,9 +285,7 @@ impl WindowShell {
         if !replaced {
             return false;
         }
-        if !self.rebuild_scene_renderer_from_retained_plan_skipping_animation(
-            skip_animation_drawable_index,
-        ) {
+        if !self.show_changed_models(skip_animation_drawable_index.as_slice()) {
             return false;
         }
         self.replay_render_thing_channels(player_guid, player_guid_u32);
@@ -336,9 +334,7 @@ impl WindowShell {
         if replaced_drawable_indices.is_empty() {
             return false;
         }
-        if !self.rebuild_scene_renderer_from_retained_plan_skipping_animations(
-            &replaced_drawable_indices,
-        ) {
+        if !self.show_changed_models(&replaced_drawable_indices) {
             return false;
         }
         let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(actor_guid);
@@ -512,10 +508,7 @@ impl WindowShell {
                 replaced_drawables.push(drawable_index);
             }
         }
-        if !replaced_drawables.is_empty()
-            && !self
-                .rebuild_scene_renderer_from_retained_plan_skipping_animations(&replaced_drawables)
-        {
+        if !replaced_drawables.is_empty() && !self.show_changed_models(&replaced_drawables) {
             return false;
         }
         let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(actor_guid);
@@ -599,10 +592,7 @@ impl WindowShell {
                 replaced_drawables.push(drawable_index);
             }
         }
-        if !replaced_drawables.is_empty()
-            && !self
-                .rebuild_scene_renderer_from_retained_plan_skipping_animations(&replaced_drawables)
-        {
+        if !replaced_drawables.is_empty() && !self.show_changed_models(&replaced_drawables) {
             return false;
         }
         let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(actor_guid);
@@ -656,9 +646,7 @@ impl WindowShell {
             if let Some(scene_renderer) = self.scene_renderer.as_mut() {
                 scene_renderer.set_model_drawable_hidden(drawable_index, true);
             }
-            if !self
-                .rebuild_scene_renderer_from_retained_plan_skipping_animations(&[drawable_index])
-            {
+            if !self.show_changed_models(&[drawable_index]) {
                 return false;
             }
             self.console.runtime.print(format!(
@@ -682,7 +670,7 @@ impl WindowShell {
         else {
             return false;
         };
-        if !self.rebuild_scene_renderer_from_retained_plan_skipping_animations(&[drawable_index]) {
+        if !self.show_changed_models(&[drawable_index]) {
             return false;
         }
         if let Some(scene_renderer) = self.scene_renderer.as_mut() {
@@ -702,7 +690,7 @@ impl WindowShell {
     }
 
     /// Plays the actor's current motion again once the weapon it holds has changed: the
-    /// motion set follows the weapon, and the renderer was rebuilt under the actor.
+    /// motion set follows the weapon, and a new weapon has no clip of the actor's yet.
     fn restart_actor_motion_after_weapon_change(
         &mut self,
         actor_guid: i32,
@@ -829,10 +817,7 @@ impl WindowShell {
                 made.push(drawable_index);
             }
         }
-        if put_on.is_empty()
-            || (!made.is_empty()
-                && !self.rebuild_scene_renderer_from_retained_plan_skipping_animations(&made))
-        {
+        if put_on.is_empty() || (!made.is_empty() && !self.show_changed_models(&made)) {
             return;
         }
         for (actor_guid, drawable_index) in put_on {
@@ -864,9 +849,7 @@ impl WindowShell {
             if let Some(scene_renderer) = self.scene_renderer.as_mut() {
                 scene_renderer.set_model_drawable_hidden(drawable_index, true);
             }
-            if !self
-                .rebuild_scene_renderer_from_retained_plan_skipping_animations(&[drawable_index])
-            {
+            if !self.show_changed_models(&[drawable_index]) {
                 return false;
             }
             self.console.runtime.print(format!(
@@ -890,7 +873,7 @@ impl WindowShell {
         else {
             return false;
         };
-        if !self.rebuild_scene_renderer_from_retained_plan_skipping_animations(&[drawable_index]) {
+        if !self.show_changed_models(&[drawable_index]) {
             return false;
         }
         let hidden = self

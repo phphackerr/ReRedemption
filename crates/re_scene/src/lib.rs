@@ -118,6 +118,6 @@ pub use upload::{
     SkyAnimationUpload, TextureSemantic, TextureUploadRequest, WorldDynamicLightUpload,
     WorldLightblobReceiverUpload, WorldShadowCasterUpload, WorldShadowReceiverUpload,
     WorldShadowSourceUpload, WorldShadowblobUpload, WorldUploadBatch, WorldUploadLightmapBinding,
-    WorldUploadPlan, WorldUploadVertex, add_joined_models_to_upload, build_scene_upload,
-    build_scene_upload_after,
+    WorldUploadPlan, WorldUploadVertex, build_scene_upload, build_scene_upload_after,
+    update_models_in_upload,
 };

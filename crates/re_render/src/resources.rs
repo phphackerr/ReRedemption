@@ -484,7 +484,9 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
                 motions: motion_set.motions.clone(),
             });
     }
-    append_model_motion_sets(&mut blueprint, &upload.drawables, 0);
+    for (index, drawable) in upload.drawables.iter().enumerate() {
+        append_model_motion_set(&mut blueprint, index, drawable);
+    }
     blueprint.model_motion_set_by_thing_guid = motion_sets_by_thing_guid(&blueprint);
 
     if let Some(world) = &upload.world {
@@ -595,44 +597,111 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
         index_base = index_base.saturating_add(sky.indices.len() as u32);
     }
 
-    append_model_draws(
-        &mut blueprint,
-        &upload.drawables,
-        0,
-        vertex_base,
-        index_base,
-        &bitmap_texture_indices,
-    );
+    for (drawable_index, drawable) in upload.drawables.iter().enumerate() {
+        append_model_draws(
+            &mut blueprint,
+            drawable_index,
+            drawable,
+            vertex_base,
+            index_base,
+            &bitmap_texture_indices,
+        );
+        vertex_base = vertex_base.saturating_add(drawable.vertices.len() as u32);
+        index_base = index_base.saturating_add(drawable.indices.len() as u32);
+    }
 
     blueprint
 }
 
-/// Adds the drawables of `upload` from `first` on, whose vertices and indices come after the
-/// `vertex_base` and `index_base` ones there are, along with the textures they brought.
-pub(crate) fn add_models_to_blueprint(
+/// Where the draws of a scene went as its models changed, and the materials they are drawn with.
+/// What has no number any more is gone.
+pub(crate) struct DrawNumbers {
+    pub(crate) draws: Vec<Option<usize>>,
+    pub(crate) material_binds: Vec<Option<usize>>,
+}
+
+/// Puts the drawables `remade`, kept at `places`, in place of those drawn under their numbers so
+/// far, along with the textures `upload` has on top of those there are. The draws stand in the
+/// order of the drawables after it, as if they had been drawn from the beginning.
+pub(crate) fn update_models_in_blueprint(
     blueprint: &mut SceneResourceBlueprint,
     upload: &RenderSceneUpload,
-    first: usize,
-    vertex_base: u32,
-    index_base: u32,
-) {
+    remade: &BTreeSet<usize>,
+    places: &[crate::gpu_upload::GpuModelDrawableInfo],
+) -> DrawNumbers {
     let lightmaps = upload
         .world
         .as_ref()
         .map_or(0, |world| world.lightmaps.len());
     let shown = blueprint.textures.len() - lightmaps;
     append_texture_descs(blueprint, &upload.textures[shown..]);
-    append_model_motion_sets(blueprint, &upload.drawables, first);
+
+    let is_remade = |index: Option<usize>| index.is_some_and(|index| remade.contains(&index));
+    blueprint
+        .model_motion_sets
+        .retain(|motion_set| !is_remade(motion_set.drawable_index));
+    for &index in remade {
+        append_model_motion_set(blueprint, index, &upload.drawables[index]);
+    }
+    blueprint
+        .model_motion_sets
+        .sort_by_key(|motion_set| motion_set.drawable_index);
     blueprint.model_motion_set_by_thing_guid = motion_sets_by_thing_guid(blueprint);
+    blueprint
+        .model_mesh_names
+        .retain(|(index, _), _| !remade.contains(index));
+
+    let mut material_binds = Vec::with_capacity(blueprint.material_binds.len());
+    let mut kept = 0;
+    blueprint.material_binds.retain(|bind| {
+        let stays = !matches!(
+            &bind.scope,
+            MaterialBindScope::Model { drawable_index } if remade.contains(drawable_index)
+        );
+        material_binds.push(stays.then_some(kept));
+        kept += usize::from(stays);
+        stays
+    });
+    let mut draws = std::mem::take(&mut blueprint.draws)
+        .into_iter()
+        .zip(std::mem::take(&mut blueprint.draw_bounds))
+        .enumerate()
+        .map(|(number, draw)| (Some(number), draw))
+        .collect::<Vec<_>>();
+    let mut numbers = vec![None; draws.len()];
+    draws.retain_mut(|(_, (draw, _))| {
+        let bind = draw.material_bind_index;
+        draw.material_bind_index = bind.and_then(|index| *material_binds.get(index)?);
+        !is_remade(draw.drawable_index)
+    });
+
     let bitmap_texture_indices = bitmap_texture_indices(blueprint);
-    append_model_draws(
-        blueprint,
-        &upload.drawables,
-        first,
-        vertex_base,
-        index_base,
-        &bitmap_texture_indices,
-    );
+    for place in places {
+        append_model_draws(
+            blueprint,
+            place.drawable_index,
+            &upload.drawables[place.drawable_index],
+            place.vertex_base,
+            place.index_base,
+            &bitmap_texture_indices,
+        );
+    }
+    let made = std::mem::take(&mut blueprint.draws)
+        .into_iter()
+        .zip(std::mem::take(&mut blueprint.draw_bounds));
+    draws.extend(made.map(|draw| (None, draw)));
+    // The level and the sky have no drawable and stay in front.
+    draws.sort_by_key(|(_, (draw, _))| draw.drawable_index);
+    for (number, (last, (draw, bounds))) in draws.into_iter().enumerate() {
+        if let Some(last) = last {
+            numbers[last] = Some(number);
+        }
+        push_draw_desc(blueprint, draw, bounds);
+    }
+    DrawNumbers {
+        draws: numbers,
+        material_binds,
+    }
 }
 
 fn append_texture_descs(
@@ -669,15 +738,12 @@ fn bitmap_texture_indices(blueprint: &SceneResourceBlueprint) -> BTreeMap<String
         .collect()
 }
 
-fn append_model_motion_sets(
+fn append_model_motion_set(
     blueprint: &mut SceneResourceBlueprint,
-    drawables: &[re_scene::ModelUploadDrawable],
-    first: usize,
+    drawable_index: usize,
+    drawable: &re_scene::ModelUploadDrawable,
 ) {
-    for (drawable_index, drawable) in drawables.iter().enumerate().skip(first) {
-        let Some(motion_set) = &drawable.motion_set else {
-            continue;
-        };
+    if let Some(motion_set) = &drawable.motion_set {
         blueprint
             .model_motion_sets
             .push(ModelMotionSetResourceDesc {
@@ -703,56 +769,52 @@ fn motion_sets_by_thing_guid(blueprint: &SceneResourceBlueprint) -> BTreeMap<u32
 
 fn append_model_draws(
     blueprint: &mut SceneResourceBlueprint,
-    drawables: &[re_scene::ModelUploadDrawable],
-    first: usize,
-    mut vertex_base: u32,
-    mut index_base: u32,
+    drawable_index: usize,
+    drawable: &re_scene::ModelUploadDrawable,
+    vertex_base: u32,
+    index_base: u32,
     bitmap_texture_indices: &BTreeMap<String, usize>,
 ) {
-    for (drawable_index, drawable) in drawables.iter().enumerate().skip(first) {
-        let material_binds = append_material_binds(
-            blueprint,
-            MaterialBindScope::Model { drawable_index },
-            &drawable.materials,
-            bitmap_texture_indices,
-        );
-        for batch in &drawable.batches {
-            if let Some(mesh_name) = &batch.mesh_name {
-                blueprint.model_mesh_names.insert(
-                    (drawable_index, batch.batch_index),
-                    mesh_name.to_ascii_lowercase(),
-                );
-            }
-            let material_bind_index = batch
-                .material_index
-                .and_then(|index| material_binds.get(index as usize).copied().flatten());
-            let bounds = bounds_from_model_vertices(
-                &drawable.vertices,
-                batch.first_vertex,
-                batch.vertex_count,
-                24.0,
-            );
-            push_draw_desc(
-                blueprint,
-                DrawResourceDesc {
-                    kind: DrawResourceKind::Model,
-                    drawable_index: Some(drawable_index),
-                    batch_index: batch.batch_index,
-                    first_index: index_base.saturating_add(batch.first_index),
-                    index_count: batch.index_count,
-                    base_vertex: vertex_base as i32,
-                    first_vertex: batch.first_vertex,
-                    vertex_count: batch.vertex_count,
-                    material_index: batch.material_index,
-                    material_bind_index,
-                    lightmap_texture_indices: Vec::new(),
-                    lightmap_values: Vec::new(),
-                },
-                bounds,
+    let material_binds = append_material_binds(
+        blueprint,
+        MaterialBindScope::Model { drawable_index },
+        &drawable.materials,
+        bitmap_texture_indices,
+    );
+    for batch in &drawable.batches {
+        if let Some(mesh_name) = &batch.mesh_name {
+            blueprint.model_mesh_names.insert(
+                (drawable_index, batch.batch_index),
+                mesh_name.to_ascii_lowercase(),
             );
         }
-        vertex_base = vertex_base.saturating_add(drawable.vertices.len() as u32);
-        index_base = index_base.saturating_add(drawable.indices.len() as u32);
+        let material_bind_index = batch
+            .material_index
+            .and_then(|index| material_binds.get(index as usize).copied().flatten());
+        let bounds = bounds_from_model_vertices(
+            &drawable.vertices,
+            batch.first_vertex,
+            batch.vertex_count,
+            24.0,
+        );
+        push_draw_desc(
+            blueprint,
+            DrawResourceDesc {
+                kind: DrawResourceKind::Model,
+                drawable_index: Some(drawable_index),
+                batch_index: batch.batch_index,
+                first_index: index_base.saturating_add(batch.first_index),
+                index_count: batch.index_count,
+                base_vertex: vertex_base as i32,
+                first_vertex: batch.first_vertex,
+                vertex_count: batch.vertex_count,
+                material_index: batch.material_index,
+                material_bind_index,
+                lightmap_texture_indices: Vec::new(),
+                lightmap_values: Vec::new(),
+            },
+            bounds,
+        );
     }
 }
 

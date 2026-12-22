@@ -1796,7 +1796,7 @@ fn full_shadow_groups_actor_and_weapon_into_attachment_slots() {
         },
     };
 
-    let shadows = build_silhouette_shadow_uploads(&None, &uploads, 0, &plan, &[caster], &[], None);
+    let shadows = build_silhouette_shadow_uploads(&uploads, None, &plan, &[caster], &[], None);
     assert_eq!(shadows.len(), 4);
     assert!(shadows.iter().all(|shadow| shadow.source_ranges.len() == 2));
 }
@@ -1836,14 +1836,12 @@ fn shadow_mode_two_disables_full_silhouette_but_mode_three_enables_it() {
     plan.visual.max_thing_shadows = 4;
     plan.visual.shadow_mode = 2;
     assert!(
-        build_silhouette_shadow_uploads(&None, &uploads, 0, &plan, &[caster], &[], None,)
-            .is_empty()
+        build_silhouette_shadow_uploads(&uploads, None, &plan, &[caster], &[], None,).is_empty()
     );
 
     plan.visual.shadow_mode = 3;
     assert!(
-        !build_silhouette_shadow_uploads(&None, &uploads, 0, &plan, &[caster], &[], None,)
-            .is_empty()
+        !build_silhouette_shadow_uploads(&uploads, None, &plan, &[caster], &[], None,).is_empty()
     );
 }
 
@@ -1907,7 +1905,7 @@ fn shadow_mode_one_uses_vertical_full_alpha_drop_source() {
         surface_values: Vec::new(),
     });
 
-    let casters = scene_shadow_casters(&plan, &scene_shadow_caster_bases(&plan, 0));
+    let casters = scene_shadow_casters(&plan, &scene_shadow_caster_bases(&plan, None));
     assert_eq!(casters.len(), 1);
     assert!(matches!(
         casters[0].source,
@@ -1916,7 +1914,7 @@ fn shadow_mode_one_uses_vertical_full_alpha_drop_source() {
     ));
 
     plan.visual.shadow_mode = 0;
-    assert!(scene_shadow_casters(&plan, &scene_shadow_caster_bases(&plan, 0)).is_empty());
+    assert!(scene_shadow_casters(&plan, &scene_shadow_caster_bases(&plan, None)).is_empty());
 }
 
 #[test]
@@ -2121,7 +2119,7 @@ fn shadow_caster_without_sector_links_is_placed_by_position() {
     );
     plan.drawables.push(drawable);
 
-    let bases = scene_shadow_caster_bases(&plan, 0);
+    let bases = scene_shadow_caster_bases(&plan, None);
     assert_eq!(bases.len(), 1);
     assert_eq!(bases[0].sector_index, Some(1));
     assert!(bases[0].uses_sector_global_light);

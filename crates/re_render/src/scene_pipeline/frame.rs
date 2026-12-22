@@ -892,24 +892,98 @@ impl SceneRenderPipeline {
         rebuilt
     }
 
-    /// Adds the models at the end of `upload` that are not drawn yet, along with the pictures
-    /// they brought, `bitmaps`. Everything else stays as it is.
-    pub fn add_joined_models(
+    /// Brings the drawables `remade` up to `upload`: models that joined the scene and those of
+    /// things that changed. `bitmaps` are the pictures they brought. Everything else stays as it
+    /// is, and the models carry on with their clips, apart from the `changed` ones.
+    pub fn update_models(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         upload: &crate::RenderSceneUpload,
         bitmaps: &[crate::BitmapTextureUpload],
+        remade: &BTreeSet<usize>,
+        changed: &[usize],
     ) -> Result<(), crate::GpuUploadError> {
-        let first = self.resources.model_drawables.len();
-        let first_draw = self.resources.blueprint.draws.len();
+        let known = self.resources.model_drawables.len();
         let now_ms = self.animation_time_ms;
-        self.resources
-            .add_joined_models(device, queue, upload, bitmaps, now_ms)?;
-        let joined = first..self.resources.model_drawables.len();
-        self.bounds = SceneBounds::with_drawables(self.bounds, &upload.drawables[first..]);
+        let numbers = self
+            .resources
+            .update_models(device, queue, upload, bitmaps, remade, changed, now_ms)?;
+        let made = remade.iter().map(|&index| &upload.drawables[index]);
+        self.bounds = SceneBounds::with_drawables(self.bounds, made.clone());
 
-        let plan = draw_pass_plan_from(&self.resources.blueprint, first_draw);
+        self.update_draws_of_models(device, queue, remade, &numbers);
+
+        let shells = create_shell_material_bind_groups(
+            device,
+            &self.material_bind_group_layout,
+            &self.fallback_view,
+            &self.resources,
+            &self.shell_material_bind_groups,
+        );
+        self.shell_material_bind_groups.extend(shells);
+        let without_shell = made
+            .clone()
+            .map(|drawable| drawable.thing_guid)
+            .filter(|guid| !self.shell_alpha_bind_groups.contains_key(guid));
+        let shells = create_shell_alpha_bind_groups(
+            device,
+            &self.pipeline_set.shell_alpha_bind_group_layout,
+            without_shell,
+        );
+        self.shell_alpha_bind_groups.extend(shells);
+
+        let shadows = create_silhouette_shadow_receiver_bind_groups(
+            device,
+            &self.material_bind_group_layout,
+            &self.fallback_view,
+            &self.resources,
+            self.silhouette_shadow_receiver_bind_groups.len(),
+        );
+        self.silhouette_shadow_receiver_bind_groups.extend(shadows);
+        let casting = made
+            .filter(|drawable| drawable.casts_shadow)
+            .map(|drawable| drawable.thing_index)
+            .collect::<BTreeSet<_>>();
+        if !casting.is_empty() {
+            let shadows = self.resources.silhouette_shadows.iter().enumerate();
+            let shadows = shadows
+                .filter(|(_, shadow)| casting.contains(&shadow.thing_index))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            self.update_silhouette_shadow_receiver_bind_groups_for_indices(queue, &shadows);
+            self.update_world_shadowblob_bind_groups(queue);
+            // Those shadows have yet to pick their lights.
+            self.thing_lights_changed = true;
+        }
+
+        self.posed_model_drawables
+            .get_or_insert_with(|| (0..known).collect())
+            .retain(|index| !remade.contains(index));
+        let animated = self.resources.model_animation_drawables.iter();
+        self.unposed_model_drawables.extend(
+            animated
+                .filter_map(|animation| animation.drawable_index)
+                .filter(|index| remade.contains(index)),
+        );
+        self.resources
+            .relight_models_near_thing_lights(queue, &self.light_styles, Some(remade));
+        Ok(())
+    }
+
+    /// Draws the models under the numbers `remade` as they are now, and everything else as
+    /// before, in the order a new scene would have.
+    fn update_draws_of_models(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        remade: &BTreeSet<usize>,
+        numbers: &crate::resources::DrawNumbers,
+    ) {
+        let is_remade = |index: Option<usize>| index.is_some_and(|index| remade.contains(&index));
+        let plan = draw_pass_plan_of(&self.resources.blueprint, |draw| {
+            is_remade(draw.drawable_index)
+        });
         let (sets, bind_groups, base_textures, lightmap_textures) = create_draw_bind_groups(
             device,
             &self.material_bind_group_layout,
@@ -921,62 +995,42 @@ impl SceneRenderPipeline {
         self.fallback_bind_groups += bind_groups;
         self.fallback_base_textures += base_textures;
         self.fallback_lightmap_textures += lightmap_textures;
-        self.draw_plan.model_items += plan.model_items;
         self.draw_plan.missing_material_binds += plan.missing_material_binds;
         self.draw_plan.missing_bitmap_textures += plan.missing_bitmap_textures;
-        let mut draws = std::mem::take(&mut self.draw_plan.items)
+        let shown = std::mem::take(&mut self.draw_plan.items)
             .into_iter()
-            .chain(plan.items)
-            .zip(self.draw_bind_groups.drain(..).chain(sets))
+            .zip(std::mem::take(&mut self.draw_bind_groups))
+            .filter_map(|(mut item, set)| {
+                item.draw_index = numbers.draws[item.draw_index]?;
+                let bind = item.material_bind_index;
+                item.material_bind_index = bind.and_then(|bind| numbers.material_binds[bind]);
+                Some((item, set))
+            });
+        let mut draws = shown
+            .chain(plan.items.into_iter().zip(sets))
             .collect::<Vec<_>>();
         draws.sort_by_key(|(item, _)| draw_order(item));
         (self.draw_plan.items, self.draw_bind_groups) = draws.into_iter().unzip();
         self.animated_material_bind_group_indices = animated_sets(&self.draw_bind_groups);
 
-        let shells = create_shell_material_bind_groups(
-            device,
-            &self.material_bind_group_layout,
-            &self.fallback_view,
-            &self.resources,
-            &self.shell_material_bind_groups,
-        );
-        self.shell_material_bind_groups.extend(shells);
-        self.shell_alpha_bind_groups
-            .extend(create_shell_alpha_bind_groups(
-                device,
-                &self.pipeline_set.shell_alpha_bind_group_layout,
-                &self.resources.model_drawables[joined.clone()],
-            ));
-
-        let shadows = create_silhouette_shadow_receiver_bind_groups(
-            device,
-            &self.material_bind_group_layout,
-            &self.fallback_view,
-            &self.resources,
-            self.silhouette_shadow_receiver_bind_groups.len(),
-        );
-        self.silhouette_shadow_receiver_bind_groups.extend(shadows);
-        let new = &upload.drawables[first..];
-        if new.iter().any(|drawable| drawable.casts_shadow) {
-            self.update_world_shadowblob_bind_groups(queue);
-            // Those shadows have yet to pick their lights.
-            self.thing_lights_changed = true;
+        let draws = &self.resources.blueprint.draws;
+        let drawn = self
+            .draw_plan
+            .items
+            .iter()
+            .map(|item| &draws[item.draw_index]);
+        let models = drawn
+            .clone()
+            .filter(|it| it.kind == crate::DrawResourceKind::Model);
+        self.draw_plan.model_items = models.count();
+        // They keep how clearly they are seen and whether the pointer is over them.
+        for (index, draw) in drawn.enumerate() {
+            if is_remade(draw.drawable_index)
+                && let Some(uniform) = self.material_params_uniform_for_draw_bind_group(index)
+            {
+                self.draw_bind_groups[index].params.write(queue, &uniform);
+            }
         }
-
-        self.posed_model_drawables
-            .get_or_insert_with(|| (0..first).collect());
-        let animated = self.resources.model_animation_drawables.iter();
-        self.unposed_model_drawables.extend(
-            animated
-                .filter_map(|animation| animation.drawable_index)
-                .filter(|index| joined.contains(index)),
-        );
-        self.resources.relight_models_near_thing_lights(
-            queue,
-            &self.light_styles,
-            Some(&joined.collect()),
-        );
-        Ok(())
     }
 
     fn with_pipeline_set(
@@ -1161,7 +1215,10 @@ impl SceneRenderPipeline {
         let shell_alpha_bind_groups = create_shell_alpha_bind_groups(
             device,
             &shell_alpha_bind_group_layout,
-            &resources.model_drawables,
+            resources
+                .model_drawables
+                .iter()
+                .map(|drawable| drawable.thing_guid),
         );
         let world_shadowblob_bind_groups = create_world_shadowblob_bind_groups(
             device,

@@ -86,13 +86,13 @@ pub struct SceneDrawPassPlan {
 }
 
 pub fn build_scene_draw_pass_plan(blueprint: &SceneResourceBlueprint) -> SceneDrawPassPlan {
-    draw_pass_plan_from(blueprint, 0)
+    draw_pass_plan_of(blueprint, |_| true)
 }
 
-/// How the draws from `first_draw` on are drawn.
-pub(crate) fn draw_pass_plan_from(
+/// How the draws that `is_wanted` picks are drawn.
+pub(crate) fn draw_pass_plan_of(
     blueprint: &SceneResourceBlueprint,
-    first_draw: usize,
+    is_wanted: impl Fn(&crate::DrawResourceDesc) -> bool,
 ) -> SceneDrawPassPlan {
     let mut plan = SceneDrawPassPlan {
         scene_name: blueprint.scene_name.clone(),
@@ -103,7 +103,8 @@ pub(crate) fn draw_pass_plan_from(
         .iter()
         .any(|draw| draw.kind == DrawResourceKind::Sky);
 
-    for (draw_index, draw) in blueprint.draws.iter().enumerate().skip(first_draw) {
+    let draws = blueprint.draws.iter().enumerate();
+    for (draw_index, draw) in draws.filter(|(_, draw)| is_wanted(draw)) {
         let material = draw
             .material_bind_index
             .and_then(|index| blueprint.material_binds.get(index));

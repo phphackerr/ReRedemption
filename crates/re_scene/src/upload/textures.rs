@@ -172,7 +172,7 @@ pub(crate) fn collect_texture_requests(plan: &crate::RenderScenePlan) -> Vec<Tex
 /// The pictures that models joining a scene need on top of `loaded`, or `None` if they need one
 /// of those in another way.
 pub(crate) fn joining_texture_requests(
-    joining: &[crate::RenderSceneDrawable],
+    joining: &[&crate::RenderSceneDrawable],
     loaded: &[TextureUploadRequest],
 ) -> Option<Vec<TextureUploadRequest>> {
     let mut requests = BTreeMap::new();

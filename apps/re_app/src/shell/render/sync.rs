@@ -329,7 +329,7 @@ impl WindowShell {
     }
 
     pub(crate) fn rebuild_scene_renderer_from_retained_plan(&mut self) -> bool {
-        self.rebuild_scene_renderer_from_retained_plan_skipping_animation(None)
+        self.rebuild_scene_renderer_from_retained_plan_skipping_animations(&[])
     }
 
     pub(crate) fn set_runtime_model(
@@ -384,9 +384,7 @@ impl WindowShell {
         if !replaced {
             return false;
         }
-        if !self.rebuild_scene_renderer_from_retained_plan_skipping_animation(
-            skip_animation_drawable_index,
-        ) {
+        if !self.show_changed_models(skip_animation_drawable_index.as_slice()) {
             return false;
         }
         let _ = self.sync_runtime_thing_collision_bounds_from_scene_plan(thing_guid);

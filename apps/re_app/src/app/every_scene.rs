@@ -1447,17 +1447,19 @@ fn a_changed_scene_looks_as_it_did() -> Result<()> {
     Ok(())
 }
 
-/// Models added to a scene on the graphics card look as they do in a scene made with them.
+/// Models added to a scene on the graphics card, and those changed there, look as they do in a
+/// scene made with them.
 #[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
-fn models_join_a_scene_as_if_always_there() -> Result<()> {
+fn models_join_and_change_as_if_always_there() -> Result<()> {
     let root = PathBuf::from(std::env::var("GAME_DATA")?);
     let mut provider = re_assets::AssetProvider::new();
     re_assets::mount_default_game_data(&mut provider, &root)?;
     let config = re_render::OffscreenRenderConfig::default();
     let renderer = pollster::block_on(re_render::HeadlessRenderer::new(config))?;
     let (device, queue) = (renderer.device(), renderer.queue());
+    let mut seen = BTreeSet::new();
     for name in ["P1_IN4D.nsd", "UNIV_7_7.nsd"] {
         let mut plan = re_scene::build_render_scene_plan(&provider, name)?;
         let mut models = re_scene::RenderSceneBuildCache::default();
@@ -1504,41 +1506,149 @@ fn models_join_a_scene_as_if_always_there() -> Result<()> {
         };
         let mut scene = make(&shown, &bitmaps)?;
         let before = renderer.render_scene_offscreen(&mut scene)?;
+        // One picture differs a little from the next even when nothing changes: lights flicker.
+        let noise = before.brightness / 100_000;
 
         let mut upload = shown;
-        // The last are more than there is room for.
-        for templates in [&["gib_4_0"][..], &["arrow", "zombu"], &["gib_4_1"; 120]] {
-            add(&mut plan, templates)?;
+        let mut update = |plan: &re_scene::RenderScenePlan,
+                          scene: &mut re_render::SceneRenderPipeline,
+                          cache: &mut _,
+                          changed: &[usize]|
+         -> Result<re_scene::RenderSceneUpload> {
             let pictures = upload.textures.len();
-            assert!(re_scene::add_joined_models_to_upload(&plan, &mut upload));
-            let brought = load_bitmap_textures(&provider, &upload.textures[pictures..], &mut cache);
-            scene.add_joined_models(device, queue, &upload, &brought.textures)?;
-        }
+            let remade = re_scene::update_models_in_upload(plan, &mut upload, changed)
+                .context("It has to be built again")?;
+            let brought = load_bitmap_textures(&provider, &upload.textures[pictures..], cache);
+            scene.update_models(device, queue, &upload, &brought.textures, &remade, changed)?;
+            Ok(upload.clone())
+        };
+        let check = |plan: &re_scene::RenderScenePlan,
+                     scene: &mut re_render::SceneRenderPipeline,
+                     cache: &mut _,
+                     mut upload: re_scene::RenderSceneUpload,
+                     what: &str|
+         -> Result<u64> {
+            let anew = re_scene::build_scene_upload(plan);
+            let bitmaps = load_bitmap_textures_for_upload(&provider, &anew, cache).textures;
+            let resources = re_render::upload_scene_static_resources_with_bitmaps(
+                device, queue, &anew, &bitmaps,
+            )?;
+            // Its lights flicker in step, but no model carries on with its clip.
+            let bounds = re_scene::SceneBounds::from_upload(&anew);
+            let all = (0..anew.drawables.len()).collect::<Vec<_>>();
+            let mut made = scene.rebuilt_with_resources(device, queue, resources, bounds, &all);
+            assert_eq!(upload.drawables, anew.drawables);
+            assert_eq!(upload.silhouette_shadows, anew.silhouette_shadows);
+            // Pictures that came later are at the end, and those no longer needed stay.
+            assert!(upload.textures.len() >= anew.textures.len());
+            upload.textures = anew.textures.clone();
+            assert!(upload == anew);
+            let mut last = 0;
+            for time_ms in [0, 0, 700] {
+                scene.set_animation_time_ms(queue, time_ms, None);
+                made.set_animation_time_ms(queue, time_ms, None);
+                let changed = renderer.render_scene_offscreen(scene)?;
+                let made = renderer.render_scene_offscreen(&mut made)?;
+                println!(
+                    "{name}, {what}: {} {} {}",
+                    before.brightness, changed.brightness, made.brightness
+                );
+                assert_eq!(changed.visible_draw_items, made.visible_draw_items);
+                assert!(made.brightness.abs_diff(changed.brightness) < noise);
+                last = made.brightness;
+            }
+            Ok(last)
+        };
 
-        let anew = re_scene::build_scene_upload(&plan);
-        let bitmaps = load_bitmap_textures_for_upload(&provider, &anew, &mut cache).textures;
-        let mut made = make(&anew, &bitmaps)?;
-        assert_eq!(upload.textures.len(), anew.textures.len());
-        assert_eq!(upload.drawables, anew.drawables);
-        // The pictures that came later are at the end.
-        upload.textures = anew.textures.clone();
-        assert!(upload == anew);
-        for time_ms in [0, 0, 700] {
-            scene.set_animation_time_ms(queue, time_ms, None);
-            made.set_animation_time_ms(queue, time_ms, None);
-            let joined = renderer.render_scene_offscreen(&mut scene)?;
-            let made = renderer.render_scene_offscreen(&mut made)?;
-            println!(
-                "{name}: {} {} {}",
-                before.brightness, joined.brightness, made.brightness
-            );
-            assert_eq!(joined.visible_draw_items, made.visible_draw_items);
-            // One picture differs a little from the next even when nothing changes.
-            let seen = made.brightness.abs_diff(before.brightness);
-            assert!(seen > before.brightness / 100);
-            assert!(made.brightness.abs_diff(joined.brightness) < seen / 1000);
+        // The last are more than there is room for.
+        for templates in [&["gib_4_0"][..], &["arrow", "Christof"], &["gib_4_1"; 120]] {
+            add(&mut plan, templates)?;
+            update(&plan, &mut scene, &mut cache, &[])?;
+        }
+        let joined = update(&plan, &mut scene, &mut cache, &[])?;
+        let mut last = check(&plan, &mut scene, &mut cache, joined, "joined")?;
+
+        let guid_of = |plan: &re_scene::RenderScenePlan, template: &str| {
+            let mut things = plan.instances.iter().rev();
+            let is_it = |name: &str| name.eq_ignore_ascii_case(template);
+            things
+                .find(|thing| thing.template_name.as_deref().is_some_and(is_it))
+                .map(|thing| thing.thing_guid)
+                .context("Not in the scene")
+        };
+        let christof = guid_of(&plan, "Christof")?;
+        let zombu = guid_of(&plan, "zombu")?;
+        let steps = [
+            ("sword", "broadsword"),
+            ("mace", "mace"),
+            ("shield", "buckler"),
+            ("no weapon", ""),
+            ("sword again", "broadsword"),
+            ("armour", "chain"),
+            ("no head", ""),
+            ("no armour", ""),
+        ];
+        for (what, model) in steps {
+            let changed = match what {
+                "shield" => {
+                    re_scene::set_actor_secondary_armor_drawable_in_render_scene_plan_with_cache(
+                        &provider,
+                        &mut plan,
+                        &mut models,
+                        christof,
+                        model,
+                    )?
+                    .into_iter()
+                    .collect()
+                }
+                "no weapon" => re_scene::deactivate_actor_weapon_drawable_in_render_scene_plan(
+                    &mut plan, christof,
+                )
+                .into_iter()
+                .collect(),
+                "armour" | "no armour" => {
+                    re_scene::set_actor_no_item_armor_variant_in_render_scene_plan_with_cache(
+                        &provider,
+                        &mut plan,
+                        &mut models,
+                        christof,
+                        model,
+                    )?
+                }
+                "no head" => {
+                    assert!(
+                        re_scene::replace_model_drawable_in_render_scene_plan_with_cache(
+                            &provider,
+                            &mut plan,
+                            &mut models,
+                            zombu,
+                            "zombu_nohead.nod",
+                        )?
+                    );
+                    let index = model_drawable_index_for_guid(&plan, zombu);
+                    index.into_iter().collect::<Vec<_>>()
+                }
+                _ => re_scene::set_actor_weapon_drawable_in_render_scene_plan_with_cache(
+                    &provider,
+                    &mut plan,
+                    &mut models,
+                    christof,
+                    model,
+                )?
+                .into_iter()
+                .collect(),
+            };
+            assert!(!changed.is_empty(), "{what}");
+            let upload = update(&plan, &mut scene, &mut cache, &changed)?;
+            let now = check(&plan, &mut scene, &mut cache, upload, what)?;
+            if now.abs_diff(last) > 2 * noise {
+                seen.insert(what);
+            }
+            last = now;
         }
     }
+    println!("seen: {seen:?}");
+    assert_eq!(seen.len(), 8, "Each change shows in one of the scenes");
     Ok(())
 }
 

@@ -56,6 +56,10 @@ pub struct GpuModelDrawableInfo {
     pub sector_index: Option<u32>,
     pub vertex_base: u32,
     pub vertex_count: u32,
+    pub index_base: u32,
+    /// How many vertices and indices fit where its own are.
+    pub vertex_room: u32,
+    pub index_room: u32,
     pub lod_last_camera_depth: Option<f32>,
 }
 

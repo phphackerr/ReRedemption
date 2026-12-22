@@ -179,6 +179,9 @@ fn relight_model_vertices_uses_current_scaled_positions() {
         global_light_style_id: 0,
         vertex_base: 0,
         vertex_count: 1,
+        index_base: 0,
+        vertex_room: 1,
+        index_room: 0,
         lod_last_camera_depth: None,
         sector_index: None,
     };
@@ -227,6 +230,9 @@ fn relight_model_vertices_preserves_prelit_surface_colors() {
         global_light_style_id: 0,
         vertex_base: 0,
         vertex_count: 1,
+        index_base: 0,
+        vertex_room: 1,
+        index_room: 0,
         lod_last_camera_depth: None,
         sector_index: None,
     };
@@ -1184,6 +1190,9 @@ fn models_carry_on_with_their_clips_in_a_changed_scene() {
         global_light_style_id: 0,
         vertex_base,
         vertex_count: 3,
+        index_base: 0,
+        vertex_room: 0,
+        index_room: 0,
         lod_last_camera_depth: None,
         sector_index: None,
     };

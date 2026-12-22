@@ -34,7 +34,9 @@ pub(crate) fn script_motion_render_speed(speed_fps: f32) -> f32 {
     }
 }
 
-fn ignore_prelit_colors(drawables: &mut [re_scene::ModelUploadDrawable]) {
+fn ignore_prelit_colors<'a>(
+    drawables: impl IntoIterator<Item = &'a mut re_scene::ModelUploadDrawable>,
+) {
     for drawable in drawables {
         drawable.has_prelit_colors = false;
         for batch in &mut drawable.batches {
@@ -73,12 +75,19 @@ impl WindowShell {
     /// as it is, unless they change more than themselves.
     pub(crate) fn show_joined_models(&mut self) -> bool {
         self.scene_changes.waiting = self.scene_changes.held;
-        self.scene_changes.held || self.add_joined_models() || {
-            self.rebuild_scene_renderer_from_retained_plan()
-        }
+        self.scene_changes.held || self.show_changed_models(&[])
     }
 
-    fn add_joined_models(&mut self) -> bool {
+    /// Shows the models under the numbers `changed`, which were replaced in the scene's plan, and
+    /// those that joined its end. They start their clips afresh; what is drawn already stays as
+    /// it is, unless they change more than themselves.
+    pub(crate) fn show_changed_models(&mut self, changed: &[usize]) -> bool {
+        self.scene_changes.waiting = false;
+        self.update_models(changed)
+            || self.rebuild_scene_renderer_from_retained_plan_skipping_animations(changed)
+    }
+
+    fn update_models(&mut self, changed: &[usize]) -> bool {
         let (Some(renderer), Some(scene_renderer), Some(plan), Some(upload)) = (
             self.renderer.as_ref(),
             self.scene_renderer.as_mut(),
@@ -87,13 +96,26 @@ impl WindowShell {
         ) else {
             return false;
         };
-        let (first, pictures) = (upload.drawables.len(), upload.textures.len());
-        if !re_scene::add_joined_models_to_upload(plan, upload) {
+        let pictures = upload.textures.len();
+        let Some(remade) = re_scene::update_models_in_upload(plan, upload, changed) else {
             return false;
-        }
+        };
         if self.console.disable_prelights {
-            ignore_prelit_colors(&mut upload.drawables[first..]);
+            let drawables = upload.drawables.iter_mut().enumerate();
+            let made = drawables.filter(|(index, _)| remade.contains(index));
+            ignore_prelit_colors(made.map(|(_, drawable)| drawable));
         }
+        let things = remade
+            .iter()
+            .map(|&index| upload.drawables[index].thing_index)
+            .collect::<BTreeSet<_>>();
+        // Each of those that were there already is still lit by the sector it stands in.
+        let shown = &scene_renderer.resources().model_drawables;
+        let sectors = shown
+            .iter()
+            .filter(|drawable| things.contains(&drawable.thing_index))
+            .map(|drawable| (drawable.thing_index, drawable.sector_index))
+            .collect::<BTreeMap<_, _>>();
         let textures = &upload.textures[pictures..];
         let bitmaps = load_bitmap_textures(&self.provider, textures, &mut self.bitmap_cache);
         // Building the scene again tells what is wrong with a picture.
@@ -102,29 +124,19 @@ impl WindowShell {
         }
         let (device, queue) = (renderer.device(), renderer.queue());
         if scene_renderer
-            .add_joined_models(device, queue, upload, &bitmaps.textures)
+            .update_models(device, queue, upload, &bitmaps.textures, &remade, changed)
             .is_err()
         {
             return false;
         }
-        self.scene_bounds =
-            re_scene::SceneBounds::with_drawables(self.scene_bounds, &upload.drawables[first..]);
-        self.place_models(first);
+        let made = remade.iter().map(|&index| &upload.drawables[index]);
+        self.scene_bounds = re_scene::SceneBounds::with_drawables(self.scene_bounds, made);
+        self.place_models(Some((&things, &sectors)));
         let now = re_core::clock::now();
         self.sync_runtime_model_alpha(now);
         self.sync_runtime_model_scale(now);
         self.sync_runtime_model_shells(now);
         true
-    }
-
-    pub(crate) fn rebuild_scene_renderer_from_retained_plan_skipping_animation(
-        &mut self,
-        skip_animation_drawable_index: Option<usize>,
-    ) -> bool {
-        let skip = skip_animation_drawable_index
-            .into_iter()
-            .collect::<Vec<_>>();
-        self.rebuild_scene_renderer_from_retained_plan_skipping_animations(&skip)
     }
 
     pub(crate) fn rebuild_scene_renderer_from_retained_plan_skipping_animations(
@@ -216,7 +228,7 @@ impl WindowShell {
                 scene_renderer.set_model_drawable_hidden(drawable_index, true);
             }
         }
-        self.place_models(0);
+        self.place_models(None);
         let now = re_core::clock::now();
         self.sync_runtime_model_alpha(now);
         self.sync_runtime_model_scale(now);
@@ -237,8 +249,10 @@ impl WindowShell {
         true
     }
 
-    /// Puts the models from the plan's drawable `first` on where their things are by now.
-    fn place_models(&mut self, first: usize) {
+    /// Puts the models of the scene, or of some of its `things`, where the things are by now.
+    /// The things come with the sectors that are known to light them.
+    fn place_models(&mut self, things: Option<(&BTreeSet<usize>, &BTreeMap<usize, Option<u32>>)>) {
+        let is_wanted = |thing: usize| things.is_none_or(|(things, _)| things.contains(&thing));
         let script_transforms = self
             .script_runtime
             .as_ref()
@@ -247,7 +261,11 @@ impl WindowShell {
         let player_visual = self.player.as_ref().and_then(|player| player.visual);
         // The player is lit by the sector under their feet; a fresh upload lights them where
         // they first stood.
-        let player = self.player.as_ref().filter(|_| first == 0);
+        let is_player = |player: &&WindowPlayerState| {
+            let visual = player.visual.as_ref();
+            visual.is_some_and(|visual| is_wanted(visual.thing_index))
+        };
+        let player = self.player.as_ref().filter(is_player);
         let player_sector = player.and_then(|player| {
             let position = player.visual?.position;
             player
@@ -262,10 +280,11 @@ impl WindowShell {
         ) {
             let mut translations = Vec::new();
             let mut rotations = Vec::new();
-            let drawables = plan.drawables.get(first..).unwrap_or_default();
+            let drawables = plan.drawables.iter();
+            let drawables = drawables.filter(|drawable| is_wanted(drawable.thing_index));
             for (thing_index, position, orientation) in script_transforms {
                 let Some(drawable) = drawables
-                    .iter()
+                    .clone()
                     .find(|drawable| drawable.thing_index == thing_index)
                 else {
                     continue;
@@ -292,7 +311,7 @@ impl WindowShell {
             }
             if let Some(visual) = player_visual
                 && let Some(drawable) = drawables
-                    .iter()
+                    .clone()
                     .find(|drawable| drawable.thing_index == visual.thing_index)
             {
                 let base_position = drawable.frame_position.unwrap_or(visual.position);
@@ -321,14 +340,16 @@ impl WindowShell {
                 renderer.queue(),
                 &rotations,
             );
+            let mut sectors = things.map_or_else(BTreeMap::new, |(_, sectors)| sectors.clone());
             if let Some(visual) = player_visual
-                && first == 0
+                && is_wanted(visual.thing_index)
             {
-                scene_renderer.relight_model_drawables_by_thing_sectors(
-                    renderer.queue(),
-                    &[(visual.thing_index, player_sector)],
-                );
+                sectors.insert(visual.thing_index, player_sector);
             }
+            scene_renderer.relight_model_drawables_by_thing_sectors(
+                renderer.queue(),
+                &sectors.into_iter().collect::<Vec<_>>(),
+            );
         }
     }
 
