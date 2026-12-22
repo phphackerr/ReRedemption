@@ -152,13 +152,14 @@ impl WindowShell {
 
     pub(super) fn start_intro(&mut self) {
         self.video.after = AfterVideo::NewGame;
-        if !self.video.disabled {
+        let told = !matches!(self.new_game, Some(WindowLoadRequest::Scene(_)));
+        if told && !self.video.disabled {
             self.video.pending.push_back("intro.bik".into());
         }
         // The game is on its way while the movie plays.
         if self.poll_video() {
             self.forget_game();
-            self.load_ahead(new_game_request());
+            self.load_ahead(self.new_game_request());
         }
     }
 
@@ -250,13 +251,20 @@ impl WindowShell {
                 if self.loading_ahead.is_none() {
                     self.forget_game();
                 }
-                self.console_load_request(new_game_request());
+                self.console_load_request(self.new_game_request());
                 if self.current_request.is_some() {
                     self.frontend_menu = None;
                 }
             }
         }
         false
+    }
+}
+
+impl WindowShell {
+    /// Where a new game begins, or was asked to.
+    fn new_game_request(&self) -> WindowLoadRequest {
+        self.new_game.clone().unwrap_or_else(new_game_request)
     }
 }
 

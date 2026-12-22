@@ -8,6 +8,15 @@ pub(crate) const RENDER_DETAIL_TRILINEAR_FLAG: u32 = 0x20;
 /// The settings hold this while reflections are switched off.
 const RENDER_DETAIL_NO_REFLECTIONS_FLAG: u32 = 0x10;
 
+/// The settings hold this while fog is switched off.
+const RENDER_DETAIL_NO_FOG_FLAG: u32 = 0x4000;
+
+fn fog_enabled(settings: &re_config::Settings) -> bool {
+    settings
+        .u32(re_config::RENDER, "detailFlags")
+        .is_none_or(|flags| flags & RENDER_DETAIL_NO_FOG_FLAG == 0)
+}
+
 pub(crate) fn reflections_enabled(settings: &re_config::Settings) -> bool {
     settings
         .u32(re_config::RENDER, "detailFlags")
@@ -899,7 +908,8 @@ pub(crate) fn build_render_visual_plan(
     let end = sane_f32_from_bits(environment.field_84).unwrap_or(0.0);
     let far_clip = sane_f32_from_bits(environment.field_88).unwrap_or(0.0);
     let color_rgb = normalize_color(vec3_to_array(environment.vector_74));
-    let enabled = matches!(mode, 1..=3)
+    let enabled = fog_enabled(&settings)
+        && matches!(mode, 1..=3)
         && color_rgb.iter().all(|value| value.is_finite())
         && match mode {
             1 => start_or_density.is_finite() && end.is_finite() && end > start_or_density,

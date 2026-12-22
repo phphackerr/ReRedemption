@@ -76,6 +76,9 @@ cargo run --release -p re_app -- --game-data <game folder> --window-scene scenes
 cargo run --release -p re_app -- --game-data <game folder> --window-level P1_CAST.nil
 ```
 
+Started with no arguments in the game folder, it opens the game's menu. The game's own options,
+such as `-size 1024 768`, `-full`, `-nosound` or `-level <name>`, are understood too.
+
 `cargo run -p re_app -- --help` lists every option, including the headless checks below.
 
 ### Controls

@@ -86,7 +86,8 @@ impl Options {
     pub(crate) fn new(provider: &re_assets::AssetProvider) -> Self {
         Self {
             base: Settings::load(provider, re_config::GAME_SETTINGS_FILE),
-            user: Settings::load(provider, re_config::USER_SETTINGS_FILE),
+            user: re_config::start_choices()
+                .over(Settings::load(provider, re_config::USER_SETTINGS_FILE)),
             ..Default::default()
         }
     }
@@ -669,6 +670,8 @@ impl WindowShell {
                         .runtime
                         .print(format!("Saving settings failed: {err}"));
                     eprintln!("Saving settings failed: {err}");
+                } else {
+                    re_config::end_start_choices(self.options.detail_changed(&previous));
                 }
                 if page == Controls {
                     self.player_camera.mouse_pitch = self.options.checked("opconmousepitch");

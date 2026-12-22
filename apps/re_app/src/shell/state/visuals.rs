@@ -14,8 +14,11 @@ pub(crate) fn run_window_shell_with_event_loop(
     _options: WindowShellOptions,
 ) -> Result<()> {
     let mut provider = re_assets::AssetProvider::new();
-    re_assets::mount_default_game_data(&mut provider, &args.game_data)
+    let start = &args.start;
+    StartOptions::mount(&mut provider, &args.game_data, start.user_folder.as_deref())
         .with_context(|| format!("mounting game files at {}", args.game_data.display()))?;
+    let asked = start.settings(&re_config::Settings::load_game(&provider));
+    re_config::set_start_settings(asked);
     let (voice_catalog, voice_subtitle_catalog, voice_lipsync_catalog) =
         load_voice_catalog(&provider);
     let localized_strings = load_window_nls_catalog(&provider);
@@ -58,6 +61,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     let buy_sell_skin = load_window_buy_sell_skin(&provider);
     let read_text_skin = load_window_read_text_skin(&provider);
     let mut audio = match AudioRuntime::open() {
+        _ if start.no_sound => None,
         Ok(audio) => Some(audio),
         Err(error) => {
             eprintln!("audio_output unavailable: {error:#}");
@@ -72,6 +76,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         options.apply_audio(audio);
     }
     let companion_orders = options.companion_orders();
+    let new_game = start.new_game(&provider);
     let mut app = WindowShell {
         options,
         provider: provider.into(),
@@ -105,6 +110,10 @@ pub(crate) fn run_window_shell_with_event_loop(
         read_text_skin,
         game_fast_random: re_core::rng::SharedFastRandom::from_seed(fast_random_seed_ms()),
         game_data: args.game_data.clone(),
+        user_folder: start.user_folder.clone(),
+        full_screen: start.full_screen,
+        no_vsync: start.no_vsync,
+        new_game,
         current_request: args.window_request.clone(),
         video: crate::app::video::VideoPlayer::new(args.no_video, args.video_filter),
         frontend_menu: args
@@ -123,6 +132,11 @@ pub(crate) fn run_window_shell_with_event_loop(
 #[derive(Default)]
 pub(crate) struct WindowShell {
     pub(crate) game_data: PathBuf,
+    pub(crate) user_folder: Option<PathBuf>,
+    pub(crate) full_screen: bool,
+    pub(crate) no_vsync: bool,
+    /// Where a new game begins, when it was asked to begin elsewhere than it does.
+    pub(crate) new_game: Option<WindowLoadRequest>,
     pub(crate) provider: Arc<re_assets::AssetProvider>,
     pub(crate) audio: Option<AudioRuntime>,
     pub(crate) voice_catalog: BTreeMap<String, String>,

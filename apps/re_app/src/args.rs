@@ -6,6 +6,7 @@ use crate::*;
 #[derive(Debug, Default)]
 pub(crate) struct Args {
     pub(crate) no_video: bool,
+    pub(crate) start: StartOptions,
     pub(crate) video_filter: re_render::VideoFilter,
     pub(crate) game_data: PathBuf,
     pub(crate) check_assets: bool,

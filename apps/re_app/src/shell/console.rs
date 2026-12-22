@@ -449,6 +449,7 @@ pub(crate) fn visual_yaw_degrees_to_player_controller_yaw(yaw_degrees: f32) -> f
 
 pub(crate) fn start_window_static_scene_preload_worker(
     game_data: PathBuf,
+    user_folder: Option<PathBuf>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     surface_format: wgpu::TextureFormat,
@@ -457,7 +458,7 @@ pub(crate) fn start_window_static_scene_preload_worker(
     let (result_tx, result_rx) = mpsc::channel();
     let handle = thread::spawn(move || {
         let mut provider = re_assets::AssetProvider::new();
-        let provider_error = re_assets::mount_default_game_data(&mut provider, &game_data)
+        let provider_error = StartOptions::mount(&mut provider, &game_data, user_folder.as_deref())
             .err()
             .map(|error| format!("{error:#}"));
         let mut bitmap_cache = BitmapTextureLoadCache::default();

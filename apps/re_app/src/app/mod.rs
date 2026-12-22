@@ -33,7 +33,11 @@ impl ApplicationHandler for WindowShell {
 
         let attrs = Window::default_attributes()
             .with_title("ReRedemption")
-            .with_inner_size(self.options.window_size());
+            .with_inner_size(self.options.window_size())
+            .with_fullscreen(
+                self.full_screen
+                    .then_some(winit::window::Fullscreen::Borderless(None)),
+            );
         let window = event_loop
             .create_window(attrs)
             .expect("winit window creation failed");
@@ -41,7 +45,10 @@ impl ApplicationHandler for WindowShell {
         self.make_cursors(event_loop, window.inner_size().height);
         self.autosaves = true;
         let window = Arc::new(window);
-        let config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
+        let mut config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
+        if self.no_vsync {
+            config.present_mode = wgpu::PresentMode::Immediate;
+        }
         let renderer =
             match pollster::block_on(re_render::SurfaceRenderer::new(window.clone(), config)) {
                 Ok(renderer) => renderer,
@@ -59,6 +66,7 @@ impl ApplicationHandler for WindowShell {
         );
         self.static_scene_preload_worker = Some(start_window_static_scene_preload_worker(
             self.game_data.clone(),
+            self.user_folder.clone(),
             renderer.device().clone(),
             renderer.queue().clone(),
             renderer.scene_format(),

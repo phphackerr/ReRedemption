@@ -114,7 +114,11 @@ pub(crate) fn parse_args() -> Result<Args> {
     let mut window_request = None;
     let mut window_location = None;
 
-    let mut args = std::env::args().skip(1);
+    let mut start = StartOptions::default();
+
+    let mut args = std::env::args().skip(1).peekable();
+    // Started with nothing said, it is the game that is wanted.
+    window |= args.peek().is_none();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--video-catmull-rom" => video_filter = re_render::VideoFilter::Enhanced,
@@ -233,7 +237,6 @@ pub(crate) fn parse_args() -> Result<Args> {
                 );
             }
             "--scene-smoke-strict" => scene_smoke_strict = true,
-            "-console" | "/console" | "-devmode" | "/devmode" => {}
             "--console-command" => {
                 console_commands.push(
                     args.next()
@@ -275,16 +278,19 @@ pub(crate) fn parse_args() -> Result<Args> {
                     *existing = Some(location);
                 }
             }
-            "--help" | "-h" => {
+            "--help" | "-h" | "-?" | "/?" => {
                 print_help();
                 std::process::exit(0);
             }
-            other => bail!("unknown argument: {other}"),
+            other if other.starts_with("--") => bail!("unknown argument: {other}"),
+            other if start.take(other, &mut args) => window = true,
+            other => eprintln!("unknown argument: {other}"),
         }
     }
 
     Ok(Args {
-        no_video,
+        no_video: no_video || start.no_cutscenes,
+        start,
         video_filter,
         game_data,
         check_assets,

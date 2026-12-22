@@ -7,6 +7,7 @@
 //! little-endian bytes followed by a check byte (`3333B33F58` is 1.4).
 
 use re_assets::{AssetClass, AssetProvider};
+use std::sync::{PoisonError, RwLock};
 
 /// Settings changed in this engine, stored apart from the game's INI.
 pub const USER_SETTINGS_FILE: &str = "reredemption.ini";
@@ -19,6 +20,65 @@ pub const RENDER: &str = "render";
 
 /// Section holding the gameplay options (camera behaviour and the like).
 pub const GAME_OPTIONS: &str = "gameOptions";
+
+static START_SETTINGS: RwLock<Settings> = RwLock::new(Settings {
+    sections: Vec::new(),
+});
+
+/// Settings the game was started with. They count for more than those in its files.
+pub fn set_start_settings(settings: Settings) {
+    *START_SETTINGS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = settings;
+}
+
+fn start_settings() -> Settings {
+    let settings = START_SETTINGS.read();
+    settings.unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Those of the settings the game was started with that the player may choose as well.
+pub fn start_choices() -> Settings {
+    let mut settings = start_settings();
+    settings.retain(|key| !is_derived(key));
+    settings
+}
+
+/// The player has made choices since. Of what the game was started with only the values behind
+/// a level of detail still count, and not even they when a `new_detail` was chosen.
+pub fn end_start_choices(new_detail: bool) {
+    let mut settings = start_settings();
+    settings.retain(|key| !new_detail && is_derived(key));
+    set_start_settings(settings);
+}
+
+/// The values that stand behind the number of a level of detail.
+const DERIVED: [(&str, &[&str]); 2] = [
+    (
+        "modelLODIndex",
+        &[
+            "modelLODScale",
+            "modelLODMax",
+            "modelLODMin",
+            "modelLODMinDist",
+        ],
+    ),
+    (
+        "shadowDetailIndex",
+        &[
+            "shadowMode",
+            "shadowDetail",
+            "shadowHeight",
+            "shadowMaxDist",
+            "shadowFullDist",
+        ],
+    ),
+];
+
+fn is_derived(key: &str) -> bool {
+    let mut derived = DERIVED.iter().flat_map(|(_, derived)| *derived);
+    derived.any(|name| name.eq_ignore_ascii_case(key))
+}
 
 /// The contents of one settings file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -40,27 +100,7 @@ impl Settings {
         let mut base = Self::load(provider, GAME_SETTINGS_FILE);
         // The game's INI stores the calculated values alongside the preset.
         // A new index must not inherit the old preset's calculated values.
-        for (index, derived) in [
-            (
-                "modelLODIndex",
-                &[
-                    "modelLODScale",
-                    "modelLODMax",
-                    "modelLODMin",
-                    "modelLODMinDist",
-                ][..],
-            ),
-            (
-                "shadowDetailIndex",
-                &[
-                    "shadowMode",
-                    "shadowDetail",
-                    "shadowHeight",
-                    "shadowMaxDist",
-                    "shadowFullDist",
-                ][..],
-            ),
-        ] {
+        for (index, derived) in DERIVED {
             if settings.u32(RENDER, index).is_some() {
                 for section in base
                     .sections
@@ -74,7 +114,23 @@ impl Settings {
             }
         }
         settings.sections.extend(base.sections);
-        settings
+        start_settings().over(settings)
+    }
+
+    fn retain(&mut self, keeps: impl Fn(&str) -> bool) {
+        for section in &mut self.sections {
+            section.entries.retain(|(key, _)| keeps(key));
+        }
+    }
+
+    /// These settings, and those of `others` that are not among them.
+    pub fn over(&self, mut others: Self) -> Self {
+        for section in &self.sections {
+            for (key, value) in &section.entries {
+                others.set(&section.name, key, value);
+            }
+        }
+        others
     }
 
     pub fn set(&mut self, section: &str, key: &str, value: impl ToString) {
@@ -296,4 +352,24 @@ fn options_user_settings_override_game_ini_and_round_trip() {
         std::fs::remove_file(dir.join(name)).unwrap();
     }
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn start_settings_count_until_others_are_chosen() {
+    let provider = AssetProvider::new();
+    let mut asked = Settings::default();
+    asked.set(RENDER, "screenWidth", 800);
+    asked.set(RENDER, "shadowMode", 1);
+    set_start_settings(asked);
+    let now = |key| Settings::load_game(&provider).u32(RENDER, key);
+    assert_eq!(
+        (now("screenWidth"), now("shadowMode")),
+        (Some(800), Some(1))
+    );
+    assert_eq!(start_choices().u32(RENDER, "screenWidth"), Some(800));
+    assert_eq!(start_choices().u32(RENDER, "shadowMode"), None);
+    end_start_choices(false);
+    assert_eq!((now("screenWidth"), now("shadowMode")), (None, Some(1)));
+    end_start_choices(true);
+    assert_eq!(now("shadowMode"), None);
 }
