@@ -1858,6 +1858,16 @@ fn the_smith_buys_and_sells(shell: &mut WindowShell) -> Result<()> {
     }
     click(shell, done);
     assert!(shell.buy_sell.is_none() && !shell.inventory_open);
+    // The smith has a word to say at parting, one of two.
+    let told = shell.console.runtime.output();
+    assert!(
+        told.iter().any(|line| {
+            let said = line.text.starts_with("script_sound_create_at_thing");
+            let line = &line.text;
+            said && (line.contains("Jiri_0_0_85.wav") || line.contains("Jiri_0_0_86.wav"))
+        }),
+        "the smith keeps silent"
+    );
     Ok(())
 }
 

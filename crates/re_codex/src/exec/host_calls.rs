@@ -568,6 +568,15 @@ pub(crate) fn execute_code_with_native_host_context(
             }
             0xb2..=0xba | 0xbb | 0xbf..=0xc1 | 0xc5 => {
                 if structural_members && (0xb2..=0xb5).contains(&opcode) {
+                    if opcode <= 0xb3 {
+                        initialize_class_of_static(
+                            class,
+                            method,
+                            &mut frame,
+                            pc,
+                            class_lookup_context,
+                        );
+                    }
                     match execute_field_access(class, method, &mut frame, pc, opcode) {
                         Some(true) => continue,
                         Some(false) => {

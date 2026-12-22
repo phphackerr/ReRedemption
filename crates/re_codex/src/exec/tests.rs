@@ -1903,6 +1903,29 @@ fn script_runtime_persists_instance_fields() {
 }
 
 #[test]
+fn a_class_gets_its_static_values_before_they_are_first_read() {
+    let mut class = class_with_static_field_calls();
+    let mut initializer = method(&[0x10, 0x07, 0xb3, 0x00, 0x06, 0xb1], "()V", 1, 0);
+    initializer.name = "<clinit>".to_owned();
+    initializer.static_method = true;
+    initializer.class_initializer = true;
+    class.methods.push(initializer);
+    let mut runtime =
+        CodexScriptRuntime::from_classes(vec![class], StubCodexHost::new(Default::default()));
+    let mut get = || {
+        let got = runtime.invoke("Test", "GetS", "()I", &[]).unwrap();
+        got.return_value
+    };
+    assert_eq!(get(), Some(CodexHostValue::Int(7)));
+    assert_eq!(get(), Some(CodexHostValue::Int(7)));
+    // What a script puts there afterwards stays.
+    let set = runtime.invoke("Test", "SetS", "(I)V", &[CodexHostValue::Int(9)]);
+    assert_eq!(set.unwrap().exit, CodexScriptExit::ReturnedVoid);
+    let got = runtime.invoke("Test", "GetS", "()I", &[]).unwrap();
+    assert_eq!(got.return_value, Some(CodexHostValue::Int(9)));
+}
+
+#[test]
 fn treats_inline_static_mismatch_as_boundary() {
     let class = class_with_field_getter_call();
     let caller = method(&[0xb8, 0x00, 0x0a, 0xac], "()I", 1, 0);

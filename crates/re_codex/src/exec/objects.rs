@@ -96,6 +96,65 @@ pub(crate) fn execute_field_access(
     Some(true)
 }
 
+/// Runs the static initializer of the class whose static field the instruction at `pc` is
+/// after, and of the classes it extends, the first time any of them is asked for one. That
+/// is where scripts get their lists of lines, doors and the like from.
+pub(crate) fn initialize_class_of_static(
+    current_class: Option<&JavaClassFile>,
+    method: &JavaClassMethod,
+    frame: &mut VmFrame,
+    pc: usize,
+    lookup: Option<ClassLookupContext<'_>>,
+) {
+    let reference = current_class
+        .zip(read_u2(&method.code, pc + 1))
+        .and_then(|(class, index)| {
+            resolve_member_reference(class, index, JavaConstantPoolTag::Fieldref)
+        });
+    let (Some(reference), Some(lookup)) = (reference, lookup) else {
+        return;
+    };
+    let mut asked = Vec::new();
+    let mut name = reference.target_class;
+    while let Some(loaded) = find_class(lookup.classes, lookup.class_map, &name) {
+        // Not the name of any field, so it can note down that the class has been seen to.
+        let done = format!("{name}.<clinit>");
+        if frame.static_fields.insert(done, VmValue::Int(1)).is_some() {
+            break;
+        }
+        asked.push(&loaded.class);
+        name.clone_from(&loaded.class.super_class_name);
+    }
+    for class in asked.into_iter().rev() {
+        let mut methods = class.methods.iter();
+        let Some(initializer) = methods.find(|method| method.class_initializer && method.has_code)
+        else {
+            continue;
+        };
+        let result = execute_code_with_native_host_context(
+            Some(class),
+            initializer,
+            InitialState {
+                locals: Vec::new(),
+                heap: frame.heap.clone(),
+                objects: frame.objects.clone(),
+                static_fields: frame.static_fields.clone(),
+                next_object_id: frame.next_object_id,
+            },
+            None,
+            Some(lookup),
+            true,
+            0,
+        );
+        if result.exit == ExecutionExit::ReturnedVoid {
+            frame.heap = result.heap;
+            frame.objects = result.objects;
+            frame.static_fields = result.static_fields;
+            frame.next_object_id = result.next_object_id;
+        }
+    }
+}
+
 pub(crate) fn execute_new_object(
     current_class: Option<&JavaClassFile>,
     method: &JavaClassMethod,
