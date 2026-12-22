@@ -35,6 +35,30 @@ pub(crate) fn the_games_quests_can_be_shown() {
     assert_eq!(count, 45);
 }
 
+/// The gate to Vysehrad says it is locked only among the texts of the chronicle it is locked in.
+#[test]
+#[ignore = "GAME_DATA with the game's archives"]
+pub(crate) fn a_chronicle_brings_its_own_texts() {
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, std::env::var("GAME_DATA").unwrap()).unwrap();
+    let mut shell = WindowShell {
+        localized_strings: load_window_nls_catalog(&provider),
+        provider,
+        ..WindowShell::default()
+    };
+    let locked = |shell: &WindowShell| {
+        shell.localized_strings["oldt_exit_desc_7"] != shell.localized_strings["oldt_exit_desc_7_l"]
+    };
+    for (chronicle, says) in [
+        ("prague.nsc", true),
+        ("prague2.nsc", false),
+        ("prague", true),
+    ] {
+        shell.read_chronicle_strings(chronicle);
+        assert_eq!(locked(&shell), says, "{chronicle}");
+    }
+}
+
 #[test]
 pub(crate) fn quest_flash_phase_matches_half_second_toggle_and_duration() {
     assert!(quest_flash_phase_visible(0));

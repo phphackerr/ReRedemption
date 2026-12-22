@@ -2,36 +2,61 @@
 
 use super::*;
 
+/// Every text there is. Where tables disagree, those all chronicles share have the last word;
+/// the texts of the chronicle being played go over these with [`overlay_string_table`].
 pub(crate) fn load_window_nls_catalog(
     provider: &re_assets::AssetProvider,
 ) -> BTreeMap<String, String> {
-    fn visit(
-        provider: &re_assets::AssetProvider,
-        directory: &str,
-        out: &mut BTreeMap<String, String>,
-    ) {
+    fn visit(provider: &re_assets::AssetProvider, directory: &str, tables: &mut Vec<String>) {
         for entry in provider.enumerate(directory) {
             if entry.directory {
-                visit(provider, &entry.relative_path, out);
-                continue;
-            }
-            if !entry.relative_path.to_ascii_lowercase().ends_with(".nls") {
-                continue;
-            }
-            let Ok(blob) = provider.open(&entry.relative_path, re_assets::AssetClass::StringTable)
-            else {
-                continue;
-            };
-            for entry in re_formats::parse_nls(&entry.relative_path, &blob.bytes).entries {
-                out.insert(entry.key, entry.text);
+                visit(provider, &entry.relative_path, tables);
+            } else if entry.relative_path.to_ascii_lowercase().ends_with(".nls") {
+                tables.push(entry.relative_path);
             }
         }
     }
 
+    let mut tables = Vec::new();
+    visit(provider, "Strings", &mut tables);
+    visit(provider, "Misc", &mut tables);
+    tables.sort_by_key(|table| match asset_stem_key(table).as_str() {
+        added if added.starts_with('_') => 2,
+        "system" | "game" | "effects" | "chronicles" => 1,
+        _ => 0,
+    });
     let mut out = BTreeMap::new();
-    visit(provider, "Strings", &mut out);
-    visit(provider, "Misc", &mut out);
+    for table in &tables {
+        overlay_string_table(provider, table, &mut out);
+    }
     out
+}
+
+/// Puts the texts of `table` over those already in `strings`.
+pub(crate) fn overlay_string_table(
+    provider: &re_assets::AssetProvider,
+    table: &str,
+    strings: &mut BTreeMap<String, String>,
+) {
+    if let Ok(blob) = provider.open(table, re_assets::AssetClass::StringTable) {
+        for entry in re_formats::parse_nls(table, &blob.bytes).entries {
+            strings.insert(entry.key, entry.text);
+        }
+    }
+}
+
+impl WindowShell {
+    /// Takes up the texts of the chronicle about to be played.
+    pub(crate) fn read_chronicle_strings(&mut self, chronicle: &str) {
+        match re_scene::load_chronicle(&self.provider, chronicle) {
+            Ok(info) => {
+                for table in &info.string_tables {
+                    overlay_string_table(&self.provider, table, &mut self.localized_strings);
+                }
+            }
+            Err(error) => eprintln!("chronicle texts chronicle={chronicle}: {error}"),
+        }
+    }
 }
 
 pub(crate) fn load_window_rollover_font(

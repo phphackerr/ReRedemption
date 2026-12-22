@@ -480,6 +480,10 @@ impl WindowShell {
         self.show_loading_plate();
         self.collect_static_scene_preload_results();
         let restored = save.is_some();
+        if let Some(chronicle) = request.chronicle() {
+            let chronicle = chronicle.to_owned();
+            self.read_chronicle_strings(&chronicle);
+        }
         if save.is_none() {
             self.run_end_scene_callbacks(exit_num.unwrap_or(-1));
             self.remember_departure(&request);

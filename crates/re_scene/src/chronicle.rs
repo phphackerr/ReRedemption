@@ -24,11 +24,14 @@ pub struct ChronicleInfo {
     pub script_class: Option<String>,
     pub metafile_name: Option<String>,
     pub player_template: Option<String>,
+    /// The chronicle's own tables of texts, whose words come before any other table's.
+    pub string_tables: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct ChronicleMetafileInfo {
     player_template: Option<String>,
+    string_tables: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -282,6 +285,7 @@ fn hydrate_chronicle_metafile(
     let blob = provider.open(path, AssetClass::Chronicle)?;
     let metafile = parse_chronicle_metafile(&blob.bytes);
     chronicle.player_template = metafile.player_template;
+    chronicle.string_tables = metafile.string_tables;
     Ok(())
 }
 
@@ -296,6 +300,9 @@ fn parse_chronicle_metafile(bytes: &[u8]) -> ChronicleMetafileInfo {
         let tokens = split_tokens(stripped);
         if tokens.len() >= 2 && tokens[0].eq_ignore_ascii_case("player") {
             info.player_template = Some(tokens[1].clone());
+        }
+        if tokens.len() >= 2 && tokens[0].eq_ignore_ascii_case("nls") {
+            info.string_tables.push(tokens[1].clone());
         }
     }
     info
@@ -455,6 +462,13 @@ mod tests {
         assert_eq!(info.exits[0].flags, 0x1);
         assert_eq!(info.script_class.as_deref(), Some("PragueChronicle"));
         assert_eq!(info.metafile_name.as_deref(), Some("prague.nmf"));
+    }
+
+    #[test]
+    fn metafile_names_the_player_and_the_chronicles_texts() {
+        let info = parse_chronicle_metafile(b"PLAYER\tChristof\nNLS   prague.nls\nNVO game.nvo\n");
+        assert_eq!(info.player_template.as_deref(), Some("Christof"));
+        assert_eq!(info.string_tables, ["prague.nls"]);
     }
 
     #[test]
