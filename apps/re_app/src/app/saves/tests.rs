@@ -1126,6 +1126,16 @@ fn a_click_on_the_cross_opens_the_save_screen(shell: &mut WindowShell) -> Result
 /// A walk on from a blow shows as a walk, and the player stands once the blow is over.
 #[cfg(all(test, target_os = "windows"))]
 fn a_walk_shows_after_a_blow(shell: &mut WindowShell) -> Result<()> {
+    // Everyone minds the player where they have walked to.
+    let player = shell.player.as_mut().context("No player")?;
+    player.controller.position[0] += 5.0;
+    let at = player.controller.position;
+    shell.tell_where_the_player_stands();
+    let runtime = shell.script_runtime.as_ref().unwrap();
+    assert_eq!(
+        runtime.thing_position(runtime.current_player_guid()),
+        Some(at)
+    );
     let player = shell.player.as_ref().context("No player")?;
     let render_guid = player.visual.context("No model")?.thing_guid;
     let runtime = shell.script_runtime.as_ref().context("No runtime")?;

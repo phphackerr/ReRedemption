@@ -454,6 +454,7 @@ impl WindowShell {
                 self.apply_script_render_updates(&render_updates);
             }
         }
+        self.tell_where_the_player_stands();
         let script_advance_report = if let Some(script_runtime) = &mut self.script_runtime {
             let collision = self.player.as_ref().map(|player| &player.collision);
             Some(script_runtime.advance_timers(collision))

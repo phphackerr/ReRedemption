@@ -1230,6 +1230,30 @@ impl GameRuntime {
         }
     }
 
+    /// Notes where the player driven by hand stands and faces, for everyone who minds them.
+    pub fn stand_driven_player_at(&mut self, player_guid: i32, position: [f32; 3], yaw: f32) {
+        let Ok(handle) = u32::try_from(player_guid) else {
+            return;
+        };
+        for ((_, thing), place) in &mut self.render_positions {
+            if *thing == handle {
+                *place = position;
+            }
+        }
+        let mut turned = false;
+        for ((_, thing), facing) in &mut self.render_orientations {
+            // The same turn may be told by angles whole turns apart.
+            if *thing == handle && angle_delta_degrees(facing[2], yaw).abs() > 0.01 {
+                facing[2] = yaw;
+                turned = true;
+            }
+        }
+        self.seed_thing_position(player_guid, position);
+        if turned {
+            self.seed_thing_orientation(player_guid, [0.0, 0.0, yaw]);
+        }
+    }
+
     pub fn seed_thing_move_type(&mut self, thing_guid: i32, move_type: i32) {
         self.world_state.seed_thing_move_type(thing_guid, move_type);
         for session in &mut self.sessions {

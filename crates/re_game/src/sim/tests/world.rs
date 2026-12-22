@@ -1589,6 +1589,22 @@ fn an_actor_on_its_own_walk_goes_round_whoever_is_in_the_way() {
 }
 
 #[test]
+fn a_player_is_in_the_way_where_they_have_walked_to() {
+    let mut runtime = sent_actor_runtime([350.0, 200.0, 0.0], Instant::now());
+    // Where the player came into the scene.
+    runtime.render_positions.insert((0, 6), [900.0, 900.0, 0.0]);
+    runtime.render_orientations.insert((0, 6), [0.0; 3]);
+    let ahead = |runtime: &GameRuntime| {
+        runtime.walker_step_blocker(5, [150.0, 200.0, 0.0], [165.0, 200.0, 0.0])
+    };
+    assert_eq!(ahead(&runtime), None);
+    runtime.stand_driven_player_at(6, [200.0, 200.0, 0.0], 90.0);
+    assert_eq!(ahead(&runtime), Some(6));
+    assert_eq!(runtime.thing_position(6), Some([200.0, 200.0, 0.0]));
+    assert_eq!(runtime.thing_orientation(6), Some([0.0, 0.0, 90.0]));
+}
+
+#[test]
 fn nobody_is_sent_off_the_floor_or_into_somebody() {
     let mesh = two_floors();
     let runtime = sent_actor_runtime([350.0, 200.0, 0.0], Instant::now());

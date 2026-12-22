@@ -1058,6 +1058,19 @@ impl WindowShell {
         self.emit_pending_console_output();
     }
 
+    /// Tells the world where the player has walked to: scripts ask about it as of any other
+    /// thing, and whoever walks has to get round them there.
+    pub(crate) fn tell_where_the_player_stands(&mut self) {
+        let (Some(player), Some(runtime)) = (&self.player, &mut self.script_runtime) else {
+            return;
+        };
+        let guid = runtime.current_player_guid();
+        if guid != 0 && player.enabled {
+            let yaw = player_controller_yaw_to_visual_yaw_degrees(player.controller.yaw_radians);
+            runtime.stand_driven_player_at(guid, player.controller.position, yaw);
+        }
+    }
+
     pub(crate) fn advance_entered_triggers(&mut self) {
         let Some(player_position) = self.player_position_for_interaction() else {
             return;
@@ -1070,12 +1083,6 @@ impl WindowShell {
             .script_runtime
             .as_ref()
             .map_or(0, GameRuntime::current_player_guid);
-        // Scripts ask where the player stands as they ask of any other thing.
-        if player_guid != 0
-            && let Some(script_runtime) = self.script_runtime.as_mut()
-        {
-            script_runtime.seed_thing_position(player_guid, player_position);
-        }
         let player_override = player_sector_index
             .filter(|_| player_guid != 0)
             .map(|sector_index| (player_guid, player_position, sector_index));
