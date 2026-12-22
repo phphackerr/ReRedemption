@@ -581,8 +581,10 @@ pub(crate) fn party_actor_follows_current_player_on_eight_hundred_ms_cadence() {
     runtime.render_positions.insert((0, 7), [600.0, 0.0, 0.0]);
 
     let first = runtime.advance_party_follow_locomotion(5, 1.0 / 60.0, None);
-    assert!(first.render_updates.is_empty());
+    // The near one waits, the far one sets off.
+    assert!(!first.render_updates.is_empty());
     assert!(!runtime.actor_party_follow_destinations.contains_key(&6));
+    assert_eq!(runtime.actor_position(6), Some([100.0, 0.0, 0.0]));
     let destination = runtime
         .actor_party_follow_destinations
         .get(&7)

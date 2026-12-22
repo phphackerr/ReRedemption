@@ -49,7 +49,7 @@ impl GameRuntime {
         let mut updates = Vec::new();
         for actor_guid in party {
             let render_session = self
-                .thing_render_position(actor_guid)
+                .actor_render_position(actor_guid)
                 .map(|(session_index, _, _, _)| session_index);
             let Some((position, _)) =
                 self.move_near_candidate(actor_guid, endpoint_guid, 0.0, 3, collision)

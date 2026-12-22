@@ -360,12 +360,20 @@ impl GameRuntime {
         })
     }
 
+    /// Whether the scene itself has no such actor: it was made in play, or came along with the
+    /// leader, who goes where the controls say.
+    pub(crate) fn came_into_scene(&self, actor_guid: i32) -> bool {
+        self.dynamic_things.contains(&actor_guid)
+            || (self.world_state.players.contains_key(&actor_guid)
+                && actor_guid != self.current_player_guid())
+    }
+
     pub(crate) fn actor_render_position(
         &self,
         actor_guid: i32,
     ) -> Option<(usize, u32, usize, [f32; 3])> {
         self.thing_render_position(actor_guid).or_else(|| {
-            if !self.dynamic_things.contains(&actor_guid) {
+            if !self.came_into_scene(actor_guid) {
                 return None;
             }
             let handle = u32::try_from(actor_guid).ok()?;

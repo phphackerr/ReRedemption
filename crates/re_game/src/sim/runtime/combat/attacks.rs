@@ -95,10 +95,8 @@ impl GameRuntime {
         let (thing_index, position) =
             if let Some((_session_index, session, position)) = session_target {
                 (
-                    render_thing_index_for_session(session, thing_handle).or_else(|| {
-                        let made = self.dynamic_things.contains(&actor.guid);
-                        made.then_some(MADE_THING_INDEX)
-                    })?,
+                    render_thing_index_for_session(session, thing_handle)
+                        .or_else(|| self.came_into_scene(actor.guid).then_some(MADE_THING_INDEX))?,
                     position,
                 )
             } else {
