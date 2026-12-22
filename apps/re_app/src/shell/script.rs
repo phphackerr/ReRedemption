@@ -1581,6 +1581,7 @@ impl WindowShell {
                 if !handled_killed_actors.insert(actor_guid) {
                     continue;
                 }
+                self.note_fallen_member(actor_guid);
                 self.clear_actor_combat_state(actor_guid);
                 let target_clear_reports = if let Some(script_runtime) = &mut self.script_runtime {
                     script_runtime.clear_actor_combat_target(actor_guid);

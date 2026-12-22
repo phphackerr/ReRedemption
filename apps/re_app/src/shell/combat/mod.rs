@@ -4,6 +4,7 @@ mod actions;
 mod attacks;
 mod feeding;
 mod foley;
+mod game_over;
 mod idles;
 mod motion_channels;
 mod projectiles;
@@ -15,6 +16,7 @@ pub(crate) use actions::*;
 pub(crate) use attacks::*;
 pub(crate) use feeding::*;
 pub(crate) use foley::*;
+pub(crate) use game_over::*;
 pub(crate) use motion_channels::*;
 pub(crate) use projectiles::*;
 #[allow(unused_imports)]

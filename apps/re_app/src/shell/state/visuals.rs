@@ -23,6 +23,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     let rollover_backgrounds = load_window_rollover_backgrounds(&provider);
     let rollover_large_font = load_window_bitmap_font(&provider, r"ui\DefaultFont.nfd");
     let scene_title_font = load_window_bitmap_font(&provider, r"ui\morpheus20.nfd");
+    let game_over_font = load_window_bitmap_font(&provider, r"ui\defaultFont15.nfd");
     let status_bar_font = load_window_bitmap_font(&provider, r"ui\defaultFont10.nfd");
     let game_settings = re_config::Settings::load_game(&provider);
     let player_camera = re_input::PlayerCameraRig {
@@ -83,6 +84,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         rollover_large_font,
         rollover_large_backgrounds,
         scene_title_font,
+        game_over_font,
         status_bar_font,
         message_log,
         message_log_grip: None,
@@ -129,6 +131,7 @@ pub(crate) struct WindowShell {
     pub(crate) rollover_backgrounds: Option<re_ui::RolloverBackgroundAssets>,
     pub(crate) rollover_large_font: Option<re_ui::RolloverBitmapFont>,
     pub(crate) scene_title_font: Option<re_ui::RolloverBitmapFont>,
+    pub(crate) game_over_font: Option<re_ui::RolloverBitmapFont>,
     /// The status bar message box's font and messages.
     pub(crate) status_bar_font: Option<re_ui::RolloverBitmapFont>,
     pub(crate) message_log: re_ui::MessageLog,
@@ -142,6 +145,10 @@ pub(crate) struct WindowShell {
     /// Where on the message box's slider the mouse holds it, up from its foot.
     pub(crate) message_log_grip: Option<f32>,
     pub(crate) scene_title: Option<WindowSceneTitle>,
+    /// How the game ended, while it is told.
+    pub(crate) game_over: Option<WindowGameOver>,
+    /// Party members that died since the last frame.
+    pub(crate) fallen_members: Vec<i32>,
     /// The hovered thing's description boxes as they fade in and out.
     pub(crate) rollover_fade: RolloverFade,
     pub(crate) rollover_large_backgrounds: Option<re_ui::RolloverBackgroundAssets>,

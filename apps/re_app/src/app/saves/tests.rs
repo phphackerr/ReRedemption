@@ -638,7 +638,59 @@ fn save_window_roundtrip() -> Result<()> {
     boxes_ask_before_anything_is_lost(&mut shell)?;
     containers_give_up_what_they_hold(&mut shell)?;
     blood_is_drunk_from_the_neck(&mut shell)?;
+    death_ends_the_game_unless_someone_is_left(&mut shell)?;
     quitting_a_game_leads_to_the_main_menu(&mut shell)
+}
+
+/// Control passes to the next of the party when its leader dies; once no one is left the game
+/// says so, and the menu to load another still opens.
+#[cfg(all(test, target_os = "windows"))]
+fn death_ends_the_game_unless_someone_is_left(shell: &mut WindowShell) -> Result<()> {
+    shell.game_over_font = load_window_bitmap_font(&shell.provider, r"ui\defaultFont15.nfd");
+    assert!(shell.game_over_font.is_some());
+    let runtime = shell.script_runtime.as_mut().context("No runtime")?;
+    let leader = runtime.current_player_guid();
+    let lives = |shell: &WindowShell, guid: i32| shell.actor_lives(guid);
+    let friend = runtime
+        .world_state
+        .actors
+        .values()
+        .find(|actor| actor.guid != leader && actor.flags & THING_AF_DEAD == 0)
+        .context("No one to follow")?
+        .guid;
+    let party = runtime.world_state.party_player_guids.clone();
+    runtime.world_state.party_player_guids = vec![leader, friend];
+    shell.execute_window_console_line("killme");
+    shell.advance_game_over();
+    assert!(!lives(shell, leader) && shell.game_over.is_none());
+    assert_eq!(shell.current_player_guid(), friend);
+    shell.execute_window_console_line("killme");
+    shell.advance_game_over();
+    let over = shell.game_over_overlay_frame().context("Not over")?;
+    let string = |shell: &WindowShell, key: &str| shell.localized_rollover_string(key);
+    assert_eq!(over.lines[0], string(shell, "RPG_ENDGAME_PARTYDEAD"));
+    let advice = string(shell, "RPG_ENDGAME_PRESSESC");
+    assert_eq!(over.lines[1..].join(" "), advice);
+    assert!(over.lines.len() <= over.room);
+    // One without humanity takes the rest along.
+    shell.forget_game_over();
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    runtime.world_state.party_player_guids = party;
+    shell.switch_status_bar_player(leader);
+    for command in ["revive", "humanity 50"] {
+        shell.execute_window_console_line(command);
+    }
+    shell.advance_game_over();
+    assert!(lives(shell, leader) && shell.game_over.is_none());
+    shell.execute_window_console_line("humanity 0");
+    shell.advance_game_over();
+    let over = shell.game_over_overlay_frame().context("Not over")?;
+    let lost = string(shell, "RPG_ENDGAME_HUMANITYLOST").replace("%P", "");
+    assert!(over.lines[0].ends_with(lost.trim()) && !lives(shell, leader));
+    shell.toggle_escape_menu();
+    assert!(shell.escape_menu.is_some() && shell.game_over.is_some());
+    shell.escape_menu = None;
+    Ok(())
 }
 
 /// The player's fists make way for open hands while a conversation holds them, and come back
@@ -870,6 +922,7 @@ fn quitting_a_game_leads_to_the_main_menu(shell: &mut WindowShell) -> Result<()>
     assert!(shell.escape_menu.is_none() && !re_core::clock::is_paused());
     assert!(shell.script_runtime.is_none() && shell.scene_renderer.is_none());
     assert!(shell.player.is_none() && shell.current_request.is_none());
+    assert!(shell.game_over.is_none());
     // The next game starts over.
     shell.try_scene_request(
         WindowLoadRequest::Chronicle {

@@ -37,6 +37,7 @@ impl WindowShell {
     /// scene without one, and none is shown over an open read-text box.
     pub(crate) fn start_scene_title(&mut self) {
         self.scene_title = None;
+        self.forget_game_over();
         if self.read_text.is_some() {
             return;
         }

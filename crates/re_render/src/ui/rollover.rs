@@ -562,6 +562,40 @@ pub(crate) fn push_scene_title_vertices(
     );
 }
 
+/// Draws the words a lost game ends with, line under line from the top of their box.
+pub(crate) fn push_game_over_vertices(
+    vertices: &mut Vec<ConsoleOverlayVertex>,
+    width: f32,
+    height: f32,
+    frame: &GameOverOverlayFrame,
+    font: &UiFont,
+) {
+    let line_height = font.nominal_height.max(1) as f32;
+    let box_height = line_height * frame.room.max(1) as f32;
+    let [left, bottom] = frame.place;
+    let [x, y, _, box_h] = ui_screen_rect(width, height, [left, bottom, 640.0 - left, box_height]);
+    let scale = box_h / box_height;
+    for (index, text) in frame.lines.iter().take(frame.room).enumerate() {
+        let line = RolloverOverlayFrame {
+            text: text.clone(),
+            color: [1.0, 1.0, 1.0, frame.alpha.clamp(0.0, 1.0)],
+        };
+        push_rollover_text(
+            vertices,
+            width,
+            height,
+            x,
+            y + index as f32 * line_height * scale,
+            0.0,
+            line_height * scale,
+            &line,
+            font,
+            scale,
+            scale,
+        );
+    }
+}
+
 impl UiOverlayPipeline {
     pub fn set_rollover_font(&mut self, font: Option<RolloverBitmapFont>) {
         self.rollover_font = font.map(UiFont::new);
@@ -578,6 +612,11 @@ impl UiOverlayPipeline {
         self.rebuild_glyph_atlas();
     }
 
+    pub fn set_game_over_font(&mut self, font: Option<RolloverBitmapFont>) {
+        self.game_over_font = font.map(UiFont::new);
+        self.rebuild_glyph_atlas();
+    }
+
     pub fn set_status_bar_font(&mut self, font: Option<RolloverBitmapFont>) {
         self.status_bar_font = font.map(UiFont::new);
         self.rebuild_glyph_atlas();
@@ -589,6 +628,7 @@ impl UiOverlayPipeline {
             self.rollover_font.as_mut(),
             self.rollover_large_font.as_mut(),
             self.scene_title_font.as_mut(),
+            self.game_over_font.as_mut(),
             self.status_bar_font.as_mut(),
         ]
         .into_iter()

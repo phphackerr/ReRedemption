@@ -579,6 +579,54 @@ impl GameRuntime {
         affected
     }
 
+    /// The member still alive that comes after the current one, or the first from the start.
+    pub fn next_living_party_member(&self) -> Option<i32> {
+        let party = &self.world_state.party_player_guids;
+        let current = self.current_player_guid();
+        let after = party
+            .iter()
+            .position(|&guid| guid == current)
+            .map_or(0, |index| index + 1);
+        party[after..]
+            .iter()
+            .chain(party)
+            .copied()
+            .find(|&guid| self.party_member_lives(guid))
+    }
+
+    fn party_member_lives(&self, guid: i32) -> bool {
+        self.world_state
+            .actor(guid)
+            .is_some_and(|actor| actor.flags & THING_AF_DEAD == 0)
+    }
+
+    /// A living member that minds its humanity and has none left.
+    pub fn member_without_humanity(&self) -> Option<i32> {
+        let party = &self.world_state.party_player_guids;
+        party.iter().copied().find(|&guid| {
+            let minds = self
+                .world_state
+                .actor(guid)
+                .is_some_and(|actor| actor.flags & THING_AF_HUMANITYTRACK != 0);
+            let left = self.sessions.iter().find_map(|session| {
+                let host = session.session.script_runtime.host();
+                host.actor_stat_bits_if_known(guid, ACTOR_STAT_HUMANITY)
+            });
+            minds && self.party_member_lives(guid) && left.map(f32::from_bits) == Some(0.0)
+        })
+    }
+
+    /// Marks the whole party as dead without anyone having killed it.
+    pub fn lay_party_dead(&mut self) {
+        for guid in self.world_state.party_player_guids.clone() {
+            if let Some(actor) = self.world_state.actors.get_mut(&guid) {
+                actor.flags |= THING_AF_DEAD;
+                let flags = actor.flags;
+                self.seed_actor_flags(guid, flags, false);
+            }
+        }
+    }
+
     pub fn switch_status_bar_player(
         &mut self,
         player_guid: i32,

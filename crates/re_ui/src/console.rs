@@ -60,10 +60,24 @@ pub struct ConsoleOverlayFrame {
     pub status_bar: Option<StatusBarOverlayFrame>,
     pub frontend_menu: Option<FrontendMenuOverlayFrame>,
     pub scene_title: Option<SceneTitleOverlayFrame>,
+    pub game_over: Option<GameOverOverlayFrame>,
     pub escape_menu: Option<EscapeMenuOverlayFrame>,
     /// Panels over everything else, the last on top.
     pub panels: Vec<UiPanelFrame>,
     pub ui_scale: Option<f32>,
+}
+
+/// The words a lost game ends with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GameOverOverlayFrame {
+    /// The lines from the top down, all starting at the left edge.
+    pub lines: Vec<String>,
+    /// The lower left corner of their box, from that of the 640x480 canvas.
+    pub place: [f32; 2],
+    /// How many lines the box has room for; the first is at its top.
+    pub room: usize,
+    /// Opacity from 0 to 1 while the words appear.
+    pub alpha: f32,
 }
 
 /// The title a scene shows at the top of the screen as it starts.

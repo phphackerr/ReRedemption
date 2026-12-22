@@ -217,7 +217,7 @@ impl WindowShell {
         }
     }
 
-    fn current_player_guid(&self) -> i32 {
+    pub(crate) fn current_player_guid(&self) -> i32 {
         self.script_runtime
             .as_ref()
             .map_or(0, GameRuntime::current_player_guid)

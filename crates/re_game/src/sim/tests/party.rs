@@ -1015,3 +1015,24 @@ pub(crate) fn how_likely_a_wound_makes_an_actor_flinch_has_bounds() {
     // One with a stake in the heart does not stir.
     assert_eq!(flinches(21, 100.0), 0);
 }
+
+#[test]
+pub(crate) fn the_living_lead_after_the_dead() {
+    let mut world = crate::RuntimeWorldState::default();
+    for guid in [5, 6, 7] {
+        world.seed_actor_health_profile_bits(guid, 100.0f32.to_bits(), 100.0f32.to_bits());
+        world.apply_command(&crate::RuntimeWorldCommand::PlayerAddToParty { player_guid: guid });
+    }
+    let mut runtime = GameRuntime::from_world_state(world);
+    runtime.world_state.sequence.current_player_guid = Some(6);
+    assert_eq!(runtime.next_living_party_member(), Some(7));
+    let die = |runtime: &mut GameRuntime, guid: i32| {
+        runtime.world_state.actors.get_mut(&guid).unwrap().flags |= THING_AF_DEAD;
+    };
+    die(&mut runtime, 6);
+    die(&mut runtime, 7);
+    assert_eq!(runtime.next_living_party_member(), Some(5));
+    assert!(runtime.member_without_humanity().is_none());
+    runtime.lay_party_dead();
+    assert_eq!(runtime.next_living_party_member(), None);
+}

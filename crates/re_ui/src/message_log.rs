@@ -103,6 +103,14 @@ fn wrap_line(codes: &[u8], width: i32, font: &RolloverBitmapFont, out: &mut Vec<
     out.push(codes_text(&codes[start.min(codes.len())..]));
 }
 
+/// How wide `text` is on a single line.
+pub fn message_log_text_width(text: &str, font: &RolloverBitmapFont) -> i32 {
+    text_codes(text)
+        .iter()
+        .map(|&code| advance(font, code))
+        .sum()
+}
+
 /// The lines `text` takes in a box `width` wide: its own lines (empty ones dropped), each
 /// word wrapped.
 pub fn message_log_wrap(text: &str, width: i32, font: &RolloverBitmapFont) -> Vec<String> {

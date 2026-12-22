@@ -1006,6 +1006,7 @@ impl WindowShell {
             status_bar,
             frontend_menu,
             scene_title: self.scene_title_overlay_frame(),
+            game_over: self.game_over_overlay_frame(),
             escape_menu: self
                 .escape_menu
                 .filter(|_| self.frontend_menu.is_none())

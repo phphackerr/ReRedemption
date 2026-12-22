@@ -472,6 +472,7 @@ impl WindowShell {
         } else {
             simulation_dt
         });
+        self.advance_game_over();
         self.advance_majesty_state();
         self.advance_actor_combat_targets();
         self.advance_pending_combat_attacks();

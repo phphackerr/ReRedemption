@@ -78,6 +78,7 @@ impl WindowShell {
         self.spoken_lipsync = None;
         self.spoken_text_until = None;
         self.scene_title = None;
+        self.forget_game_over();
         self.message_log.clear();
 
         self.pause_requested = false;

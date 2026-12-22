@@ -90,14 +90,14 @@ impl WindowShell {
         feeds
     }
 
-    fn actor_lives(&self, actor_guid: i32) -> bool {
+    pub(crate) fn actor_lives(&self, actor_guid: i32) -> bool {
         self.script_runtime
             .as_ref()
             .and_then(|runtime| runtime.world_state.actor(actor_guid))
             .is_some_and(|actor| actor.flags & THING_AF_DEAD == 0)
     }
 
-    fn actor_remarks(&mut self, actor_guid: i32, voice: &str) {
+    pub(crate) fn actor_remarks(&mut self, actor_guid: i32, voice: &str) {
         if self.actor_lives(actor_guid) && !self.conversation_ui_open {
             let _ = self.consume_thing_foley_rng(actor_guid, voice);
         }

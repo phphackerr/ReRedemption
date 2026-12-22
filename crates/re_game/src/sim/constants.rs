@@ -113,7 +113,7 @@ pub(crate) const ACTOR_STAT_BLOOD_RATING: i32 = 15;
 
 pub(crate) const ACTOR_STAT_MAX_BLOOD: i32 = 16;
 
-pub(crate) const ACTOR_KIND_VAMPIRE: u8 = 0;
+pub const ACTOR_KIND_VAMPIRE: u8 = 0;
 
 pub(crate) const ACTOR_KIND_GHOUL: u8 = 1;
 
