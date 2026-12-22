@@ -596,6 +596,8 @@ pub struct GameRuntime {
     pub(crate) paths: BTreeMap<i32, re_save::PathState>,
     pub(crate) actor_move_animations: BTreeMap<(usize, u32), ScriptActorWalk>,
     pub actor_nav_paths: BTreeMap<i32, ActorNavPath>,
+    /// What those walking of their own accord do about someone or something in their way.
+    pub(crate) actor_walk_hindrances: BTreeMap<i32, WalkHindrance>,
     pub actor_next_search_at: BTreeMap<i32, Instant>,
     pub(crate) actor_next_frenzied_at: BTreeMap<i32, Instant>,
     pub(crate) actor_next_mesmerized_at: BTreeMap<i32, Instant>,
@@ -1899,6 +1901,18 @@ pub(crate) struct ScriptActorWalk {
     pub waited: bool,
 }
 
+/// What a walk is held up by, on the way to `goal`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WalkHindrance {
+    pub goal: [f32; 3],
+    /// The spot beside the way the actor is stepping to.
+    pub aside: Option<[f32; 3]>,
+    /// The actor stands until then.
+    pub held_until: Option<Instant>,
+    /// Whether it has already stood for the one in its way.
+    pub waited: bool,
+}
+
 /// How a step of such a walk left it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ScriptWalkStep {
@@ -2066,6 +2080,7 @@ impl GameRuntime {
             paths: BTreeMap::new(),
             actor_move_animations: BTreeMap::new(),
             actor_nav_paths: BTreeMap::new(),
+            actor_walk_hindrances: BTreeMap::new(),
             actor_next_search_at: BTreeMap::new(),
             actor_next_frenzied_at: BTreeMap::new(),
             actor_next_mesmerized_at: BTreeMap::new(),

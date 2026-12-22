@@ -894,6 +894,31 @@ impl GameRuntime {
         self.look_at_position_render_update(actor_guid, target_position)
     }
 
+    /// Where a walk ordered to `goal` leads: onto the floor there, clear of its walls. Nobody
+    /// is sent where there is no floor or where someone or something stands.
+    pub(crate) fn walk_order_goal(
+        &self,
+        actor_guid: i32,
+        goal: [f32; 3],
+        collision: Option<&crate::WorldCollisionMesh>,
+    ) -> Option<[f32; 3]> {
+        let Some(collision) = collision else {
+            return Some(goal);
+        };
+        let radius = self.actor_collision_radius(actor_guid);
+        let floor = collision.walker_floor(goal, radius)?;
+        if self.walk_destination_taken(actor_guid, goal) {
+            return None;
+        }
+        collision
+            .keep_off_walls(goal, floor.triangle_index, radius)
+            .or(Some([goal[0], goal[1], floor.z]))
+    }
+
+    /// Where an actor walking to `nav_target` of its own accord stands after a step from
+    /// `from` as long as the one to `desired_to`. It goes over the level's floors, glances off
+    /// a thing that is not dead ahead, waits once for someone in its way and otherwise steps
+    /// aside around what stands there, trying again a little later when it finds no way.
     pub(crate) fn resolve_actor_ground_move(
         &mut self,
         actor_guid: i32,
@@ -902,9 +927,135 @@ impl GameRuntime {
         nav_target: [f32; 3],
         collision: Option<&crate::WorldCollisionMesh>,
     ) -> [f32; 3] {
-        let Some(collision) = collision else {
-            return desired_to;
+        let now = re_core::clock::now();
+        collision.map_or(desired_to, |mesh| {
+            self.own_walk_step(actor_guid, from, desired_to, nav_target, mesh, now)
+        })
+    }
+
+    pub(crate) fn own_walk_step(
+        &mut self,
+        actor_guid: i32,
+        from: [f32; 3],
+        desired_to: [f32; 3],
+        nav_target: [f32; 3],
+        mesh: &crate::WorldCollisionMesh,
+        now: Instant,
+    ) -> [f32; 3] {
+        let mut hindrance = self
+            .actor_walk_hindrances
+            .remove(&actor_guid)
+            .filter(|hindrance| {
+                interaction_distance(hindrance.goal, nav_target) <= NPC_NAV_REPATH_DISTANCE
+            })
+            .unwrap_or(WalkHindrance {
+                goal: nav_target,
+                aside: None,
+                held_until: None,
+                waited: false,
+            });
+        if hindrance.held_until.is_some_and(|until| now < until) {
+            self.actor_walk_hindrances.insert(actor_guid, hindrance);
+            return from;
+        }
+        hindrance.held_until = None;
+        let step = interaction_distance(from, desired_to);
+        let goal = hindrance.aside.unwrap_or(nav_target);
+        let desired_to = hindrance.aside.map_or(desired_to, |aside| {
+            let way = interaction_distance(from, aside);
+            lerp_vec3(from, aside, if way > step { step / way } else { 1.0 })
+        });
+        let to = self.actor_ground_step(actor_guid, from, desired_to, goal, mesh);
+        let Some(blocker) = self.walker_step_blocker(actor_guid, from, to) else {
+            // Beside the thing it went around, or with no way there: on to the goal itself.
+            if hindrance.aside.is_some() {
+                if interaction_distance(to, goal) > 0.1 && interaction_distance(from, to) > 0.0001 {
+                    hindrance.waited = false;
+                    self.actor_walk_hindrances.insert(actor_guid, hindrance);
+                } else {
+                    self.actor_nav_paths.remove(&actor_guid);
+                }
+            }
+            return to;
         };
+
+        let hold = |ms: u64| Some(now + Duration::from_millis(ms));
+        let radius = self.actor_collision_radius(actor_guid);
+        let is_player = self.thing_game_types.get(&actor_guid) == Some(&THING_TYPE_PLAYER);
+        let stand_at = |spot: [f32; 3]| {
+            mesh.walker_floor(spot, radius)
+                .map(|floor| [spot[0], spot[1], floor.z])
+        };
+        let path = self.actor_nav_paths.get_mut(&actor_guid);
+        let stop = path
+            .as_ref()
+            .and_then(|path| path.waypoints.get(path.next_waypoint).copied())
+            .unwrap_or(goal);
+        let direction = [0, 1, 2].map(|axis| stop[axis] - from[axis]);
+        let mut at = from;
+        if glam::Vec3::from_array(direction).length() < radius {
+            // Near enough to a stop something stands on: on to the next, if there is one.
+            match path {
+                Some(path) if path.next_waypoint + 1 < path.waypoints.len() => {
+                    path.next_waypoint += 1;
+                }
+                _ => {
+                    hindrance.aside = None;
+                    hindrance.held_until = hold(500);
+                }
+            }
+        } else if let Some(spot) = self
+            .walker_glance_off(
+                actor_guid,
+                from,
+                direction,
+                interaction_distance(from, to),
+                blocker,
+            )
+            .and_then(stand_at)
+        {
+            at = spot;
+        } else if !hindrance.waited
+            && matches!(
+                self.thing_game_types.get(&blocker),
+                Some(&(THING_TYPE_ACTOR | THING_TYPE_PLAYER))
+            )
+        {
+            hindrance.waited = true;
+            hindrance.held_until = hold(300);
+        } else if hindrance.aside.take().is_some() {
+            self.actor_nav_paths.remove(&actor_guid);
+            hindrance.held_until = hold(100);
+        } else {
+            hindrance.aside = self.walker_step_aside(actor_guid, from, direction, |spot| {
+                let spot = stand_at(spot)?;
+                // The walk has to be able to go on from there.
+                [(from, spot), (spot, nav_target)]
+                    .into_iter()
+                    .all(|(from, to)| {
+                        mesh.walk_route(from, to, radius, is_player) != crate::WalkRoute::Closed
+                    })
+                    .then_some(spot)
+            });
+            if hindrance.aside.is_some() {
+                self.actor_nav_paths.remove(&actor_guid);
+            } else {
+                hindrance.held_until = hold(500);
+            }
+        }
+        self.actor_walk_hindrances.insert(actor_guid, hindrance);
+        at
+    }
+
+    /// A step over the ground that heeds nothing but the level itself.
+    fn actor_ground_step(
+        &mut self,
+        actor_guid: i32,
+        from: [f32; 3],
+        desired_to: [f32; 3],
+        nav_target: [f32; 3],
+        collision: &crate::WorldCollisionMesh,
+    ) -> [f32; 3] {
         let shape = actor_pick_shape_from_render_bounds(
             from,
             self.actor_render_bounds.get(&actor_guid).copied(),
@@ -1006,7 +1157,18 @@ impl GameRuntime {
         });
         if !on_the_way {
             match collision.walk_route(from, nav_target, radius, is_player) {
-                crate::WalkRoute::Unknown => return None,
+                crate::WalkRoute::Unknown if !collision.has_walk_graph() => return None,
+                // Off the floors the walk goes straight, whatever lies in between.
+                crate::WalkRoute::Unknown => {
+                    self.actor_nav_paths.insert(
+                        actor_guid,
+                        ActorNavPath {
+                            target: nav_target,
+                            waypoints: vec![nav_target],
+                            next_waypoint: 0,
+                        },
+                    );
+                }
                 crate::WalkRoute::Closed
                     if collision.path_node_at(nav_target, radius).is_none() =>
                 {

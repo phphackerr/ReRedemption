@@ -1231,6 +1231,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         frame_animations: BTreeMap::new(),
         paths: BTreeMap::new(),
         actor_nav_paths: BTreeMap::new(),
+        actor_walk_hindrances: BTreeMap::new(),
         actor_next_search_at: BTreeMap::new(),
         actor_next_frenzied_at: BTreeMap::new(),
         actor_next_mesmerized_at: BTreeMap::new(),
@@ -1559,6 +1560,42 @@ fn an_actor_a_script_sends_stands_for_whoever_is_in_the_way_then_goes_round_them
     });
     assert!(arrived && stood);
     assert_eq!(runtime.thing_position(5), Some([350.0, 200.0, 0.0]));
+}
+
+#[test]
+fn an_actor_on_its_own_walk_goes_round_whoever_is_in_the_way() {
+    let start = Instant::now();
+    let mesh = two_floors();
+    // Dead ahead of the walker, and a little to the side.
+    for other in [[200.0, 200.0, 0.0], [200.0, 215.0, 0.0]] {
+        let goal = [350.0, 200.0, 0.0];
+        let mut runtime = sent_actor_runtime(goal, start);
+        runtime.actor_move_animations.clear();
+        runtime.seed_thing_position(6, other);
+        let mut at = [50.0, 200.0, 0.0];
+        let arrived = (1..2000).any(|frame| {
+            let now = start + Duration::from_millis(16 * frame);
+            let way = glam::Vec3::from_array(goal) - glam::Vec3::from_array(at);
+            let ahead = glam::Vec3::from_array(at) + way.clamp_length_max(1.6);
+            at = runtime.own_walk_step(5, at, ahead.to_array(), goal, &mesh, now);
+            runtime.seed_thing_position(5, at);
+            let apart = (at[0] - other[0]).hypot(at[1] - other[1]);
+            assert!(apart >= 39.0, "walked into the other at {at:?}");
+            (at[0] - goal[0]).hypot(at[1] - goal[1]) < 0.5
+        });
+        assert!(arrived, "ended at {at:?}");
+        assert!(runtime.actor_walk_hindrances.is_empty());
+    }
+}
+
+#[test]
+fn nobody_is_sent_off_the_floor_or_into_somebody() {
+    let mesh = two_floors();
+    let runtime = sent_actor_runtime([350.0, 200.0, 0.0], Instant::now());
+    let order = |goal| runtime.walk_order_goal(5, goal, Some(&mesh));
+    assert_eq!(order([100.0, 200.0, 30.0]), Some([100.0, 200.0, 0.0]));
+    assert_eq!(order([210.0, 200.0, 0.0]), None);
+    assert_eq!(order([100.0, 500.0, 0.0]), None);
 }
 
 #[test]

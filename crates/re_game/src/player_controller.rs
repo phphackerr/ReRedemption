@@ -618,6 +618,11 @@ impl WorldCollisionMesh {
         Some(((*self.triangle_path_nodes.get(source)?)?, floor.z))
     }
 
+    /// Whether the level tells how its floors hang together.
+    pub(crate) fn has_walk_graph(&self) -> bool {
+        !self.walk_graph.is_empty()
+    }
+
     /// The way a walker of `radius` takes from `from` to `to` over the level's floors.
     pub fn walk_route(
         &self,
