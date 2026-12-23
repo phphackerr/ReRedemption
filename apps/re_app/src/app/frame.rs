@@ -594,7 +594,13 @@ impl WindowShell {
             .as_ref()
             .map(re_render::SurfaceRenderer::last_frame_timing)
             .unwrap_or_default();
-        let scene_stats = self.scene_renderer.as_ref().map(|scene| scene.stats());
+        // Counting what is in view takes a while: only for a frame that is told about.
+        let counted = self.perf.report_is_due() || elapsed_ms(frame_start) >= SLOW_FRAME_MS;
+        let scene_stats = self
+            .scene_renderer
+            .as_ref()
+            .filter(|_| counted)
+            .map(|scene| scene.stats());
         let scene_animation_timing = self
             .scene_renderer
             .as_ref()

@@ -489,20 +489,21 @@ impl WindowPerfDiagnostics {
     pub(crate) fn record(&mut self, frame: WindowFrameDiagnostics) -> Option<String> {
         self.last = frame;
         self.accumulated.record(frame);
-        if !self.enabled {
+        if !self.report_is_due() {
             return None;
         }
-        let now = Instant::now();
-        let should_report = self
-            .last_report
-            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(1));
-        if !should_report {
-            return None;
-        }
-        self.last_report = Some(now);
+        self.last_report = Some(Instant::now());
         let line = self.summary_line();
         self.accumulated = WindowPerfAccumulator::default();
         Some(line)
+    }
+
+    /// Whether the frame about to be recorded is told about.
+    pub(crate) fn report_is_due(&self) -> bool {
+        self.enabled
+            && self
+                .last_report
+                .is_none_or(|last| last.elapsed() >= Duration::from_secs(1))
     }
 
     pub(crate) fn summary_line(&self) -> String {
