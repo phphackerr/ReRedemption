@@ -36,6 +36,10 @@ fn synthetic_rough_shadow_uses_point_light_alpha() {
     assert!((rough_shadow_source_alpha(source) - expected).abs() < 0.0001);
 }
 
+fn shadow_on_floor(caster: &WorldShadowCaster) -> Option<[glam::Vec3; 4]> {
+    RoughShadowCast::of(caster)?.on_plane(glam::Vec3::ZERO, glam::Vec3::Z)
+}
+
 #[test]
 fn rough_shadow_projected_quad_maps_corner_uvs() {
     let caster = WorldShadowCaster {
@@ -58,8 +62,7 @@ fn rough_shadow_projected_quad_maps_corner_uvs() {
             alpha: 0.2,
         },
     };
-    let quad =
-        rough_shadow_projected_quad(caster, glam::Vec3::ZERO, glam::Vec3::Z).expect("projection");
+    let quad = shadow_on_floor(&caster).expect("projection");
     assert!(quad.iter().all(|point| point.z.abs() < 0.0001));
     let (center, dual_u, dual_v, _) = projected_shadow_dual_basis(quad).expect("basis");
     let expected = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
@@ -92,7 +95,7 @@ fn shadow_extent_uses_collision_shape_without_model_radius_fallback() {
     };
     assert_eq!(shadow_half_width(&base), None);
     assert_eq!(shadow_receiver_extent(&base), None);
-    assert!(rough_shadow_projected_quad(base, glam::Vec3::ZERO, glam::Vec3::Z).is_none());
+    assert!(shadow_on_floor(&base).is_none());
 
     let sphere = WorldShadowCaster {
         collide_type: 1,

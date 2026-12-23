@@ -1,6 +1,7 @@
 //! Shadow casters, receivers and projected blob/silhouette shadows.
 
 use super::*;
+use rayon::prelude::*;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WorldShadowReceiverUpload {
@@ -1217,29 +1218,49 @@ pub(crate) fn project_point_along_shadow_forward(
     Some(point + forward * projection_distance)
 }
 
-pub(crate) fn rough_shadow_projected_quad(
-    caster: WorldShadowCaster,
-    plane_anchor: glam::Vec3,
-    plane_normal: glam::Vec3,
-) -> Option<[glam::Vec3; 4]> {
-    let (origin, forward, right, up) = rough_shadow_frame(caster)?;
-    let half_width = shadow_half_width(&caster)?;
-    let extent = shadow_receiver_extent(&caster)?;
-    let bottom = -8.0;
-    let top = extent - 8.0;
-    let local = [
-        (-half_width, bottom),
-        (half_width, bottom),
-        (half_width, top),
-        (-half_width, top),
-    ];
-    let mut projected = [glam::Vec3::ZERO; 4];
-    for (index, (side, vertical)) in local.into_iter().enumerate() {
-        let corner = origin + right * side + up * vertical;
-        projected[index] =
-            project_point_along_shadow_forward(corner, forward, plane_anchor, plane_normal)?;
+/// The way a rough shadow falls: what is the same for every surface it may fall on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RoughShadowCast {
+    forward: glam::Vec3,
+    /// The corners of its picture where it sets out from.
+    corners: [glam::Vec3; 4],
+    /// How far from the caster it reaches, before the height of shadows is counted in.
+    extent: f32,
+}
+
+impl RoughShadowCast {
+    pub(crate) fn of(caster: &WorldShadowCaster) -> Option<Self> {
+        let (origin, forward, right, up) = rough_shadow_frame(*caster)?;
+        let half_width = shadow_half_width(caster)?;
+        let extent = shadow_receiver_extent(caster)?;
+        let bottom = -8.0;
+        let top = extent - 8.0;
+        let corners = [
+            (-half_width, bottom),
+            (half_width, bottom),
+            (half_width, top),
+            (-half_width, top),
+        ]
+        .map(|(side, vertical)| origin + right * side + up * vertical);
+        Some(Self {
+            forward,
+            corners,
+            extent,
+        })
     }
-    Some(projected)
+
+    /// The corners of its picture on a plane, if it falls on all of it.
+    pub(crate) fn on_plane(
+        &self,
+        anchor: glam::Vec3,
+        normal: glam::Vec3,
+    ) -> Option<[glam::Vec3; 4]> {
+        let mut projected = [glam::Vec3::ZERO; 4];
+        for (projected, corner) in projected.iter_mut().zip(self.corners) {
+            *projected = project_point_along_shadow_forward(corner, self.forward, anchor, normal)?;
+        }
+        Some(projected)
+    }
 }
 
 pub(crate) fn projected_shadow_dual_basis(
@@ -1734,6 +1755,7 @@ pub(crate) fn world_shadowblob_projection(
     let mut quad_coords = Vec::new();
     world_shadowblob_projection_with_scratch(
         caster,
+        &RoughShadowCast::of(caster)?,
         vertices,
         shadow_height,
         &mut polygon_coords,
@@ -1746,6 +1768,7 @@ pub(crate) fn world_shadowblob_projection(
 /// corners; the close calls are left to [`world_shadowblob_projection_with_scratch`].
 fn rough_shadow_misses_receiver(
     caster: &WorldShadowCaster,
+    cast: &RoughShadowCast,
     receiver: &WorldShadowReceiverUpload,
     shadow_height: f32,
 ) -> bool {
@@ -1762,14 +1785,11 @@ fn rough_shadow_misses_receiver(
     if normal.z < WORLD_SHADOWBLOB_MIN_NORMAL_Z - 0.01 {
         return true;
     }
-    let Some(extent) = shadow_receiver_extent(caster) else {
-        return true;
-    };
     let height = caster.position.dot(normal) - plane_distance;
-    if height < -8.0 - MARGIN || height > extent * shadow_height.max(0.0) + MARGIN {
+    if height < -8.0 - MARGIN || height > cast.extent * shadow_height.max(0.0) + MARGIN {
         return true;
     }
-    let Some(quad) = rough_shadow_projected_quad(*caster, normal * plane_distance, normal) else {
+    let Some(quad) = cast.on_plane(normal * plane_distance, normal) else {
         return false;
     };
     let min = quad.into_iter().fold(quad[0], glam::Vec3::min);
@@ -1787,6 +1807,7 @@ fn rough_shadow_misses_receiver(
 
 pub(crate) fn world_shadowblob_projection_with_scratch(
     caster: &WorldShadowCaster,
+    cast: &RoughShadowCast,
     vertices: &[glam::Vec3],
     shadow_height: f32,
     polygon_coords: &mut Vec<glam::Vec2>,
@@ -1806,8 +1827,7 @@ pub(crate) fn world_shadowblob_projection_with_scratch(
         return None;
     }
     let plane_distance = plane_offset.abs();
-    let receiver_extent = shadow_receiver_extent(caster)?;
-    let max_height = receiver_extent * shadow_height.max(0.0);
+    let max_height = cast.extent * shadow_height.max(0.0);
     if !max_height.is_finite() || max_height <= 0.0 {
         return None;
     }
@@ -1815,7 +1835,7 @@ pub(crate) fn world_shadowblob_projection_with_scratch(
         return None;
     }
 
-    let quad = rough_shadow_projected_quad(*caster, plane_anchor, normal)?;
+    let quad = cast.on_plane(plane_anchor, normal)?;
     polygon_coords.clear();
     polygon_coords.reserve(vertices.len().saturating_sub(polygon_coords.capacity()));
     polygon_coords.extend(vertices.iter().map(|vertex| {
@@ -1945,67 +1965,80 @@ pub fn world_shadowblobs_for_runtime_sources(
     world_vertices: &[WorldUploadVertex],
     shadow_height: f32,
 ) -> Vec<WorldShadowblobUpload> {
+    // Whoever moves gets its shadows anew every frame.
+    let mut shadowblobs = sources
+        .par_iter()
+        .map(|source| world_shadowblobs_of_source(source, receivers, world_vertices, shadow_height))
+        .collect::<Vec<_>>()
+        .concat();
+    shadowblobs.truncate(MAX_WORLD_SHADOWBLOB_DRAWS);
+    shadowblobs
+}
+
+fn world_shadowblobs_of_source(
+    source: &WorldShadowSourceUpload,
+    receivers: &[WorldShadowReceiverUpload],
+    world_vertices: &[WorldUploadVertex],
+    shadow_height: f32,
+) -> Vec<WorldShadowblobUpload> {
     let mut shadowblobs = Vec::new();
-    // Movement can rebuild this list every frame. Reuse the same scratch storage for every
-    // source/receiver pair instead of allocating three temporary vectors per polygon.
+    let caster =
+        world_shadow_caster_from_runtime(source.thing_guid, source.thing_index, source.runtime);
+    let Some((caster, cast)) =
+        caster.and_then(|caster| Some((caster, RoughShadowCast::of(&caster)?)))
+    else {
+        return shadowblobs;
+    };
     let mut receiver_vertices = Vec::<glam::Vec3>::new();
     let mut polygon_coords = Vec::<glam::Vec2>::new();
     let mut quad_coords = Vec::<glam::Vec2>::with_capacity(4);
-    'sources: for source in sources.iter().copied() {
-        let Some(caster) =
-            world_shadow_caster_from_runtime(source.thing_guid, source.thing_index, source.runtime)
+    for receiver in receivers {
+        if !receiver.rough_shadow_allowed
+            || receiver.index_count < 3
+            || rough_shadow_misses_receiver(&caster, &cast, receiver, shadow_height)
+        {
+            continue;
+        }
+        let start = receiver.first_vertex as usize;
+        let end = receiver.first_vertex.saturating_add(receiver.vertex_count) as usize;
+        let Some(vertices) = world_vertices.get(start..end) else {
+            continue;
+        };
+        receiver_vertices.clear();
+        receiver_vertices.extend(
+            vertices
+                .iter()
+                .map(|vertex| glam::Vec3::from_array(vertex.position)),
+        );
+        if receiver_vertices.len() < 3 {
+            continue;
+        }
+        let Some((center, radius, alpha, u_axis, v_axis)) =
+            world_shadowblob_projection_with_scratch(
+                &caster,
+                &cast,
+                &receiver_vertices,
+                shadow_height,
+                &mut polygon_coords,
+                &mut quad_coords,
+            )
         else {
             continue;
         };
-        for receiver in receivers {
-            if !receiver.rough_shadow_allowed
-                || receiver.index_count < 3
-                || rough_shadow_misses_receiver(&caster, receiver, shadow_height)
-            {
-                continue;
-            }
-            let start = receiver.first_vertex as usize;
-            let end = receiver.first_vertex.saturating_add(receiver.vertex_count) as usize;
-            let Some(vertices) = world_vertices.get(start..end) else {
-                continue;
-            };
-            receiver_vertices.clear();
-            receiver_vertices.reserve(vertices.len().saturating_sub(receiver_vertices.capacity()));
-            receiver_vertices.extend(
-                vertices
-                    .iter()
-                    .map(|vertex| glam::Vec3::from_array(vertex.position)),
-            );
-            if receiver_vertices.len() < 3 {
-                continue;
-            }
-            let Some((center, radius, alpha, u_axis, v_axis)) =
-                world_shadowblob_projection_with_scratch(
-                    &caster,
-                    &receiver_vertices,
-                    shadow_height,
-                    &mut polygon_coords,
-                    &mut quad_coords,
-                )
-            else {
-                continue;
-            };
-            let shadowblob = WorldShadowblobUpload {
-                thing_guid: source.thing_guid,
-                thing_index: source.thing_index,
-                first_index: receiver.first_index,
-                index_count: receiver.index_count,
-                center,
-                radius,
-                alpha,
-                u_axis,
-                v_axis,
-                runtime: source.runtime,
-            };
-            shadowblobs.push(shadowblob);
-            if shadowblobs.len() >= MAX_WORLD_SHADOWBLOB_DRAWS {
-                break 'sources;
-            }
+        shadowblobs.push(WorldShadowblobUpload {
+            thing_guid: source.thing_guid,
+            thing_index: source.thing_index,
+            first_index: receiver.first_index,
+            index_count: receiver.index_count,
+            center,
+            radius,
+            alpha,
+            u_axis,
+            v_axis,
+            runtime: source.runtime,
+        });
+        if shadowblobs.len() >= MAX_WORLD_SHADOWBLOB_DRAWS {
+            break;
         }
     }
     shadowblobs
