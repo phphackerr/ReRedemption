@@ -2,7 +2,7 @@ use re_core::{join_asset_path, normalize_asset_path};
 use re_formats::{decode_tga, tga::TgaError};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Cursor, Read};
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use thiserror::Error;
@@ -133,7 +133,9 @@ pub struct AssetDirectoryEntry {
 #[derive(Debug)]
 struct MountedArchive {
     path: PathBuf,
-    zip: Mutex<zip::ZipArchive<Cursor<Vec<u8>>>>,
+    /// Reads from the file whatever is asked for: together the archives are far too large to
+    /// be kept in memory.
+    zip: Mutex<zip::ZipArchive<BufReader<fs::File>>>,
     members: HashMap<String, ArchiveMember>,
 }
 
@@ -169,15 +171,16 @@ impl AssetProvider {
             return Ok(false);
         }
 
-        let bytes = fs::read(path).map_err(|source| AssetError::Io {
+        let file = fs::File::open(path).map_err(|source| AssetError::Io {
             path: path.display().to_string(),
             source,
         })?;
-        let members = archive_members(path, &bytes)?;
-        let zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|source| AssetError::Zip {
-            path: path.display().to_string(),
-            source,
-        })?;
+        let mut zip =
+            zip::ZipArchive::new(BufReader::new(file)).map_err(|source| AssetError::Zip {
+                path: path.display().to_string(),
+                source,
+            })?;
+        let members = archive_members(path, &mut zip)?;
         self.archives.push(MountedArchive {
             path: path.to_path_buf(),
             zip: Mutex::new(zip),
@@ -344,14 +347,8 @@ impl AssetProvider {
 
 fn archive_members(
     path: &Path,
-    bytes: &[u8],
+    archive: &mut zip::ZipArchive<BufReader<fs::File>>,
 ) -> Result<HashMap<String, ArchiveMember>, AssetError> {
-    let reader = Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(reader).map_err(|source| AssetError::Zip {
-        path: path.display().to_string(),
-        source,
-    })?;
-
     let mut members = HashMap::new();
     for index in 0..archive.len() {
         let file = archive.by_index(index).map_err(|source| AssetError::Zip {
