@@ -126,6 +126,12 @@ impl VideoPlayer {
             next
         }
     }
+    /// The next frame is due now, however long ago the last one was.
+    pub(super) fn go_on(&mut self) {
+        if let Some(playback) = &mut self.current {
+            playback.next = Instant::now();
+        }
+    }
     pub(super) fn skip(&mut self) {
         if let Some(playback) = &mut self.current {
             playback.skip = true;

@@ -1,5 +1,6 @@
 use crate::*;
 
+mod away;
 mod clicks;
 pub(crate) mod credits;
 pub(crate) mod cursor;
@@ -61,7 +62,6 @@ fn full_screen(
     Some(mode.map_or(Fullscreen::Borderless(None), Fullscreen::Exclusive))
 }
 
-impl ApplicationHandler for WindowShell {
 /// Going back on a phone is what Escape is on a keyboard.
 fn skips_video(key: &winit::keyboard::Key) -> bool {
     use winit::keyboard::{Key, NamedKey};
@@ -71,8 +71,10 @@ fn skips_video(key: &winit::keyboard::Key) -> bool {
     )
 }
 
+impl ApplicationHandler for WindowShell {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
+            self.come_back(event_loop);
             return;
         }
 
@@ -369,6 +371,10 @@ fn skips_video(key: &winit::keyboard::Key) -> bool {
         self.update_window_title();
     }
 
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.go_away();
+    }
+
     fn device_event(
         &mut self,
         _event_loop: &ActiveEventLoop,
@@ -415,7 +421,7 @@ fn skips_video(key: &winit::keyboard::Key) -> bool {
                     }
                     return;
                 }
-                | WindowEvent::Touch(winit::event::Touch {
+                WindowEvent::Touch(winit::event::Touch {
                     phase: winit::event::TouchPhase::Started,
                     ..
                 }) => return self.video.skip(),
@@ -525,6 +531,10 @@ fn skips_video(key: &winit::keyboard::Key) -> bool {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.is_away {
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
+            return;
+        }
         if self.poll_video() {
             event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
                 self.video.wake_at(),

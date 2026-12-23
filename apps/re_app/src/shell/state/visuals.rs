@@ -320,6 +320,8 @@ pub(crate) struct WindowShell {
     /// A screen that pauses the game was open last frame.
     pub(crate) pausing_screen_open: bool,
     pub(crate) window_focused: bool,
+    /// The player is in another app, and there is nothing to draw on.
+    pub(crate) is_away: bool,
     pub(crate) cursor_confined: bool,
     pub(crate) cursors: crate::app::cursor::CursorSet,
     pub(crate) player: Option<WindowPlayerState>,

@@ -525,8 +525,9 @@ impl HeadlessRenderer {
 
 #[derive(Debug)]
 pub struct SurfaceRenderer {
-    _instance: wgpu::Instance,
-    surface: wgpu::Surface<'static>,
+    instance: wgpu::Instance,
+    /// None while the window has nothing to draw on.
+    surface: Option<wgpu::Surface<'static>>,
     _adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: crate::FrameQueue,
@@ -594,8 +595,8 @@ impl SurfaceRenderer {
         );
 
         Ok(Self {
-            _instance: instance,
-            surface,
+            instance,
+            surface: Some(surface),
             _adapter: adapter,
             device,
             queue,
@@ -679,9 +680,30 @@ impl SurfaceRenderer {
         }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        if let Some(surface) = &self.surface {
+            surface.configure(&self.device, &self.config);
+        }
         self.scene_depth = None;
         self.scene_color = None;
+    }
+
+    /// Lets go of the window: what it is drawn on is about to be taken away. Frames are skipped
+    /// until [`Self::enter_window`].
+    pub fn leave_window(&mut self) {
+        self.surface = None;
+    }
+
+    /// Draws in the window again, on what it has been given now.
+    pub fn enter_window(&mut self, window: Arc<Window>) -> Result<(), RenderBackendError> {
+        let size = window.inner_size();
+        let surface = self
+            .instance
+            .create_surface(window)
+            .map_err(RenderBackendError::CreateSurface)?;
+        surface.configure(&self.device, &self.config);
+        self.surface = Some(surface);
+        self.resize(size);
+        Ok(())
     }
 
     pub fn render_clear(&mut self) -> Result<SurfaceFrameStatus, RenderBackendError> {
@@ -982,7 +1004,10 @@ impl SurfaceRenderer {
     ) -> Result<SurfaceFrameStatus, RenderBackendError> {
         let frame_start = Instant::now();
         let acquire_start = Instant::now();
-        let (frame, suboptimal) = match self.surface.get_current_texture() {
+        let Some(surface) = &self.surface else {
+            return Ok(SurfaceFrameStatus::SkippedOccluded);
+        };
+        let (frame, suboptimal) = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
             wgpu::CurrentSurfaceTexture::Timeout => {
@@ -1004,7 +1029,7 @@ impl SurfaceRenderer {
                 return Ok(SurfaceFrameStatus::SkippedOccluded);
             }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.device, &self.config);
+                surface.configure(&self.device, &self.config);
                 self.last_frame_timing = SurfaceFrameTiming {
                     total_ms: elapsed_ms(frame_start),
                     acquire_ms: elapsed_ms(acquire_start),

@@ -2,6 +2,7 @@
 
 mod cache;
 mod catalog;
+mod gate;
 mod room;
 mod runtime;
 mod spatial;
