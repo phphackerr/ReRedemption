@@ -19,6 +19,11 @@ Paradox Interactive AB.
 - **[wgpu](https://github.com/gfx-rs/wgpu)** and **[naga](https://github.com/gfx-rs/wgpu)**:
   graphics.
 - **[winit](https://github.com/rust-windowing/winit)**: windows and input.
+- **[Fused](https://github.com/phphackerr/fused)**: the launcher's windows. It stands on
+  **[Vello](https://github.com/linebender/vello)**, **[Parley](https://github.com/linebender/parley)**,
+  **[Taffy](https://github.com/DioxusLabs/taffy)** and
+  **[Lightning CSS](https://github.com/parcel-bundler/lightningcss)**.
+- **[rfd](https://github.com/PolyMeilex/rfd)**: the window for choosing a folder.
 - **[rodio](https://github.com/RustAudio/rodio)** and **[cpal](https://github.com/RustAudio/cpal)**:
   sound output.
 - **[glam](https://github.com/bitshifter/glam-rs)**: vectors and matrices.

@@ -22,7 +22,7 @@ TARGETS = [
 # Where a crate may be used under one of several licences, the first of these it offers is taken.
 PREFERENCE = [
     "MIT", "Zlib", "ISC", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Unlicense", "Unicode-3.0",
-    "Apache-2.0", "MPL-2.0", "GPL-3.0-or-later",
+    "BSL-1.0", "Apache-2.0", "MPL-2.0", "GPL-3.0-or-later",
 ]
 
 # Words only the text of that licence has.
@@ -62,7 +62,8 @@ Linux and Android together. Each keeps its own licence, whose text follows the l
 This file is made by tools/licenses.py. Do not edit it by hand.
 
 The source of every crate is at https://crates.io/crates/<name>/<version>, unchanged. That
-includes the Symphonia crates, which are under the Mozilla Public License 2.0.
+includes the crates under the Mozilla Public License 2.0. Only the Fused crates come from
+https://github.com/phphackerr/fused, at the commit that Cargo.toml names.
 """
 
 OTHER = """OTHER SOFTWARE
@@ -159,7 +160,7 @@ def main():
                 if mark and mark in re.sub(r"\s+", " ", text.lower())
                 and not (pick != "BSD-3-Clause" and MARKS["BSD-3-Clause"] in text.lower())
             ]
-            if pick in ("Apache-2.0", "MPL-2.0"):
+            if pick in ("Apache-2.0", "MPL-2.0", "BSL-1.0"):
                 texts.setdefault(pick, []).append(label)
             elif pick == "GPL-3.0-or-later":
                 texts.setdefault(pick, []).append(label)
@@ -177,7 +178,7 @@ def main():
                 texts.setdefault(text, []).append(f"{label} (notices)")
 
     # The long texts come once, for all who use them.
-    for pick in ("Apache-2.0", "MPL-2.0"):
+    for pick in ("Apache-2.0", "MPL-2.0", "BSL-1.0"):
         if pick in texts:
             whole = (ROOT / "tools" / "licence_texts" / f"{pick}.txt").read_text(encoding="utf-8")
             texts[tidy(whole)] = texts.pop(pick)

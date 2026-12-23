@@ -1,6 +1,10 @@
 use crate::*;
 
 pub fn run() -> Result<()> {
+    #[cfg(not(target_os = "android"))]
+    if std::env::args_os().len() <= 1 {
+        return crate::launcher::run();
+    }
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
@@ -117,8 +121,6 @@ pub(crate) fn parse_args() -> Result<Args> {
     let mut start = StartOptions::default();
 
     let mut args = std::env::args().skip(1).peekable();
-    // Started with nothing said, it is the game that is wanted.
-    window |= args.peek().is_none();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--video-catmull-rom" => video_filter = Some(re_render::VideoFilter::Enhanced),

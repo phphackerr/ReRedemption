@@ -16,9 +16,16 @@ Network play and the Storyteller mode are not implemented. Android is at an earl
 
 ## Playing
 
-Unpack a release into the game's folder and start `ReRedemption` there, or start it from anywhere
-with `--game-data <game folder>`. Options are kept in `reredemption.ini` in the game's folder and
-saves go to its `SaveGames` folder, so keep a copy of saves you care about.
+Start `ReRedemption`: its launcher opens. If the program is not in the game's own folder, choose that
+folder on the first page. The other pages hold the settings: window, borderless window or full
+screen, resolution, DirectX 12, Vulkan or OpenGL, detail, sound, controls and gameplay. **Play**
+starts the game, and leaving the game brings the launcher back. With *Start the game at once* the
+launcher stays out of sight until then.
+
+Settings are kept in `reredemption.ini` in the game's folder and saves go to its `SaveGames` folder,
+so keep a copy of saves you care about. The launcher remembers the game's folder in `launcher.ini`
+under `%APPDATA%\ReRedemption` (`~/.config/ReRedemption` on Linux). `game.log` beside it holds what
+the last game had to say if there was no console to say it in.
 
 ## Requirements
 
@@ -26,15 +33,16 @@ saves go to its `SaveGames` folder, so keep a copy of saves you care about.
   (`libasound2-dev`) and `pkg-config`.
 - A GPU with DirectX 12, Vulkan, Metal or OpenGL support. On Windows the order is DirectX 12
   (which also runs on DirectX 11 class GPUs), then Vulkan, then OpenGL; elsewhere Vulkan, then
-  Metal, then OpenGL. Set `WGPU_BACKEND` (`dx12`, `vulkan`, `metal`, `gl`) to force one.
+  Metal, then OpenGL. Choose one in the launcher, or set `WGPU_BACKEND` (`dx12`, `vulkan`, `metal`,
+  `gl`), which counts for more.
 - For Android: the Android NDK and [`cargo-apk`](https://crates.io/crates/cargo-apk).
 
 Bink movies play inside the game window with audio. Press a key, click or tap to skip.
 The `re_video` crate uses `infinitier_bik_decoder` (GPL-3.0-or-later).
 The main menu starts with `logo.bik` followed by `trailer.bik`. New Game plays
-`intro.bik`. Use `--no-video` to skip Bink videos. In-game cutscenes still play.
-Bink playback uses one scaling method at a time. When several switches are
-specified, the last one wins.
+`intro.bik`. Skip them with the launcher's *Skip videos* or `--no-video`. In-game cutscenes still play.
+Bink playback uses one scaling method at a time, chosen in the launcher or with a switch. When
+several switches are specified, the last one wins.
 
 | Switch | Video processing |
 | --- | --- |
@@ -84,7 +92,8 @@ cargo run --release -p re_app -- --game-data <game folder> --window-scene scenes
 cargo run --release -p re_app -- --game-data <game folder> --window-level P1_CAST.nil
 ```
 
-Started with no arguments in the game folder, it opens the game's menu. The game's own options,
+Started with no arguments, it opens the launcher; with any, the game starts without it
+(`--game-data <game folder> --window` opens the game's menu). The game's own options,
 such as `-size 1024 768`, `-full`, `-nosound` or `-level <name>`, are understood too.
 
 `cargo run -p re_app -- --help` lists every option, including the headless checks below.
@@ -152,7 +161,7 @@ gradle :app:assembleDebug
 
 ```
 apps/
-  re_app        desktop executable and Android library: window, input routing, CLI tools
+  re_app        desktop executable and Android library: launcher, window, input routing, CLI tools
   re_android    Android launcher (Gradle)
 crates/
   re_core       math, asset paths, binary readers, deterministic random streams
@@ -184,6 +193,9 @@ re_app ─┬─ re_render ─┬─ re_ui ─┐
 
 `re_save` rests on `re_formats` and serves `re_game` and `re_app`; `re_video` stands on its own below
 `re_app`.
+
+The launcher is written with [Fused](https://github.com/phphackerr/fused). Its windows are the
+`.fused` files in `apps/re_app/src/launcher`.
 
 ## Development
 

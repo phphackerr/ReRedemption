@@ -63,6 +63,8 @@ mod android;
 #[cfg(target_os = "android")]
 use android::*;
 mod args;
+#[cfg(not(target_os = "android"))]
+mod launcher;
 use args::*;
 mod presenter;
 use presenter::*;

@@ -1,0 +1,130 @@
+<script>
+    let page = state(crate::launcher::Page::Game);
+    let folder = state(crate::launcher::typed_folder());
+    let at_once = state(crate::launcher::starts_at_once());
+    let game = derived(crate::launcher::find_game(&folder));
+    // Goes up when the settings in the game's folder may have changed.
+    let changes = state(0_u64);
+    let rows = derived({
+        let _ = changes;
+        crate::launcher::rows(page, &crate::launcher::Choices::read(game.as_deref()))
+    });
+    let playing = state(false);
+    let browsing = state(false);
+    let message = state(String::new());
+
+    fn init() {
+        if at_once && game.is_some() { play(); }
+    }
+
+    fn play() {
+        let Some(place) = game.clone() else { return };
+        remember();
+        playing = true;
+        hide_window();
+        spawn(move || crate::launcher::play(&place)).then(move |ended| {
+            message = ended.unwrap_or_else(Err).err().unwrap_or_default();
+            playing = false;
+            changes += 1;
+            show_window();
+        });
+    }
+
+    fn remember() {
+        message = crate::launcher::remember(&folder, at_once).err().unwrap_or_default();
+    }
+
+    fn browse() {
+        browsing = true;
+        let typed = folder.clone();
+        spawn(move || crate::launcher::browse(&typed)).then(move |chosen| {
+            browsing = false;
+            if let Ok(Some(chosen)) = chosen {
+                folder = chosen;
+                remember();
+            }
+        });
+    }
+
+    fn change(set: (&'static str, f32)) {
+        let Some(place) = game.clone() else { return };
+        message = crate::launcher::change(&place, set.0, set.1).err().unwrap_or_default();
+        changes += 1;
+    }
+
+    fn open(chosen: crate::launcher::Page) { page = chosen; }
+</script>
+
+<div class="window">
+    <div class="side">
+        <img class="icon" src="../../../../icons/linux/128x128/icon.png" alt="ReRedemption" />
+        <h1>ReRedemption</h1>
+        <div class="tabs">
+            {#each crate::launcher::Page::ALL.to_vec() as tab (*tab)}<Tab tab={tab} page={page} open={open} />{/each}
+        </div>
+        <p class="version">{format!("Version {}", env!("CARGO_PKG_VERSION"))}</p>
+    </div>
+    <div class="main">
+        <div class="content">
+        {#if page == crate::launcher::Page::Game}
+        <div class="page">
+            <p class="title">Game folder</p>
+            <p class="note">The folder with the game's Chronicles and .nob files. Leave it empty if the launcher is in that folder.</p>
+            <div class="folder">
+                <input class="path" bind:value={folder} placeholder="The launcher's own folder" onsubmit={remember} />
+                <button class="plain" onclick={browse} disabled={browsing}>Browse…</button>
+            </div>
+            {#if game.is_some()}
+            <p class="good">{crate::launcher::found(&game)}</p>
+            {:else}
+            <p class="bad">{crate::launcher::missing(&folder)}</p>
+            {/if}
+            <label class="once"><input class="box" type="checkbox" bind:checked={at_once} onchange={remember} /><p>Start the game at once</p></label>
+            <p class="note">The launcher opens when you leave the game.</p>
+        </div>
+        {:else}
+        <div class="page">
+            <p class="title">{page.title()}</p>
+            {#if game.is_none()}<p class="bad">Choose the game's folder first: the settings are kept there.</p>{/if}
+            <div class="rows">
+                {#each rows as row (row.id)}<Setting row={row} off={game.is_none()} change={change} />{/each}
+            </div>
+        </div>
+        {/if}
+        </div>
+        <div class="bottom">
+            <p class="message">{message}</p>
+            <button class="play" onclick={play} disabled={playing || game.is_none()}>Play</button>
+        </div>
+    </div>
+</div>
+
+<style>
+    .window { width: 100%; height: 100%; flex-direction: row; align-items: stretch; background: #14110f; color: #e8e0d6; font-size: 15px; }
+    .side { width: 210px; padding: 24px 14px 16px 14px; gap: 10px; background: #1c1816; justify-content: flex-start; }
+    .icon { width: 88px; height: 88px; }
+    h1 { font-size: 21px; font-weight: 600; }
+    .tabs { width: 100%; margin-top: 14px; align-items: stretch; flex: 1; justify-content: flex-start; }
+    .version { font-size: 12px; color: #81766e; }
+    .main { flex: 1; align-items: stretch; justify-content: flex-start; }
+    .content { flex: 1; align-items: stretch; justify-content: flex-start; overflow-y: auto; }
+    /* A condition or a list stands in a box of its own, so what it shows needs a width. */
+    .page { width: 100%; padding: 28px 32px; gap: 14px; align-items: stretch; justify-content: flex-start; }
+    .rows { align-items: stretch; }
+    .title { font-size: 22px; font-weight: 600; }
+    .note { font-size: 13px; color: #9b9088; }
+    .folder { flex-direction: row; gap: 10px; align-items: stretch; }
+    .path { flex: 1; height: 38px; background: #241f1c; border: 1px solid #453c36; color: #e8e0d6; }
+    .path:focus { background: #241f1c; outline-color: #c2323c; }
+    .plain { width: 100px; height: 38px; background: #332c28; color: #e8e0d6; border-radius: 4px; }
+    .plain:hover { background: #443a35; }
+    .good { width: 100%; color: #8fbf83; font-size: 13px; }
+    .bad { width: 100%; color: #e2907f; font-size: 13px; }
+    .once { width: 100%; margin-top: 12px; justify-content: flex-start; }
+    .box { background: #241f1c; border: 1px solid #5a4f47; accent-color: #a8242f; }
+    .bottom { flex-direction: row; justify-content: space-between; align-items: center; gap: 20px; padding: 16px 32px; background: #1c1816; }
+    .message { flex: 1; color: #e2907f; font-size: 13px; }
+    .play { width: 170px; height: 46px; background: #a8242f; color: white; font-size: 18px; font-weight: 600; border-radius: 5px; }
+    .play:hover { background: #c2323c; }
+    .play:active { background: #8a1c26; }
+</style>

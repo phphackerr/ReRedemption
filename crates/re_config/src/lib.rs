@@ -21,6 +21,8 @@ pub const RENDER: &str = "render";
 /// Section holding the gameplay options (camera behaviour and the like).
 pub const GAME_OPTIONS: &str = "gameOptions";
 
+mod detail;
+pub use detail::{CUSTOM_DETAIL, DETAIL_KEYS, change_detail_level, detail_level};
 mod engine;
 pub use engine::{Backend, DisplayMode, ENGINE, EngineSettings, VideoScaling};
 

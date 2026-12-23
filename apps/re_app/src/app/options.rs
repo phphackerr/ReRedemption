@@ -9,19 +9,6 @@ use re_ui::{FrontendMenuPage as Page, MenuControl, UiLayout, UiLayoutElement as 
 
 const MIX: &str = "mixer";
 const ROW: f32 = 14.;
-/// The settings a level of picture detail stands for.
-const DETAIL_KEYS: [&str; 10] = [
-    "detailFlags",
-    "modelLODIndex",
-    "shadowDetailIndex",
-    "maxThingLights",
-    "maxThingShadows",
-    "maxDecals",
-    "maxMips",
-    "maxMipSize",
-    "particleLOD",
-    "uiHeadLOD",
-];
 
 #[derive(Default)]
 pub(crate) struct Options {
@@ -194,7 +181,7 @@ impl Options {
     }
     /// Whether the picture's detail is other than `previous` settings had it.
     fn detail_changed(&self, previous: &Settings) -> bool {
-        DETAIL_KEYS.iter().any(|key| {
+        re_config::DETAIL_KEYS.iter().any(|key| {
             let value = |user: &Settings| {
                 let value = user.u32(RENDER, key);
                 value.or_else(|| self.base.u32(RENDER, key))
@@ -203,52 +190,11 @@ impl Options {
         })
     }
     fn level(&self) -> usize {
-        self.number(RENDER, "curDetailLevel", 4).min(4) as usize
+        re_config::detail_level(&self.user, &self.base)
     }
     fn change_level(&mut self, delta: i32) {
-        let old = self.level();
-        let level = (old as i32 + delta).clamp(0, 4) as usize;
-        if level == old {
-            return;
-        }
-        // Switching away from Custom must leave the user's own profile intact.
-        for key in DETAIL_KEYS {
-            let (src, dest) = if old == 4 {
-                (RENDER, "renderCustom")
-            } else if level == 4 {
-                ("renderCustom", RENDER)
-            } else {
-                break;
-            };
-            if let Some(value) = self
-                .user
-                .value(src, key)
-                .or_else(|| self.base.value(src, key))
-                .map(str::to_owned)
-            {
-                self.user.set(dest, key, value);
-            }
-        }
-        self.user.set(RENDER, "curDetailLevel", level);
-        if level == 4 {
-            return;
-        }
-        // Built-in detail profiles.
-        for (key, values) in [
-            ("detailFlags", [0x39d, 0x210, 0, 0]),
-            ("modelLODIndex", [1, 3, 6, 8]),
-            ("shadowDetailIndex", [0, 2, 5, 7]),
-            ("maxThingLights", [1, 2, 4, 4]),
-            ("maxThingShadows", [0, 1, 1, 1]),
-            ("maxDecals", [0, 250, 500, 500]),
-            ("maxMips", [4; 4]),
-            ("maxMipSize", [256; 4]),
-        ] {
-            self.user.set(RENDER, key, values[level]);
-        }
-        for key in ["particleLOD", "uiHeadLOD"] {
-            self.user.set_float(RENDER, key, [0.2, 0.5, 1., 1.][level]);
-        }
+        let level = self.level().saturating_add_signed(delta as isize);
+        re_config::change_detail_level(&mut self.user, &self.base, level);
     }
     /// How dense the particles are.
     pub(crate) fn particle_density(&self) -> f32 {
