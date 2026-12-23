@@ -179,7 +179,7 @@ impl SceneDebugCamera {
         height: u32,
         far_clip: Option<f32>,
     ) -> [[f32; 4]; 4] {
-        let near = (self.distance * 0.0008).clamp(0.05, 10.0);
+        let near = near_plane_distance(width, height);
         let default_far = (self.max_distance + self.distance * 2.0).max(near + 1.0);
         let far = far_clip
             .filter(|value| value.is_finite() && *value > near + 1.0)
@@ -402,6 +402,8 @@ pub const CAMERA_HORIZONTAL_FOV_DEGREES: f32 = 80.0;
 
 /// The shape of the screen frame the field of view is measured across.
 const CAMERA_FRAME_ASPECT: f32 = 4.0 / 3.0;
+/// Where a 4:3 screen begins to show the world.
+const CAMERA_NEAR_DISTANCE: f32 = 10.0;
 
 /// The part of the screen's height, from the top, the world is drawn in while the status bar
 /// is up: 364 of the frame's 480 rows.
@@ -422,6 +424,14 @@ pub fn vertical_fov_for_aspect(aspect_ratio: f32) -> f32 {
     2.0 * (half_horizontal.tan() / frame_aspect).atan()
 }
 
+/// How far from the eye the world begins to be seen. Things right in front of one another are
+/// told apart the better the farther this is, and the camera keeps as far from walls. A screen
+/// wider than 4:3 begins nearer, for a wall beside the camera not to be cut open at its edge.
+fn near_plane_distance(width: u32, height: u32) -> f32 {
+    let (width, height) = (width.max(1) as f32, height.max(1) as f32);
+    CAMERA_NEAR_DISTANCE * (height * CAMERA_FRAME_ASPECT / width).min(1.0)
+}
+
 /// Right-handed perspective projection with a `[0, 1]` depth range and +Y up,
 /// matching wgpu's clip space.
 pub(crate) fn perspective_rh_zero_to_one(
@@ -440,4 +450,29 @@ pub(crate) fn perspective_rh_zero_to_one(
         glam::Vec4::new(0.0, 0.0, r, -1.0),
         glam::Vec4::new(0.0, 0.0, r * z_near, 0.0),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two layers of cloth a hair's breadth apart, seen from close up.
+    #[test]
+    fn layers_right_in_front_of_one_another_are_told_apart() {
+        let camera = SceneDebugCamera {
+            target: [100.0, 0.0, 0.0],
+            yaw_radians: std::f32::consts::PI,
+            pitch_radians: 0.0,
+            distance: 100.0,
+            ..SceneDebugCamera::from_bounds(None)
+        };
+        for (width, height) in [(640, 480), (1280, 720), (3440, 1440)] {
+            let matrix = camera.view_projection_matrix(width, height);
+            let matrix = glam::Mat4::from_cols_array_2d(&matrix);
+            let depth = |x: f32| matrix.project_point3(glam::Vec3::new(x, 0.0, 0.0)).z;
+            let apart = depth(87.815).to_bits() - depth(87.800).to_bits();
+            assert!(apart > 100, "{width}x{height}: {apart}");
+            assert!(depth(9.0 * 480.0 / 640.0) < 1.0);
+        }
+    }
 }
