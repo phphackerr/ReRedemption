@@ -135,7 +135,7 @@ pub struct ParticleRenderPipeline {
     mirror_globals_buffer: wgpu::Buffer,
     mirror_globals_bind_group: wgpu::BindGroup,
     _globals_bind_group_layout: wgpu::BindGroupLayout,
-    _texture_bind_group_layout: wgpu::BindGroupLayout,
+    texture_bind_group_layout: wgpu::BindGroupLayout,
     alpha_pipeline: wgpu::RenderPipeline,
     additive_pipeline: wgpu::RenderPipeline,
     subtractive_pipeline: wgpu::RenderPipeline,
@@ -143,7 +143,7 @@ pub struct ParticleRenderPipeline {
     _fallback_texture: wgpu::Texture,
     _fallback_view: wgpu::TextureView,
     fallback_bind_group: wgpu::BindGroup,
-    _sampler: wgpu::Sampler,
+    sampler: wgpu::Sampler,
     textures: Vec<GpuParticleTexture>,
     texture_bind_groups: BTreeMap<u32, wgpu::BindGroup>,
 }
@@ -156,7 +156,6 @@ impl ParticleRenderPipeline {
         upload: ParticleUploadPlan,
         texture_uploads: &[ParticleTextureUpload],
     ) -> Result<Self, crate::GpuUploadError> {
-        validate_particle_texture_uploads(texture_uploads)?;
         let draw_plan = build_particle_draw_plan(&upload);
         let vertex_buffer = create_buffer_init_if_not_empty(
             device,
@@ -299,28 +298,7 @@ impl ParticleRenderPipeline {
             &sampler,
             "ReRedemption particle fallback bind group",
         );
-        let textures = texture_uploads
-            .iter()
-            .map(|upload| upload_particle_texture(device, queue, upload))
-            .collect::<Result<Vec<_>, crate::GpuUploadError>>()?;
-        let mut texture_bind_groups = BTreeMap::new();
-        for texture in &textures {
-            texture_bind_groups.insert(
-                texture.texture_index,
-                create_particle_texture_bind_group(
-                    device,
-                    &texture_bind_group_layout,
-                    &texture.view,
-                    &sampler,
-                    &format!(
-                        "ReRedemption particle texture bind {}",
-                        texture.texture_index
-                    ),
-                ),
-            );
-        }
-
-        Ok(Self {
+        let mut pipeline = Self {
             upload,
             draw_plan,
             vertex_buffer,
@@ -330,7 +308,7 @@ impl ParticleRenderPipeline {
             mirror_globals_buffer,
             mirror_globals_bind_group,
             _globals_bind_group_layout: globals_bind_group_layout,
-            _texture_bind_group_layout: texture_bind_group_layout,
+            texture_bind_group_layout,
             alpha_pipeline,
             additive_pipeline,
             subtractive_pipeline,
@@ -338,10 +316,42 @@ impl ParticleRenderPipeline {
             _fallback_texture: fallback_texture,
             _fallback_view: fallback_view,
             fallback_bind_group,
-            _sampler: sampler,
-            textures,
-            texture_bind_groups,
-        })
+            sampler,
+            textures: Vec::new(),
+            texture_bind_groups: BTreeMap::new(),
+        };
+        pipeline.add_textures(device, queue, texture_uploads)?;
+        Ok(pipeline)
+    }
+
+    /// Takes in textures that particles are about to need, beside those it has.
+    pub fn add_textures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::FrameQueue,
+        texture_uploads: &[ParticleTextureUpload],
+    ) -> Result<(), crate::GpuUploadError> {
+        validate_particle_texture_uploads(texture_uploads)?;
+        for upload in texture_uploads {
+            if self.texture_bind_groups.contains_key(&upload.texture_index) {
+                continue;
+            }
+            let texture = upload_particle_texture(device, queue, upload)?;
+            let bind_group = create_particle_texture_bind_group(
+                device,
+                &self.texture_bind_group_layout,
+                &texture.view,
+                &self.sampler,
+                &format!(
+                    "ReRedemption particle texture bind {}",
+                    texture.texture_index
+                ),
+            );
+            self.texture_bind_groups
+                .insert(texture.texture_index, bind_group);
+            self.textures.push(texture);
+        }
+        Ok(())
     }
 
     pub fn stats(&self) -> ParticleRenderPipelineStats {
@@ -501,11 +511,6 @@ impl ParticleRenderPipeline {
     /// Whether the texture `index` of the particle plan was uploaded.
     pub fn has_texture(&self, index: usize) -> bool {
         u32::try_from(index).is_ok_and(|index| self.texture_bind_groups.contains_key(&index))
-    }
-
-    /// The particle plan textures this renderer has.
-    pub fn texture_indices(&self) -> impl Iterator<Item = usize> + '_ {
-        self.texture_bind_groups.keys().map(|&index| index as usize)
     }
 
     fn pipeline_for_kind(&self, kind: ParticlePipelineKind) -> &wgpu::RenderPipeline {

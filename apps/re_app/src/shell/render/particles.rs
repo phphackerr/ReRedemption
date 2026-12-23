@@ -33,6 +33,139 @@ impl WindowShell {
             .cloned()
     }
 
+    /// Moves the particles on and gives them to the graphics card.
+    pub(crate) fn advance_particles(
+        &mut self,
+        animation_time_ms: u64,
+        screen_effect_time_ms: Option<u32>,
+        game_now: Instant,
+    ) {
+        self.sync_runtime_particle_positions();
+        let camera_eye = self.camera.as_ref().map(|camera| camera.eye_position());
+        let twinkle_collision = self.player.as_ref().map(|player| &player.collision);
+        let twinkle_runtime_collision = self.script_runtime.as_ref();
+        if let (Some(renderer), Some(particle_runtime)) =
+            (&self.renderer, &mut self.particle_runtime)
+        {
+            particle_runtime.set_view_position(camera_eye);
+            particle_runtime.set_density(self.options.particle_density());
+            let mut billboards = particle_runtime.advance_and_snapshot(animation_time_ms);
+            if let (Some(script_runtime), Some(game_time_ms), Some(particle_plan)) = (
+                self.script_runtime.as_ref(),
+                screen_effect_time_ms,
+                self.particle_fx_plan_cache.as_ref(),
+            ) && let Some(flare_texture_index) = particle_plan
+                .textures
+                .iter()
+                .position(|texture| texture.name.eq_ignore_ascii_case("LensFlare_object.tga"))
+            {
+                billboards.extend(
+                    script_runtime.lens_flare_billboards(game_time_ms, flare_texture_index),
+                );
+            } else if let (None, Some(particle_plan)) = (
+                self.script_runtime.as_ref(),
+                self.particle_fx_plan_cache.as_ref(),
+            ) && let Some(flare_texture_index) = particle_plan
+                .textures
+                .iter()
+                .position(|texture| texture.name.eq_ignore_ascii_case("LensFlare_object.tga"))
+            {
+                billboards.extend(particle_runtime.authored_lens_flare_billboards(
+                    animation_time_ms.min(u32::MAX as u64) as u32,
+                    flare_texture_index,
+                ));
+            }
+            if let Some(particle_plan) = self.particle_fx_plan_cache.as_ref()
+                && let Some(walk_target_texture_index) = particle_plan
+                    .textures
+                    .iter()
+                    .position(|texture| texture.name.eq_ignore_ascii_case("WalkTarget.tga"))
+            {
+                billboards.extend(
+                    particle_runtime.walk_target_billboards(game_now, walk_target_texture_index),
+                );
+            }
+            billboards.extend(particle_runtime.twinkle_billboards(
+                game_now,
+                camera_eye,
+                twinkle_collision,
+                twinkle_runtime_collision,
+            ));
+            let upload = re_render::build_particle_billboard_upload(&billboards);
+            if let Some(particle_renderer) = &mut self.particle_renderer {
+                if let Some(particle_plan) = self.particle_fx_plan_cache.as_ref() {
+                    // What was not among the scene's particles as it was loaded comes with the
+                    // first particle of its kind.
+                    let lacking = billboards
+                        .iter()
+                        .flat_map(|billboard| billboard.texture_indices.iter().copied())
+                        .filter(|&index| {
+                            !particle_renderer.has_texture(index)
+                                && particle_plan.textures.get(index).is_some_and(|texture| {
+                                    self.particle_texture_cache.may_have(&texture.name)
+                                })
+                        })
+                        .collect::<BTreeSet<_>>();
+                    if !lacking.is_empty() {
+                        let report = load_particle_texture_uploads_for_indices(
+                            &self.provider,
+                            particle_plan,
+                            lacking,
+                            &mut self.particle_texture_cache,
+                        );
+                        if let Err(error) = particle_renderer.add_textures(
+                            renderer.device(),
+                            renderer.queue(),
+                            &report.textures,
+                        ) {
+                            self.console
+                                .runtime
+                                .print(format!("particle_runtime_pipeline_error {error}"));
+                        }
+                    }
+                }
+                particle_renderer.replace_upload(renderer.device(), renderer.queue(), upload);
+            } else if !billboards.is_empty()
+                && let Some(particle_plan) = self.particle_fx_plan_cache.as_ref()
+            {
+                // The walk target and lens flare textures are kept ready, as at scene load.
+                let engine_textures = ["LensFlare_object.tga", "WalkTarget.tga"]
+                    .into_iter()
+                    .filter_map(|name| {
+                        particle_plan
+                            .textures
+                            .iter()
+                            .position(|texture| texture.name.eq_ignore_ascii_case(name))
+                    });
+                let texture_indices = billboards
+                    .iter()
+                    .flat_map(|billboard| billboard.texture_indices.iter().copied())
+                    .chain(engine_textures)
+                    .chain(particle_runtime.twinkle_texture_indices())
+                    .collect::<BTreeSet<_>>();
+                let texture_report = load_particle_texture_uploads_for_indices(
+                    &self.provider,
+                    particle_plan,
+                    texture_indices,
+                    &mut self.particle_texture_cache,
+                );
+                match re_render::ParticleRenderPipeline::new(
+                    renderer.device(),
+                    renderer.queue(),
+                    renderer.scene_format(),
+                    upload,
+                    &texture_report.textures,
+                ) {
+                    Ok(pipeline) => self.particle_renderer = Some(pipeline),
+                    Err(error) => self
+                        .console
+                        .runtime
+                        .print(format!("particle_runtime_pipeline_error {error}")),
+                }
+            }
+        }
+    }
+
     pub(crate) fn spawn_runtime_particle_thing(
         &mut self,
         source_session_index: usize,
@@ -74,7 +207,6 @@ impl WindowShell {
             .get_or_insert_with(|| WindowSceneParticleRuntime::empty_with_random(game_random));
         let appended = particle_runtime.append_runtime_emitter(thing_guid, config, position, true);
         if appended {
-            self.particle_renderer = None;
             self.console.runtime.print(format!(
                 "particle_runtime_spawn thing={} owner={} template={} position=({:.1},{:.1},{:.1})",
                 thing_guid, owner_guid, template_name, position[0], position[1], position[2]

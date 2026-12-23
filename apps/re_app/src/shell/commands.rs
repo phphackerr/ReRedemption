@@ -425,7 +425,6 @@ impl WindowShell {
                     });
                     particles.let_go_of_runtime_emitter(guid);
                     particles.append_runtime_emitter(guid, config, pos, true);
-                    self.particle_renderer = None;
                 }
                 self.console.runtime.print(format!("{name} {guid}"));
             }

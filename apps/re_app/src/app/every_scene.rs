@@ -2728,6 +2728,42 @@ fn a_gamepad_leads_the_player() -> Result<()> {
     Ok(())
 }
 
+/// The first wound brings textures that no particle of the scene had, and the flames of the
+/// scene burn on in the same frame.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA"]
+fn a_wound_leaves_the_flames_burning() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_bar(&mut clock)?;
+    let mut milliseconds = 0;
+    let mut frame = |shell: &mut WindowShell| {
+        lead(shell, &mut clock, 1);
+        milliseconds += 16;
+        let started = Instant::now();
+        shell.advance_particles(milliseconds, None, clock);
+        started.elapsed()
+    };
+    for _ in 0..5 {
+        frame(&mut shell);
+    }
+    let textures = |shell: &WindowShell| {
+        let drawer = shell.particle_renderer.as_ref();
+        drawer.map(|drawer| drawer.stats().gpu_textures)
+    };
+    let before = textures(&shell).context("no flames")?;
+    shell.run_game_command("addthing", &["blood0".into()])?;
+    // As the frame of the blow is drawn.
+    assert_eq!(textures(&shell), Some(before));
+    for _ in 0..5 {
+        println!("wound {:?}", frame(&mut shell));
+    }
+    let after = textures(&shell).context("no particles")?;
+    println!("particle textures {before} -> {after}");
+    assert!(after > before);
+    Ok(())
+}
+
 /// The fingers lead a player through the mines: the stick walks, the button strikes, the
 /// wheel chooses and the lists open.
 #[cfg(target_os = "windows")]

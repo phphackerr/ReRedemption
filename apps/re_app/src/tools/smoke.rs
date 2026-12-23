@@ -1641,6 +1641,14 @@ pub(crate) struct ParticleTextureLoadCache {
     pub(crate) decode_errors: BTreeMap<String, String>,
 }
 
+impl ParticleTextureLoadCache {
+    /// Whether the texture called `name` was read, or was not tried yet.
+    pub(crate) fn may_have(&self, name: &str) -> bool {
+        let key = name.to_ascii_lowercase();
+        !self.missing.contains_key(&key) && !self.decode_errors.contains_key(&key)
+    }
+}
+
 pub(crate) fn load_particle_texture_uploads_for_billboards(
     provider: &re_assets::AssetProvider,
     plan: &re_scene::ParticleFxRuntimePlan,
