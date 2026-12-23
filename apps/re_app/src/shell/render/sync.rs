@@ -1094,13 +1094,9 @@ impl WindowShell {
         }
         let (player_position_changed, player_rotation_changed) =
             self.sync_player_transform_from_script_render_updates(updates);
-        if (player_position_changed || player_rotation_changed)
-            && let Some(camera) = &mut self.camera
-        {
-            if player_rotation_changed && let Some(player) = &self.player {
-                camera.yaw_radians = player.controller.yaw_radians;
-            }
-            sync_camera_to_player(camera, self.player.as_ref());
+        // Turning the player does not turn the view.
+        if player_position_changed {
+            self.follow_player_now();
         }
         let player_visual_updates = if player_position_changed || player_rotation_changed {
             self.sync_and_apply_player_visual_to_controller()

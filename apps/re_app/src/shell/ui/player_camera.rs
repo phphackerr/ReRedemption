@@ -4,7 +4,58 @@
 use crate::*;
 use winit::window::CursorGrabMode;
 
+/// How long the camera takes from one led character to the next, in seconds, and how far
+/// apart they may stand for it not to cut.
+const GLIDE_SECONDS: f32 = 0.1;
+const GLIDE_REACH: f32 = 1000.0;
+
+/// The camera's way from the character led before.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PlayerCameraGlide {
+    from: [f32; 3],
+    seconds_left: f32,
+}
+
 impl WindowShell {
+    /// Looks at the player where they stand now, no further off than a wall behind the camera
+    /// lets it. A camera a script holds stays as it is.
+    pub(crate) fn follow_player_now(&mut self) {
+        if self.script_camera_owned {
+            return;
+        }
+        let Some(camera) = &mut self.camera else {
+            return;
+        };
+        aim_at_player(camera, self.player.as_ref(), self.player_camera_glide);
+        if let Some(player) = self.player.as_ref().filter(|player| player.enabled) {
+            let distance = camera.distance;
+            follow_at_distance(camera, distance, 0.0, Some(&player.collision));
+        }
+    }
+
+    /// The player leads another character now: the camera goes over to it from the one at
+    /// `from`.
+    pub(crate) fn glide_camera_to_player(&mut self, from: Option<[f32; 3]>) {
+        let to = self
+            .player
+            .as_ref()
+            .map(|player| player.controller.position);
+        self.player_camera_glide = from
+            .zip(to)
+            .filter(|(from, to)| {
+                glam::Vec3::from_array(*from).distance(glam::Vec3::from_array(*to)) <= GLIDE_REACH
+            })
+            .map(|(from, _)| PlayerCameraGlide {
+                from: [
+                    from[0],
+                    from[1],
+                    from[2] + re_input::PLAYER_CAMERA_AIM_HEIGHT,
+                ],
+                seconds_left: GLIDE_SECONDS,
+            });
+        self.follow_player_now();
+    }
+
     /// The player's camera is steered by the player right now: classic controls, a living
     /// player under control, no script holding the camera and no screen taking over the input.
     pub(crate) fn player_camera_steerable(&self) -> bool {
@@ -61,6 +112,7 @@ impl WindowShell {
         if !self.player_camera_steerable() {
             self.player_camera.end_frame(false);
             self.player_camera_free_look_anchor = None;
+            self.player_camera_glide = None;
             self.first_person_view = false;
             if let Some(slew) = &mut self.player_camera_auto_slew {
                 slew.reset();
@@ -136,7 +188,13 @@ impl WindowShell {
         camera.pitch_radians = (-pitch_degrees).to_radians();
         let target_distance = self.player_camera.distance(pitch_degrees);
         camera.max_distance = camera.max_distance.max(target_distance);
-        sync_camera_to_player(camera, self.player.as_ref());
+        if let Some(glide) = &mut self.player_camera_glide {
+            glide.seconds_left -= dt;
+        }
+        self.player_camera_glide = self
+            .player_camera_glide
+            .filter(|glide| glide.seconds_left > 0.0);
+        aim_at_player(camera, self.player.as_ref(), self.player_camera_glide);
         let collision = self.player.as_ref().map(|player| &player.collision);
         follow_at_distance(camera, target_distance, dt, collision);
         self.player_camera.end_frame(edges.any());
@@ -258,6 +316,20 @@ impl WindowShell {
                 self.player_camera.end_frame(false);
             }
         }
+    }
+}
+
+/// Looks at the player, or at the point between them and the one led before.
+fn aim_at_player(
+    camera: &mut re_scene::SceneDebugCamera,
+    player: Option<&WindowPlayerState>,
+    glide: Option<PlayerCameraGlide>,
+) {
+    sync_camera_to_player(camera, player);
+    if let Some(glide) = glide {
+        let to = glam::Vec3::from_array(camera.target);
+        let left = (glide.seconds_left / GLIDE_SECONDS).clamp(0.0, 1.0);
+        camera.target = to.lerp(glam::Vec3::from_array(glide.from), left).to_array();
     }
 }
 

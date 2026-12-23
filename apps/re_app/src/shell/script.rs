@@ -1177,6 +1177,7 @@ impl WindowShell {
                         PLAYER_CAMERA_RELEASE_DISTANCE,
                     );
                 }
+                self.follow_player_now();
             }
             if let ScriptSequenceEvent::Advance { player_guid } = event {
                 let should_open = self

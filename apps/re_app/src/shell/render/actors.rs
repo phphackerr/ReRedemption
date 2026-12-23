@@ -222,9 +222,7 @@ impl WindowShell {
                         player.controller.yaw_radians =
                             visual_yaw_degrees_to_player_controller_yaw(orientation[2]);
                     }
-                    if let Some(camera) = self.camera.as_mut() {
-                        sync_camera_to_player(camera, Some(player));
-                    }
+                    self.follow_player_now();
                 }
                 if needs_position {
                     changed += usize::from(self.apply_dynamic_model_transform_update(

@@ -2582,6 +2582,10 @@ impl WindowShell {
         }
         self.game_control = WindowControlState::default();
         self.combat.clear_pending_attack(old_player_guid);
+        let left_at = self
+            .player
+            .as_ref()
+            .map(|player| player.controller.position);
         let visual_update = self.player.as_mut().and_then(|player| {
             player.controller.position = position;
             if let Some(orientation) = orientation {
@@ -2603,9 +2607,7 @@ impl WindowShell {
             sync_window_player_visual_state_to_controller(player)
         });
         self.apply_player_visual_update(visual_update);
-        if let Some(camera) = self.camera.as_mut() {
-            sync_camera_to_player(camera, self.player.as_ref());
-        }
+        self.glide_camera_to_player(left_at);
         self.show_chosen(player_guid);
         true
     }

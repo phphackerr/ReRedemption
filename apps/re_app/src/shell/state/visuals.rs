@@ -97,6 +97,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         panel_skin,
         player_camera,
         player_camera_auto_slew,
+        player_camera_glide: None,
         repeat_attack,
         companion_orders,
         advancement_skin,
@@ -252,6 +253,8 @@ pub(crate) struct WindowShell {
     /// How the player steers the character and the camera.
     pub(crate) control_scheme: re_input::ControlScheme,
     pub(crate) player_camera: re_input::PlayerCameraRig,
+    /// The camera on its way from the character led before to the one led now.
+    pub(crate) player_camera_glide: Option<PlayerCameraGlide>,
     /// Turns the camera behind the player when the game's AutoSlew option is on.
     pub(crate) player_camera_auto_slew: Option<re_input::AutoSlew>,
     /// The game's RepeatAttack option: holding the button over an enemy strikes it again.
