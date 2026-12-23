@@ -992,6 +992,11 @@ impl GameRuntime {
             return true;
         };
         for session in &self.sessions {
+            // The scripts answer in a copy of their world, which takes long to make, and most
+            // things have no script to ask.
+            if !session.session.asks_about_use(item_handle, actor_handle) {
+                continue;
+            }
             let mut snapshot = session.session.detached_clone();
             let item_invocations = snapshot.can_use(item_handle, actor_guid);
             if !script_callback_invocations_accepted(&item_invocations) {

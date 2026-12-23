@@ -629,6 +629,8 @@ fn can_use_stops_before_capture_chain_when_direct_callback_rejects() {
         scene_runtime,
     };
 
+    assert!(session.asks_about_use(7, 9));
+    assert!(!session.asks_about_use(8, 7));
     let invocations = session.can_use(7, 9);
 
     assert_eq!(invocations.len(), 1);

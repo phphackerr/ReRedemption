@@ -409,7 +409,8 @@ pub trait CodexHost {
 
 #[derive(Debug, Clone, Default)]
 pub struct StubCodexHost {
-    catalog: CodexNativeCatalog,
+    /// Copies of the host share it.
+    catalog: std::sync::Arc<CodexNativeCatalog>,
     pub calls: usize,
     pub unimplemented_calls: usize,
     pub fault_calls: usize,
@@ -418,7 +419,7 @@ pub struct StubCodexHost {
 impl StubCodexHost {
     pub fn new(catalog: CodexNativeCatalog) -> Self {
         Self {
-            catalog,
+            catalog: catalog.into(),
             calls: 0,
             unimplemented_calls: 0,
             fault_calls: 0,

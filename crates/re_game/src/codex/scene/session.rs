@@ -321,6 +321,16 @@ impl CodexSceneSession {
         })
     }
 
+    /// Whether a script would be asked if the item may be used by the actor.
+    pub(crate) fn asks_about_use(&self, item_handle: u32, actor_handle: u32) -> bool {
+        let asks = |handle, callback| {
+            !self
+                .thing_capture_callback_targets(handle, callback)
+                .is_empty()
+        };
+        asks(item_handle, "canuse") || asks(actor_handle, "actorcanuse")
+    }
+
     pub(crate) fn can_use(
         &mut self,
         item_handle: u32,
