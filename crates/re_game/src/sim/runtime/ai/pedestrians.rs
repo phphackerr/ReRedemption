@@ -173,8 +173,9 @@ impl GameRuntime {
                 .get(&actor_guid)
                 .is_none_or(|next| now >= *next);
             if decision_due && self.ai_dispatch_update_allowed_in_world(actor_guid, collision) {
-                // One still busy goes nowhere and weighs it again later.
-                let interest_num = if self.actor_is_busy(actor_guid, now) {
+                // One still walking or busy goes nowhere else and weighs it again later.
+                let walks = self.actor_pedwander_destinations.contains_key(&actor_guid);
+                let interest_num = if walks || self.actor_is_busy(actor_guid, now) {
                     -1
                 } else {
                     profile.interest_num
@@ -344,7 +345,8 @@ impl GameRuntime {
                 .get(&actor_guid)
                 .is_none_or(|next| now >= *next);
             if decision_due && self.ai_dispatch_update_allowed_in_world(actor_guid, collision) {
-                let interest_num = if self.actor_is_busy(actor_guid, now) {
+                let flies = self.actor_pedfly_destinations.contains_key(&actor_guid);
+                let interest_num = if flies || self.actor_is_busy(actor_guid, now) {
                     -1
                 } else {
                     profile.interest_num

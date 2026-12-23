@@ -1018,7 +1018,11 @@ impl GameRuntime {
                 .actor_next_dazed_at
                 .get(&actor_guid)
                 .is_none_or(|next| now >= *next);
-            if decision_due && self.ai_dispatch_update_allowed_in_world(actor_guid, collision) {
+            // One still walking thinks of nowhere else.
+            if decision_due
+                && !self.actor_dazed_destinations.contains_key(&actor_guid)
+                && self.ai_dispatch_update_allowed_in_world(actor_guid, collision)
+            {
                 self.actor_next_dazed_at
                     .insert(actor_guid, now + Duration::from_millis(500));
                 if self.actor_action_permission(actor_guid) == ActorActionPermission::Blocked {

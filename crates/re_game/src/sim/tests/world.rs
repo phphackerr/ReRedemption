@@ -1603,6 +1603,48 @@ fn an_actor_on_its_own_walk_goes_round_whoever_is_in_the_way() {
 }
 
 #[test]
+fn a_pedestrian_goes_all_the_way_before_it_picks_another_place() {
+    let mut runtime = sent_actor_runtime([350.0, 200.0, 0.0], Instant::now());
+    runtime.actor_move_animations.clear();
+    runtime.dynamic_things.insert(5);
+    runtime
+        .world_state
+        .seed_actor_health_profile_bits(5, 100.0f32.to_bits(), 100.0f32.to_bits());
+    runtime
+        .world_state
+        .seed_actor_ai_mode(5, Some(AI_MODE_RAW_PEDWANDER));
+    let mut profile = test_actor_ai_profile();
+    profile.interest_num = 2;
+    profile.wander_radius = 0.0;
+    runtime.actor_ai_profiles.insert(5, profile);
+    runtime.interest_points = vec![re_scene::RenderSceneInterestPointPlan {
+        sector_index: 0,
+        position: [0.0, 500.0, 0.0],
+        interest_num: 2,
+        field_04: 0,
+        field_3c: 0,
+        field_40: 0,
+        field_44: 0,
+    }];
+    let goal = |runtime: &GameRuntime| runtime.actor_pedwander_destinations.get(&5).copied();
+
+    // It thinks again while it walks, and keeps going where it was.
+    runtime.advance_pedwander_locomotion(1.0 / 60.0, None);
+    assert_eq!(goal(&runtime), Some([0.0, 500.0, 0.0]));
+    runtime.interest_points[0].position = [500.0, 0.0, 0.0];
+    runtime.actor_next_pedwander_at.clear();
+    runtime.advance_pedwander_locomotion(1.0 / 60.0, None);
+    assert!(runtime.actor_next_pedwander_at.contains_key(&5));
+    assert_eq!(goal(&runtime), Some([0.0, 500.0, 0.0]));
+
+    // Standing, it goes to the other place.
+    runtime.halt_actor_walk(5);
+    runtime.actor_next_pedwander_at.clear();
+    runtime.advance_pedwander_locomotion(1.0 / 60.0, None);
+    assert_eq!(goal(&runtime), Some([500.0, 0.0, 0.0]));
+}
+
+#[test]
 fn a_player_is_in_the_way_where_they_have_walked_to() {
     let mut runtime = sent_actor_runtime([350.0, 200.0, 0.0], Instant::now());
     // Where the player came into the scene.
