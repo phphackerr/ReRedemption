@@ -38,6 +38,18 @@ impl ApplicationHandler for WindowShell {
                 self.full_screen
                     .then_some(winit::window::Fullscreen::Borderless(None)),
             );
+        #[cfg(target_os = "windows")]
+        let attrs = {
+            use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+            // The program carries its icon; a test does not.
+            let icon = |size| {
+                let size = winit::dpi::PhysicalSize::new(size, size);
+                winit::window::Icon::from_resource(1, Some(size)).ok()
+            };
+            attrs
+                .with_window_icon(icon(32))
+                .with_taskbar_icon(icon(256))
+        };
         let window = event_loop
             .create_window(attrs)
             .expect("winit window creation failed");
