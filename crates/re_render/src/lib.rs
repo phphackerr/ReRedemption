@@ -40,7 +40,7 @@ pub use resources::{
 pub use scene_pipeline::{
     GammaRamp, MarkCorner, MarkThrow, SCENE_DEPTH_FORMAT, SCENE_SAMPLE_COUNT,
     SceneAnimationUpdateTiming, SceneLayer, SceneModelAnimationSnapshot, SceneRenderPipeline,
-    SceneRenderPipelineStats, SurfaceMark,
+    SceneRenderPipelineStats, SceneTarget, SurfaceMark,
 };
 pub use surface::{
     HeadlessRenderer, LEGACY_SCENE_COLOR_FORMAT, OffscreenFrameStats, OffscreenParticleFrameStats,

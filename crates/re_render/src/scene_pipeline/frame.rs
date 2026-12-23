@@ -1406,11 +1406,7 @@ impl SceneRenderPipeline {
         self.screen_effects.output()
     }
 
-    pub fn encode_screen_effect_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-    ) {
+    fn draw_screen_effects(&self, pass: &mut wgpu::RenderPass<'_>) {
         let output = self.screen_effects.output();
         // The camera screen-effect pass has a Filter branch before Flash/Fade,
         // but no filter material is ever initialized in the game and the only two
@@ -1419,25 +1415,6 @@ impl SceneRenderPipeline {
         // state for this dormant path.
         let draw_flash = output.flash_intensity > 0.0;
         let draw_fade = output.fade_intensity < 255.0;
-        if !draw_flash && !draw_fade && self.view_rect.is_none() {
-            return;
-        }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("ReRedemption camera screen effects"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
         if draw_flash {
             pass.set_pipeline(&self.screen_flash_pipeline);
             pass.set_bind_group(0, &self.screen_flash_bind_group, &[]);
@@ -1927,30 +1904,21 @@ impl SceneRenderPipeline {
         }
     }
 
-    /// Draws the scene: what its mirrors show first, `particles` with it, then the scene itself.
-    pub fn encode_render_pass(
+    /// Draws a frame of the scene: what its mirrors show first, then the scene itself, its
+    /// `particles` and the effects over the whole screen.
+    pub fn encode_frame(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        depth_view: Option<&wgpu::TextureView>,
+        target: &crate::SceneTarget,
         clear_color: wgpu::Color,
         particles: Option<&crate::ParticleRenderPipeline>,
     ) {
-        let color_load = if self.encode_mirror_pass(encoder, view, depth_view, clear_color) {
-            if let Some(particles) = particles {
-                particles.encode_mirror_pass(encoder, view, depth_view);
-            }
+        let color_load = if self.encode_mirror_pass(encoder, target, clear_color, particles) {
             wgpu::LoadOp::Load
         } else {
             wgpu::LoadOp::Clear(clear_color)
         };
-        let mut pass = begin_scene_pass(
-            encoder,
-            "ReRedemption scene pass",
-            view,
-            depth_view,
-            color_load,
-        );
+        let mut pass = target.begin_last_pass(encoder, "ReRedemption scene pass", color_load);
         // Beside a side pane and above the status bar only part of the screen shows the world.
         if let Some(([x, y, columns, rows], _, _)) = self.view_rect {
             pass.set_scissor_rect(x, y, columns.max(1), rows.max(1));
@@ -1965,6 +1933,13 @@ impl SceneRenderPipeline {
 
         self.encode_world_lightblob_pass(&mut pass);
         self.encode_projected_shadow_pass(&mut pass);
+        if let Some(particles) = particles {
+            particles.draw(&mut pass, false);
+        }
+        if let Some((_, width, height)) = self.view_rect {
+            pass.set_scissor_rect(0, 0, width, height);
+        }
+        self.draw_screen_effects(&mut pass);
     }
 
     /// Draws the items of the scene that `shown` lets through, seen through `frustum`.

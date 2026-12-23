@@ -6,9 +6,7 @@ use super::*;
 #[derive(Debug)]
 pub(crate) struct StatusBarHeadsTarget {
     pub(crate) size: [u32; 2],
-    multisampled: wgpu::TextureView,
-    depth: wgpu::TextureView,
-    resolved: wgpu::TextureView,
+    views: crate::SceneTarget,
     pub(crate) bind_group: wgpu::BindGroup,
 }
 
@@ -66,29 +64,8 @@ impl StatusBarHeads {
         let Some(target) = self.target.as_ref().filter(|_| self.visible) else {
             return;
         };
-        self.scene.encode_render_pass(
-            encoder,
-            &target.multisampled,
-            Some(&target.depth),
-            wgpu::Color::TRANSPARENT,
-            None,
-        );
-        let _resolve = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("ReRedemption status bar heads resolve"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.multisampled,
-                resolve_target: Some(&target.resolved),
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Discard,
-                },
-                depth_slice: None,
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        self.scene
+            .encode_frame(encoder, &target.views, wgpu::Color::TRANSPARENT, None);
     }
 
     /// The texture's bindings, once the heads have been drawn into it this frame.
@@ -165,9 +142,11 @@ fn create_status_bar_heads_target(
     });
     StatusBarHeadsTarget {
         size,
-        multisampled,
-        depth,
-        resolved,
+        views: crate::SceneTarget {
+            multisampled,
+            resolved,
+            depth,
+        },
         bind_group,
     }
 }

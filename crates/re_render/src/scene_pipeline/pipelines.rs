@@ -182,7 +182,13 @@ pub(crate) fn create_screen_effect_pipeline(
             cull_mode: None,
             ..wgpu::PrimitiveState::default()
         },
-        depth_stencil: None,
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: SCENE_DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
         multisample: wgpu::MultisampleState {
             count: crate::SCENE_SAMPLE_COUNT,
             ..wgpu::MultisampleState::default()

@@ -131,10 +131,9 @@ pub struct ParticleRenderPipeline {
     index_buffer: Option<wgpu::Buffer>,
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
-    /// The same for what a mirror shows, and the part of the screen it covers.
+    /// The same for what a mirror shows.
     mirror_globals_buffer: wgpu::Buffer,
     mirror_globals_bind_group: wgpu::BindGroup,
-    mirror_scissor: Option<[u32; 4]>,
     _globals_bind_group_layout: wgpu::BindGroupLayout,
     _texture_bind_group_layout: wgpu::BindGroupLayout,
     alpha_pipeline: wgpu::RenderPipeline,
@@ -330,7 +329,6 @@ impl ParticleRenderPipeline {
             globals_bind_group,
             mirror_globals_buffer,
             mirror_globals_bind_group,
-            mirror_scissor: None,
             _globals_bind_group_layout: globals_bind_group_layout,
             _texture_bind_group_layout: texture_bind_group_layout,
             alpha_pipeline,
@@ -419,37 +417,19 @@ impl ParticleRenderPipeline {
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
     }
 
+    /// Draws the particles alone.
     pub fn encode_render_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        depth: Option<&wgpu::TextureView>,
+        target: &crate::SceneTarget,
         clear_color: wgpu::Color,
     ) {
-        self.encode_pass(
+        let mut pass = target.begin_last_pass(
             encoder,
-            target,
-            depth,
+            "ReRedemption particle pass",
             wgpu::LoadOp::Clear(clear_color),
-            wgpu::LoadOp::Clear(1.0),
-            None,
         );
-    }
-
-    pub fn encode_overlay_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        depth: Option<&wgpu::TextureView>,
-    ) {
-        self.encode_pass(
-            encoder,
-            target,
-            depth,
-            wgpu::LoadOp::Load,
-            wgpu::LoadOp::Load,
-            None,
-        );
+        self.draw(&mut pass, false);
     }
 
     /// Takes over what a mirror shows this frame, after the plain view was set.
@@ -461,7 +441,6 @@ impl ParticleRenderPipeline {
         camera_up: [f32; 3],
         camera_position: [f32; 3],
     ) {
-        self.mirror_scissor = mirror.map(|mirror| mirror.scissor);
         let Some(mirror) = mirror else {
             return;
         };
@@ -479,71 +458,25 @@ impl ParticleRenderPipeline {
         queue.write_buffer(&self.mirror_globals_buffer, 0, bytemuck::bytes_of(&globals));
     }
 
-    pub(crate) fn encode_mirror_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        depth: Option<&wgpu::TextureView>,
-    ) {
-        if self.mirror_scissor.is_some() {
-            self.encode_pass(
-                encoder,
-                target,
-                depth,
-                wgpu::LoadOp::Load,
-                wgpu::LoadOp::Load,
-                self.mirror_scissor,
-            );
-        }
+    /// Draws the particles over the scene of `pass`, or over what the mirror shows of it.
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, in_mirror: bool) {
+        let globals = if in_mirror {
+            &self.mirror_globals_bind_group
+        } else {
+            &self.globals_bind_group
+        };
+        self.draw_items(pass, globals);
     }
 
-    fn encode_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        depth: Option<&wgpu::TextureView>,
-        color_load: wgpu::LoadOp<wgpu::Color>,
-        depth_load: wgpu::LoadOp<f32>,
-        mirror_scissor: Option<[u32; 4]>,
-    ) {
+    fn draw_items(&self, pass: &mut wgpu::RenderPass<'_>, globals: &wgpu::BindGroup) {
         if self.upload.indices.is_empty() {
             return;
         }
-        let Some(vertex_buffer) = &self.vertex_buffer else {
+        let (Some(vertex_buffer), Some(index_buffer)) = (&self.vertex_buffer, &self.index_buffer)
+        else {
             return;
         };
-        let Some(index_buffer) = &self.index_buffer else {
-            return;
-        };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("ReRedemption particle pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: color_load,
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            depth_stencil_attachment: depth.map(|view| wgpu::RenderPassDepthStencilAttachment {
-                view,
-                depth_ops: Some(wgpu::Operations {
-                    load: depth_load,
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        if let Some([x, y, columns, rows]) = mirror_scissor {
-            pass.set_scissor_rect(x, y, columns, rows);
-            pass.set_bind_group(0, &self.mirror_globals_bind_group, &[]);
-        } else {
-            pass.set_bind_group(0, &self.globals_bind_group, &[]);
-        }
+        pass.set_bind_group(0, globals, &[]);
         pass.set_vertex_buffer(0, vertex_buffer.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         let mut current_pipeline = None;

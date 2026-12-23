@@ -188,23 +188,23 @@ impl SceneRenderPipeline {
         });
     }
 
-    /// Draws the scene as the mirror shows it. Says whether there was anything to draw.
+    /// Draws the scene as the mirror shows it, `particles` with it. Says whether there was
+    /// anything to draw.
     pub(crate) fn encode_mirror_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        depth_view: Option<&wgpu::TextureView>,
+        target: &SceneTarget,
         clear_color: wgpu::Color,
+        particles: Option<&crate::ParticleRenderPipeline>,
     ) -> bool {
         let Some(mirror) = &self.mirror.view else {
             return false;
         };
-        let mut pass = begin_scene_pass(
+        let mut pass = target.begin_pass(
             encoder,
             "ReRedemption mirror pass",
-            view,
-            depth_view,
             wgpu::LoadOp::Clear(clear_color),
+            None,
         );
         let [x, y, columns, rows] = mirror.scissor;
         pass.set_scissor_rect(x, y, columns, rows);
@@ -213,41 +213,72 @@ impl SceneRenderPipeline {
             !item.pipeline.is_reflective()
                 && self.draw_item_is_in_frustum(item, mirror.frustum.as_ref())
         });
+        if let Some(particles) = particles {
+            particles.draw(&mut pass, true);
+        }
         true
     }
 }
 
-/// Begins a pass that draws the scene with a fresh depth buffer.
-pub(crate) fn begin_scene_pass<'a>(
-    encoder: &'a mut wgpu::CommandEncoder,
-    label: &str,
-    view: &wgpu::TextureView,
-    depth_view: Option<&wgpu::TextureView>,
-    color_load: wgpu::LoadOp<wgpu::Color>,
-) -> wgpu::RenderPass<'a> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: color_load,
-                store: wgpu::StoreOp::Store,
-            },
-            depth_slice: None,
-        })],
-        depth_stencil_attachment: depth_view.map(|view| wgpu::RenderPassDepthStencilAttachment {
-            view,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
-                store: wgpu::StoreOp::Store,
+/// What a scene is drawn into: several samples a pixel, which end up averaged in `resolved`.
+///
+/// A phone's graphics card draws a pass tile by tile in its own small memory, and every pass that
+/// goes on with the picture of the one before costs carrying all the samples out and in again. So
+/// all that can be is drawn in one pass, and that pass averages the samples as it ends.
+#[derive(Debug, Clone)]
+pub struct SceneTarget {
+    pub multisampled: wgpu::TextureView,
+    pub resolved: wgpu::TextureView,
+    pub depth: wgpu::TextureView,
+}
+
+impl SceneTarget {
+    /// Begins the pass after which only the averaged picture is needed.
+    pub(crate) fn begin_last_pass<'a>(
+        &self,
+        encoder: &'a mut wgpu::CommandEncoder,
+        label: &str,
+        color_load: wgpu::LoadOp<wgpu::Color>,
+    ) -> wgpu::RenderPass<'a> {
+        self.begin_pass(encoder, label, color_load, Some(&self.resolved))
+    }
+
+    /// Begins a pass with a fresh depth buffer. Without `resolved` its samples are kept for the
+    /// next pass.
+    fn begin_pass<'a>(
+        &self,
+        encoder: &'a mut wgpu::CommandEncoder,
+        label: &str,
+        color_load: wgpu::LoadOp<wgpu::Color>,
+        resolved: Option<&wgpu::TextureView>,
+    ) -> wgpu::RenderPass<'a> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(label),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.multisampled,
+                resolve_target: resolved,
+                ops: wgpu::Operations {
+                    load: color_load,
+                    store: match resolved {
+                        Some(_) => wgpu::StoreOp::Discard,
+                        None => wgpu::StoreOp::Store,
+                    },
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
             }),
-            stencil_ops: None,
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    })
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
 }
 
 #[cfg(test)]
