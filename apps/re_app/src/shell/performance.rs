@@ -74,9 +74,11 @@ impl Performance {
             let frame_ms = 1000. / self.fps()?;
             Some(f64::from(ms) / frame_ms)
         });
+        let gpu = gpu.or_else(usage::graphics_load);
         let video_memory = self
             .video_memory()
-            .or_else(|| renderer.reserved_video_memory());
+            .or_else(|| renderer.reserved_video_memory())
+            .or_else(usage::graphics_memory);
         let average = fps(self.frames.len(), self.seconds);
         vec![
             vec![
@@ -240,6 +242,14 @@ mod usage {
         (known != 0).then_some(counters.WorkingSetSize as u64)
     }
 
+    pub(super) fn graphics_load() -> Option<f64> {
+        None
+    }
+
+    pub(super) fn graphics_memory() -> Option<u64> {
+        None
+    }
+
     /// The graphics cards of the computer.
     pub(super) struct Adapters(Vec<u32>);
 
@@ -304,6 +314,18 @@ mod usage {
     pub(super) fn memory() -> Option<u64> {
         super::proc_memory(&read_to_string("/proc/self/status").ok()?)
     }
+
+    /// How busy the graphics card has been lately, with everything on the screen and not only
+    /// the game. For OpenGL ES, through which the card does not tell its time; only the driver of
+    /// Adreno cards lets an application know.
+    pub(super) fn graphics_load() -> Option<f64> {
+        super::adreno_load(&read_to_string("/sys/class/kgsl/kgsl-3d0/gpubusy").ok()?)
+    }
+
+    /// What the driver of an Adreno card has given to the game.
+    pub(super) fn graphics_memory() -> Option<u64> {
+        super::adreno_memory(&read_to_string("/proc/self/maps").ok()?)
+    }
 }
 
 #[cfg(not(any(windows, target_os = "android", target_os = "linux")))]
@@ -315,6 +337,38 @@ mod usage {
     pub(super) fn memory() -> Option<u64> {
         None
     }
+
+    pub(super) fn graphics_load() -> Option<f64> {
+        None
+    }
+
+    pub(super) fn graphics_memory() -> Option<u64> {
+        None
+    }
+}
+
+/// The part of the time that the card was busy, from the busy time and the whole time.
+#[cfg(any(test, target_os = "android", target_os = "linux"))]
+fn adreno_load(times: &str) -> Option<f64> {
+    let mut times = times.split_whitespace().map(str::parse::<u64>);
+    let (busy, whole) = (times.next()?.ok()?, times.next()?.ok()?);
+    (whole > 0).then(|| busy as f64 / whole as f64)
+}
+
+/// The size of all that the card's driver has put into the memory of the program, from
+/// `/proc/self/maps`.
+#[cfg(any(test, target_os = "android", target_os = "linux"))]
+fn adreno_memory(maps: &str) -> Option<u64> {
+    let sizes = maps
+        .lines()
+        .filter(|line| line.ends_with("/dev/kgsl-3d0"))
+        .filter_map(|line| {
+            let (first, rest) = line.split_once('-')?;
+            let end = rest.split_whitespace().next()?;
+            let [first, end] = [first, end].map(|place| u64::from_str_radix(place, 16).ok());
+            end?.checked_sub(first?)
+        });
+    sizes.reduce(|a, b| a + b)
 }
 
 /// The milliseconds spent in the program and in the system for it, from `/proc/self/stat`.
@@ -376,6 +430,15 @@ mod tests {
         assert_eq!(proc_processor_ms(stat), Some(3000));
         let status = "Name:\tre_app\nVmPeak:\t  900000 kB\nVmRSS:\t  204800 kB\nThreads:\t31\n";
         assert_eq!(proc_memory(status), Some(200 << 20));
+        assert_eq!(adreno_load(" 250000 1000000\n"), Some(0.25));
+        assert_eq!(adreno_load("0 0"), None);
+        let maps = "\
+7000000000-7000100000 rw-s 00001000 00:10 508  /dev/kgsl-3d0
+7000100000-7000200000 r-xp 00000000 fd:03 1234 /system/lib64/libc.so
+7000200000-7000280000 rw-s 00002000 00:10 508  /dev/kgsl-3d0
+";
+        assert_eq!(adreno_memory(maps), Some(0x18_0000));
+        assert_eq!(adreno_memory(""), None);
     }
 
     #[test]
