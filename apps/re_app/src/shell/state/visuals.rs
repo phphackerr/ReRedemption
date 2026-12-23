@@ -19,8 +19,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         .with_context(|| format!("mounting game files at {}", args.game_data.display()))?;
     let asked = start.settings(&re_config::Settings::load_game(&provider));
     re_config::set_start_settings(asked);
-    let (voice_catalog, voice_subtitle_catalog, voice_lipsync_catalog) =
-        load_voice_catalog(&provider);
+    let (voice_catalog, voice_subtitle_catalog) = load_voice_catalog(&provider);
     let localized_strings = load_window_nls_catalog(&provider);
     let rollover_font = load_window_rollover_font(&provider);
     let rollover_backgrounds = load_window_rollover_backgrounds(&provider);
@@ -44,10 +43,21 @@ pub(crate) fn run_window_shell_with_event_loop(
         .flag(re_config::GAME_OPTIONS, "RepeatAttack")
         .unwrap_or(true);
     let rollover_large_backgrounds = load_window_rollover_large_backgrounds(&provider);
-    let advancement_skin = load_window_advancement_skin(&provider);
-    let frontend_menu_skin = load_window_frontend_menu_skin(&provider);
-    let quest_skin = load_window_quest_skin(&provider);
-    let inventory_skin = load_window_inventory_skin(&provider);
+    // These have the most pictures, and are read side by side.
+    let (advancement_skin, frontend_menu_skin, quest_skin, inventory_skin) =
+        std::thread::scope(|scope| {
+            let advancement = scope.spawn(|| load_window_advancement_skin(&provider));
+            let frontend_menu = scope.spawn(|| load_window_frontend_menu_skin(&provider));
+            let quest = scope.spawn(|| load_window_quest_skin(&provider));
+            let inventory = load_window_inventory_skin(&provider);
+            const PANICKED: &str = "reading the pictures of the menus panicked";
+            (
+                advancement.join().expect(PANICKED),
+                frontend_menu.join().expect(PANICKED),
+                quest.join().expect(PANICKED),
+                inventory,
+            )
+        });
     let status_bar_skin = load_window_status_bar_skin(&provider);
     let panel_skin = load_window_panel_skin(&provider);
     let message_log = re_ui::MessageLog::new(
@@ -84,7 +94,6 @@ pub(crate) fn run_window_shell_with_event_loop(
         audio,
         voice_catalog,
         voice_subtitle_catalog,
-        voice_lipsync_catalog,
         localized_strings,
         rollover_font,
         rollover_backgrounds,
@@ -171,7 +180,6 @@ pub(crate) struct WindowShell {
     pub(crate) audio: Option<AudioRuntime>,
     pub(crate) voice_catalog: BTreeMap<String, String>,
     pub(crate) voice_subtitle_catalog: BTreeMap<String, String>,
-    pub(crate) voice_lipsync_catalog: BTreeMap<String, Vec<u8>>,
     pub(crate) localized_strings: BTreeMap<String, String>,
     pub(crate) rollover_font: Option<re_ui::RolloverBitmapFont>,
     pub(crate) rollover_backgrounds: Option<re_ui::RolloverBackgroundAssets>,

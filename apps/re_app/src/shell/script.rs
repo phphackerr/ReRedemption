@@ -1265,12 +1265,14 @@ impl WindowShell {
 
                 self.quiet_conversation_mouth();
                 self.conversation_lipsync = self
-                    .voice_lipsync_catalog
+                    .voice_catalog
                     .get(&key)
-                    .filter(|timeline| timeline.len() >= 2 && *speaker_guid > 0)
-                    .map(|timeline| WindowConversationLipsyncState {
+                    .filter(|_| *speaker_guid > 0)
+                    .and_then(|audio_name| re_audio::load_voice_lipsync(&self.provider, audio_name))
+                    .filter(|timeline| timeline.len() >= 2)
+                    .map(|shape_timeline| WindowConversationLipsyncState {
                         speaker_guid: *speaker_guid,
-                        shape_timeline: timeline.clone(),
+                        shape_timeline,
                     });
                 let voiced = if let Some(audio_name) = self.voice_catalog.get(&key)
                     && let Some(audio) = &mut self.audio

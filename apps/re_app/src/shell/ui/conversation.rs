@@ -48,12 +48,14 @@ impl WindowShell {
         });
         self.quiet_spoken_mouth();
         self.spoken_lipsync = self
-            .voice_lipsync_catalog
+            .voice_catalog
             .get(&key)
-            .filter(|timeline| spoken && timeline.len() >= 2 && speaker_guid > 0)
-            .map(|timeline| WindowConversationLipsyncState {
+            .filter(|_| spoken && speaker_guid > 0)
+            .and_then(|audio_name| re_audio::load_voice_lipsync(&self.provider, audio_name))
+            .filter(|timeline| timeline.len() >= 2)
+            .map(|shape_timeline| WindowConversationLipsyncState {
                 speaker_guid,
-                shape_timeline: timeline.clone(),
+                shape_timeline,
             });
         if self.conversation_ui_open || (spoken && !self.options.checked("opgpsubtitling")) {
             return;

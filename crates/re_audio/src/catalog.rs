@@ -1,30 +1,18 @@
 use std::collections::BTreeMap;
 
+/// The recording of every line that is spoken, and its text.
 pub fn load_voice_catalog(
     provider: &re_assets::AssetProvider,
-) -> (
-    BTreeMap<String, String>,
-    BTreeMap<String, String>,
-    BTreeMap<String, Vec<u8>>,
-) {
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
     fn visit(
         provider: &re_assets::AssetProvider,
         directory: &str,
         audio_out: &mut BTreeMap<String, String>,
         subtitle_out: &mut BTreeMap<String, String>,
-        lipsync_out: &mut BTreeMap<String, Vec<u8>>,
-        lipsync_by_audio: &mut BTreeMap<String, Option<Vec<u8>>>,
     ) {
         for entry in provider.enumerate(directory) {
             if entry.directory {
-                visit(
-                    provider,
-                    &entry.relative_path,
-                    audio_out,
-                    subtitle_out,
-                    lipsync_out,
-                    lipsync_by_audio,
-                );
+                visit(provider, &entry.relative_path, audio_out, subtitle_out);
                 continue;
             }
             if !entry.relative_path.to_ascii_lowercase().ends_with(".nvo") {
@@ -39,28 +27,7 @@ pub fn load_voice_catalog(
             };
             for voice in table.entries {
                 let key = voice.key.to_ascii_lowercase();
-                let audio_name = voice.audio_name;
-                let audio_key = audio_name.to_ascii_lowercase();
-                let lipsync = lipsync_by_audio
-                    .entry(audio_key)
-                    .or_insert_with(|| {
-                        let stem = audio_name
-                            .rsplit_once('.')
-                            .map_or(audio_name.as_str(), |(stem, _)| stem);
-                        let path = format!("{stem}.nlp");
-                        provider
-                            .open(&path, re_assets::AssetClass::StreamedAudio)
-                            .ok()
-                            .and_then(|blob| {
-                                re_formats::parse_nlp(&blob.resolved_path, &blob.bytes).ok()
-                            })
-                            .map(|payload| payload.shape_timeline)
-                    })
-                    .clone();
-                if let Some(lipsync) = lipsync {
-                    lipsync_out.insert(key.clone(), lipsync);
-                }
-                audio_out.insert(key.clone(), audio_name);
+                audio_out.insert(key.clone(), voice.audio_name);
                 subtitle_out.insert(key, voice.subtitle);
             }
         }
@@ -68,17 +35,29 @@ pub fn load_voice_catalog(
 
     let mut audio_catalog = BTreeMap::new();
     let mut subtitle_catalog = BTreeMap::new();
-    let mut lipsync_catalog = BTreeMap::new();
-    let mut lipsync_by_audio = BTreeMap::new();
     visit(
         provider,
         "Strings",
         &mut audio_catalog,
         &mut subtitle_catalog,
-        &mut lipsync_catalog,
-        &mut lipsync_by_audio,
     );
-    (audio_catalog, subtitle_catalog, lipsync_catalog)
+    (audio_catalog, subtitle_catalog)
+}
+
+/// The shapes of the mouth that speaks a recording. They are read when the line is spoken: there
+/// are thousands of them.
+pub fn load_voice_lipsync(
+    provider: &re_assets::AssetProvider,
+    audio_name: &str,
+) -> Option<Vec<u8>> {
+    let stem = audio_name
+        .rsplit_once('.')
+        .map_or(audio_name, |(stem, _)| stem);
+    let blob = provider
+        .open(format!("{stem}.nlp"), re_assets::AssetClass::StreamedAudio)
+        .ok()?;
+    let payload = re_formats::parse_nlp(&blob.resolved_path, &blob.bytes).ok()?;
+    Some(payload.shape_timeline)
 }
 
 /// How long a recording plays. An MP3 says so only to a decoder that knows the file's size;
