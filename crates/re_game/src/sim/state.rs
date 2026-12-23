@@ -1630,8 +1630,11 @@ pub enum ScriptSequenceEvent {
         thing_guid: i32,
         text: re_formats::ChronicleText,
     },
-    ItemUseFoley {
+    /// The sound an item makes in the hands of an actor.
+    ItemFoley {
+        item_guid: i32,
         actor_guid: i32,
+        mode: u32,
     },
     ThingFoley {
         thing_guid: i32,

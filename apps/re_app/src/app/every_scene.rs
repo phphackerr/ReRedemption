@@ -2040,3 +2040,93 @@ fn an_item_is_put_down_on_the_way() -> Result<()> {
     assert!(glam::Vec2::new(lies[0] - spot[0], lies[1] - spot[1]).length() < 1.0);
     Ok(())
 }
+
+/// What the leader puts on changes the numbers on the sheet, a drink is gone once drunk, and
+/// both are heard.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn rings_and_drinks_do_their_part() -> Result<()> {
+    const BACKPACK: u32 = 0x400;
+    const BELT: u32 = 0x200;
+    const FINGER: u32 = 0x80;
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    live(&mut shell, &mut clock, 1);
+    shell.run_game_command("noitemstatchecks", &[])?;
+    let player = shell.player.as_ref().context("No player")?;
+    let at = player.controller.position;
+    let leader = runtime_of(&mut shell).current_player_guid();
+    let give = |shell: &mut WindowShell, name: &str| {
+        let runtime = runtime_of(shell);
+        let made = runtime.spawn_unowned_nex_thing(leader, name, at, [0.0; 3]);
+        let item = made.projectile_guid.context("no item")?;
+        runtime.pickup_world_item(item, leader);
+        anyhow::Ok(item)
+    };
+    let take = |shell: &mut WindowShell, item: i32| {
+        let (held, effects) = runtime_of(shell).begin_current_player_inventory_drag(item);
+        assert!(held);
+        effects
+    };
+    let put = |shell: &mut WindowShell, slot: u32| {
+        runtime_of(shell).place_current_player_held_inventory_item(slot, 0, 0)
+    };
+    let heard = |shell: &mut WindowShell, effects: &re_game::sim::ScriptEffects| {
+        let mut modes = Vec::new();
+        for event in &effects.sequence_events {
+            let re_game::sim::ScriptSequenceEvent::ItemFoley {
+                item_guid, mode, ..
+            } = *event
+            else {
+                continue;
+            };
+            let name = thing_foley_mode_name(mode).unwrap();
+            assert!(!shell.thing_foley_mode_entries(item_guid, name).is_empty());
+            modes.push(name);
+        }
+        modes
+    };
+    let appearance = |shell: &mut WindowShell| {
+        let rows = runtime_of(shell).advancement_stat_rows(leader);
+        let row = rows.iter().find(|row| row.0 == 13).unwrap();
+        (row.2, row.3)
+    };
+
+    let ring = give(&mut shell, "ringSilver")?;
+    let (own, _) = appearance(&mut shell);
+    let taken = take(&mut shell, ring);
+    assert_eq!(heard(&mut shell, &taken), ["remove"]);
+    let worn = put(&mut shell, FINGER);
+    assert_eq!(heard(&mut shell, &worn), ["wear"; 2]);
+    assert_eq!(appearance(&mut shell), (own, own + 10.0));
+    take(&mut shell, ring);
+    assert_eq!(appearance(&mut shell), (own, own));
+    put(&mut shell, BACKPACK);
+    assert_eq!(appearance(&mut shell), (own, own));
+
+    let drinks = [
+        give(&mut shell, "potionHealth")?,
+        give(&mut shell, "potionHealth")?,
+    ];
+    // Both went to the belt, next to what was there; the second goes to the free corner of the backpack.
+    take(&mut shell, drinks[1]);
+    let runtime = runtime_of(&mut shell);
+    runtime.place_current_player_held_inventory_item(BACKPACK, 9, 3);
+    let left = |shell: &mut WindowShell| {
+        let runtime = runtime_of(shell);
+        let items = &runtime.world_state.actor(leader).unwrap().inventory;
+        drinks.map(|drink| items.contains(&drink))
+    };
+    assert_eq!(left(&mut shell), [true; 2]);
+    // The next one takes the place of the one that is gone.
+    let drunk = runtime_of(&mut shell).use_current_player_belt_slot(1);
+    assert_eq!(heard(&mut shell, &drunk), ["use", "wear"]);
+    assert_eq!(left(&mut shell), [false, true]);
+    let drunk = runtime_of(&mut shell).use_current_player_belt_slot(1);
+    assert_eq!(heard(&mut shell, &drunk), ["use"]);
+    assert_eq!(left(&mut shell), [false; 2]);
+    let drunk = runtime_of(&mut shell).use_current_player_belt_slot(1);
+    assert!(drunk.sequence_events.is_empty());
+    Ok(())
+}

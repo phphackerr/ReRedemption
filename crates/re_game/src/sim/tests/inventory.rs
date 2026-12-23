@@ -874,7 +874,11 @@ pub(crate) fn item_use_category_twelve_consumes_and_exhausts_or_destroys_charges
     assert!(!first_result);
     assert_eq!(
         first_use.sequence_events,
-        vec![ScriptSequenceEvent::ItemUseFoley { actor_guid: 6 }]
+        vec![ScriptSequenceEvent::ItemFoley {
+            item_guid: 200,
+            actor_guid: 6,
+            mode: 0x16
+        }]
     );
     assert_eq!(
         runtime.world_state.thing(200).expect("item").item_charges,
@@ -894,7 +898,11 @@ pub(crate) fn item_use_category_twelve_consumes_and_exhausts_or_destroys_charges
     assert!(!second_result);
     assert_eq!(
         second_use.sequence_events,
-        vec![ScriptSequenceEvent::ItemUseFoley { actor_guid: 6 }]
+        vec![ScriptSequenceEvent::ItemFoley {
+            item_guid: 200,
+            actor_guid: 6,
+            mode: 0x16
+        }]
     );
     assert_eq!(
         runtime.world_state.thing(200).expect("item").item_charges,
@@ -918,7 +926,11 @@ pub(crate) fn item_use_category_twelve_consumes_and_exhausts_or_destroys_charges
     assert!(destroyed_result);
     assert_eq!(
         destroyed_use.sequence_events,
-        vec![ScriptSequenceEvent::ItemUseFoley { actor_guid: 6 }]
+        vec![ScriptSequenceEvent::ItemFoley {
+            item_guid: 201,
+            actor_guid: 6,
+            mode: 0x16
+        }]
     );
     let destroyed = runtime
         .world_state

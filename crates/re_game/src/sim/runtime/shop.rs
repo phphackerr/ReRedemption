@@ -1,5 +1,6 @@
 //! Shops: buy/sell sessions and stock.
 
+use super::inventory::{ITEM_FOLEY_REMOVE, ITEM_FOLEY_WEAR, item_foley};
 use super::*;
 
 pub(crate) fn buy_sell_view(host: &crate::RuntimeCodexHost) -> Option<BuySellView> {
@@ -114,7 +115,12 @@ impl GameRuntime {
                 .host_mut()
                 .game_sell_active_buy_sell_item(item_guid)?
         };
-        Some((outcome, self.collect_post_callback_effects(session_index)))
+        let mut effects = self.collect_post_callback_effects(session_index);
+        let seller = self.current_player_guid();
+        effects
+            .sequence_events
+            .push(item_foley(seller, item_guid, ITEM_FOLEY_REMOVE));
+        Some((outcome, effects))
     }
 
     /// Buys from row `row_index` of the open store's goods, with what that led to.
@@ -131,8 +137,14 @@ impl GameRuntime {
             .script_runtime
             .host_mut()
             .purchase_active_buy_sell_row_detailed(row_index);
-        let effects = self.collect_post_callback_effects(session_index);
-        outcome.map(|outcome| (outcome, effects))
+        let mut effects = self.collect_post_callback_effects(session_index);
+        let buyer = self.current_player_guid();
+        outcome.map(|outcome| {
+            effects
+                .sequence_events
+                .push(item_foley(buyer, outcome.item_guid, ITEM_FOLEY_WEAR));
+            (outcome, effects)
+        })
     }
 
     /// Closes the open store; its script may hear of it. Gives how many callbacks ran and what

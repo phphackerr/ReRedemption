@@ -10,6 +10,20 @@ pub(crate) fn inventory_icon_grid_size(code: Option<u32>) -> (u32, u32) {
         .unwrap_or((1, 1))
 }
 
+const ITEM_FOLEY_DROP: u32 = 0x12;
+pub(crate) const ITEM_FOLEY_WEAR: u32 = 0x14;
+pub(crate) const ITEM_FOLEY_REMOVE: u32 = 0x15;
+const ITEM_FOLEY_USE: u32 = 0x16;
+
+/// The sound of an item in the hands of an actor.
+pub(crate) fn item_foley(actor_guid: i32, item_guid: i32, mode: u32) -> ScriptSequenceEvent {
+    ScriptSequenceEvent::ItemFoley {
+        item_guid,
+        actor_guid,
+        mode,
+    }
+}
+
 impl GameRuntime {
     pub fn current_player_gold(&self) -> i32 {
         self.actor_gold(self.current_player_guid())
@@ -185,7 +199,7 @@ impl GameRuntime {
             .thing_template_name(item_guid)
             .map(str::to_owned);
 
-        let (used, effects) = self.use_item_with_result(item_guid, player_guid);
+        let (used, mut effects) = self.use_item_with_result(item_guid, player_guid);
         if !used {
             return effects;
         }
@@ -236,6 +250,9 @@ impl GameRuntime {
                     .seed_actor_inventory_item_placement(player_guid, refill_guid, placement);
             }
         }
+        effects
+            .sequence_events
+            .push(item_foley(player_guid, refill_guid, ITEM_FOLEY_WEAR));
         effects
     }
 
@@ -294,6 +311,9 @@ impl GameRuntime {
         self.world_state.apply_command(&command);
         self.seed_remove_inventory_item(item_guid);
         effects.new_world_commands += 1;
+        effects
+            .sequence_events
+            .push(item_foley(player_guid, item_guid, ITEM_FOLEY_REMOVE));
         self.hold_item_from_inventory(player_guid, item_guid, &mut effects);
         let held = self
             .world_state
@@ -478,6 +498,12 @@ impl GameRuntime {
             }
         }
         effects.new_world_commands += 1;
+        // Twice at once, which makes it louder.
+        for _ in 0..2 {
+            effects
+                .sequence_events
+                .push(item_foley(player_guid, item_guid, ITEM_FOLEY_WEAR));
+        }
 
         if let Some(displaced_item) = displaced_item {
             self.hold_item_from_inventory(player_guid, displaced_item, &mut effects);
@@ -574,6 +600,10 @@ impl GameRuntime {
 
         let mut effects = ScriptEffects {
             new_world_commands: commands.len(),
+            sequence_events: vec![ScriptSequenceEvent::ThingFoley {
+                thing_guid: item_guid,
+                mode: ITEM_FOLEY_DROP,
+            }],
             ..ScriptEffects::default()
         };
         if let Some((session_index, thing_handle, thing_index, _)) =
@@ -2185,9 +2215,7 @@ impl GameRuntime {
                 if self.category_one_item_hold_allowed(item_guid, user_guid) {
                     effects
                         .sequence_events
-                        .push(ScriptSequenceEvent::ItemUseFoley {
-                            actor_guid: user_guid,
-                        });
+                        .push(item_foley(user_guid, item_guid, ITEM_FOLEY_USE));
                     self.hold_item_from_inventory(user_guid, item_guid, &mut effects);
                     return (true, effects);
                 }
@@ -2197,9 +2225,7 @@ impl GameRuntime {
                 if self.category_eleven_item_hold_allowed(item_guid, user_guid) {
                     effects
                         .sequence_events
-                        .push(ScriptSequenceEvent::ItemUseFoley {
-                            actor_guid: user_guid,
-                        });
+                        .push(item_foley(user_guid, item_guid, ITEM_FOLEY_USE));
                     self.hold_item_from_inventory(user_guid, item_guid, &mut effects);
                     return (true, effects);
                 }
@@ -2216,9 +2242,7 @@ impl GameRuntime {
             .unwrap_or_default();
         effects
             .sequence_events
-            .push(ScriptSequenceEvent::ItemUseFoley {
-                actor_guid: user_guid,
-            });
+            .push(item_foley(user_guid, item_guid, ITEM_FOLEY_USE));
         if item_category == 13 {
             if let Some(text) = self.category_thirteen_read_text(item_guid) {
                 effects.sequence_events.push(ScriptSequenceEvent::ReadText {

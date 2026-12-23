@@ -804,10 +804,14 @@ impl WindowShell {
                         owner_guid, thing_guid, text.key, text.title,
                     ));
                 }
-                ScriptSequenceEvent::ItemUseFoley { actor_guid } => {
-                    self.console
-                        .runtime
-                        .print(format!("script_item_use_foley actor={actor_guid}"));
+                ScriptSequenceEvent::ItemFoley {
+                    item_guid,
+                    actor_guid,
+                    mode,
+                } => {
+                    self.console.runtime.print(format!(
+                        "script_item_foley item={item_guid} actor={actor_guid} mode=0x{mode:x}"
+                    ));
                 }
                 ScriptSequenceEvent::ThingFoley { thing_guid, mode } => {
                     self.console.runtime.print(format!(
@@ -1352,8 +1356,14 @@ impl WindowShell {
             if let ScriptSequenceEvent::BuySellClosed { .. } = *event {
                 self.hide_buy_sell();
             }
-            if let ScriptSequenceEvent::ItemUseFoley { actor_guid } = *event {
-                let _ = self.consume_thing_foley_rng(actor_guid, ITEM_USE_FOLEY_MODE);
+            if let ScriptSequenceEvent::ItemFoley {
+                item_guid,
+                actor_guid,
+                mode,
+            } = *event
+                && let Some(mode_name) = thing_foley_mode_name(mode)
+            {
+                let _ = self.consume_thing_foley_rng_at(item_guid, mode_name, actor_guid);
             }
             if let ScriptSequenceEvent::ThingFoley { thing_guid, mode } = *event
                 && let Some(mode_name) = thing_foley_mode_name(mode)
@@ -1686,7 +1696,7 @@ impl WindowShell {
             | ScriptSequenceEvent::BuySellEnd { .. }
             | ScriptSequenceEvent::BuySellClosed { .. }
             | ScriptSequenceEvent::ReadText { .. }
-            | ScriptSequenceEvent::ItemUseFoley { .. }
+            | ScriptSequenceEvent::ItemFoley { .. }
             | ScriptSequenceEvent::ThingFoley { .. }
             | ScriptSequenceEvent::SoundCreateAtThing { .. }
             | ScriptSequenceEvent::SoundCreateLocal { .. }
