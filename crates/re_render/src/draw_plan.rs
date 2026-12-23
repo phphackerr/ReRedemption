@@ -1,6 +1,6 @@
 use crate::{DrawResourceKind, MaterialBindContract, SceneResourceBlueprint, TextureSemantic};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RenderPipelineKind {
     Sky,
     World,
@@ -38,7 +38,7 @@ impl RenderPipelineKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SceneDrawItem {
     pub pipeline: RenderPipelineKind,
     pub draw_index: usize,
@@ -299,6 +299,9 @@ pub(crate) fn draw_order(item: &SceneDrawItem) -> (u8, usize, u32) {
     )
 }
 
+/// The rank of solid surfaces, all but the layers of light on them.
+pub(crate) const SOLID_RANK: u8 = 2;
+
 /// The rank of the last layers that make up what cannot be seen through.
 pub(crate) const LAST_SOLID_RANK: u8 = 3;
 
@@ -323,7 +326,7 @@ pub(crate) fn blend_sort_rank(item: &SceneDrawItem) -> u8 {
     } else if item.sub_blend {
         6
     } else {
-        2
+        SOLID_RANK
     }
 }
 

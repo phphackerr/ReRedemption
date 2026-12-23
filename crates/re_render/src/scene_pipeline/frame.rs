@@ -1036,7 +1036,7 @@ impl SceneRenderPipeline {
         device: &wgpu::Device,
         queue: &crate::FrameQueue,
         pipeline_set: ScenePipelineSet,
-        resources: GpuSceneStaticResources,
+        mut resources: GpuSceneStaticResources,
         bounds: Option<SceneBounds>,
         previous: Option<&Self>,
     ) -> Self {
@@ -1191,7 +1191,7 @@ impl SceneRenderPipeline {
             },
         );
         let (
-            draw_bind_groups,
+            mut draw_bind_groups,
             fallback_bind_groups,
             fallback_base_textures,
             fallback_lightmap_textures,
@@ -1234,6 +1234,20 @@ impl SceneRenderPipeline {
             &resources,
             0,
         );
+        let (places, joined) = join_world_draws(&draw_plan.items, &resources.world_indices);
+        for (set, place) in draw_bind_groups.iter_mut().zip(places) {
+            set.joined = place;
+        }
+        if !joined.is_empty() {
+            let mut indices = resources.world_indices.clone();
+            indices.extend(joined);
+            let descriptor = wgpu::util::BufferInitDescriptor {
+                label: Some("ReRedemption joined world index buffer"),
+                contents: bytemuck::cast_slice(&indices),
+                usage: wgpu::BufferUsages::INDEX,
+            };
+            resources.buffers.world_index = Some(device.create_buffer_init(&descriptor));
+        }
         let animated_material_bind_group_indices = animated_sets(&draw_bind_groups);
 
         let unposed_model_drawables = resources
@@ -1320,7 +1334,6 @@ impl SceneRenderPipeline {
             disable_dynamic_lights: false,
             light_styles,
             current_frustum: None,
-            sectors_in_sight: BTreeSet::new(),
             current_projection: None,
             current_camera_position: None,
             view_rect: None,
@@ -1743,7 +1756,6 @@ impl SceneRenderPipeline {
             [width, height],
         ));
         self.current_camera_position = Some(camera.eye_position());
-        self.find_sectors_in_sight(camera.eye_position(), globals.view_proj);
         self.view_rect = camera
             .view_rect(width, height)
             .map(|rect| (rect, width, height));
@@ -1807,7 +1819,6 @@ impl SceneRenderPipeline {
         self.move_sky(queue);
         self.current_frustum = SceneFrustum::from_view_projection(view_proj);
         self.current_projection = None;
-        self.sectors_in_sight.clear();
         self.current_camera_position = None;
         self.view_rect = None;
         self.mirror.view = None;
@@ -1840,7 +1851,6 @@ impl SceneRenderPipeline {
             [width, height],
         ));
         self.current_camera_position = Some(camera.eye_position());
-        self.find_sectors_in_sight(camera.eye_position(), globals.view_proj);
         self.view_rect = camera
             .view_rect(width, height)
             .map(|rect| (rect, width, height));
@@ -1970,16 +1980,32 @@ impl SceneRenderPipeline {
                     > crate::draw_plan::LAST_SOLID_RANK
             })
             .unwrap_or(order.len());
+        let is_shown = |item: &SceneDrawItem| {
+            item.index_count != 0 && self.pipeline_layer_visible(item.pipeline) && shown(item)
+        };
+        let joined = |index: usize| self.draw_bind_groups.get(index)?.joined.as_ref();
+        let mut joined_draws = JoinedDraws::default();
+        for &index in &order {
+            if let Some(place) = joined(index)
+                && is_shown(&self.draw_plan.items[index])
+            {
+                joined_draws.show(place);
+            }
+        }
         for (place, item_index) in order.iter().copied().enumerate() {
             if place == marks_at {
                 self.encode_marks(pass);
                 current_pipeline = None;
             }
             let item = &self.draw_plan.items[item_index];
-            if item.index_count == 0 || !self.pipeline_layer_visible(item.pipeline) || !shown(item)
-            {
+            let indices = match joined(item_index) {
+                Some(place) => joined_draws.take(place),
+                None => is_shown(item)
+                    .then(|| item.first_index..item.first_index.saturating_add(item.index_count)),
+            };
+            let Some(indices) = indices else {
                 continue;
-            }
+            };
             if current_pipeline != Some(item.pipeline) {
                 match item.pipeline {
                     RenderPipelineKind::World
@@ -2116,11 +2142,7 @@ impl SceneRenderPipeline {
             {
                 pass.set_bind_group(1, bind_group, &[]);
             }
-            pass.draw_indexed(
-                item.first_index..item.first_index.saturating_add(item.index_count),
-                item.base_vertex,
-                0..1,
-            );
+            pass.draw_indexed(indices, item.base_vertex, 0..1);
         }
         if marks_at == order.len() {
             self.encode_marks(pass);

@@ -198,6 +198,35 @@ fn an_eye_sees_through_a_doorway_too_near_to_be_drawn() {
 }
 
 #[test]
+fn what_is_seen_between_two_doorways_is_not_forgotten() {
+    // A hall is seen through its left and its right door, and at last through one between them;
+    // only that one looks upon the door to the room behind.
+    let door = |to: u32, from_x: f32, to_x: f32, z: f32| re_scene::RenderLevelPortalPlan {
+        linked_sector_index: Some(to),
+        vertices: [[from_x, -0.5], [to_x, -0.5], [to_x, 0.5], [from_x, 0.5]]
+            .map(|[x, y]| [x, y, z]),
+        plane_point: [from_x, -0.5, z],
+        plane_normal: [0.0, 0.0, -1.0],
+    };
+    let sector = |portals| re_scene::RenderLevelSectorTopologyPlan {
+        flags: 0,
+        containment_planes: Vec::new(),
+        portals,
+    };
+    let level = [
+        sector(vec![
+            door(1, -0.9, -0.6, 0.2),
+            door(1, 0.6, 0.9, 0.2),
+            door(1, -0.2, 0.2, 0.2),
+        ]),
+        sector(vec![door(2, -0.1, 0.1, 0.4)]),
+        sector(Vec::new()),
+    ];
+    let visible = portal_visible_sector_set(&level, [0.0; 3], identity_matrix());
+    assert_eq!(visible, BTreeSet::from([0, 1, 2]));
+}
+
+#[test]
 fn portal_visibility_rejects_portal_outside_parent_screen_rect() {
     let topology = vec![
         re_scene::RenderLevelSectorTopologyPlan {

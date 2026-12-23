@@ -754,9 +754,6 @@ impl SceneRenderPipeline {
             ) else {
                 continue;
             };
-            if !self.sector_is_in_sight(receiver.sector_index) {
-                continue;
-            }
             pass.set_bind_group(1, &set.bind_group, &[]);
             let indices =
                 receiver.first_index..receiver.first_index.saturating_add(receiver.index_count);

@@ -71,21 +71,22 @@ pub(crate) fn portal_visible_sector_recursive(
     let Some(sector) = topology.get(sector_index) else {
         return;
     };
-    if let Some(previous) = best_rects[sector_index]
-        && previous.min.x <= clip_rect.min.x
-        && previous.min.y <= clip_rect.min.y
-        && previous.max.x >= clip_rect.max.x
-        && previous.max.y >= clip_rect.max.y
-    {
-        return;
-    }
-    best_rects[sector_index] = Some(match best_rects[sector_index] {
-        Some(previous) => PortalScreenRect {
-            min: previous.min.min(clip_rect.min),
-            max: previous.max.max(clip_rect.max),
-        },
+    // Seen through several doorways, a sector is looked through again in all that they span
+    // together: what lies between them counts as seen from here on.
+    let clip_rect = match best_rects[sector_index] {
+        Some(previous) => {
+            let both = PortalScreenRect {
+                min: previous.min.min(clip_rect.min),
+                max: previous.max.max(clip_rect.max),
+            };
+            if both == previous {
+                return;
+            }
+            both
+        }
         None => clip_rect,
-    });
+    };
+    best_rects[sector_index] = Some(clip_rect);
     visible.insert(sector_index as u32);
 
     for portal in &sector.portals {
@@ -184,15 +185,6 @@ impl SceneRenderPipeline {
         if item.pipeline.is_reflective() {
             return self.mirror.surfaces_in_sight.contains(&item.draw_index);
         }
-        if !self.sectors_in_sight.is_empty()
-            && let Some(draw) = self.resources.blueprint.draws.get(item.draw_index)
-            && draw.kind == crate::DrawResourceKind::World
-            && let sectors = &self.resources.blueprint.world_batch_sectors
-            && let Some(&sector) = sectors.get(draw.batch_index as usize)
-            && !self.sector_is_in_sight(sector)
-        {
-            return false;
-        }
         self.draw_item_is_in_frustum(item, self.current_frustum.as_ref())
     }
 
@@ -245,36 +237,6 @@ impl SceneRenderPipeline {
         // The layers of one surface are as far as each other and so keep their order.
         order[first..first + count].sort_by(|a, b| depth(*b).total_cmp(&depth(*a)));
         order
-    }
-
-    /// Finds the sectors that can be seen into from where the camera is, through one doorway after
-    /// another. All of them count when it is in none.
-    pub(crate) fn find_sectors_in_sight(&mut self, eye: [f32; 3], view_proj: [[f32; 4]; 4]) {
-        let topology = &self.resources.blueprint.sector_topology;
-        self.sectors_in_sight.clear();
-        let mut best_rects = vec![None; topology.len()];
-        for (index, sector) in topology.iter().enumerate() {
-            // Sectors may overlap.
-            if sector.contains(eye) {
-                portal_visible_sector_recursive(
-                    topology,
-                    index,
-                    eye.into(),
-                    glam::Mat4::from_cols_array_2d(&view_proj),
-                    PortalScreenRect::FULL,
-                    &mut best_rects,
-                    &mut self.sectors_in_sight,
-                );
-            }
-        }
-    }
-
-    /// Whether the surfaces of the sector may be seen. The number of a surface in no sector is
-    /// past the last one.
-    pub(crate) fn sector_is_in_sight(&self, sector: u32) -> bool {
-        self.sectors_in_sight.is_empty()
-            || sector as usize >= self.resources.blueprint.sector_topology.len()
-            || self.sectors_in_sight.contains(&sector)
     }
 
     pub(crate) fn sphere_is_visible(&self, center: [f32; 3], radius: f32) -> bool {

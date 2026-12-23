@@ -76,6 +76,8 @@ pub(crate) struct DrawBindGroupSet {
     pub(crate) light_layer_style: Option<u32>,
     /// Whether this draws its material's first pass.
     pub(crate) first_pass: bool,
+    /// Set for a surface of the level that is drawn together with others.
+    pub(crate) joined: Option<JoinedPlace>,
 }
 
 #[derive(Debug)]
@@ -270,6 +272,7 @@ pub(crate) fn create_draw_bind_groups(
                     .map(u32::from)
                     .filter(|&style| style != 0),
                 first_pass: item.material_pass_index == 0,
+                joined: None,
             }
         })
         .collect::<Vec<_>>();
@@ -438,6 +441,7 @@ pub(crate) fn create_shell_material_bind_groups(
             flicker_style: material.flicker_style,
             light_layer_style: None,
             first_pass: false,
+            joined: None,
         };
         let (pipeline, fully_lit) = shell_material_render_mode(material);
         groups.insert(

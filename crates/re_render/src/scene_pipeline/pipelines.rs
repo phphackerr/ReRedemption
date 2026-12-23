@@ -130,8 +130,6 @@ pub struct SceneRenderPipeline {
     pub(crate) disable_dynamic_lights: bool,
     pub(crate) light_styles: re_scene::LightStyleRuntime,
     pub(crate) current_frustum: Option<SceneFrustum>,
-    /// The sectors the camera sees into, or none when that is not known.
-    pub(crate) sectors_in_sight: BTreeSet<u32>,
     /// How the world comes to the screen, and the size of the screen.
     pub(crate) current_projection: Option<(glam::Mat4, [u32; 2])>,
     pub(crate) current_camera_position: Option<[f32; 3]>,
