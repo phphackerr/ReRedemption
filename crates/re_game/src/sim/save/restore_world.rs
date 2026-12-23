@@ -290,7 +290,11 @@ pub(super) fn restore(runtime: &mut GameRuntime, b: &[u8], current: usize) -> Re
             }
         }
 
-        if let Some(angles) = basis_angles(&obj.basis) {
+        // What stands as it did keeps the angles it has.
+        let kept = runtime
+            .thing_orientation(id)
+            .filter(|&angles| is_turned_by(&obj.basis, angles));
+        if let Some(angles) = kept.or_else(|| basis_angles(&obj.basis)) {
             runtime.seed_thing_orientation(id, angles);
             if let Some(update) = runtime.set_orientation_render_update(layer, id, angles) {
                 runtime.initial_render_updates.push(update);
@@ -345,11 +349,10 @@ pub(super) fn has_moved(runtime: &GameRuntime, id: i32) -> bool {
 fn basis_angles([x, y, z]: &[[f32; 3]; 3]) -> Option<[f32; 3]> {
     let finite = [x, y, z].into_iter().flatten().all(|v| v.is_finite());
     (finite && x.iter().map(|v| v * v).sum::<f32>() > 0.5).then(|| {
-        // Upright or upside down there is nothing to tell its turn from its roll by: all of
-        // it goes to the roll.
+        // On its side there is nothing to tell its turn from its roll by. All of it goes to
+        // the turn: a roll next to such a tilt means something else to who turns things.
         if x[0].hypot(x[1]) < 1e-4 {
-            let pitch = -x[2].signum();
-            return [(pitch * y[0]).atan2(y[1]).to_degrees(), pitch * 90.0, 0.0];
+            return [0.0, -x[2].signum() * 90.0, (-y[0]).atan2(y[1]).to_degrees()];
         }
         [
             y[2].atan2(z[2]),
@@ -358,6 +361,13 @@ fn basis_angles([x, y, z]: &[[f32; 3]; 3]) -> Option<[f32; 3]> {
         ]
         .map(f32::to_degrees)
     })
+}
+
+/// Whether a saved thing is turned by just these angles.
+fn is_turned_by(basis: &[[f32; 3]; 3], angles: [f32; 3]) -> bool {
+    let matrix = re_scene::animation::thing_matrix_from_degrees(angles);
+    let saved = basis.iter().flatten();
+    saved.zip(&matrix).all(|(a, b)| (a - b).abs() < 1e-4)
 }
 
 pub(super) fn update(
@@ -389,6 +399,7 @@ pub(super) fn update(
         // A thing that has not turned keeps its matrix to the last digit.
         if let Some(&angles) = runtime.render_orientations.get(&(layer, id as u32))
             && basis_angles(&obj.basis) != Some(angles)
+            && !is_turned_by(&obj.basis, angles)
         {
             let matrix = re_scene::animation::thing_matrix_from_degrees(angles);
             for (row, src) in obj.basis.iter_mut().zip(matrix.chunks_exact(3)) {
@@ -496,6 +507,7 @@ mod tests {
             [45.0, 270.0, 0.0],
             [200.0, -90.0, 130.0],
             [0.0, 180.0, 60.0],
+            [0.0, -90.0, 90.0],
         ] {
             let turn = |angles| {
                 let m = re_scene::animation::mat34_from_euler_degrees(angles);
@@ -507,5 +519,13 @@ mod tests {
                 assert!((a - b).abs() < 1e-3, "{angles:?}: {basis:?} {again:?}");
             }
         }
+        // A sword on its rack is not turned at all.
+        let rack = [0.0, -90.0, 90.0];
+        let m = re_scene::animation::thing_matrix_from_degrees(rack);
+        let basis = [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]];
+        assert!(is_turned_by(&basis, rack) && !is_turned_by(&basis, [0.0, -90.0, 91.0]));
+        let turn =
+            re_scene::thing_orientation_rotation_between(rack, basis_angles(&basis).unwrap());
+        assert!(turn.iter().all(|angle| angle.abs() < 0.1), "{turn:?}");
     }
 }
