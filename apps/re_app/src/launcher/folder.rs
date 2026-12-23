@@ -84,11 +84,7 @@ pub(crate) fn missing(typed: &str) -> String {
     }
 }
 
-/// Lets the player pick a folder in a window of the system. Returns when it is closed.
-pub(crate) fn browse(typed: &str) -> Option<String> {
-    let mut dialog = rfd::FileDialog::new().set_title("The game's folder");
-    if let Some(folder) = find_game(typed).or_else(|| std::path::absolute(typed.trim()).ok()) {
-        dialog = dialog.set_directory(folder);
-    }
-    Some(dialog.pick_folder()?.to_string_lossy().into_owned())
+/// The folder to begin with when the player looks for the game.
+pub(crate) fn first_shown(typed: &str) -> PathBuf {
+    find_game(typed).unwrap_or_else(|| typed.trim().into())
 }

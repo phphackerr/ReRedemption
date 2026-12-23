@@ -29,8 +29,8 @@ anyhow = "1.0.105"
 bitflags = "2.13.2"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 # The launcher's windows.
-fused = { git = "https://github.com/phphackerr/fused", rev = "7be87d3d9e799983f4ac3b9d0e8904fd309589c8" }
-fused-compiler = { git = "https://github.com/phphackerr/fused", rev = "7be87d3d9e799983f4ac3b9d0e8904fd309589c8" }
+fused = { git = "https://github.com/phphackerr/fused", rev = "ec6847e3340fb0cebfd1fd4f5fa7e66281405752" }
+fused-compiler = { git = "https://github.com/phphackerr/fused", rev = "ec6847e3340fb0cebfd1fd4f5fa7e66281405752" }
 glam = "0.34.3"
 pollster = "1.0.3"
 rodio = { version = "0.23.0", default-features = false, features = [

@@ -767,7 +767,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 [[package]]
 name = "fused"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=7be87d3d9e799983f4ac3b9d0e8904fd309589c8#7be87d3d9e799983f4ac3b9d0e8904fd309589c8"
+source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
 dependencies = [
  "fused-core",
  "fused-reactive",
@@ -777,7 +777,7 @@ dependencies = [
 [[package]]
 name = "fused-compiler"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=7be87d3d9e799983f4ac3b9d0e8904fd309589c8#7be87d3d9e799983f4ac3b9d0e8904fd309589c8"
+source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
 dependencies = [
  "fused-style",
  "image",
@@ -791,12 +791,14 @@ dependencies = [
 [[package]]
 name = "fused-core"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=7be87d3d9e799983f4ac3b9d0e8904fd309589c8#7be87d3d9e799983f4ac3b9d0e8904fd309589c8"
+source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
 dependencies = [
  "arboard",
  "fused-reactive",
  "fused-renderer",
  "fused-style",
+ "pollster",
+ "rfd",
  "taffy",
  "thiserror 2.0.21",
  "winit",
@@ -805,12 +807,12 @@ dependencies = [
 [[package]]
 name = "fused-reactive"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=7be87d3d9e799983f4ac3b9d0e8904fd309589c8#7be87d3d9e799983f4ac3b9d0e8904fd309589c8"
+source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
 
 [[package]]
 name = "fused-renderer"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=7be87d3d9e799983f4ac3b9d0e8904fd309589c8#7be87d3d9e799983f4ac3b9d0e8904fd309589c8"
+source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
 dependencies = [
  "bytemuck",
  "image",
@@ -826,7 +828,7 @@ dependencies = [
 [[package]]
 name = "fused-style"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=7be87d3d9e799983f4ac3b9d0e8904fd309589c8#7be87d3d9e799983f4ac3b9d0e8904fd309589c8"
+source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
 
 [[package]]
 name = "futures-core"
@@ -2532,7 +2534,6 @@ dependencies = [
  "re_scene",
  "re_ui",
  "re_video",
- "rfd",
  "rodio",
  "tempfile",
  "tracing",
@@ -2767,9 +2768,6 @@ dependencies = [
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
  "web-sys",
  "windows-sys 0.61.2",
 ]

@@ -10,7 +10,6 @@
         crate::launcher::rows(page, &crate::launcher::Choices::read(game.as_deref()))
     });
     let playing = state(false);
-    let browsing = state(false);
     let message = state(String::new());
 
     fn init() {
@@ -35,12 +34,10 @@
     }
 
     fn browse() {
-        browsing = true;
-        let typed = folder.clone();
-        spawn(move || crate::launcher::browse(&typed)).then(move |chosen| {
-            browsing = false;
+        let dialog = FolderDialog::new().title("The game's folder");
+        dialog.directory(crate::launcher::first_shown(&folder)).open().then(move |chosen| {
             if let Ok(Some(chosen)) = chosen {
-                folder = chosen;
+                folder = chosen.to_string_lossy().into_owned();
                 remember();
             }
         });
@@ -65,14 +62,13 @@
         <p class="version">{format!("Version {}", env!("CARGO_PKG_VERSION"))}</p>
     </div>
     <div class="main">
-        <div class="content">
         {#if page == crate::launcher::Page::Game}
         <div class="page">
             <p class="title">Game folder</p>
             <p class="note">The folder with the game's Chronicles and .nob files. Leave it empty if the launcher is in that folder.</p>
             <div class="folder">
                 <input class="path" bind:value={folder} placeholder="The launcher's own folder" onsubmit={remember} />
-                <button class="plain" onclick={browse} disabled={browsing}>Browse…</button>
+                <button class="plain" onclick={browse}>Browse…</button>
             </div>
             {#if game.is_some()}
             <p class="good">{crate::launcher::found(&game)}</p>
@@ -91,7 +87,6 @@
             </div>
         </div>
         {/if}
-        </div>
         <div class="bottom">
             <p class="message">{message}</p>
             <button class="play" onclick={play} disabled={playing || game.is_none()}>Play</button>
@@ -104,12 +99,10 @@
     .side { width: 210px; padding: 24px 14px 16px 14px; gap: 10px; background: #1c1816; justify-content: flex-start; }
     .icon { width: 88px; height: 88px; }
     h1 { font-size: 21px; font-weight: 600; }
-    .tabs { width: 100%; margin-top: 14px; align-items: stretch; flex: 1; justify-content: flex-start; }
+    .tabs { width: 100%; margin: 14px 0 0 0; align-items: stretch; flex: 1; justify-content: flex-start; }
     .version { font-size: 12px; color: #81766e; }
     .main { flex: 1; align-items: stretch; justify-content: flex-start; }
-    .content { flex: 1; align-items: stretch; justify-content: flex-start; overflow-y: auto; }
-    /* A condition or a list stands in a box of its own, so what it shows needs a width. */
-    .page { width: 100%; padding: 28px 32px; gap: 14px; align-items: stretch; justify-content: flex-start; }
+    .page { flex: 1; padding: 28px 32px; gap: 14px; align-items: stretch; justify-content: flex-start; overflow-y: auto; }
     .rows { align-items: stretch; }
     .title { font-size: 22px; font-weight: 600; }
     .note { font-size: 13px; color: #9b9088; }
@@ -118,9 +111,9 @@
     .path:focus { background: #241f1c; outline-color: #c2323c; }
     .plain { width: 100px; height: 38px; background: #332c28; color: #e8e0d6; border-radius: 4px; }
     .plain:hover { background: #443a35; }
-    .good { width: 100%; color: #8fbf83; font-size: 13px; }
-    .bad { width: 100%; color: #e2907f; font-size: 13px; }
-    .once { width: 100%; margin-top: 12px; justify-content: flex-start; }
+    .good { color: #8fbf83; font-size: 13px; }
+    .bad { color: #e2907f; font-size: 13px; }
+    .once { margin: 12px 0 0 0; justify-content: flex-start; }
     .box { background: #241f1c; border: 1px solid #5a4f47; accent-color: #a8242f; }
     .bottom { flex-direction: row; justify-content: space-between; align-items: center; gap: 20px; padding: 16px 32px; background: #1c1816; }
     .message { flex: 1; color: #e2907f; font-size: 13px; }
