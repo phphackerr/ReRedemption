@@ -269,15 +269,34 @@ impl GameRuntime {
         };
         let eyes = raised(actor_guid, actor_position, 0.7);
         let middle = raised(target_guid, target_position, 0.5);
-        if collision.hides(eyes, middle) {
+        self.sees_point_of(
+            actor_guid,
+            glam::Vec3::from_array(eyes),
+            target_guid,
+            glam::Vec3::from_array(middle),
+            collision,
+        )
+    }
+
+    /// Whether neither a wall nor a thing hides `point` of `target_guid` from the `eyes` of
+    /// `actor_guid`.
+    pub(crate) fn sees_point_of(
+        &self,
+        actor_guid: i32,
+        eyes: glam::Vec3,
+        target_guid: i32,
+        point: glam::Vec3,
+        collision: &crate::WorldCollisionMesh,
+    ) -> bool {
+        if collision.hides(eyes.to_array(), point.to_array()) {
             return false;
         }
-        let way = glam::Vec3::from_array(middle) - glam::Vec3::from_array(eyes);
+        let way = point - eyes;
         let Some(direction) = way.try_normalize() else {
             return true;
         };
         let ray = ScreenRay {
-            origin: glam::Vec3::from_array(eyes),
+            origin: eyes,
             direction,
             max_distance: way.length(),
         };

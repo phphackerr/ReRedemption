@@ -3014,3 +3014,71 @@ fn fingers_lead_the_player() -> Result<()> {
     }
     Ok(())
 }
+
+/// Whatever a click does something to is aimed at from wherever it is in reach: gates that hang
+/// by a point far over the head, and those who stand behind a counter.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn what_can_be_clicked_can_be_aimed_at() -> Result<()> {
+    /// The flag of a thing that does not light up under the pointer.
+    const NOT_LIT: i32 = 0x40;
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = with_wilhem(&Arc::new(provider), hidden_renderer()?)?;
+    let nobody = BTreeSet::new();
+    let mut met = BTreeSet::new();
+    for location in ["Inn4Stags", "Unorna", "GoldenLane", "Smithy"] {
+        shell.try_scene_request(new_place("prague.nsc", location), None, None)?;
+        let runtime = shell.script_runtime.as_ref().context("nothing runs")?;
+        let player = shell.player.as_ref().context("nobody is there")?;
+        let leader = runtime.current_player_guid();
+        for (&guid, thing) in &runtime.world_state.things {
+            let Some(spot) = runtime.thing_position(guid) else {
+                continue;
+            };
+            let Some(ClickTarget::Interactable(hit)) = runtime.click_target_for_thing(guid, spot)
+            else {
+                continue;
+            };
+            if thing.collide_type == 0 || thing.flags & NOT_LIT != 0 || !runtime.hears_clicks(guid)
+            {
+                continue;
+            }
+            let (mut in_reach, mut aimed) = (0, 0);
+            for step in 0..16 * 12 {
+                let (sin, cos) = ((step % 16) as f32 * std::f32::consts::TAU / 16.0).sin_cos();
+                let away = 25.0 * (1 + step / 16) as f32;
+                let at = [spot[0] + cos * away, spot[1] + sin * away];
+                let collision = &player.collision;
+                let floor = collision.walk_floor_near(at[0], at[1], spot[2], 60.0, 400.0);
+                let Some(floor) = floor else { continue };
+                let position = [at[0], at[1], floor.z];
+                if !runtime.use_target_in_reach(leader, position, &hit.interactable) {
+                    continue;
+                }
+                let query = AimQuery {
+                    position,
+                    heading: [-cos, -sin],
+                    collision,
+                    swinging_actors: &nobody,
+                    discipline_casting_actors: &nobody,
+                    current: None,
+                };
+                in_reach += 1;
+                aimed += usize::from(
+                    runtime.can_be_aimed_at(&query, guid) && runtime.in_view(&query, guid),
+                );
+            }
+            let name = runtime.thing_template_name(guid).unwrap_or_default();
+            println!("{location}: {name} {guid} is aimed at from {aimed} of {in_reach} spots");
+            assert!(aimed * 4 >= in_reach * 3 && aimed > 0, "{location}: {name}");
+            met.insert(name);
+        }
+    }
+    for name in ["barkeep_prague", "unorna", "praguesmithy", "tracker_thing"] {
+        assert!(met.contains(name), "{name} is not there");
+    }
+    Ok(())
+}

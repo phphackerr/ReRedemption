@@ -6,9 +6,9 @@ use super::*;
 /// How far away someone to strike at is aimed at.
 const STRIKE_REACH: f32 = 700.0;
 /// How far away a thing to use, to take or to talk to is.
-const USE_REACH: f32 = 230.0;
-/// How much higher or lower a thing to use may be.
-const USE_RISE: f32 = 130.0;
+const USE_REACH: f32 = 200.0;
+/// How far above the player's head or below their feet a thing to use may be.
+const USE_RISE: f32 = 40.0;
 /// Behind the player only what is this near counts.
 const BEHIND_REACH: f32 = 110.0;
 /// Someone to strike at goes before a thing to use that is this much nearer.
@@ -28,36 +28,111 @@ pub struct AimQuery<'a> {
     pub current: Option<i32>,
 }
 
-/// How far away a thing seems, with those to the side seeming further than those in front;
-/// `None` for one behind the back.
-fn seeming_distance(position: [f32; 3], heading: [f32; 2], spot: [f32; 3]) -> Option<f32> {
-    let way = [spot[0] - position[0], spot[1] - position[1]];
-    let away = way[0].hypot(way[1]);
-    if away < 1.0 {
+/// Where a thing is for one who looks for something to act on. A door hangs by a point far over
+/// their head, and a counter may keep them from whoever stands behind it: it is the shape of a
+/// thing that counts.
+struct Place {
+    /// The way to it on the ground.
+    way: [f32; 2],
+    /// How far it is from there to the edge of its shape.
+    away: f32,
+    /// How far it is above the head or below the feet.
+    rise: f32,
+    /// What there is of it to see.
+    spots: [glam::Vec3; 2],
+}
+
+/// How far away a thing `away` to the edge of its shape seems, with those to the side seeming
+/// further than those in front; `None` for one behind the back.
+fn seeming_distance(heading: [f32; 2], way: [f32; 2], away: f32) -> Option<f32> {
+    let length = way[0].hypot(way[1]);
+    if length < 1.0 {
         return Some(away);
     }
-    let ahead = (way[0] * heading[0] + way[1] * heading[1]) / away;
+    let ahead = (way[0] * heading[0] + way[1] * heading[1]) / length;
     (ahead > -0.2 || away < BEHIND_REACH).then_some(away * (1.7 - 0.7 * ahead))
 }
 
 impl GameRuntime {
     /// The thing to act on.
     pub fn aimed_thing(&self, query: &AimQuery) -> Option<i32> {
-        let around = self.things_around(query, |guid, game_type, distance, rise| {
-            self.worth_aiming_at(query, guid, game_type, distance, rise)
+        let around = self.things_around(query, |guid, game_type, place| {
+            self.worth_aiming_at(query, guid, game_type, place)
         });
         self.first_in_view(query, around)
+    }
+
+    /// Where `guid` is for the player.
+    fn place_of(&self, query: &AimQuery, guid: i32) -> Option<Place> {
+        let spot = self.thing_position(guid)?;
+        let from = query.position;
+        let head = from[2] + self.thing_top_height(self.current_player_guid());
+        let thing = self.world_state.thing(guid);
+        let rise = |foot: f32, top: f32| (foot - head).max(from[2] - top).max(0.0);
+        if let Some(bounds) = self
+            .thing_render_bounds
+            .get(&guid)
+            .filter(|_| thing.is_some_and(|thing| thing.collide_type == THING_COLLIDE_BBOX))
+        {
+            let turned = self.thing_orientation(guid).unwrap_or([0.0; 3]);
+            let in_world = |point: [f32; 3]| {
+                let turned = re_scene::thing_transform_vector_for_orientation(turned, point)?;
+                Some(glam::Vec3::from_array(turned) + glam::Vec3::from_array(spot))
+            };
+            let [low, high] = [0, 1].map(|side| {
+                std::array::from_fn::<f32, 3, _>(|axis| {
+                    let (a, b) = (bounds.min[axis], bounds.max[axis]);
+                    if side == 0 { a.min(b) } else { a.max(b) }
+                })
+            });
+            let mut foot = f32::INFINITY;
+            let mut top = f32::NEG_INFINITY;
+            for corner in 0..8 {
+                let corner = std::array::from_fn(|axis| [low, high][corner >> axis & 1][axis]);
+                let z = in_world(corner)?.z;
+                (foot, top) = (foot.min(z), top.max(z));
+            }
+            // The nearest of it to the player's chest, or to as high as it goes near that.
+            let chest = (from[2] + head) * 0.5;
+            let near = [from[0], from[1], chest.clamp(foot, top)];
+            let near = re_scene::thing_inverse_transform_vector_for_orientation(
+                turned,
+                std::array::from_fn(|axis| near[axis] - spot[axis]),
+            )?;
+            let near = in_world(std::array::from_fn(|axis| {
+                near[axis].clamp(low[axis], high[axis])
+            }))?;
+            let middle = in_world(std::array::from_fn(|axis| (low[axis] + high[axis]) * 0.5))?;
+            let way = [near.x - from[0], near.y - from[1]];
+            return Some(Place {
+                way,
+                away: way[0].hypot(way[1]),
+                rise: rise(foot, top),
+                spots: [middle, near],
+            });
+        }
+        let height = self.thing_top_height(guid);
+        let radius = thing
+            .map(|thing| f32::from_bits(thing.collide_radius_bits))
+            .filter(|radius| radius.is_finite() && *radius >= 0.0)
+            .unwrap_or(0.0);
+        let way = [spot[0] - from[0], spot[1] - from[1]];
+        let spot = glam::Vec3::from_array(spot);
+        Some(Place {
+            way,
+            away: (way[0].hypot(way[1]) - radius).max(0.0),
+            rise: rise(spot.z, spot.z + height),
+            spots: [0.5, 0.95].map(|share| spot + glam::Vec3::Z * height * share),
+        })
     }
 
     /// Whether `guid` is near enough to be aimed at, wherever the player looks.
     pub fn can_be_aimed_at(&self, query: &AimQuery, guid: i32) -> bool {
         self.thing_game_types
             .get(&guid)
-            .zip(self.thing_position(guid))
-            .is_some_and(|(&game_type, spot)| {
-                let distance = (spot[0] - query.position[0]).hypot(spot[1] - query.position[1]);
-                let rise = spot[2] - query.position[2];
-                self.worth_aiming_at(query, guid, game_type, distance, rise)
+            .zip(self.place_of(query, guid))
+            .is_some_and(|(&game_type, place)| {
+                self.worth_aiming_at(query, guid, game_type, &place)
                     .is_some()
             })
     }
@@ -73,8 +148,7 @@ impl GameRuntime {
             .filter(|&guid| guid != 0 && guid != self.current_player_guid())
             .filter(|&guid| self.can_be_aimed_at(query, guid) && self.in_view(query, guid))
             .filter_map(|guid| {
-                let spot = self.thing_position(guid)?;
-                let way = [spot[0] - query.position[0], spot[1] - query.position[1]];
+                let way = self.place_of(query, guid)?.way;
                 let ahead = way[0] * ahead_x + way[1] * ahead_y;
                 let right = way[0] * ahead_y - way[1] * ahead_x;
                 Some((right.atan2(ahead), guid))
@@ -107,17 +181,20 @@ impl GameRuntime {
         query: &AimQuery,
         guid: i32,
         game_type: u32,
-        distance: f32,
-        rise: f32,
+        place: &Place,
     ) -> Option<f32> {
+        // What has no shape cannot be pointed at either.
+        if !self.world_state.thing(guid)?.has_collision_shape() {
+            return None;
+        }
         let player_guid = self.current_player_guid();
         let action = self.rollover_default_action(player_guid, guid, game_type)?;
         let strikes = action == RolloverAction::Attack
             && matches!(game_type, THING_TYPE_ACTOR | THING_TYPE_PLAYER);
         let near = if strikes {
-            distance <= STRIKE_REACH
+            place.away <= STRIKE_REACH
         } else {
-            distance <= USE_REACH && rise.abs() <= USE_RISE
+            place.away <= USE_REACH && place.rise <= USE_RISE
         };
         if !near
             || !self.rollover_candidate_allowed(
@@ -145,7 +222,7 @@ impl GameRuntime {
         let player_guid = self.current_player_guid();
         let (flags, max_distance) = self.selected_discipline_targeting(player_guid)?;
         let flags = flags & !DISCIPLINE_TARGET_AREA;
-        let around = self.things_around(query, |guid, game_type, _, _| {
+        let around = self.things_around(query, |guid, game_type, _| {
             (self.discipline_object_target_allowed(
                 player_guid,
                 guid,
@@ -167,12 +244,11 @@ impl GameRuntime {
     }
 
     /// The things around the player that `takes` accepts, the best first. `takes` is given a
-    /// thing, its type, how far away and how much higher it is, and tells how much nearer than
-    /// it is it counts.
+    /// thing, its type and where it is, and tells how much nearer than it is it counts.
     fn things_around(
         &self,
         query: &AimQuery,
-        takes: impl Fn(i32, u32, f32, f32) -> Option<f32>,
+        takes: impl Fn(i32, u32, &Place) -> Option<f32>,
     ) -> Vec<(f32, i32)> {
         let player_guid = self.current_player_guid();
         let mut around: Vec<_> = self
@@ -180,10 +256,9 @@ impl GameRuntime {
             .iter()
             .filter(|&(&guid, _)| guid != 0 && guid != player_guid)
             .filter_map(|(&guid, &game_type)| {
-                let spot = self.thing_position(guid)?;
-                let mut seems = seeming_distance(query.position, query.heading, spot)?;
-                let distance = (spot[0] - query.position[0]).hypot(spot[1] - query.position[1]);
-                seems -= takes(guid, game_type, distance, spot[2] - query.position[2])?;
+                let place = self.place_of(query, guid)?;
+                let mut seems = seeming_distance(query.heading, place.way, place.away)?;
+                seems -= takes(guid, game_type, &place)?;
                 if query.current == Some(guid) {
                     seems = seems.min(seems * KEEPS_AIM);
                 }
@@ -202,32 +277,34 @@ impl GameRuntime {
     }
 
     /// Whether no wall hides `guid` from the player.
-    fn in_view(&self, query: &AimQuery, guid: i32) -> bool {
+    pub fn in_view(&self, query: &AimQuery, guid: i32) -> bool {
         let player_guid = self.current_player_guid();
-        let Some(spot) = self.thing_position(guid) else {
+        let (Some(spot), Some(place)) = (self.thing_position(guid), self.place_of(query, guid))
+        else {
             return false;
         };
-        if self.world_state.actor(guid).is_some() {
-            return self.actor_in_sight(player_guid, query.position, guid, spot, query.collision);
-        }
-        // A thing set into a wall is in view up to its front.
         let eyes = glam::Vec3::from_array(query.position)
             + glam::Vec3::Z * self.thing_top_height(player_guid) * 0.7;
-        let middle =
-            glam::Vec3::from_array(spot) + glam::Vec3::Z * self.thing_top_height(guid) * 0.5;
-        let way = middle - eyes;
-        let Some(direction) = way.try_normalize() else {
-            return true;
-        };
-        let ray = ScreenRay {
-            origin: eyes,
-            direction,
-            max_distance: way.length(),
-        };
-        let front = self
-            .ray_distance_to_runtime_thing(ray, guid, spot)
-            .unwrap_or(ray.max_distance);
-        rollover_world_occlusion_clear(query.collision, eyes, direction, front)
+        let is_actor = self.world_state.actor(guid).is_some();
+        place.spots.into_iter().any(|seen| {
+            if is_actor {
+                return self.sees_point_of(player_guid, eyes, guid, seen, query.collision);
+            }
+            // A thing set into a wall is in view up to its front.
+            let way = seen - eyes;
+            let Some(direction) = way.try_normalize() else {
+                return true;
+            };
+            let ray = ScreenRay {
+                origin: eyes,
+                direction,
+                max_distance: way.length(),
+            };
+            let front = self
+                .ray_distance_to_runtime_thing(ray, guid, spot)
+                .unwrap_or(ray.max_distance);
+            rollover_world_occlusion_clear(query.collision, eyes, direction, front)
+        })
     }
 }
 
@@ -237,7 +314,7 @@ mod tests {
 
     #[test]
     fn things_in_front_seem_nearer_than_those_beside_and_behind() {
-        let seems = |x: f32, y: f32| seeming_distance([0.0; 3], [1.0, 0.0], [x, y, 0.0]);
+        let seems = |x: f32, y: f32| seeming_distance([1.0, 0.0], [x, y], x.hypot(y));
         assert_eq!(seems(200.0, 0.0), Some(200.0));
         assert!(seems(0.0, 200.0) > seems(250.0, 0.0));
         assert_eq!(seems(-200.0, 0.0), None);
