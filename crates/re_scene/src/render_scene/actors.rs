@@ -973,6 +973,46 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
     } else {
         None
     };
+    // A player's head is a model of its own, for the bar to show.
+    let head_model_name = (thing_type == Some(7) && render_refs.has_head_model_ref)
+        .then(|| render_refs.head_model_name.clone());
+    let head_motion_set_name = render_refs
+        .has_head_motion_set_ref
+        .then(|| render_refs.head_motion_set_name.clone());
+    let head_model = head_model_name
+        .as_deref()
+        .filter(|_| drawable_index.is_some())
+        .and_then(|name| Some((name, load_nod_model(provider, name, &mut cache.nod_models)?)));
+    let head_drawable_index = if let Some((name, model)) = head_model {
+        let head = build_scene_drawable(
+            provider,
+            cache,
+            plan.level.as_ref(),
+            thing_index,
+            thing_guid,
+            Some(format!(
+                "{}{}",
+                template.name,
+                crate::render_scene::HEAD_TEMPLATE_SUFFIX
+            )),
+            thing_type,
+            metadata.thing_flags,
+            name,
+            head_motion_set_name.as_deref(),
+            &model,
+            Some(frame_position),
+            Some(frame_aux_vector),
+            &sector_links,
+            &[],
+            render_refs.render_flags,
+            None,
+        )?;
+        let next = checked_u32(plan.drawables.len(), "head drawable index")?;
+        plan.drawables.push(head);
+        Some(next)
+    } else {
+        None
+    };
     let model_materials = model_name
         .as_deref()
         .and_then(|name| {
@@ -1015,9 +1055,9 @@ pub fn append_template_instance_to_render_scene_plan_with_cache(
         model_name,
         model_loaded: drawable_index.is_some(),
         model_materials,
-        head_model_name: None,
-        head_motion_set_name: None,
-        head_drawable_index: None,
+        head_model_name,
+        head_motion_set_name,
+        head_drawable_index,
         embedded_static_materials: Vec::new(),
         motion_set_name,
         drawable_index,
