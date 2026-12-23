@@ -559,6 +559,7 @@ impl WindowSceneParticleRuntime {
         game_random: Option<re_core::rng::SharedRandom>,
         game_fast_random: Option<re_core::rng::SharedFastRandom>,
     ) -> Self {
+        let liquid_turn = std::sync::Arc::<std::sync::atomic::AtomicUsize>::default();
         let mut emitters = Vec::with_capacity(scene_particle_plan.instances.len());
         for instance in &scene_particle_plan.instances {
             let Some(config) = configs.get(instance.emitter_index).cloned() else {
@@ -566,6 +567,7 @@ impl WindowSceneParticleRuntime {
             };
             let mut state =
                 Self::new_emitter_state(config, game_random.as_ref(), game_fast_random.as_ref());
+            state.share_liquid_turn(liquid_turn.clone());
             state.set_beam_endpoint(instance.second_frame_position);
             state.tick_with_transform(
                 warmup_ms.max(state.initial_warmup_ms()),
@@ -578,6 +580,7 @@ impl WindowSceneParticleRuntime {
                 orientation_degrees: instance.orientation_degrees,
                 second_frame_position: instance.second_frame_position,
                 enabled: true,
+                hidden: false,
                 runtime_attachment: None,
                 weapon_trail: None,
                 state,
@@ -585,6 +588,7 @@ impl WindowSceneParticleRuntime {
         }
         Self {
             emitters,
+            liquid_turn,
             lens_flare_sources: Vec::new(),
             twinkle_sources: Vec::new(),
             walk_target_pulse: None,
@@ -629,6 +633,7 @@ impl WindowSceneParticleRuntime {
     ) -> Self {
         Self {
             emitters: Vec::new(),
+            liquid_turn: Default::default(),
             lens_flare_sources: Vec::new(),
             twinkle_sources: Vec::new(),
             walk_target_pulse: None,
@@ -886,19 +891,22 @@ impl WindowSceneParticleRuntime {
         {
             return false;
         }
+        let mut state = Self::new_emitter_state(
+            config,
+            self.game_random.as_ref(),
+            self.game_fast_random.as_ref(),
+        );
+        state.share_liquid_turn(self.liquid_turn.clone());
         self.emitters.push(WindowSceneParticleEmitter {
             thing_guid: Some(thing_guid),
             position,
             orientation_degrees: [0.0; 3],
             second_frame_position: None,
             enabled,
+            hidden: false,
             runtime_attachment: None,
             weapon_trail: None,
-            state: Self::new_emitter_state(
-                config,
-                self.game_random.as_ref(),
-                self.game_fast_random.as_ref(),
-            ),
+            state,
         });
         true
     }
@@ -925,6 +933,7 @@ impl WindowSceneParticleRuntime {
             orientation_degrees: [0.0; 3],
             second_frame_position: None,
             enabled: false,
+            hidden: false,
             runtime_attachment: None,
             weapon_trail: Some(trail),
             state: Self::new_emitter_state(
@@ -958,12 +967,13 @@ impl WindowSceneParticleRuntime {
         }
     }
 
-    pub(crate) fn set_runtime_emitter_enabled(&mut self, thing_guid: i32, enabled: bool) -> bool {
+    /// Shows the particles of a thing or puts them out of sight.
+    pub(crate) fn show_runtime_emitter(&mut self, thing_guid: i32, shown: bool) -> bool {
         let mut changed = false;
         for emitter in &mut self.emitters {
             if emitter.thing_guid == Some(thing_guid) {
-                changed |= emitter.enabled != enabled;
-                emitter.enabled = enabled;
+                changed |= emitter.hidden == shown;
+                emitter.hidden = !shown;
             }
         }
         changed
@@ -1008,11 +1018,18 @@ impl WindowSceneParticleRuntime {
         changed
     }
 
-    pub(crate) fn remove_runtime_emitter(&mut self, thing_guid: i32) -> bool {
-        let before = self.emitters.len();
-        self.emitters
-            .retain(|emitter| emitter.thing_guid != Some(thing_guid));
-        self.emitters.len() != before
+    /// A thing goes: its emitter makes no more particles, and is gone with the last of them.
+    pub(crate) fn let_go_of_runtime_emitter(&mut self, thing_guid: i32) -> bool {
+        let mut changed = false;
+        for emitter in &mut self.emitters {
+            if emitter.thing_guid == Some(thing_guid) {
+                emitter.thing_guid = None;
+                emitter.runtime_attachment = None;
+                emitter.enabled = false;
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub(crate) fn runtime_thing_guids(&self) -> Vec<i32> {
@@ -1101,11 +1118,11 @@ impl WindowSceneParticleRuntime {
                 );
             }
         }
-        self.emitters.retain(|emitter| {
-            emitter.weapon_trail.is_none() || emitter.enabled || !emitter.state.is_spent()
-        });
+        self.emitters
+            .retain(|emitter| emitter.enabled || !emitter.state.is_spent());
         self.emitters
             .iter()
+            .filter(|emitter| !emitter.hidden)
             .flat_map(|emitter| emitter.state.billboard_snapshot())
             .collect()
     }

@@ -62,7 +62,7 @@ impl ParticleEmitterState {
             liquid_time_ms: 0.0,
             liquid_next_emit_ms: 0.0,
             liquid_sources: Vec::new(),
-            liquid_source_index: 0,
+            liquid_turn: Arc::default(),
             magic_time_ms: 0.0,
             magic_next_emit_ms: 0.0,
             magic_records: Vec::new(),

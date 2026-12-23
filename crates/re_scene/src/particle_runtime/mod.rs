@@ -1,5 +1,7 @@
 use crate::{ParticleEmitterPlan, ParticleFxRuntimePlan, ParticleMaterialBlend};
 use re_formats::{ParticleEmitterRuntime, ParticleEmitterType, ParticleParameterValue};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod emitter;
 mod fire;

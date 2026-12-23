@@ -194,7 +194,7 @@ impl WindowShell {
             } => self
                 .particle_runtime
                 .as_mut()
-                .is_some_and(|runtime| runtime.set_runtime_emitter_enabled(thing_guid, enabled)),
+                .is_some_and(|runtime| runtime.show_runtime_emitter(thing_guid, enabled)),
             ScriptRenderUpdate::ParticleAttached {
                 child_guid,
                 parent_guid,
@@ -245,10 +245,7 @@ impl WindowShell {
                 let removed = self
                     .particle_runtime
                     .as_mut()
-                    .is_some_and(|runtime| runtime.remove_runtime_emitter(thing_guid));
-                if removed {
-                    self.particle_renderer = None;
-                }
+                    .is_some_and(|runtime| runtime.let_go_of_runtime_emitter(thing_guid));
                 self.remove_runtime_model_thing(thing_guid) || removed
             }
             _ => false,

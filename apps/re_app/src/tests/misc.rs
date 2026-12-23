@@ -114,6 +114,41 @@ pub(crate) fn object_particle_runtime_emits_owned_template_spawns_without_billbo
     }));
 }
 
+#[test]
+pub(crate) fn the_particles_of_a_thing_outlast_it() {
+    let provider = re_assets::AssetProvider::new();
+    let table = re_formats::parse_npd(
+        "game.npd",
+        b"
+            fire smoke
+              lifespan 1000
+              birthrate 100
+              maxparticles 20
+              startsize 4
+            end
+            ",
+    )
+    .unwrap();
+    let plan = re_scene::build_particle_fx_runtime_plan_from_table(&provider, &[], &table).unwrap();
+    let config = re_scene::build_particle_runtime_configs(&plan).remove(0);
+    let mut runtime = WindowSceneParticleRuntime::empty();
+    runtime.append_runtime_emitter(42, config, [0.0; 3], true);
+    runtime.advance_and_snapshot(0);
+    let burning = runtime.advance_and_snapshot(1000).len();
+    assert!(burning > 3);
+
+    runtime.show_runtime_emitter(42, false);
+    assert!(runtime.advance_and_snapshot(1100).is_empty());
+    runtime.show_runtime_emitter(42, true);
+    assert!(runtime.advance_and_snapshot(1200).len() > 3);
+
+    assert!(runtime.let_go_of_runtime_emitter(42));
+    let left = runtime.advance_and_snapshot(1700).len();
+    assert!(left > 0 && left < burning);
+    assert!(runtime.advance_and_snapshot(4000).is_empty());
+    assert!(runtime.emitters.is_empty());
+}
+
 pub(crate) fn test_actor_ai_profile() -> ActorAiProfile {
     ActorAiProfile {
         class_name: "TestAI".to_owned(),

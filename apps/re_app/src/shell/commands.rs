@@ -414,7 +414,7 @@ impl WindowShell {
                     let particles = self.particle_runtime.get_or_insert_with(|| {
                         WindowSceneParticleRuntime::empty_with_random(random)
                     });
-                    particles.remove_runtime_emitter(guid);
+                    particles.let_go_of_runtime_emitter(guid);
                     particles.append_runtime_emitter(guid, config, pos, true);
                     self.particle_renderer = None;
                 }

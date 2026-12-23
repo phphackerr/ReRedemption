@@ -102,7 +102,9 @@ pub struct ParticleEmitterState {
     pub(crate) liquid_time_ms: f32,
     pub(crate) liquid_next_emit_ms: f32,
     pub(crate) liquid_sources: Vec<LiquidSource>,
-    pub(crate) liquid_source_index: usize,
+    /// Whose turn it is among the groups of a liquid; every liquid of a scene counts on from
+    /// the last.
+    pub(crate) liquid_turn: Arc<AtomicUsize>,
     pub(crate) magic_time_ms: f32,
     pub(crate) magic_next_emit_ms: f32,
     pub(crate) magic_records: Vec<MagicRecord>,
@@ -694,6 +696,11 @@ impl ParticleEmitterState {
                 self.particles.truncate(slots);
             }
         }
+    }
+
+    /// Counts the turns of liquid groups together with whoever else holds `turn`.
+    pub fn share_liquid_turn(&mut self, turn: Arc<AtomicUsize>) {
+        self.liquid_turn = turn;
     }
 
     /// How many particles there are at most at the density set.

@@ -197,7 +197,6 @@ impl ParticleEmitterState {
             self.liquid_sources = (0..self.config.group_count)
                 .map(|_| self.new_liquid_source(orientation_degrees))
                 .collect();
-            self.liquid_source_index = 0;
         }
         if self.liquid_next_emit_ms > self.liquid_time_ms {
             return;
@@ -213,7 +212,7 @@ impl ParticleEmitterState {
             return;
         }
         while self.liquid_next_emit_ms < self.liquid_time_ms {
-            let index = self.liquid_source_index % self.liquid_sources.len();
+            let index = self.liquid_turn.load(Ordering::Relaxed) % self.liquid_sources.len();
             if self.liquid_sources[index].remaining_emits == 0 {
                 self.liquid_sources[index] = self.new_liquid_source(orientation_degrees);
             }
@@ -227,7 +226,8 @@ impl ParticleEmitterState {
                 self.liquid_sources[index].remaining_emits =
                     self.liquid_sources[index].remaining_emits.wrapping_sub(1);
             }
-            self.liquid_source_index = (index + 1) % self.liquid_sources.len();
+            let next = (index + 1) % self.liquid_sources.len();
+            self.liquid_turn.store(next, Ordering::Relaxed);
         }
     }
 

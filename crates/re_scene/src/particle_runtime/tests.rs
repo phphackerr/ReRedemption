@@ -1033,7 +1033,7 @@ fn liquid_uses_source_groups_and_cohesion_spawn_gate() {
     assert_eq!(state.liquid_sources.len(), 2);
     assert_eq!(state.liquid_sources[0].direction, [0.0, 1.0, 0.0]);
     assert_eq!(state.liquid_sources[0].remaining_emits, 1);
-    assert_eq!(state.liquid_source_index, 1);
+    assert_eq!(state.liquid_turn.load(Ordering::Relaxed), 1);
     assert_eq!(state.particles.len(), 1);
     let particle = &state.particles[0];
     assert_eq!(particle.size, 2.0);

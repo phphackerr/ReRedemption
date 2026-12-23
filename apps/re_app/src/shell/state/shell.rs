@@ -325,6 +325,8 @@ pub(crate) struct WindowSceneParticleRuntime {
     pub(crate) walk_target_pulse: Option<WindowWalkTargetPulse>,
     pub(crate) twinkle_last_time: Option<Instant>,
     pub(crate) last_time_ms: Option<u64>,
+    /// The turn of liquid groups, which all its liquids share.
+    pub(crate) liquid_turn: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) game_random: Option<re_core::rng::SharedRandom>,
     pub(crate) game_fast_random: Option<re_core::rng::SharedFastRandom>,
 }
@@ -360,7 +362,10 @@ pub(crate) struct WindowSceneParticleEmitter {
     pub(crate) position: [f32; 3],
     pub(crate) orientation_degrees: [f32; 3],
     pub(crate) second_frame_position: Option<[f32; 3]>,
+    /// Whether it makes particles; let go of, it only lasts until the last of them is gone.
     pub(crate) enabled: bool,
+    /// Whether its particles are out of sight; they go on all the same.
+    pub(crate) hidden: bool,
     pub(crate) runtime_attachment: Option<WindowRuntimeParticleAttachment>,
     pub(crate) weapon_trail: Option<WindowWeaponTrail>,
     pub(crate) state: re_scene::ParticleEmitterState,
