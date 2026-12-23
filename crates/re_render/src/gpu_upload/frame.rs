@@ -14,6 +14,8 @@ pub struct GpuSceneStaticResources {
     pub world_vertices: Vec<WorldUploadVertex>,
     pub world_indices: Vec<u32>,
     pub model_vertices: Vec<ModelUploadVertex>,
+    /// How many of them, from the first on, are the sky's.
+    pub sky_vertex_count: usize,
     pub model_indices: Vec<u32>,
     pub silhouette_shadows: Vec<SilhouetteShadowUpload>,
     pub silhouette_shadow_masks: Vec<GpuSilhouetteShadowMask>,

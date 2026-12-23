@@ -16,7 +16,6 @@ struct Globals {
     camera_forward: vec4<f32>,
     fog_color_mode: vec4<f32>,
     fog_params: vec4<f32>,
-    sky_bones: array<mat4x4<f32>, 8>,
     world_light_count_time: vec4<f32>,
     world_lights: array<WorldDynamicLight, 32>,
 };
@@ -197,18 +196,13 @@ fn vs_model(input: ModelVertexIn) -> VertexOut {
 @vertex
 fn vs_sky(input: ModelVertexIn) -> VertexOut {
     var out: VertexOut;
-    let bone_index = min(input.bone_index, 7u);
-    // Some phones' OpenGL ES drivers do not link the shader when the bone is picked right from
-    // the uniforms.
-    var bones = globals.sky_bones;
-    let sky_position = bones[bone_index] * vec4<f32>(input.position, 1.0);
-    let clip = globals.sky_view_proj * sky_position;
+    let clip = globals.sky_view_proj * vec4<f32>(input.position, 1.0);
     out.clip_position = vec4<f32>(clip.xy, clip.w * 0.999999, clip.w);
     out.base_uv = input.uv + material.base_uv_offset;
     out.lightmap_uv = vec2<f32>(0.5, 0.5);
     out.color = vec4<f32>(1.0);
     out.fog_distance = 0.0;
-    out.world_position = sky_position.xyz;
+    out.world_position = input.position;
     return out;
 }
 

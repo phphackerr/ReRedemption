@@ -82,7 +82,6 @@ pub(crate) fn globals_for_camera(
     camera: &SceneDebugCamera,
     width: u32,
     height: u32,
-    sky_bones: [[[f32; 4]; 4]; MAX_SKY_BONES],
     visual: SceneVisualUniformParams,
     world_lights: [SceneWorldDynamicLightUniform; MAX_WORLD_DYNALIGHTS],
     world_light_count: usize,
@@ -116,7 +115,6 @@ pub(crate) fn globals_for_camera(
             if visual.fog_enabled { 1.0 } else { 0.0 },
             visual.fog_far_clip,
         ],
-        sky_bones,
         world_light_count_time: [
             world_light_count as f32,
             animation_time_ms as f32 / 1000.0,
@@ -1063,7 +1061,6 @@ impl SceneRenderPipeline {
                 if visual.fog_enabled { 1.0 } else { 0.0 },
                 visual.fog_far_clip,
             ],
-            sky_bones: identity_sky_bones(),
             world_light_count_time: [world_light_count as f32, 0.0, 0.0, 0.0],
             world_lights,
         };
@@ -1727,20 +1724,19 @@ impl SceneRenderPipeline {
 
     pub fn update_view_for_surface(&mut self, queue: &crate::FrameQueue, width: u32, height: u32) {
         let camera = self.default_debug_camera();
-        let sky_bones = self.sky_bone_matrices();
         let visual = visual_uniform_params(&self.resources.blueprint.visual);
         let (world_lights, world_light_count) = self.world_dynamic_light_uniforms();
         let globals = globals_for_camera(
             &camera,
             width,
             height,
-            sky_bones,
             visual,
             world_lights,
             world_light_count,
             self.animation_time_ms,
         );
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+        self.move_sky(queue);
         self.current_frustum = SceneFrustum::from_view_projection(globals.view_proj);
         self.current_projection = Some((
             glam::Mat4::from_cols_array_2d(&globals.view_proj),
@@ -1799,7 +1795,6 @@ impl SceneRenderPipeline {
                 if visual.fog_enabled { 1.0 } else { 0.0 },
                 visual.fog_far_clip,
             ],
-            sky_bones: self.sky_bone_matrices(),
             world_light_count_time: [
                 world_light_count as f32,
                 self.animation_time_ms as f32 / 1000.0,
@@ -1809,6 +1804,7 @@ impl SceneRenderPipeline {
             world_lights,
         };
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+        self.move_sky(queue);
         self.current_frustum = SceneFrustum::from_view_projection(view_proj);
         self.current_projection = None;
         self.sectors_in_sight.clear();
@@ -1831,13 +1827,13 @@ impl SceneRenderPipeline {
             camera,
             width,
             height,
-            self.sky_bone_matrices(),
             visual,
             world_lights,
             world_light_count,
             self.animation_time_ms,
         );
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+        self.move_sky(queue);
         self.current_frustum = SceneFrustum::from_view_projection(globals.view_proj);
         self.current_projection = Some((
             glam::Mat4::from_cols_array_2d(&globals.view_proj),

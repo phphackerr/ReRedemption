@@ -520,6 +520,21 @@ fn sky_bone_matrices_apply_translation_after_inverse_bind() {
 }
 
 #[test]
+fn the_sky_moves_with_its_bones() {
+    let mut bones = identity_sky_bones();
+    bones[1][3][0] = 2.0;
+    let vertex = |bone_index| re_scene::ModelUploadVertex {
+        position: [1.0, 5.0, 7.0],
+        bone_index,
+        ..Default::default()
+    };
+    let mut vertices = [vertex(0), vertex(1)];
+    move_with_bones(&mut vertices, &bones);
+    assert_eq!(vertices[0].position, [1.0, 5.0, 7.0]);
+    assert_eq!(vertices[1].position, [3.0, 5.0, 7.0]);
+}
+
+#[test]
 fn sky_bone_matrices_sample_nad_frames_at_thirty_fps() {
     let mut animation = sky_animation_with_bones(vec![SkyAnimationBoneUpload {
         rest_translate: [5.0, 0.0, 0.0],

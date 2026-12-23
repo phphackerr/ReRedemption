@@ -42,6 +42,7 @@ pub use pipelines::*;
 pub(crate) use shaders::*;
 pub(crate) use shadows::*;
 pub use sky::GammaRamp;
+#[cfg(test)]
 pub(crate) use sky::*;
 pub(crate) use uniforms::*;
 

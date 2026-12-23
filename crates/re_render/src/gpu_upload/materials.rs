@@ -275,6 +275,7 @@ pub fn upload_changed_scene_static_resources(
         default_model_ambient_rgb: upload.default_model_ambient_rgb,
         sector_model_ambient: upload.sector_model_ambient.clone(),
         world_vertices,
+        sky_vertex_count: upload.sky.as_ref().map_or(0, |sky| sky.vertices.len()),
         world_indices: upload
             .world
             .as_ref()

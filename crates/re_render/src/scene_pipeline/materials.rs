@@ -17,7 +17,6 @@ pub(crate) struct SceneGlobalsUniform {
     pub(crate) camera_forward: [f32; 4],
     pub(crate) fog_color_mode: [f32; 4],
     pub(crate) fog_params: [f32; 4],
-    pub(crate) sky_bones: [[[f32; 4]; 4]; MAX_SKY_BONES],
     pub(crate) world_light_count_time: [f32; 4],
     pub(crate) world_lights: [SceneWorldDynamicLightUniform; MAX_WORLD_DYNALIGHTS],
 }

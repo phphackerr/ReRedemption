@@ -188,6 +188,19 @@ pub(crate) fn identity_sky_bones() -> [[[f32; 4]; 4]; MAX_SKY_BONES] {
     [identity_matrix(); MAX_SKY_BONES]
 }
 
+pub(crate) fn move_with_bones(
+    vertices: &mut [re_scene::ModelUploadVertex],
+    bones: &[[[f32; 4]; 4]; MAX_SKY_BONES],
+) {
+    let bones = bones.map(|bone| glam::Mat4::from_cols_array_2d(&bone));
+    for vertex in vertices {
+        let bone = &bones[(vertex.bone_index as usize).min(MAX_SKY_BONES - 1)];
+        vertex.position = bone
+            .transform_point3(glam::Vec3::from_array(vertex.position))
+            .to_array();
+    }
+}
+
 impl SceneRenderPipeline {
     pub fn gamma(&self) -> f32 {
         self.resources.blueprint.visual.gamma
@@ -207,10 +220,22 @@ impl SceneRenderPipeline {
         self.resources.blueprint.visual.fog_enabled = enabled;
     }
 
-    pub(crate) fn sky_bone_matrices(&self) -> [[[f32; 4]; 4]; MAX_SKY_BONES] {
-        sky_bone_matrices_for_time(
-            self.resources.blueprint.sky_animation.as_ref(),
-            self.animation_time_ms,
-        )
+    /// Puts the sky's vertices where its bones have carried them by now. This is not left to the
+    /// shader, since some phones' OpenGL ES drivers cannot reach the bones from there: they
+    /// refuse the shader, or show no sky.
+    pub(crate) fn move_sky(&self, queue: &crate::FrameQueue) {
+        let resources = &self.resources;
+        let (Some(animation), Some(buffer)) = (
+            &resources.blueprint.sky_animation,
+            &resources.buffers.model_vertex,
+        ) else {
+            return;
+        };
+        let bones = sky_bone_matrices_for_time(Some(animation), self.animation_time_ms);
+        let mut vertices = resources.model_vertices[..resources.sky_vertex_count].to_vec();
+        move_with_bones(&mut vertices, &bones);
+        if !vertices.is_empty() {
+            queue.write_buffer(buffer, 0, bytemuck::cast_slice(&vertices));
+        }
     }
 }
