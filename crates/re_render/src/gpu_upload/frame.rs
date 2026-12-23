@@ -22,6 +22,8 @@ pub struct GpuSceneStaticResources {
     /// The shadow receivers of each sector, by index.
     pub(crate) shadow_receivers_by_sector: Vec<Vec<u32>>,
     pub silhouette_shadow_last_update_ms: Vec<Option<u64>>,
+    /// The parts of models, by drawable and batch, that are put away and cast no shadow.
+    pub parts_without_shadow: BTreeSet<(usize, u32)>,
     pub(crate) silhouette_shadow_mask_scratch: Vec<u8>,
     pub(crate) silhouette_shadow_rgba_scratch: Vec<u8>,
     pub(crate) silhouette_shadow_projected_scratch: Vec<glam::Vec2>,

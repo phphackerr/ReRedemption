@@ -122,6 +122,8 @@ pub struct SilhouetteShadowUpload {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SilhouetteShadowSourceRangeUpload {
     pub drawable_index: usize,
+    /// Which part of the model it is.
+    pub batch_index: u32,
     /// Where the vertices and indices are: in an upload counted from the drawable's first.
     pub vertex_base: u32,
     pub vertex_count: u32,
@@ -1282,6 +1284,7 @@ pub(crate) fn build_silhouette_shadow_uploads(
         .map(|(drawable_index, drawable)| {
             let range = SilhouetteShadowSourceRangeUpload {
                 drawable_index,
+                batch_index: 0,
                 vertex_base: 0,
                 vertex_count: drawable.vertices.len() as u32,
                 first_index: 0,
@@ -1307,11 +1310,8 @@ pub(crate) fn build_silhouette_shadow_uploads(
             .copied()
             .find(|caster| caster.thing_index == drawable.thing_index);
         let mut parts = vec![sources[source_index].clone()];
-        // Mode-3 renders the primary model plus up to four attached render-model
-        // slots into the same 128x128 target. Equipment drawables already retain
-        // the same thing identity as their actor, so preserve that ownership
-        // instead of allocating a second full-shadow source slot for each
-        // attachment.
+        // What the thing holds and wears is in the shadow of its model. What of that is put
+        // away at the moment is left out when the shadow is drawn.
         parts.extend(
             sources
                 .iter()
@@ -1321,7 +1321,6 @@ pub(crate) fn build_silhouette_shadow_uploads(
                         && candidate.thing_index == drawable.thing_index
                         && candidate.thing_guid == drawable.thing_guid
                 })
-                .take(4)
                 .map(|(_, part)| part.clone()),
         );
 
@@ -1561,6 +1560,7 @@ pub(crate) fn silhouette_shadow_for_drawables(
             part.batches
                 .iter()
                 .map(|batch| SilhouetteShadowSourceRangeUpload {
+                    batch_index: batch.batch_index,
                     first_index: range.first_index.saturating_add(batch.first_index),
                     index_count: batch.index_count,
                     two_sided: batch.two_sided,

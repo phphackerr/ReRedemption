@@ -290,6 +290,7 @@ pub fn upload_changed_scene_static_resources(
         silhouette_shadow_receiver_ranges,
         shadow_receivers_by_sector,
         silhouette_shadow_last_update_ms: vec![None; upload.silhouette_shadows.len()],
+        parts_without_shadow: BTreeSet::new(),
         silhouette_shadow_mask_scratch: vec![
             0;
             SILHOUETTE_SHADOW_MASK_SIZE

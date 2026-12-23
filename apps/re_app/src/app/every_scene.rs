@@ -2296,3 +2296,43 @@ fn the_view_goes_steadily_up_the_mine() -> Result<()> {
     }
     Ok(())
 }
+
+/// What an actor puts away is gone from the shadow too, and is back there with it.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn what_is_put_away_casts_no_shadow() -> Result<()> {
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let config = re_render::OffscreenRenderConfig::default();
+    let renderer = pollster::block_on(re_render::HeadlessRenderer::new(config))?;
+    let mut scene = load_headless_scene_pipeline(&root, "UNIV_7_7.nsd", &renderer)?;
+    let mut held = std::collections::BTreeSet::new();
+    for shadow in &scene.resources().silhouette_shadows {
+        let own = shadow.source_ranges[0].drawable_index;
+        let parts = shadow.source_ranges.iter();
+        held.extend(
+            parts
+                .map(|part| (part.drawable_index, part.batch_index))
+                .filter(|part| part.0 != own),
+        );
+    }
+    println!("{} held parts cast shadows", held.len());
+    assert!(!held.is_empty());
+    let mut time_ms = 0;
+    let mut without_shadow = |scene: &mut re_render::SceneRenderPipeline| {
+        time_ms += 50;
+        scene.set_animation_time_ms(renderer.queue(), time_ms, None);
+        renderer.render_scene_offscreen(scene)?;
+        anyhow::Ok(scene.resources().parts_without_shadow.clone())
+    };
+    assert!(without_shadow(&mut scene)?.is_empty());
+    for &(drawable, _) in &held {
+        scene.set_model_drawable_hidden(drawable, true);
+    }
+    assert_eq!(without_shadow(&mut scene)?, held);
+    for &(drawable, _) in &held {
+        scene.set_model_drawable_hidden(drawable, false);
+    }
+    assert!(without_shadow(&mut scene)?.is_empty());
+    Ok(())
+}

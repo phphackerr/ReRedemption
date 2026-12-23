@@ -374,6 +374,7 @@ pub(crate) fn rasterize_silhouette_shadow_mask_from_model(
     let mut projected = Vec::new();
     rasterize_silhouette_shadow_mask_from_model_into(
         shadow,
+        &BTreeSet::new(),
         model_vertices,
         model_indices,
         &mut rgba,
@@ -396,8 +397,11 @@ pub(crate) fn silhouette_shadow_source_intersects_ranges(
     })
 }
 
+/// Draws the picture of `shadow`, of all its model but the `hidden` parts, each the index of a
+/// drawable and of a batch of it.
 pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
     shadow: &SilhouetteShadowUpload,
+    hidden: &BTreeSet<(usize, u32)>,
     model_vertices: &[ModelUploadVertex],
     model_indices: &[u32],
     rgba: &mut [u8],
@@ -439,7 +443,10 @@ pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
         SILHOUETTE_SHADOW_MASK_SIZE as f32 / (projection_half_extents.x * 2.0),
         SILHOUETTE_SHADOW_MASK_SIZE as f32 / (projection_half_extents.y * 2.0),
     );
-    for source in &shadow.source_ranges {
+    let seen = |source: &&re_scene::upload::SilhouetteShadowSourceRangeUpload| {
+        !hidden.contains(&(source.drawable_index, source.batch_index))
+    };
+    for source in shadow.source_ranges.iter().filter(seen) {
         let source_base = source.vertex_base as usize;
         let source_count = source.vertex_count as usize;
         let source_index_start = source.first_index as usize;
@@ -1062,6 +1069,7 @@ impl GpuSceneStaticResources {
             };
             rasterize_silhouette_shadow_mask_from_model_into(
                 shadow,
+                &self.parts_without_shadow,
                 model_vertices,
                 model_indices,
                 &mut self.silhouette_shadow_rgba_scratch,
@@ -1259,6 +1267,7 @@ impl GpuSceneStaticResources {
                 if let Some(mask) = self.silhouette_shadow_masks.get(*shadow_index) {
                     rasterize_silhouette_shadow_mask_from_model_into(
                         shadow,
+                        &self.parts_without_shadow,
                         model_vertices,
                         model_indices,
                         &mut self.silhouette_shadow_rgba_scratch,

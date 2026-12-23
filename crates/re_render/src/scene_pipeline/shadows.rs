@@ -322,6 +322,31 @@ impl SceneRenderPipeline {
         }
     }
 
+    /// The parts of what casts a full shadow that are not drawn now, by drawable and batch.
+    pub(crate) fn hidden_shadow_parts(&self) -> BTreeSet<(usize, u32)> {
+        if self.hidden_model_drawable_indices.is_empty()
+            && self.hidden_model_surface_tags.is_empty()
+        {
+            return BTreeSet::new();
+        }
+        let shadows = &self.resources.silhouette_shadows;
+        shadows
+            .iter()
+            .flat_map(|shadow| {
+                shadow
+                    .source_ranges
+                    .iter()
+                    .map(move |source| (shadow, source))
+            })
+            .filter(|(shadow, source)| {
+                let (drawable, batch) = (source.drawable_index, source.batch_index);
+                self.hidden_model_drawable_indices.contains(&drawable)
+                    || self.model_draw_surface_is_hidden(drawable, batch, shadow.thing_guid)
+            })
+            .map(|(_, source)| (source.drawable_index, source.batch_index))
+            .collect()
+    }
+
     pub(crate) fn update_silhouette_shadows_for_camera(
         &mut self,
         queue: &wgpu::Queue,
@@ -330,6 +355,11 @@ impl SceneRenderPipeline {
         camera_forward: [f32; 3],
         animation_time_ms: u64,
     ) {
+        let hidden = self.hidden_shadow_parts();
+        if hidden != self.resources.parts_without_shadow {
+            self.resources.parts_without_shadow = hidden;
+            self.resources.silhouette_shadow_last_update_ms.fill(None);
+        }
         self.resources.update_silhouette_shadows_for_camera(
             queue,
             camera_position,

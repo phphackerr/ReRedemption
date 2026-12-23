@@ -594,6 +594,61 @@ fn full_shadow_rasterizer_uses_ceil_and_half_open_spans() {
 }
 
 #[test]
+fn a_part_put_away_is_missing_from_the_shadow() {
+    let vertex = |x: f32, y: f32| ModelUploadVertex {
+        position: [x, y, 0.0],
+        ..Default::default()
+    };
+    // The body to the left and what it holds to the right.
+    let vertices = [
+        vertex(-9.0, -5.0),
+        vertex(-1.0, -5.0),
+        vertex(-1.0, 5.0),
+        vertex(1.0, -5.0),
+        vertex(9.0, -5.0),
+        vertex(9.0, 5.0),
+    ];
+    let part = |drawable_index: usize| re_scene::upload::SilhouetteShadowSourceRangeUpload {
+        drawable_index,
+        vertex_base: drawable_index as u32 * 3,
+        vertex_count: 3,
+        first_index: drawable_index as u32 * 3,
+        index_count: 3,
+        two_sided: true,
+        ..Default::default()
+    };
+    let shadow = SilhouetteShadowUpload {
+        source_ranges: vec![part(0), part(1)],
+        projection_direction: [0.0, 0.0, -1.0],
+        projection_u_axis: [1.0, 0.0, 0.0],
+        projection_v_axis: [0.0, 1.0, 0.0],
+        projection_radius: 10.0,
+        projection_half_extents: [10.0, 10.0],
+        ..Default::default()
+    };
+    let size = SILHOUETTE_SHADOW_MASK_SIZE;
+    let dark = |hidden: &BTreeSet<(usize, u32)>| {
+        let mut rgba = vec![0; size * size * 4];
+        rasterize_silhouette_shadow_mask_from_model_into(
+            &shadow,
+            hidden,
+            &vertices,
+            &[0, 1, 2, 0, 1, 2],
+            &mut rgba,
+            &mut vec![0; size * size],
+            &mut Vec::new(),
+        );
+        let on_side = |right: bool| {
+            let mut pixels = rgba.chunks_exact(4).enumerate();
+            pixels.any(|(index, pixel)| pixel[3] != 0 && (index % size >= size / 2) == right)
+        };
+        [on_side(false), on_side(true)]
+    };
+    assert_eq!(dark(&BTreeSet::new()), [true, true]);
+    assert_eq!(dark(&BTreeSet::from([(1, 0)])), [true, false]);
+}
+
+#[test]
 fn silhouette_rasterizer_rejects_nonfinite_projected_vertex() {
     let mut mask = vec![0u8; SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE];
     rasterize_silhouette_triangle(
