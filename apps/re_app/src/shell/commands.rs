@@ -589,17 +589,14 @@ impl WindowShell {
             })
             .context("No gold bag")?
             .guid;
-        let player = game.current_player_guid();
-        let effects = shell
-            .script_runtime
-            .as_mut()
-            .unwrap()
-            .pickup_world_item(bag, player);
-        shell.apply_window_script_effects("pickup", effects);
-        assert_eq!(
-            shell.script_runtime.as_ref().unwrap().current_player_gold(),
-            72
-        );
+        // Money goes to the purse and not to the hand, whether the inventory is open or not.
+        let open = std::mem::replace(&mut shell.inventory_open, true);
+        shell.pick_up_world_item(bag);
+        shell.inventory_open = open;
+        let game = shell.script_runtime.as_ref().unwrap();
+        let player = game.world_state.actor(game.current_player_guid());
+        assert_eq!(player.context("No player")?.held_item_guid, None);
+        assert_eq!(game.current_player_gold(), 72);
         shell.execute_window_console_line(&format!("cash {gold}"));
         shell.execute_window_console_line("pause");
         assert!(shell.pause_requested);

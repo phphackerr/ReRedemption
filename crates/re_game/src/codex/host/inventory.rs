@@ -501,6 +501,19 @@ impl RuntimeCodexHost {
         }
     }
 
+    /// Whether an item is money, which goes to the purse of whoever picks it up.
+    fn item_is_money(&self, item_guid: i32) -> bool {
+        self.item_flags_by_guid
+            .get(&item_guid)
+            .is_some_and(|flags| flags & 0x80 != 0)
+    }
+
+    /// Whether an item is gone once picked up, never to be carried: money, and things of the
+    /// category that is only there to be picked up.
+    pub fn item_is_spent_by_pickup(&self, item_guid: i32) -> bool {
+        self.item_is_money(item_guid) || self.item_category(item_guid) == Some(7)
+    }
+
     pub fn item_category(&self, item_guid: i32) -> Option<u32> {
         self.item_category_by_guid.get(&item_guid).copied()
     }
@@ -1266,14 +1279,7 @@ impl RuntimeCodexHost {
         if actor_guid == 0 || !valid_item {
             return CodexNativeOutcome::Returned(CodexHostValue::Boolean(false));
         }
-        if self
-            .item_flags_by_guid
-            .get(&item_guid)
-            .copied()
-            .unwrap_or(0)
-            & 0x80
-            != 0
-        {
+        if self.item_is_money(item_guid) {
             let delta = self
                 .item_charges_by_guid
                 .get(&item_guid)

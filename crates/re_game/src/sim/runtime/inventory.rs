@@ -1884,13 +1884,20 @@ impl GameRuntime {
     }
 
     /// Takes a world item straight into the picker's hand, as a click on it does while the
-    /// inventory is open; it is put away from there like any held item. Nothing happens while
-    /// the hand is full or a script turns the pickup down.
+    /// inventory is open; it is put away from there like any held item. Money goes to the
+    /// purse all the same. Nothing happens while the hand is full or a script turns the
+    /// pickup down.
     pub fn pickup_world_item_into_hand(
         &mut self,
         item_guid: i32,
         picker_guid: i32,
     ) -> ScriptEffects {
+        if self.sessions.iter().any(|session| {
+            let host = session.session.script_runtime.host();
+            host.item_is_spent_by_pickup(item_guid)
+        }) {
+            return self.pickup_world_item(item_guid, picker_guid);
+        }
         let mut effects = ScriptEffects::default();
         if item_guid == 0
             || picker_guid == 0
