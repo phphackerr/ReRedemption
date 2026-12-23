@@ -138,9 +138,6 @@ fn create_status_bar_heads_target(
         crate::SCENE_DEPTH_FORMAT,
         wgpu::TextureUsages::RENDER_ATTACHMENT,
     );
-    // The scene keeps its colours as they are shown, like the bar's art, so the bar reads them
-    // the way it reads its art.
-    let shown_format = format.add_srgb_suffix();
     let resolved_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("ReRedemption status bar heads"),
         size: extent,
@@ -149,20 +146,16 @@ fn create_status_bar_heads_target(
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[shown_format],
+        view_formats: &[],
     });
     let resolved = resolved_texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let shown = resolved_texture.create_view(&wgpu::TextureViewDescriptor {
-        format: Some(shown_format),
-        ..Default::default()
-    });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("ReRedemption status bar heads bind group"),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&shown),
+                resource: wgpu::BindingResource::TextureView(&resolved),
             },
             wgpu::BindGroupEntry {
                 binding: 1,

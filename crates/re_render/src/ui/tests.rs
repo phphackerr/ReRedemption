@@ -1768,7 +1768,15 @@ fn overlay_draws_text_from_the_glyph_atlas_on_a_gpu() {
     ))
     .expect("headless renderer");
     let (device, queue) = (renderer.device(), renderer.queue());
-    let format = wgpu::TextureFormat::Rgba8Unorm;
+    for format in [
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    ] {
+        overlay_text_frame(device, queue, format);
+    }
+}
+
+fn overlay_text_frame(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) {
     let mut overlay = UiOverlayPipeline::new(device, format);
     let mut glyphs = [RolloverBitmapGlyph::default(); 256];
     glyphs[b'A' as usize] = RolloverBitmapGlyph {

@@ -25,5 +25,5 @@ fn vs_main(input: VertexIn) -> VertexOut {
 @fragment
 fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     let color = textureSample(rollover_texture, rollover_sampler, input.uv);
-    return vec4<f32>(color.rgb, color.a * input.alpha);
+    return vec4<f32>(shown_color(color.rgb), color.a * input.alpha);
 }

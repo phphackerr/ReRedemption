@@ -660,9 +660,9 @@ impl SurfaceRenderer {
 
     pub fn render_clear(&mut self) -> Result<SurfaceFrameStatus, RenderBackendError> {
         self.render_clear_color(wgpu::Color {
-            r: 0.015,
-            g: 0.013,
-            b: 0.017,
+            r: 0.129,
+            g: 0.119,
+            b: 0.138,
             a: 1.0,
         })
     }
@@ -698,9 +698,9 @@ impl SurfaceRenderer {
         self.render_clear_color_with_console(
             console,
             wgpu::Color {
-                r: 0.015,
-                g: 0.013,
-                b: 0.017,
+                r: 0.129,
+                g: 0.119,
+                b: 0.138,
                 a: 1.0,
             },
         )
@@ -1506,12 +1506,7 @@ fn choose_surface_config(
         .filter(|format| capabilities.formats.contains(format))
     {
         surface_config.format = format;
-    } else if let Some(format) = capabilities
-        .formats
-        .iter()
-        .copied()
-        .find(|format| is_srgb_surface_format(*format))
-    {
+    } else if let Some(format) = preferred_surface_format(&capabilities.formats) {
         surface_config.format = format;
     }
     if capabilities.present_modes.contains(&config.present_mode) {
@@ -1519,6 +1514,17 @@ fn choose_surface_config(
     }
 
     Ok(surface_config)
+}
+
+/// Everything is drawn in colours as they are stored, and mixed as such, so a format that
+/// takes them as they are goes first.
+fn preferred_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    use wgpu::TextureFormat::{Bgra8Unorm, Rgba8Unorm};
+    let plain = |format: &&_| matches!(format, Bgra8Unorm | Rgba8Unorm);
+    let decoding = |format: &&_| is_srgb_surface_format(**format);
+    (formats.iter().find(plain))
+        .or_else(|| formats.iter().find(decoding))
+        .copied()
 }
 
 fn is_srgb_surface_format(format: wgpu::TextureFormat) -> bool {
@@ -1543,6 +1549,18 @@ mod tests {
         let row = padded_rgba_bytes_per_row(17);
         assert_eq!(row % wgpu::COPY_BYTES_PER_ROW_ALIGNMENT, 0);
         assert!(row >= 17 * 4);
+    }
+
+    #[test]
+    fn colours_go_to_the_screen_as_stored_when_they_can() {
+        use wgpu::TextureFormat::*;
+        let choose = preferred_surface_format;
+        assert_eq!(
+            choose(&[Rgba16Float, Bgra8UnormSrgb, Bgra8Unorm]),
+            Some(Bgra8Unorm)
+        );
+        assert_eq!(choose(&[Rgba16Float, Rgba8UnormSrgb]), Some(Rgba8UnormSrgb));
+        assert_eq!(choose(&[Rgba16Float]), None);
     }
 
     #[test]
