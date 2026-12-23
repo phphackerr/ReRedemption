@@ -677,7 +677,7 @@ impl WindowShell {
                         && self.options.user.u32(RENDER, "screenWidth").is_some()
                         && self.options.modes.contains(&(w, h))
                     {
-                        let _ = window.request_inner_size(PhysicalSize::new(w, h));
+                        super::placement::place(window, size);
                     }
                 }
             }

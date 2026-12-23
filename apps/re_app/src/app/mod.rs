@@ -11,6 +11,7 @@ mod hotkeys;
 mod keyboard;
 mod leave;
 mod mouse;
+mod placement;
 pub(crate) mod options;
 mod pointer;
 pub(crate) mod saves;
@@ -88,6 +89,9 @@ impl ApplicationHandler for WindowShell {
         let window = event_loop
             .create_window(attrs)
             .expect("winit window creation failed");
+        if self.engine.display == re_config::DisplayMode::Window {
+            placement::place(&window, self.options.window_size());
+        }
         window.set_ime_allowed(false);
         self.make_cursors(event_loop, window.inner_size().height);
         self.autosaves = true;
