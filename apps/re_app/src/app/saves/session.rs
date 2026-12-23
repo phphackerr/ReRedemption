@@ -2,6 +2,7 @@
 use super::*;
 impl WindowShell {
     pub(in crate::app) fn load_slot(&mut self, n: u8) -> Result<()> {
+        self.saves.writing.finish();
         let save = read_slot(&directory(&self.game_data, n))?;
         let progress = self.slot_progress(&save)?;
         let exits = save.exits()?;
@@ -124,6 +125,7 @@ impl WindowShell {
     /// Saves the game in slot `n` in place of what is there.
     pub(in crate::app) fn save_slot(&mut self, n: u8, title: Option<&str>) -> Result<()> {
         let save = self.snapshot_slot(title)?;
+        self.saves.writing.finish();
         let written = write_slot(&self.game_data, n, &save, true);
         // The campaign is up to date whether or not the slot could take it.
         self.saves.loaded = Some(save);

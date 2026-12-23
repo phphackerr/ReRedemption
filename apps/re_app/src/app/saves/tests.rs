@@ -805,6 +805,7 @@ fn boxes_ask_before_anything_is_lost(shell: &mut WindowShell) -> Result<()> {
     let start = Instant::now();
     shell.autosave();
     println!("autosave took {:?}", start.elapsed());
+    shell.saves.writing.finish();
     shell.autosaves = false;
     assert!(name(shell, 0).unwrap().ends_with(')'));
     shell.ask_for_new_game();

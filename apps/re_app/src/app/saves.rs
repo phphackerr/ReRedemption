@@ -24,6 +24,7 @@ pub(crate) struct SaveMenu {
     selected: usize,
     notice: String,
     pub(crate) loaded: Option<SaveGame>,
+    writing: storage::Writing,
 }
 
 impl SaveMenu {
@@ -34,6 +35,7 @@ impl SaveMenu {
         layout: &UiLayout,
         strings: &BTreeMap<String, String>,
     ) {
+        self.writing.finish();
         self.rows.clear();
         self.first = 0;
         self.selected = 0;
@@ -175,7 +177,8 @@ impl WindowShell {
     }
 
     /// Whether the slot holds a game.
-    pub(super) fn slot_in_use(&self, n: u8) -> bool {
+    pub(super) fn slot_in_use(&mut self, n: u8) -> bool {
+        self.saves.writing.finish();
         directory(&self.game_data, n).exists()
     }
 
@@ -215,8 +218,12 @@ impl WindowShell {
         if !self.autosaves || self.script_runtime.is_none() {
             return;
         }
-        if let Err(error) = self.save_slot(0, None) {
-            tracing::warn!("no autosave: {error:#}");
+        match self.snapshot_slot(None) {
+            Ok(save) => {
+                self.saves.writing.start(&self.game_data, 0, &save);
+                self.saves.loaded = Some(save);
+            }
+            Err(error) => tracing::warn!("no autosave: {error:#}"),
         }
     }
 }

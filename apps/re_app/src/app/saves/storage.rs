@@ -93,3 +93,33 @@ pub(super) fn write_slot(root: &Path, n: u8, save: &SaveGame, overwrite: bool) -
     }
     Ok(())
 }
+
+/// A save on its way to the disk while the game goes on.
+#[derive(Default)]
+pub(super) struct Writing(Option<std::thread::JoinHandle<()>>);
+
+impl Writing {
+    /// Writes the save as [`write_slot`] does, once the one before it is there.
+    pub(super) fn start(&mut self, root: &Path, n: u8, save: &SaveGame) {
+        self.finish();
+        let (root, save) = (root.to_owned(), save.clone());
+        self.0 = Some(std::thread::spawn(move || {
+            if let Err(error) = write_slot(&root, n, &save, true) {
+                tracing::warn!("SP{n} not written: {error:#}");
+            }
+        }));
+    }
+
+    /// Waits until nothing is being written, as whoever looks into the slots has to.
+    pub(super) fn finish(&mut self) {
+        if let Some(writer) = self.0.take() {
+            let _ = writer.join();
+        }
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
