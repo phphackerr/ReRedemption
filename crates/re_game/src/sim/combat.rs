@@ -505,11 +505,6 @@ pub fn load_script_runtime(
     let player_clan_definitions = load_player_clan_definitions(provider, &player_profiles);
     let (discipline_group_order, discipline_group_definitions) =
         load_discipline_group_definitions(provider);
-    let VoiceTimingCatalog {
-        voice_duration: voice_duration_catalog,
-        conversation_voice_duration_ms,
-        conversation_voice_subtitles,
-    } = voice_timing;
     let conversation_actor_cast_names = item_template_metadata
         .iter()
         .filter_map(|(template_name, metadata)| {
@@ -586,11 +581,9 @@ pub fn load_script_runtime(
                 .host_mut()
                 .seed_buy_catalog(filename, catalog.clone());
         }
-        for (voice_id, duration_seconds) in &voice_duration_catalog {
-            script_runtime
-                .host_mut()
-                .seed_voice_duration_seconds(voice_id, *duration_seconds);
-        }
+        script_runtime
+            .host_mut()
+            .set_voice_timing(voice_timing.clone());
         script_runtime
             .host_mut()
             .seed_template_ai(template_ai.clone());
@@ -1380,8 +1373,7 @@ pub fn load_script_runtime(
         world_state,
         read_text_catalog,
         conversation_catalog,
-        conversation_voice_duration_ms,
-        conversation_voice_subtitles,
+        voice_timing,
         conversation_actor_cast_names,
         live_conversations: Vec::new(),
         conversation_weapon_redraws: Vec::new(),

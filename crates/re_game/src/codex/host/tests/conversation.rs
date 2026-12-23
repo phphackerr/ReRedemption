@@ -59,7 +59,10 @@ pub(crate) fn play_voice_returns_whole_second_duration_and_rejects_unknown_voice
     let mut host = RuntimeCodexHost::new(catalog);
     host.register_string(77, "Christof_17_1_584");
     host.register_string(78, "missing_voice");
-    host.seed_voice_duration_seconds("christof_17_1_584", 6);
+    host.set_voice_timing(crate::VoiceTimingCatalog::with_durations(&[(
+        "christof_17_1_584",
+        6_900,
+    )]));
 
     assert_eq!(
         host.call_native(CodexNativeCall {

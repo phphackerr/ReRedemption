@@ -5,15 +5,11 @@ use super::*;
 #[test]
 pub(crate) fn live_conversation_uses_deadlines_and_waits_for_real_choice() {
     let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
-    runtime
-        .conversation_voice_duration_ms
-        .insert("intro_voice".to_owned(), 1_234);
-    runtime
-        .conversation_voice_duration_ms
-        .insert("right_voice".to_owned(), 800);
-    runtime
-        .conversation_voice_duration_ms
-        .insert("done_voice".to_owned(), 600);
+    runtime.voice_timing = crate::VoiceTimingCatalog::with_durations(&[
+        ("intro_voice", 1_234),
+        ("right_voice", 800),
+        ("done_voice", 600),
+    ]);
     let file = re_formats::parse_nco(
         "test.nco",
         b"CONVERSATION: Test\n\
@@ -717,9 +713,8 @@ pub(crate) fn conversation_text_time_matches_strtok_word_formula_and_copy_limit(
 #[test]
 pub(crate) fn conversation_duration_uses_text_fallback_only_without_audio() {
     let mut runtime = GameRuntime::from_world_state(crate::RuntimeWorldState::default());
-    runtime
-        .conversation_voice_subtitles
-        .insert("spoken".to_owned(), "one two three".to_owned());
+    let texts = BTreeMap::from([("spoken".to_owned(), "one two three".to_owned())]);
+    runtime.voice_timing = crate::VoiceTimingCatalog::new(BTreeMap::new(), texts, |_| None);
 
     assert_eq!(
         runtime.conversation_voice_or_text_duration_ms("spoken", 0, 125),
@@ -734,9 +729,7 @@ pub(crate) fn conversation_duration_uses_text_fallback_only_without_audio() {
         125
     );
 
-    runtime
-        .conversation_voice_duration_ms
-        .insert("spoken".to_owned(), 1_234);
+    runtime.voice_timing = crate::VoiceTimingCatalog::with_durations(&[("spoken", 1_234)]);
     assert_eq!(
         runtime.conversation_voice_or_text_duration_ms("spoken", 0, 125),
         1_234 + 500 + 125

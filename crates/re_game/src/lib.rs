@@ -7,6 +7,7 @@ mod player_controller;
 mod runtime_world;
 pub mod sim;
 mod triangle_grid;
+mod voice_timing;
 mod walk_graph;
 
 #[allow(unused_imports)]
@@ -111,5 +112,7 @@ pub use runtime_world::{
     RuntimeActorState, RuntimeAlphaState, RuntimeItemTemplateEffectState, RuntimeItemTemplateState,
     RuntimeScaleState, RuntimeThingState, RuntimeWorldState,
 };
+pub use voice_timing::VoiceTimingCatalog;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

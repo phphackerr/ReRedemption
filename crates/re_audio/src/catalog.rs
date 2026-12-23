@@ -80,44 +80,39 @@ fn recording_duration(bytes: &[u8], hint: &str) -> Option<std::time::Duration> {
     })
 }
 
-pub fn load_voice_duration_catalog(
-    provider: &re_assets::AssetProvider,
-) -> (
-    BTreeMap<String, u32>,
-    BTreeMap<String, u32>,
-    BTreeMap<String, String>,
-) {
-    fn audio_duration_ms(provider: &re_assets::AssetProvider, audio_name: &str) -> Option<u32> {
-        let blob = crate::AudioRuntime::open_streamed_audio_asset(provider, audio_name).ok()?;
-        if blob.bytes.is_empty() {
-            return None;
-        }
-        let hint = blob
-            .resolved_path
-            .rsplit_once('.')
-            .map(|(_, extension)| extension)
-            .unwrap_or("");
-        let duration = recording_duration(&blob.bytes, hint)?;
-        Some(u32::try_from(duration.as_millis()).unwrap_or(u32::MAX))
+/// How many milliseconds the recording `audio_name` plays.
+pub fn voice_duration_ms(provider: &re_assets::AssetProvider, audio_name: &str) -> Option<u32> {
+    let blob = crate::AudioRuntime::open_streamed_audio_asset(provider, audio_name).ok()?;
+    if blob.bytes.is_empty() {
+        return None;
     }
+    let hint = blob
+        .resolved_path
+        .rsplit_once('.')
+        .map(|(_, extension)| extension)
+        .unwrap_or("");
+    let duration = recording_duration(&blob.bytes, hint)?;
+    Some(u32::try_from(duration.as_millis()).unwrap_or(u32::MAX))
+}
 
+/// The recordings and the texts of the lines, by the names of the lines and by the names of the
+/// recordings themselves.
+pub fn load_voice_names(
+    provider: &re_assets::AssetProvider,
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
     fn visit(
         provider: &re_assets::AssetProvider,
         directory: &str,
-        seconds_out: &mut BTreeMap<String, u32>,
-        milliseconds_out: &mut BTreeMap<String, u32>,
+        recordings_out: &mut BTreeMap<String, String>,
         subtitles_out: &mut BTreeMap<String, String>,
-        by_audio_name_ms: &mut BTreeMap<String, u32>,
     ) {
         for entry in provider.enumerate(directory) {
             if entry.directory {
                 visit(
                     provider,
                     &entry.relative_path,
-                    seconds_out,
-                    milliseconds_out,
+                    recordings_out,
                     subtitles_out,
-                    by_audio_name_ms,
                 );
                 continue;
             }
@@ -138,38 +133,16 @@ pub fn load_voice_duration_catalog(
                 subtitles_out
                     .entry(audio_key.clone())
                     .or_insert(voice.subtitle);
-                let duration_ms = by_audio_name_ms.get(&audio_key).copied().or_else(|| {
-                    let duration_ms = audio_duration_ms(provider, &voice.audio_name)?;
-                    by_audio_name_ms.insert(audio_key.clone(), duration_ms);
-                    Some(duration_ms)
-                });
-                let Some(duration_ms) = duration_ms else {
-                    continue;
-                };
-                let duration_seconds = duration_ms / 1000;
-                seconds_out.insert(voice_key.clone(), duration_seconds);
-                seconds_out
-                    .entry(audio_key.clone())
-                    .or_insert(duration_seconds);
-                milliseconds_out.insert(voice_key, duration_ms);
-                milliseconds_out.entry(audio_key).or_insert(duration_ms);
+                recordings_out.insert(voice_key, voice.audio_name.clone());
+                recordings_out.entry(audio_key).or_insert(voice.audio_name);
             }
         }
     }
 
-    let mut seconds_catalog = BTreeMap::new();
-    let mut milliseconds_catalog = BTreeMap::new();
-    let mut subtitles_catalog = BTreeMap::new();
-    let mut by_audio_name_ms = BTreeMap::new();
-    visit(
-        provider,
-        "Strings",
-        &mut seconds_catalog,
-        &mut milliseconds_catalog,
-        &mut subtitles_catalog,
-        &mut by_audio_name_ms,
-    );
-    (seconds_catalog, milliseconds_catalog, subtitles_catalog)
+    let mut recordings = BTreeMap::new();
+    let mut subtitles = BTreeMap::new();
+    visit(provider, "Strings", &mut recordings, &mut subtitles);
+    (recordings, subtitles)
 }
 
 #[cfg(test)]
@@ -198,11 +171,13 @@ mod tests {
         let mut provider = re_assets::AssetProvider::new();
         assert!(provider.mount_loose_root(&root));
 
-        let (seconds, milliseconds, _) = load_voice_duration_catalog(&provider);
+        let (recordings, subtitles) = load_voice_names(&provider);
+        let milliseconds = voice_duration_ms(&provider, &recordings["line_1"]);
         std::fs::remove_dir_all(&root).expect("clean up");
 
-        assert_eq!(seconds.get("line_1"), Some(&2));
-        assert!(milliseconds["line_1"].abs_diff(2090) < 50);
+        assert_eq!(recordings["recording_1"], "Recording_1");
+        assert_eq!(subtitles["line_1"], "Nay.");
+        assert!(milliseconds.expect("its length").abs_diff(2090) < 50);
     }
 
     #[test]

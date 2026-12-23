@@ -1331,19 +1331,19 @@ pub(crate) fn load_headless_scene_pipeline(
     ))
 }
 
-/// Voice line timings for the game runtime. Measuring every recording takes a while, so it is
-/// done for the first scene only: the game data stays the same while the game runs.
-pub(crate) fn voice_timing_catalog(provider: &re_assets::AssetProvider) -> VoiceTimingCatalog {
-    static CATALOG: std::sync::OnceLock<VoiceTimingCatalog> = std::sync::OnceLock::new();
+/// The spoken lines for the rules of the game. The game data stays the same while the game runs,
+/// so what one scene learned about them the next ones know.
+pub(crate) fn voice_timing_catalog(
+    provider: &re_assets::AssetProvider,
+) -> re_game::VoiceTimingCatalog {
+    static CATALOG: std::sync::OnceLock<re_game::VoiceTimingCatalog> = std::sync::OnceLock::new();
     CATALOG
         .get_or_init(|| {
-            let (voice_duration, conversation_voice_duration_ms, conversation_voice_subtitles) =
-                re_audio::load_voice_duration_catalog(provider);
-            VoiceTimingCatalog {
-                voice_duration,
-                conversation_voice_duration_ms,
-                conversation_voice_subtitles,
-            }
+            let (recordings, subtitles) = re_audio::load_voice_names(provider);
+            let provider = provider.clone();
+            re_game::VoiceTimingCatalog::new(recordings, subtitles, move |recording| {
+                re_audio::voice_duration_ms(&provider, recording)
+            })
         })
         .clone()
 }

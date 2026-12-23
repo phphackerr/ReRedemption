@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 /// Failure while loading or interpreting game data.
@@ -145,10 +145,11 @@ struct ArchiveMember {
     size_bytes: u64,
 }
 
-#[derive(Debug, Default)]
+/// Copies share the archives they read from.
+#[derive(Debug, Clone, Default)]
 pub struct AssetProvider {
     loose_roots: Vec<PathBuf>,
-    archives: Vec<MountedArchive>,
+    archives: Vec<Arc<MountedArchive>>,
 }
 
 impl AssetProvider {
@@ -181,11 +182,11 @@ impl AssetProvider {
                 source,
             })?;
         let members = archive_members(path, &mut zip)?;
-        self.archives.push(MountedArchive {
+        self.archives.push(Arc::new(MountedArchive {
             path: path.to_path_buf(),
             zip: Mutex::new(zip),
             members,
-        });
+        }));
         Ok(true)
     }
 

@@ -23,17 +23,8 @@ impl RuntimeCodexHost {
             .insert(conversation_name);
     }
 
-    pub(crate) fn seed_voice_duration_seconds(
-        &mut self,
-        voice_id: impl AsRef<str>,
-        duration_seconds: u32,
-    ) {
-        let voice_id = voice_id.as_ref().trim().to_ascii_lowercase();
-        if voice_id.is_empty() {
-            return;
-        }
-        self.voice_duration_seconds_by_id
-            .insert(voice_id, duration_seconds);
+    pub(crate) fn set_voice_timing(&mut self, voice_timing: crate::VoiceTimingCatalog) {
+        self.voice_timing = voice_timing;
     }
 
     pub(crate) fn seed_item_read_text_name(&mut self, item_guid: i32, name: [u8; 32]) {
@@ -208,11 +199,7 @@ impl RuntimeCodexHost {
         let Some(voice_id_text) = self.string_value(voice_id_handle) else {
             return CodexNativeOutcome::Returned(CodexHostValue::FloatBits(0.0f32.to_bits()));
         };
-        let Some(duration_seconds) = self
-            .voice_duration_seconds_by_id
-            .get(&voice_id_text.to_ascii_lowercase())
-            .copied()
-        else {
+        let Some(duration_ms) = self.voice_timing.duration_ms(voice_id_text) else {
             return CodexNativeOutcome::Returned(CodexHostValue::FloatBits(0.0f32.to_bits()));
         };
         self.world_commands
@@ -222,7 +209,7 @@ impl RuntimeCodexHost {
                 volume,
             });
         CodexNativeOutcome::Returned(CodexHostValue::FloatBits(
-            (duration_seconds as f32).to_bits(),
+            ((duration_ms / 1000) as f32).to_bits(),
         ))
     }
 }

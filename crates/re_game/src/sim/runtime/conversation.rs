@@ -99,19 +99,16 @@ impl GameRuntime {
         if game_flags & 0x10 != 0 {
             return tail_delay_ms;
         }
-        let voice_key = voice_key.to_ascii_lowercase();
-        if let Some(voice_duration_ms) =
-            self.conversation_voice_duration_ms.get(&voice_key).copied()
-        {
+        if let Some(voice_duration_ms) = self.voice_timing.duration_ms(voice_key) {
             return i64::from(voice_duration_ms)
                 .saturating_add(500)
                 .saturating_add(i64::from(tail_delay_ms))
                 .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         }
         let text_duration_ms = self
-            .conversation_voice_subtitles
-            .get(&voice_key)
-            .map(|text| Self::voice_text_duration_ms(text))
+            .voice_timing
+            .subtitle(voice_key)
+            .map(Self::voice_text_duration_ms)
             .unwrap_or_else(|| Self::voice_text_duration_ms(""));
         i64::from(text_duration_ms)
             .saturating_add(500)

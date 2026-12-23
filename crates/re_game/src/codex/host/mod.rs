@@ -334,7 +334,7 @@ pub struct RuntimeCodexHost {
     ai_main_flags: i32,
     /// The music and the ambience playing now, the same for every layer of a scene.
     playing: std::sync::Arc<std::sync::Mutex<Playing>>,
-    voice_duration_seconds_by_id: BTreeMap<String, u32>,
+    voice_timing: crate::VoiceTimingCatalog,
     thing_guids: GuidCounter,
     pub(crate) calls: usize,
     pub(crate) real_calls: usize,

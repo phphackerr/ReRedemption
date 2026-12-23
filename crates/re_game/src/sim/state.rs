@@ -537,8 +537,7 @@ pub struct GameRuntime {
     pub world_state: crate::RuntimeWorldState,
     pub read_text_catalog: BTreeMap<String, re_formats::ChronicleText>,
     pub(crate) conversation_catalog: BTreeMap<String, re_formats::ConversationFile>,
-    pub conversation_voice_duration_ms: BTreeMap<String, u32>,
-    pub conversation_voice_subtitles: BTreeMap<String, String>,
+    pub voice_timing: crate::VoiceTimingCatalog,
     pub(crate) conversation_actor_cast_names: BTreeMap<String, String>,
     pub(crate) live_conversations: Vec<LiveConversation>,
     /// Actors whose held weapon a conversation put away or gave back, still to be redrawn.
@@ -2165,17 +2164,6 @@ pub struct DisciplineSlotView {
     pub icon: String,
 }
 
-/// Voice line timings measured from the audio files.
-#[derive(Debug, Clone, Default)]
-pub struct VoiceTimingCatalog {
-    /// Seconds per voice resource name.
-    pub voice_duration: BTreeMap<String, u32>,
-    /// Milliseconds per conversation voice line.
-    pub conversation_voice_duration_ms: BTreeMap<String, u32>,
-    /// Subtitle text per conversation voice line.
-    pub conversation_voice_subtitles: BTreeMap<String, String>,
-}
-
 impl GameRuntime {
     /// A runtime over `world_state` with no script sessions loaded.
     pub fn from_world_state(world_state: crate::RuntimeWorldState) -> Self {
@@ -2184,8 +2172,7 @@ impl GameRuntime {
             world_state,
             read_text_catalog: BTreeMap::new(),
             conversation_catalog: BTreeMap::new(),
-            conversation_voice_duration_ms: BTreeMap::new(),
-            conversation_voice_subtitles: BTreeMap::new(),
+            voice_timing: Default::default(),
             conversation_actor_cast_names: BTreeMap::new(),
             live_conversations: Vec::new(),
             conversation_weapon_redraws: Vec::new(),
