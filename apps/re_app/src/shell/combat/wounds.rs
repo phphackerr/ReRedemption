@@ -242,7 +242,8 @@ impl WindowShell {
             .map(|(bone, _)| bone)
     }
 
-    /// Makes a thing on a bone of an actor, or where the actor stands, for a while.
+    /// Makes a thing on a bone of an actor, or where the actor stands, for a while: its own
+    /// time unless told.
     fn fasten_new_thing(
         &mut self,
         actor_guid: i32,
@@ -250,14 +251,6 @@ impl WindowShell {
         bone: Option<usize>,
         lasts_ms: Option<u32>,
     ) -> Option<i32> {
-        let lasts_ms = lasts_ms.or_else(|| {
-            let metadata = self
-                .render_build_cache
-                .thing_template_metadata(&self.provider, template_name)
-                .ok()
-                .flatten()?;
-            Some(metadata.lifetime_ms).filter(|&ms| ms != 0)
-        });
         let place = bone
             .and_then(|bone| self.bone_matrix(actor_guid, bone))
             .map(window_mat34_translation);
@@ -352,9 +345,6 @@ impl WindowShell {
             let Some(runtime) = self.script_runtime.as_mut() else {
                 return;
             };
-            if metadata.lifetime_ms != 0 {
-                runtime.limit_thing_life(piece_guid, metadata.lifetime_ms);
-            }
             if metadata.move_type != 3 {
                 continue;
             }

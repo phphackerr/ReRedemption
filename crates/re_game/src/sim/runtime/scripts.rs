@@ -1742,6 +1742,14 @@ impl GameRuntime {
                     self.dynamic_things.insert(spawned_guid);
                     self.seed_thing_template_name(spawned_guid, template_name);
                     let source = self.sessions.get(source_session_index.unwrap_or(0));
+                    let lifetime_ms = source.and_then(|session| {
+                        let host = session.session.script_runtime.host();
+                        host.thing_template_lifetime_ms(spawned_guid)
+                    });
+                    if let Some(lifetime_ms) = lifetime_ms {
+                        self.limit_thing_life(spawned_guid, lifetime_ms);
+                    }
+                    let source = self.sessions.get(source_session_index.unwrap_or(0));
                     if let Some(item) = source.and_then(|session| {
                         let host = session.session.script_runtime.host();
                         host.item_template_state(spawned_guid)

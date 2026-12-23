@@ -436,6 +436,12 @@ impl RuntimeCodexHost {
         self.thing_template_defaults_for_handle(template_name)
     }
 
+    /// How long a thing of its template stays in the world once made, when not for good.
+    pub(crate) fn thing_template_lifetime_ms(&self, thing_guid: i32) -> Option<u32> {
+        let metadata = self.thing_template_metadata(thing_guid)?;
+        Some(metadata.lifetime_ms).filter(|&lifetime_ms| lifetime_ms != 0)
+    }
+
     pub(crate) fn thing_template_script_class_name(&self, thing_guid: i32) -> Option<String> {
         let template_name = *self.thing_template_names_by_guid.get(&thing_guid)?;
         let metadata = self.thing_template_defaults_for_handle(template_name)?;

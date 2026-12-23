@@ -1854,3 +1854,59 @@ fn a_walking_guard_notices_the_leader() -> Result<()> {
     assert!(noticed > 0);
     Ok(())
 }
+
+/// What a discipline lights around its bearer goes out in its own time, and the aura under
+/// the bearer's feet goes once the bearer dies.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn auras_go_out() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let runtime = runtime_of(&mut shell);
+    let leader = runtime.current_player_guid();
+    let at = runtime.thing_position(leader).context("Nowhere")?;
+    let foe = runtime.spawn_unowned_nex_thing(leader, "szlachta", at, [0.0; 3]);
+    shell.apply_script_render_updates(&foe.render_updates);
+    let foe = foe.projectile_guid.context("no foe")?;
+    let wait = |shell: &mut WindowShell, clock: &mut Instant, ms: u64| {
+        *clock = (*clock).max(Instant::now());
+        for _ in 0..ms / 50 {
+            *clock += Duration::from_millis(50);
+            re_core::clock::tick(*clock);
+            let report = runtime_of(shell).advance_timers(None);
+            shell.apply_script_render_updates(&report.render_updates);
+        }
+    };
+    let lit = |shell: &WindowShell| {
+        let particles = shell.particle_runtime.iter();
+        let mut lit: Vec<_> = particles
+            .flat_map(|particles| &particles.emitters)
+            .filter(|emitter| emitter.thing_guid.is_some_and(|guid| guid > foe))
+            .map(|emitter| emitter.state.config.name.clone())
+            .collect();
+        lit.sort();
+        lit
+    };
+    wait(&mut shell, &mut clock, 50);
+    // One is done to oneself, the other to someone.
+    for (discipline, target) in [("Potence", 0), ("BloodRage", foe)] {
+        let scripts = &mut runtime_of(&mut shell).sessions[0].session.script_runtime;
+        let name = scripts.register_host_string("test", discipline);
+        let runtime = runtime_of(&mut shell);
+        let cast = runtime.invoke_discipline_cast(0, foe, target, None, Some(name), 4, 0);
+        let (_, effects) = cast.map_err(|why| anyhow::anyhow!("{discipline}: {why}"))?;
+        shell.apply_window_script_effects("test", effects);
+    }
+    assert_eq!(lit(&shell), ["redMagic", "ringTower", "sawToothBlue"]);
+    wait(&mut shell, &mut clock, 1500);
+    assert_eq!(lit(&shell), ["redMagic", "sawToothBlue"]);
+    wait(&mut shell, &mut clock, 1000);
+    assert_eq!(lit(&shell), ["sawToothBlue"]);
+    let runtime = runtime_of(&mut shell);
+    let target = runtime.actor_target_for_guid(foe, [0.0; 3]).unwrap();
+    let hit = runtime.damage_actor(target, 5000.0, 1, leader, None);
+    shell.apply_script_render_updates(&hit.render_updates);
+    assert!(!lit(&shell).contains(&"sawToothBlue".to_owned()));
+    Ok(())
+}

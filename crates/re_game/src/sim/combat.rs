@@ -1332,12 +1332,21 @@ pub fn load_script_runtime(
         );
         if !effective_commands.is_empty() {
             world_state.apply_commands(&effective_commands);
-            let host = session.session.script_runtime.host();
+            let host = session.session.script_runtime.host_mut();
             for command in &effective_commands {
-                if let crate::RuntimeWorldCommand::ThingSpawn { spawned_guid, .. } = command
-                    && let Some(item) = host.item_template_state(*spawned_guid)
+                let &crate::RuntimeWorldCommand::ThingSpawn { spawned_guid, .. } = command else {
+                    continue;
+                };
+                if let Some(item) = host.item_template_state(spawned_guid) {
+                    world_state.seed_item_template_state(spawned_guid, item);
+                }
+                let given = world_state.thing(spawned_guid);
+                if given.is_none_or(|thing| thing.expire_time_ms == 0)
+                    && let Some(lifetime_ms) = host.thing_template_lifetime_ms(spawned_guid)
                 {
-                    world_state.seed_item_template_state(*spawned_guid, item);
+                    let until = persistent_rpg_state.game_time_ms.wrapping_add(lifetime_ms) as i32;
+                    world_state.seed_thing_expire_time(spawned_guid, until);
+                    host.seed_thing_expire_time(spawned_guid, until);
                 }
             }
             session.applied_world_command_count = commands.len();
