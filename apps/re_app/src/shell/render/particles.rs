@@ -264,7 +264,97 @@ impl WindowShell {
         Some(window_mat34_translation(child_world))
     }
 
+    /// Lets the weapon an actor starts to swing draw its trail, if that kind of blow leaves
+    /// one.
+    pub(crate) fn begin_weapon_trail(
+        &mut self,
+        actor_guid: i32,
+        weapon_template_name: Option<&str>,
+        weapon_attack_flags: u32,
+        attack_animation: Option<&re_scene::ModelAnimationUpload>,
+    ) {
+        if weapon_attack_flags & WEAPON_BLOW_LEAVES_TRAIL == 0 {
+            return;
+        }
+        let Some(bone_index) = attack_animation.and_then(|animation| {
+            animation
+                .motion_tags
+                .iter()
+                .find(|tag| {
+                    tag.tag_id == Some(MOTIONTAG_WEAPON) || tag.name.eq_ignore_ascii_case("weapon")
+                })
+                .map(|tag| tag.bone_index)
+        }) else {
+            return;
+        };
+        let Some(trail) = weapon_template_name.and_then(|template_name| {
+            self.render_build_cache
+                .weapon_trail(&self.provider, template_name)
+                .ok()
+                .flatten()
+        }) else {
+            return;
+        };
+        let Some(config) = self.runtime_particle_config_for_template(&trail.overlay_template_name)
+        else {
+            return;
+        };
+        let game_random = self.script_runtime.as_ref().map(GameRuntime::random_stream);
+        self.particle_runtime
+            .get_or_insert_with(|| WindowSceneParticleRuntime::empty_with_random(game_random))
+            .begin_weapon_trail(
+                WindowWeaponTrail {
+                    actor_guid,
+                    bone_index,
+                    line: trail.line,
+                },
+                config,
+            );
+    }
+
+    /// Moves the weapon trails along with the hands. An actor draws its trail until it has
+    /// recovered from the swing.
+    fn sync_weapon_trails(&mut self) {
+        let trails = self
+            .particle_runtime
+            .as_ref()
+            .map(WindowSceneParticleRuntime::weapon_trails)
+            .unwrap_or_default();
+        if trails.is_empty() {
+            return;
+        }
+        let now = re_core::clock::now();
+        let mut lines = BTreeMap::new();
+        for trail in trails {
+            let swings = self
+                .combat
+                .action_recovery_until
+                .get(&trail.actor_guid)
+                .is_some_and(|&until| now < until)
+                && !self
+                    .combat
+                    .flinching_actors(now)
+                    .any(|actor_guid| actor_guid == trail.actor_guid);
+            if swings
+                && let Ok(thing_guid) = u32::try_from(trail.actor_guid)
+                && let Some(hand) = self.scene_renderer.as_mut().and_then(|renderer| {
+                    renderer.model_bone_world_matrix_for_thing_guid(
+                        thing_guid,
+                        trail.bone_index as usize,
+                    )
+                })
+            {
+                let line = trail.line.map(|end| window_mat34_point(hand, end));
+                lines.insert(trail.actor_guid, line);
+            }
+        }
+        if let Some(runtime) = self.particle_runtime.as_mut() {
+            runtime.place_weapon_trails(&lines);
+        }
+    }
+
     pub(crate) fn sync_runtime_particle_positions(&mut self) {
+        self.sync_weapon_trails();
         let guids = self
             .particle_runtime
             .as_ref()

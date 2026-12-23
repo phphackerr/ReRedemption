@@ -579,7 +579,7 @@ impl WindowSceneParticleRuntime {
                 second_frame_position: instance.second_frame_position,
                 enabled: true,
                 runtime_attachment: None,
-                attachment: None,
+                weapon_trail: None,
                 state,
             });
         }
@@ -613,62 +613,6 @@ impl WindowSceneParticleRuntime {
             }
             _ => re_scene::ParticleEmitterState::new(config),
         }
-    }
-
-    pub(crate) fn append_weapon_fx_emitters(
-        &mut self,
-        render_plan: &re_scene::RenderScenePlan,
-        configs: &[re_scene::ParticleEmitterRuntimeConfig],
-        warmup_ms: f32,
-    ) -> usize {
-        let mut appended = 0usize;
-        for fx in &render_plan.weapon_fx {
-            if !fx.attach_enabled {
-                continue;
-            }
-            let Some(emitter_name) = fx.emitter_name.as_deref() else {
-                continue;
-            };
-            let Some(config) = configs
-                .iter()
-                .find(|config| config.name.eq_ignore_ascii_case(emitter_name))
-                .cloned()
-            else {
-                continue;
-            };
-            let Some(attachment) = weapon_fx_particle_attachment(render_plan, fx) else {
-                continue;
-            };
-            let origin = particle_attachment_position(&attachment, 0).unwrap_or_else(|| {
-                attachment.frame_position.unwrap_or([
-                    attachment.local_offset[0],
-                    attachment.local_offset[1],
-                    attachment.local_offset[2],
-                ])
-            });
-            let mut state = Self::new_emitter_state(
-                config,
-                self.game_random.as_ref(),
-                self.game_fast_random.as_ref(),
-            );
-            state.tick_with_transform(
-                warmup_ms.max(state.initial_warmup_ms()),
-                origin,
-                attachment.frame_aux_vector.unwrap_or([0.0; 3]),
-            );
-            self.emitters.push(WindowSceneParticleEmitter {
-                thing_guid: None,
-                position: origin,
-                orientation_degrees: attachment.frame_aux_vector.unwrap_or([0.0; 3]),
-                second_frame_position: None,
-                enabled: true,
-                runtime_attachment: None,
-                attachment: Some(attachment),
-                state,
-            });
-            appended += 1;
-        }
-        appended
     }
 
     pub(crate) fn empty() -> Self {
@@ -949,7 +893,7 @@ impl WindowSceneParticleRuntime {
             second_frame_position: None,
             enabled,
             runtime_attachment: None,
-            attachment: None,
+            weapon_trail: None,
             state: Self::new_emitter_state(
                 config,
                 self.game_random.as_ref(),
@@ -957,6 +901,61 @@ impl WindowSceneParticleRuntime {
             ),
         });
         true
+    }
+
+    /// Lets the weapon of a swinging actor draw its trail. A trail of the same kind it still
+    /// draws goes on.
+    pub(crate) fn begin_weapon_trail(
+        &mut self,
+        trail: WindowWeaponTrail,
+        config: re_scene::ParticleEmitterRuntimeConfig,
+    ) {
+        if let Some(emitter) = self.emitters.iter_mut().find(|emitter| {
+            emitter
+                .weapon_trail
+                .is_some_and(|shown| shown.actor_guid == trail.actor_guid)
+                && emitter.state.config.name == config.name
+        }) {
+            emitter.weapon_trail = Some(trail);
+            return;
+        }
+        self.emitters.push(WindowSceneParticleEmitter {
+            thing_guid: None,
+            position: [0.0; 3],
+            orientation_degrees: [0.0; 3],
+            second_frame_position: None,
+            enabled: false,
+            runtime_attachment: None,
+            weapon_trail: Some(trail),
+            state: Self::new_emitter_state(
+                config,
+                self.game_random.as_ref(),
+                self.game_fast_random.as_ref(),
+            ),
+        });
+    }
+
+    /// The weapon trails still to be seen.
+    pub(crate) fn weapon_trails(&self) -> Vec<WindowWeaponTrail> {
+        self.emitters
+            .iter()
+            .filter_map(|emitter| emitter.weapon_trail)
+            .collect()
+    }
+
+    /// Where the line of each actor's trail lies now; a trail left out is drawn no further.
+    pub(crate) fn place_weapon_trails(&mut self, lines: &BTreeMap<i32, [[f32; 3]; 2]>) {
+        for emitter in &mut self.emitters {
+            let Some(trail) = emitter.weapon_trail else {
+                continue;
+            };
+            let line = lines.get(&trail.actor_guid);
+            emitter.enabled = line.is_some();
+            if let Some(&line) = line {
+                emitter.position = line[0];
+                emitter.state.set_trail_line(line);
+            }
+        }
     }
 
     pub(crate) fn set_runtime_emitter_enabled(&mut self, thing_guid: i32, enabled: bool) -> bool {
@@ -1087,12 +1086,6 @@ impl WindowSceneParticleRuntime {
             .map_or(0.0, |last| animation_time_ms.saturating_sub(last) as f32);
         if delta_ms > 0.0 {
             for emitter in &mut self.emitters {
-                if let Some(attachment) = &emitter.attachment
-                    && let Some(position) =
-                        particle_attachment_position(attachment, animation_time_ms)
-                {
-                    emitter.position = position;
-                }
                 emitter.state.tick_with_transform_and_emission(
                     delta_ms,
                     emitter.position,
@@ -1101,6 +1094,9 @@ impl WindowSceneParticleRuntime {
                 );
             }
         }
+        self.emitters.retain(|emitter| {
+            emitter.weapon_trail.is_none() || emitter.enabled || !emitter.state.trail_has_faded()
+        });
         self.emitters
             .iter()
             .flat_map(|emitter| emitter.state.billboard_snapshot())

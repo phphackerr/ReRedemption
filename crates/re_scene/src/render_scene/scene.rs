@@ -222,6 +222,7 @@ pub struct RenderSceneBuildCache {
     pub(crate) model_material_plans: BTreeMap<String, RenderModelMaterialPlan>,
     pub(crate) material_definition_stats: BTreeMap<String, MaterialDefinitionStats>,
     pub(crate) weapon_combat_stats: BTreeMap<String, Option<WeaponTemplateCombatStats>>,
+    pub(crate) weapon_trails: BTreeMap<String, Option<WeaponTrail>>,
     pub(crate) actor_move_speeds: BTreeMap<String, Option<(f32, f32)>>,
 }
 

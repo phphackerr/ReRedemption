@@ -221,26 +221,33 @@ fn live(shell: &mut WindowShell, clock: &mut Instant, seconds: usize) {
     // What a scene started while it loaded counts from then.
     *clock = (*clock).max(Instant::now());
     for _ in 0..seconds * 20 {
-        *clock += Duration::from_millis(50);
-        re_core::clock::tick(*clock);
-        shell.tell_where_the_player_stands();
-        let runtime = shell.script_runtime.as_mut().unwrap();
-        let collision = shell.player.as_ref().map(|player| &player.collision);
-        runtime.advance_timers(collision);
-        shell.advance_actor_discipline_casts();
-        shell.advance_actor_combat_targets();
-        shell.advance_pending_combat_attacks();
-        shell.advance_pending_motion_restores();
-        shell.advance_pet_locomotion(0.05);
-        shell.advance_npc_chase(0.05);
-        shell.advance_party_chase(0.05);
-        shell.advance_player_combat();
-        shell.advance_npc_combat();
-        shell.advance_actor_effects();
-        shell.play_actor_hurts();
-        shell.advance_actor_conditions();
+        live_for(shell, clock, 50);
     }
 }
+
+#[cfg(target_os = "windows")]
+fn live_for(shell: &mut WindowShell, clock: &mut Instant, millis: u64) {
+    let seconds = millis as f32 / 1000.0;
+    *clock += Duration::from_millis(millis);
+    re_core::clock::tick(*clock);
+    shell.tell_where_the_player_stands();
+    let runtime = shell.script_runtime.as_mut().unwrap();
+    let collision = shell.player.as_ref().map(|player| &player.collision);
+    runtime.advance_timers(collision);
+    shell.advance_actor_discipline_casts();
+    shell.advance_actor_combat_targets();
+    shell.advance_pending_combat_attacks();
+    shell.advance_pending_motion_restores();
+    shell.advance_pet_locomotion(seconds);
+    shell.advance_npc_chase(seconds);
+    shell.advance_party_chase(seconds);
+    shell.advance_player_combat();
+    shell.advance_npc_combat();
+    shell.advance_actor_effects();
+    shell.play_actor_hurts();
+    shell.advance_actor_conditions();
+}
+
 /// The leader alone in the mines, with whoever is there already.
 #[cfg(target_os = "windows")]
 fn in_the_mines(clock: &mut Instant) -> Result<WindowShell> {
@@ -2334,5 +2341,66 @@ fn what_is_put_away_casts_no_shadow() -> Result<()> {
         scene.set_model_drawable_hidden(drawable, false);
     }
     assert!(without_shadow(&mut scene)?.is_empty());
+    Ok(())
+}
+
+/// The second blow of a sword draws its trail along the blade; the first does not.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn a_swung_sword_leaves_a_trail() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let request = WindowLoadRequest::ChronicleScene {
+        chronicle: "prague.nsc".into(),
+        location: "OldTownDay".into(),
+        scene: "OTDY_4_1.nsd".into(),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+    live(&mut shell, &mut clock, 1);
+    let things = &runtime_of(&mut shell).world_state.things;
+    let whole = |thing: &&re_game::RuntimeThingState| thing.is_breakable_container();
+    let barrels: Vec<i32> = things.values().filter(whole).map(|b| b.guid).collect();
+    for (barrel, second) in barrels.into_iter().zip([false, true]) {
+        let runtime = runtime_of(&mut shell);
+        let mut near = runtime.thing_position(barrel).context("Nowhere")?;
+        near[1] += 80.0;
+        let target = runtime.actor_target_for_guid(barrel, near);
+        let target = target.context("nothing to strike")?;
+        let player = shell.player.as_mut().context("no player")?;
+        player.controller.position = near;
+        shell.tell_where_the_player_stands();
+        shell.order_player_attack(target, near, second, false);
+        let (mut longest, mut widest) = (0, 0.0f32);
+        for _ in 0..180 {
+            live_for(&mut shell, &mut clock, 16);
+            let time_ms = shell.current_scene_animation_time_ms();
+            let renderer = shell.renderer.as_ref().context("no renderer")?;
+            let scene = shell.scene_renderer.as_mut().context("no scene")?;
+            scene.set_animation_time_ms(renderer.queue(), time_ms, None);
+            shell.sync_runtime_particle_positions();
+            let particles = shell.particle_runtime.as_mut().context("no particles")?;
+            particles.advance_and_snapshot(time_ms);
+            let particles = shell.particle_runtime.as_ref().context("no particles")?;
+            for emitter in particles
+                .emitters
+                .iter()
+                .filter(|e| e.weapon_trail.is_some())
+            {
+                let quads = emitter.state.billboard_snapshot();
+                longest = longest.max(quads.len());
+                for corners in quads.iter().filter_map(|quad| quad.world_corners) {
+                    let [a, b] = [corners[0], corners[1]].map(glam::Vec3::from_array);
+                    widest = widest.max(a.distance(b));
+                    assert!(a.distance(near.into()) < 200.0, "{a} is far from {near:?}");
+                }
+            }
+        }
+        assert_eq!(longest > 3, second, "{longest} pieces");
+        assert_eq!(widest > 40.0, second, "{widest} across");
+        let particles = shell.particle_runtime.as_ref().context("no particles")?;
+        assert!(particles.weapon_trails().is_empty(), "the trail stays");
+    }
     Ok(())
 }

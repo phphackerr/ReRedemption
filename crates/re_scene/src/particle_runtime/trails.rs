@@ -67,6 +67,18 @@ impl ParticleEmitterState {
         self.beam_endpoint = endpoint;
     }
 
+    /// Draws the trail with a line lying at `line` in the world from now on.
+    pub fn set_trail_line(&mut self, line: [[f32; 3]; 2]) {
+        self.trail_line = Some(line);
+    }
+
+    /// Whether nothing is left to see of the trail.
+    pub fn trail_has_faded(&self) -> bool {
+        self.trail_records
+            .iter()
+            .all(|record| record.remaining_life_fraction <= 0.0)
+    }
+
     pub(crate) fn tick_trail_records(
         &mut self,
         delta_ms: f32,
@@ -112,8 +124,12 @@ impl ParticleEmitterState {
                 origin[2] + offset[2],
             ]
         };
-        let start = transform(self.config.trail_start_pos);
-        let end = transform(self.config.trail_end_pos);
+        let [start, end] = self.trail_line.unwrap_or_else(|| {
+            [
+                transform(self.config.trail_start_pos),
+                transform(self.config.trail_end_pos),
+            ]
+        });
         let id = self.next_particle_id;
         self.next_particle_id = self.next_particle_id.wrapping_add(1).max(1);
         let texture_frame = self.spawn_texture_frame();

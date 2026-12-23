@@ -151,9 +151,9 @@ pub(crate) const MOD_WEAPON_ATTACK0_FLAGS: u32 = 0xee;
 
 pub(crate) const MOD_WEAPON_ATTACK1_FLAGS: u32 = 0xef;
 
-pub(crate) const MOD_WEAPON_OVERLAY_POSITION: u32 = 0xf0;
+pub(crate) const MOD_WEAPON_TRAIL_START: u32 = 0xf0;
 
-pub(crate) const MOD_WEAPON_OVERLAY_ROTATION: u32 = 0xf1;
+pub(crate) const MOD_WEAPON_TRAIL_END: u32 = 0xf1;
 
 pub(crate) const MOD_WEAPON_OVERLAY_TEMPLATE: u32 = 0xf2;
 
@@ -228,8 +228,8 @@ pub struct RenderSceneWeaponFxPlan {
     pub attach_enabled: bool,
     pub motion_tag: u32,
     pub attachment_flags: u32,
-    pub overlay_position: [f32; 3],
-    pub overlay_rotation: [f32; 3],
+    /// The two ends of the line that draws the trail, along the blade.
+    pub trail_line: [[f32; 3]; 2],
 }
 
 /// The weapon an actor of the scene holds from the start, as its template names it: a
@@ -1692,16 +1692,36 @@ pub(crate) fn build_weapon_fx_plan_for_actor(
         attach_enabled: (attack_flags & WEAPON_ATTACK_FLAG_ATTACH_OVERLAY) != 0,
         motion_tag: WEAPON_OVERLAY_MOTION_TAG,
         attachment_flags: WEAPON_OVERLAY_ATTACHMENT_FLAGS,
-        overlay_position: modifier_payload_vec3_value(
-            &weapon_modifiers,
-            MOD_WEAPON_OVERLAY_POSITION,
-        )
-        .unwrap_or([0.0; 3]),
-        overlay_rotation: modifier_payload_vec3_value(
-            &weapon_modifiers,
-            MOD_WEAPON_OVERLAY_ROTATION,
-        )
-        .unwrap_or([0.0; 3]),
+        trail_line: weapon_trail_line(&weapon_modifiers),
+    }))
+}
+
+/// The two ends of the line that draws a weapon's trail, in the frame of the hand's bone.
+fn weapon_trail_line(modifiers: &[NotModifier]) -> [[f32; 3]; 2] {
+    [MOD_WEAPON_TRAIL_START, MOD_WEAPON_TRAIL_END]
+        .map(|modifier| modifier_payload_vec3_value(modifiers, modifier).unwrap_or([0.0; 3]))
+}
+
+/// The trail a weapon draws in the air as it is swung.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeaponTrail {
+    pub overlay_template_name: String,
+    /// The two ends of the line along the blade, in the frame of the hand's bone.
+    pub line: [[f32; 3]; 2],
+}
+
+pub(crate) fn weapon_trail(
+    template_files: &[NotTemplateFile],
+    weapon_template_name: &str,
+) -> Result<Option<WeaponTrail>, DataError> {
+    let Some(plan) =
+        build_weapon_fx_plan_for_actor(template_files, 0, 0, None, weapon_template_name)?
+    else {
+        return Ok(None);
+    };
+    Ok(plan.attach_enabled.then_some(WeaponTrail {
+        overlay_template_name: plan.overlay_template_name,
+        line: plan.trail_line,
     }))
 }
 
@@ -2940,6 +2960,22 @@ impl RenderSceneBuildCache {
     ) -> Result<Option<ProjectileTemplateCombatStats>, DataError> {
         let template_files = self.template_files(provider)?;
         projectile_template_combat_stats(&template_files, template_name)
+    }
+
+    /// The trail a weapon of the template draws, if it has one.
+    pub fn weapon_trail(
+        &mut self,
+        provider: &AssetProvider,
+        template_name: &str,
+    ) -> Result<Option<WeaponTrail>, DataError> {
+        let key = template_name.to_ascii_lowercase();
+        if let Some(trail) = self.weapon_trails.get(&key) {
+            return Ok(trail.clone());
+        }
+        let template_files = self.template_files(provider)?;
+        let trail = weapon_trail(&template_files, template_name)?;
+        self.weapon_trails.insert(key, trail.clone());
+        Ok(trail)
     }
 
     pub fn weapon_template_combat_stats(

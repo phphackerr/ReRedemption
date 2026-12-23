@@ -134,6 +134,12 @@ pub(crate) fn window_mat34_translation(matrix: [f32; 12]) -> [f32; 3] {
     [matrix[9], matrix[10], matrix[11]]
 }
 
+/// Where a point of the matrix's own frame lies.
+pub(crate) fn window_mat34_point(matrix: [f32; 12], point: [f32; 3]) -> [f32; 3] {
+    let at = window_mat34_from_transform(point, [0.0; 3]);
+    window_mat34_translation(window_mat34_multiply(matrix, at))
+}
+
 pub(crate) fn window_mat34_with_rotation(
     mut matrix: [f32; 12],
     orientation_degrees: [f32; 3],

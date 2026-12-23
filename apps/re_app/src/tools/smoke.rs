@@ -441,7 +441,7 @@ pub(crate) fn run_render_scene_drawables(game_data: &PathBuf, scene_path: &str) 
     }
     for fx in &plan.weapon_fx {
         println!(
-            "render_scene_weapon_fx thing_index={} thing_guid={} actor_template={} weapon_template={} overlay_template={} overlay_thing_type={} emitter={} attack_mode={} attack_flags=0x{:x} attach_enabled={} motion_tag={} attachment_flags=0x{:x} overlay_position={} overlay_rotation={}",
+            "render_scene_weapon_fx thing_index={} thing_guid={} actor_template={} weapon_template={} overlay_template={} overlay_thing_type={} emitter={} attack_mode={} attack_flags=0x{:x} attach_enabled={} motion_tag={} attachment_flags=0x{:x} trail_start={} trail_end={}",
             fx.thing_index,
             fx.thing_guid,
             fx.actor_template_name.as_deref().unwrap_or(""),
@@ -456,8 +456,8 @@ pub(crate) fn run_render_scene_drawables(game_data: &PathBuf, scene_path: &str) 
             fx.attach_enabled,
             fx.motion_tag,
             fx.attachment_flags,
-            format_vec3_raw(fx.overlay_position),
-            format_vec3_raw(fx.overlay_rotation),
+            format_vec3_raw(fx.trail_line[0]),
+            format_vec3_raw(fx.trail_line[1]),
         );
     }
     Ok(())
@@ -513,8 +513,6 @@ pub(crate) fn run_render_scene_particles_gpu_smoke(
     let renderer = pollster::block_on(re_render::HeadlessRenderer::new(
         re_render::OffscreenRenderConfig::default(),
     ))?;
-    let render_plan = re_scene::build_render_scene_plan(&provider, scene_path)
-        .with_context(|| format!("building render scene plan for {scene_path}"))?;
     let mut scene_renderer = load_headless_scene_pipeline(game_data, scene_path, &renderer)?;
     let (scene_particle_plan, particle_plan) =
         re_scene::build_scene_particle_plan(&provider, scene_path)
@@ -522,8 +520,6 @@ pub(crate) fn run_render_scene_particles_gpu_smoke(
     let particle_configs = re_scene::build_particle_runtime_configs(&particle_plan);
     let mut particle_runtime =
         WindowSceneParticleRuntime::warmed(&scene_particle_plan, &particle_configs, 1000.0);
-    let weapon_fx_emitters =
-        particle_runtime.append_weapon_fx_emitters(&render_plan, &particle_configs, 1000.0);
     let billboards = particle_runtime.advance_and_snapshot(1000);
     let upload = re_render::build_particle_billboard_upload(&billboards);
     let mut particle_texture_cache = ParticleTextureLoadCache::default();
@@ -557,7 +553,7 @@ pub(crate) fn run_render_scene_particles_gpu_smoke(
     )?;
     let scene_stats = scene_renderer.stats();
     println!(
-        "render_scene_particles_gpu_smoke path={} width={} height={} format={:?} draw_items={} visible_draw_items={} culled_draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} model_light_style_vertices={} particle_instances={} weapon_fx_emitters={} particle_billboards={} particle_draw_items={} particle_batches={} particle_gpu_textures={} particle_fallback_texture_batches={} fallback_bind_groups={} fallback_base_textures={} fallback_lightmap_textures={} readback_bytes={} color_hash={:016x} non_uniform_pixels={} texture_loaded={} texture_missing={} texture_decode_errors={}",
+        "render_scene_particles_gpu_smoke path={} width={} height={} format={:?} draw_items={} visible_draw_items={} culled_draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} model_light_style_vertices={} particle_instances={} particle_billboards={} particle_draw_items={} particle_batches={} particle_gpu_textures={} particle_fallback_texture_batches={} fallback_bind_groups={} fallback_base_textures={} fallback_lightmap_textures={} readback_bytes={} color_hash={:016x} non_uniform_pixels={} texture_loaded={} texture_missing={} texture_decode_errors={}",
         scene_path,
         frame.width,
         frame.height,
@@ -573,7 +569,6 @@ pub(crate) fn run_render_scene_particles_gpu_smoke(
         scene_stats.silhouette_shadows,
         scene_stats.model_light_style_vertices,
         scene_particle_plan.instances.len(),
-        weapon_fx_emitters,
         frame.particle_billboards,
         frame.particle_draw_items,
         frame.particle_batches,

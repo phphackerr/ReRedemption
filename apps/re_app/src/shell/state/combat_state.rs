@@ -210,18 +210,8 @@ pub(crate) enum WindowProjectileSource {
 
 pub(crate) const MOTIONTAG_WEAPON: u32 = 26;
 
-pub(crate) const MOTIONTAG_USER0: u32 = 34;
-
-pub(crate) fn animation_has_motion_tag(
-    animation: &re_scene::RenderModelAnimationPlan,
-    motion_tag: u32,
-) -> bool {
-    animation.tags.iter().any(|tag| {
-        tag.tag_id == Some(motion_tag)
-            || (motion_tag == MOTIONTAG_WEAPON && tag.name.eq_ignore_ascii_case("weapon"))
-            || (motion_tag == MOTIONTAG_USER0 && tag.name.eq_ignore_ascii_case("user0"))
-    })
-}
+/// Set in the flags of a weapon's attack mode whose blows leave a trail in the air.
+pub(crate) const WEAPON_BLOW_LEAVES_TRAIL: u32 = 0x2000;
 
 /// When an actor standing about next weighs playing an idle, and the idle it plays.
 #[derive(Debug, Clone, Copy, Default)]

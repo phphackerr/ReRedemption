@@ -633,6 +633,12 @@ impl WindowShell {
             turned_drawables,
         ));
         self.play_attack_start_foley(source.player_guid, source.weapon_attack_mode);
+        self.begin_weapon_trail(
+            source.player_guid,
+            source.weapon_template_name.as_deref(),
+            source.weapon_attack_flags,
+            attack_animation.as_ref(),
+        );
         self.combat.automatic_fire = attack_animation
             .as_ref()
             .filter(|_| self.combat.swung_player == Some(source.player_guid))
@@ -1356,6 +1362,12 @@ impl WindowShell {
             turned_drawables,
         ));
         self.play_attack_start_foley(source.actor_guid, source.attack_mode);
+        self.begin_weapon_trail(
+            source.actor_guid,
+            source.weapon_template_name.as_deref(),
+            source.weapon_attack_flags,
+            attack_animation.as_ref(),
+        );
         self.combat
             .begin_recovery(source.actor_guid, source.cooldown, now);
         self.combat.pending_attacks.insert(

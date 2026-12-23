@@ -118,6 +118,9 @@ pub struct ParticleEmitterState {
     pub(crate) trail_time_ms: f32,
     pub(crate) trail_next_emit_ms: f32,
     pub(crate) trail_records: Vec<TrailRecord>,
+    /// Where the line a trail is drawn with lies in the world, when it is not told by the
+    /// emitter's own place.
+    pub(crate) trail_line: Option<[[f32; 3]; 2]>,
     pub(crate) trail_slot_index: usize,
     pub(crate) ring_owner_origin: [f32; 3],
     pub(crate) ring_owner_orientation_degrees: [f32; 3],

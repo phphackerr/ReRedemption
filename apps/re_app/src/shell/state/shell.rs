@@ -362,7 +362,7 @@ pub(crate) struct WindowSceneParticleEmitter {
     pub(crate) second_frame_position: Option<[f32; 3]>,
     pub(crate) enabled: bool,
     pub(crate) runtime_attachment: Option<WindowRuntimeParticleAttachment>,
-    pub(crate) attachment: Option<WindowSceneParticleAttachment>,
+    pub(crate) weapon_trail: Option<WindowWeaponTrail>,
     pub(crate) state: re_scene::ParticleEmitterState,
 }
 
@@ -372,14 +372,14 @@ pub(crate) struct WindowParticleObjectSpawn {
     pub(crate) spawn: re_scene::ParticleObjectSpawn,
 }
 
-pub(crate) fn weapon_fx_animation_allows_runtime_overlay(
-    animation: &re_scene::RenderModelAnimationPlan,
-) -> bool {
-    let mode = animation.mode.to_ascii_lowercase();
-    let name = animation.animation_name.to_ascii_lowercase();
-    ["attack", "swing", "slash", "thrust", "strike"]
-        .iter()
-        .any(|token| mode.contains(token) || name.contains(token))
+/// The trail the weapon of a swinging actor draws in the air.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowWeaponTrail {
+    pub(crate) actor_guid: i32,
+    /// The bone of the actor's hand.
+    pub(crate) bone_index: u32,
+    /// The two ends of the line that draws it, in the bone's frame.
+    pub(crate) line: [[f32; 3]; 2],
 }
 
 /// Keyboard and mouse state of the desktop frontend.

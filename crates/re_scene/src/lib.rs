@@ -76,7 +76,7 @@ pub use render_scene::{
     STATUS_BAR_HEAD_CAMERA_FAR, STATUS_BAR_HEAD_CAMERA_FOV_DEGREES, STATUS_BAR_HEAD_CAMERA_NEAR,
     STATUS_BAR_HEAD_CAMERA_POSITION, STATUS_BAR_HEAD_SPACING, StatusBarHeadPlan,
     ThingCollisionShapePlan, ThingItemEffectMetadata, ThingItemRequirementMetadata, ThingLight,
-    ThingTemplateMetadata, WeaponAttackModeCombatStats, WeaponTemplateCombatStats,
+    ThingTemplateMetadata, WeaponAttackModeCombatStats, WeaponTemplateCombatStats, WeaponTrail,
     actor_open_hands_drawable_index, actor_secondary_armor_drawable_index,
     actor_weapon_drawable_index, append_model_drawable_to_render_scene_plan_with_cache,
     append_template_instance_to_render_scene_plan_with_cache, build_render_level_plan,

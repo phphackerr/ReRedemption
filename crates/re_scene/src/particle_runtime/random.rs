@@ -77,6 +77,7 @@ impl ParticleEmitterState {
             trail_time_ms: 0.0,
             trail_next_emit_ms: 0.0,
             trail_records: Vec::new(),
+            trail_line: None,
             trail_slot_index: 0,
             ring_owner_origin: [0.0; 3],
             ring_owner_orientation_degrees: [0.0; 3],

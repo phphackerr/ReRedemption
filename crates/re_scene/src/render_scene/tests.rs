@@ -333,8 +333,8 @@ fn weapon_fx_plan_reads_overlay_modifiers() {
                     not_modifier_u32(MOD_THING_TYPE, THING_TYPE_WEAPON),
                     not_modifier_u32(MOD_WEAPON_ATTACK0_FLAGS, 0x240),
                     not_modifier_string(MOD_WEAPON_OVERLAY_TEMPLATE, "flameLine"),
-                    not_modifier_vec3(MOD_WEAPON_OVERLAY_POSITION, [1.0, 2.0, 3.0]),
-                    not_modifier_vec3(MOD_WEAPON_OVERLAY_ROTATION, [4.0, 5.0, 6.0]),
+                    not_modifier_vec3(MOD_WEAPON_TRAIL_START, [1.0, 2.0, 3.0]),
+                    not_modifier_vec3(MOD_WEAPON_TRAIL_END, [4.0, 5.0, 6.0]),
                 ],
             },
             re_formats::NotTemplate {
@@ -365,8 +365,15 @@ fn weapon_fx_plan_reads_overlay_modifiers() {
     assert!(plan.attach_enabled);
     assert_eq!(plan.motion_tag, WEAPON_OVERLAY_MOTION_TAG);
     assert_eq!(plan.attachment_flags, WEAPON_OVERLAY_ATTACHMENT_FLAGS);
-    assert_eq!(plan.overlay_position, [1.0, 2.0, 3.0]);
-    assert_eq!(plan.overlay_rotation, [4.0, 5.0, 6.0]);
+    assert_eq!(plan.trail_line, [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]);
+    let trail = weapon_trail(&files, "weapFlame").expect("trail");
+    assert_eq!(
+        trail,
+        Some(WeaponTrail {
+            overlay_template_name: "flameLine".to_owned(),
+            line: [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+        })
+    );
 }
 
 #[test]
@@ -395,6 +402,7 @@ fn weapon_special_action_modifier_does_not_select_attack1_overlay() {
     assert_eq!(plan.attack_mode, 0);
     assert_eq!(plan.attack_flags, 0);
     assert!(!plan.attach_enabled);
+    assert_eq!(weapon_trail(&files, "weapHoly").expect("trail"), None);
 }
 
 #[test]

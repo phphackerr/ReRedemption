@@ -683,6 +683,15 @@ fn trail_builds_world_strip_from_endpoint_history() {
     assert_eq!(colors[0], colors[1]);
     assert_eq!(colors[2], colors[3]);
     assert!(colors[0][3] < colors[2][3]);
+
+    // A blade tells where its line lies; let go of, the trail fades away.
+    state.set_trail_line([[5.0, 0.0, 0.0], [5.0, 9.0, 0.0]]);
+    state.tick_with_transform(10.0, [11.0, 2.0, 3.0], [0.0; 3]);
+    let corners = state.billboard_snapshot()[1].world_corners.unwrap();
+    assert_eq!(corners[2..], [[5.0, 9.0, 0.0], [5.0, 0.0, 0.0]]);
+    assert!(!state.trail_has_faded());
+    state.tick_with_emission(200.0, [11.0, 2.0, 3.0], false);
+    assert!(state.trail_has_faded());
 }
 
 #[test]

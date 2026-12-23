@@ -513,66 +513,6 @@ pub(crate) struct WindowRuntimeParticleAttachment {
     pub(crate) offset: [f32; 3],
 }
 
-#[derive(Clone)]
-pub(crate) struct WindowSceneParticleAttachment {
-    pub(crate) motion_tag: u32,
-    pub(crate) local_offset: [f32; 3],
-    pub(crate) frame_position: Option<[f32; 3]>,
-    pub(crate) frame_aux_vector: Option<[f32; 3]>,
-    pub(crate) animation: re_scene::RenderModelAnimationPlan,
-}
-
-pub(crate) fn weapon_fx_particle_attachment(
-    render_plan: &re_scene::RenderScenePlan,
-    fx: &re_scene::RenderSceneWeaponFxPlan,
-) -> Option<WindowSceneParticleAttachment> {
-    let drawable = render_plan
-        .drawables
-        .iter()
-        .find(|drawable| {
-            drawable.thing_index == fx.thing_index
-                && drawable.thing_type == Some(5)
-                && drawable
-                    .animation
-                    .as_ref()
-                    .is_some_and(|animation| animation_has_motion_tag(animation, fx.motion_tag))
-        })
-        .or_else(|| {
-            render_plan.drawables.iter().find(|drawable| {
-                drawable.thing_index == fx.thing_index
-                    && drawable
-                        .animation
-                        .as_ref()
-                        .is_some_and(|animation| animation_has_motion_tag(animation, fx.motion_tag))
-            })
-        })?;
-    let animation = drawable.animation.clone()?;
-    if !weapon_fx_animation_allows_runtime_overlay(&animation) {
-        return None;
-    }
-    Some(WindowSceneParticleAttachment {
-        motion_tag: fx.motion_tag,
-        local_offset: fx.overlay_position,
-        frame_position: drawable.frame_position,
-        frame_aux_vector: drawable.frame_aux_vector,
-        animation,
-    })
-}
-
-pub(crate) fn particle_attachment_position(
-    attachment: &WindowSceneParticleAttachment,
-    animation_time_ms: u64,
-) -> Option<[f32; 3]> {
-    re_scene::sample_render_model_motion_tag_position(
-        &attachment.animation,
-        attachment.motion_tag,
-        animation_time_ms,
-        attachment.local_offset,
-        attachment.frame_position,
-        attachment.frame_aux_vector,
-    )
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct WindowEscapeMenu {
     pub(crate) pressed_button: Option<usize>,
