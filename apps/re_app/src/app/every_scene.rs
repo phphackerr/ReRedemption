@@ -1773,3 +1773,36 @@ fn the_new_leader_shines() -> Result<()> {
     assert!(shine(0.5).is_none());
     Ok(())
 }
+
+/// The leader breaks a barrel that an attack is ordered at.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn barrels_break_under_attack() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let request = WindowLoadRequest::ChronicleScene {
+        chronicle: "prague.nsc".into(),
+        location: "OldTownDay".into(),
+        scene: "OTDY_4_1.nsd".into(),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+    live(&mut shell, &mut clock, 1);
+    let things = &runtime_of(&mut shell).world_state.things;
+    let whole = |thing: &&re_game::RuntimeThingState| thing.is_breakable_container();
+    let barrel = things.values().find(whole).context("no barrel")?.guid;
+    let runtime = runtime_of(&mut shell);
+    let mut near = runtime.thing_position(barrel).context("Nowhere")?;
+    near[1] += 80.0;
+    let target = runtime.actor_target_for_guid(barrel, near);
+    let target = target.context("nothing to strike")?;
+    let player = shell.player.as_mut().context("no player")?;
+    player.controller.position = near;
+    shell.tell_where_the_player_stands();
+    shell.order_player_attack(target, near, false, false);
+    live(&mut shell, &mut clock, 3);
+    let runtime = runtime_of(&mut shell);
+    assert!(runtime.actor_target_for_guid(barrel, near).is_none());
+    Ok(())
+}

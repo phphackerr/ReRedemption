@@ -452,6 +452,8 @@ impl GameRuntime {
             .actors
             .values()
             .filter(|actor| actor.target_guid.is_some())
+            // Whom the controlled player goes for is not up to the player's own mind.
+            .filter(|actor| actor.guid != player_guid)
             .filter(|actor| self.actor_ai_profiles.contains_key(&actor.guid))
             .map(|actor| actor.guid)
             .collect::<Vec<_>>();
