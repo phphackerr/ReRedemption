@@ -29,7 +29,11 @@ keyAlias=...
 keyPassword=...
 ```
 
-An update only installs over a package signed with the same key.
+An update only installs over a package signed with the same key, so keep it and its password safe.
+
+GitHub signs the releases with a key called `reredemption` in a keystore with one password. The
+repository keeps both as secrets: `ANDROID_KEYSTORE`, the file in Base64, and
+`ANDROID_KEYSTORE_PASSWORD`.
 
 ## Game files
 

@@ -1,5 +1,7 @@
 # ReRedemption
 
+[![Build](https://github.com/phphackerr/ReRedemption/actions/workflows/build.yml/badge.svg)](https://github.com/phphackerr/ReRedemption/actions/workflows/build.yml)
+
 An open-source engine, written in Rust, that runs *Vampire: The Masquerade – Redemption* from the
 game's own data files. It reads the game's levels, models, scripts and UI and plays them on
 Windows, Linux and Android.
@@ -15,6 +17,9 @@ reads and writes. It has not yet been confirmed from beginning to end in one go,
 Network play and the Storyteller mode are not implemented. Android is at an early stage.
 
 ## Playing
+
+Take the archive for Windows or Linux, or the package for Android, from the
+[releases](https://github.com/phphackerr/ReRedemption/releases) and unpack it anywhere.
 
 Start `ReRedemption`: its launcher opens. If the program is not in the game's own folder, choose that
 folder there. *Settings* has a page each for the screen (window, borderless window or full screen,
@@ -34,7 +39,7 @@ the last game had to say if there was no console to say it in.
 ## Requirements
 
 - Rust (stable, edition 2024) to build it. On Linux also the ALSA development files
-  (`libasound2-dev`) and `pkg-config`.
+  (`libasound2-dev`), those of udev (`libudev-dev`) and `pkg-config`.
 - A GPU with DirectX 12, Vulkan, Metal or OpenGL support. On Windows the order is DirectX 12
   (which also runs on DirectX 11 class GPUs), then Vulkan, then OpenGL; elsewhere Vulkan, then
   Metal, then OpenGL. Choose one in the launcher, or set `WGPU_BACKEND` (`dx12`, `vulkan`, `metal`,
@@ -256,6 +261,18 @@ GPU smoke frames differ slightly between backends; compare hashes on the same ba
 python tools/licenses.py   # after changing dependencies: renews THIRD_PARTY_LICENSES.txt
 python tools/package.py    # builds the program and packs it with its papers into dist/
 ```
+
+GitHub tests and builds every change for Windows, Linux and Android. To publish a release, raise
+`version` in `Cargo.toml`, commit, and push a tag with that version:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Started by hand on the *Actions* page, the same workflow prepares the release as a draft instead.
+The Android package only joins a release if the repository has the
+[key to sign it with](apps/re_android/README.md#build).
 
 ## Licence
 
