@@ -37,7 +37,7 @@ the last game had to say if there was no console to say it in.
   `gl`), which counts for more.
 - For Android: the Android NDK and [`cargo-apk`](https://crates.io/crates/cargo-apk).
 
-Bink movies play inside the game window with audio. Press a key, click or tap to skip.
+Bink movies play inside the game window with audio. Space, Enter, Escape or a tap skips them.
 The `re_video` crate uses `infinitier_bik_decoder` (GPL-3.0-or-later).
 The main menu starts with `logo.bik` followed by `trailer.bik`. New Game plays
 `intro.bik`. Skip them with the launcher's *Skip videos* or `--no-video`. In-game cutscenes still play.

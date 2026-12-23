@@ -62,6 +62,15 @@ fn full_screen(
 }
 
 impl ApplicationHandler for WindowShell {
+/// Going back on a phone is what Escape is on a keyboard.
+fn skips_video(key: &winit::keyboard::Key) -> bool {
+    use winit::keyboard::{Key, NamedKey};
+    matches!(
+        key,
+        Key::Named(NamedKey::Space | NamedKey::Enter | NamedKey::Escape | NamedKey::BrowserBack)
+    )
+}
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -399,14 +408,12 @@ impl ApplicationHandler for WindowShell {
                 WindowEvent::CloseRequested | WindowEvent::Focused(_) | WindowEvent::Resized(_) => {
                 }
                 WindowEvent::RedrawRequested => return self.draw_video(),
-                WindowEvent::KeyboardInput { event, .. }
-                    if event.state.is_pressed() && !event.repeat =>
-                {
-                    return self.video.skip();
-                }
-                WindowEvent::MouseInput {
-                    state: ElementState::Pressed,
-                    ..
+                WindowEvent::KeyboardInput { event, .. } => {
+                    if event.state.is_pressed() && !event.repeat && skips_video(&event.logical_key)
+                    {
+                        self.video.skip();
+                    }
+                    return;
                 }
                 | WindowEvent::Touch(winit::event::Touch {
                     phase: winit::event::TouchPhase::Started,
