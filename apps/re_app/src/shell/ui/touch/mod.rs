@@ -120,6 +120,37 @@ impl WindowShell {
         }
     }
 
+    /// How much bigger than usual the panes beside the world are: without the bar there is
+    /// room under them, and fingers are thick.
+    pub(crate) fn pane_zoom(&self) -> f32 {
+        const ZOOM: f32 = 1.15;
+        let Some((width, height)) = self.surface_size().filter(|_| self.buttons_replace_bar())
+        else {
+            return 1.0;
+        };
+        // Both panes side by side stay on the screen.
+        let room = width as f32 / (height.max(1) as f32 / 480.0 * 640.0);
+        ZOOM.min(room).max(1.0)
+    }
+
+    /// The screen that the panes beside the world are laid out for, whose top is that of the
+    /// real one.
+    pub(crate) fn pane_surface_size(&self) -> Option<(u32, u32)> {
+        let (width, height) = self.surface_size()?;
+        Some((width, re_ui::pane_height(height, self.pane_zoom())))
+    }
+
+    /// The point of the panes' canvas under the cursor.
+    pub(crate) fn cursor_on_pane_canvas(&self) -> Option<[f32; 2]> {
+        let cursor = self.desktop_input.pointer.last_cursor?;
+        let (width, height) = self.pane_surface_size()?;
+        Some(re_ui::ui_canvas_point(
+            width as f32,
+            height as f32,
+            [cursor.x as f32, cursor.y as f32],
+        ))
+    }
+
     pub(crate) fn touch_layout(&self) -> Option<TouchLayout> {
         let (width, height) = self.surface_size()?;
         let density = self
@@ -160,7 +191,7 @@ impl WindowShell {
         self.hands.led_by = LedBy::Fingers;
         let released = self.handle_touch(touch);
         if let Some(at) = released {
-            self.lift_pointer(event_loop, at);
+            self.lift_pointer(&|| event_loop.exit(), at);
         }
         if let Some(window) = &self.window {
             window.request_redraw();
@@ -399,7 +430,7 @@ impl WindowShell {
         }
     }
 
-    fn lift_pointer(&mut self, event_loop: &ActiveEventLoop, at: PhysicalPosition<f64>) {
+    pub(crate) fn lift_pointer(&mut self, leave: &dyn Fn(), at: PhysicalPosition<f64>) {
         if self.console.active {
             return;
         }
@@ -421,7 +452,7 @@ impl WindowShell {
             return;
         }
         self.on_cursor_moved(at);
-        self.on_left_mouse_released(event_loop);
+        self.on_left_mouse_released(leave);
         // What was pointed at in a pane goes on being told of.
         let point = [at.x as f32, at.y as f32];
         let stays = self.point_over_side_pane(point)

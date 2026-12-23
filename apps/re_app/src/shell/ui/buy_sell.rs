@@ -271,7 +271,7 @@ impl WindowShell {
     }
 
     fn buy_sell_control_under_cursor(&self) -> Option<BuySellControl> {
-        self.buy_sell_control_at(self.cursor_on_canvas()?)
+        self.buy_sell_control_at(self.cursor_on_pane_canvas()?)
     }
 
     /// Pushes the goods up by `by` more, as far as they go.
@@ -350,7 +350,7 @@ impl WindowShell {
         else {
             return;
         };
-        let (Some(point), Some(page)) = (self.cursor_on_canvas(), self.buy_sell_page()) else {
+        let (Some(point), Some(page)) = (self.cursor_on_pane_canvas(), self.buy_sell_page()) else {
             return;
         };
         let scroll = self
@@ -393,7 +393,7 @@ impl WindowShell {
 
     /// The player's thing under `point` on the screen.
     fn inventory_item_at(&self, point: [f32; 2]) -> Option<i32> {
-        let (width, height) = self.surface_size()?;
+        let (width, height) = self.pane_surface_size()?;
         self.shown_inventory_items()
             .into_iter()
             .rev()
@@ -407,7 +407,8 @@ impl WindowShell {
     /// A press at `point` on the screen while a shop is open. Returns `false` when it is not
     /// the shop's: it may put the thing in the player's hand down.
     pub(crate) fn press_shop_at(&mut self, point: [f32; 2]) -> bool {
-        let (true, Some((width, height))) = (self.buy_sell.is_some(), self.surface_size()) else {
+        let (true, Some((width, height))) = (self.buy_sell.is_some(), self.pane_surface_size())
+        else {
             return false;
         };
         let canvas_point = re_ui::ui_canvas_point(width as f32, height as f32, point);

@@ -210,13 +210,15 @@ pub(crate) fn build_pane_vertices(
         }
         return vertices;
     }
+    let pane_height = frame.pane_height(height as u32) as f32;
+    let pane_scale = frame.ui_scale.map(|scale| scale * pane_height / height);
     if let Some(character) = frame.character.as_ref() {
         push_advancement_overlay_vertices(
             &mut vertices,
             width,
-            height,
+            pane_height,
             &character.data,
-            frame.ui_scale,
+            pane_scale,
             advancement_skinned,
             advancement_skinned.then_some(rollover_large_font).flatten(),
         );
@@ -225,9 +227,9 @@ pub(crate) fn build_pane_vertices(
         push_discipline_overlay_vertices(
             &mut vertices,
             width,
-            height,
+            pane_height,
             discipline,
-            frame.ui_scale,
+            pane_scale,
             advancement_skinned.then_some(rollover_large_font).flatten(),
         );
     }
@@ -237,9 +239,9 @@ pub(crate) fn build_pane_vertices(
         push_quest_overlay_vertices(
             &mut vertices,
             width,
-            height,
+            pane_height,
             quest,
-            frame.ui_scale,
+            pane_scale,
             rollover_large_font,
         );
         side_pane_visible = true;
@@ -249,12 +251,15 @@ pub(crate) fn build_pane_vertices(
         push_inventory_overlay_vertices(
             &mut vertices,
             width,
-            height,
+            pane_height,
             inventory,
-            frame.ui_scale,
+            pane_scale,
             rollover_large_font,
         );
         side_pane_visible = true;
+    }
+    for vertex in &mut vertices {
+        vertex.position = from_pane_height(vertex.position, pane_height, height);
     }
     if side_pane_visible {
         // What is under the pointer is described over the panes too.
@@ -309,6 +314,12 @@ pub(crate) fn build_pane_vertices(
     }
 
     vertices
+}
+
+/// Where on a screen `height` high a vertex goes that was laid out for one `pane_height` high
+/// with the same top.
+pub(crate) fn from_pane_height([x, y]: [f32; 2], pane_height: f32, height: f32) -> [f32; 2] {
+    [x, 1.0 - (1.0 - y) * pane_height / height]
 }
 
 /// Takes `faded` (0 to 1) of the opacity off `vertices`.

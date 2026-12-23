@@ -390,6 +390,13 @@ impl UiOverlayPipeline {
         let status_bar_skinned = frame.status_bar.is_some() && self.status_bar_skin.is_some();
         let map_skinned = frame.map.is_some() && self.map_skin.is_some();
         self.upload_escape_menu(device, queue, width, height, frame.escape_menu);
+        let pane_height = frame.pane_height(height.max(1));
+        let hang = |vertices: &mut Vec<RolloverTextureVertex>| {
+            let height = height.max(1) as f32;
+            for vertex in vertices {
+                vertex.position = from_pane_height(vertex.position, pane_height as f32, height);
+            }
+        };
         if let Some(atlas) = self.pending_glyph_atlas.take() {
             self.glyph_atlas = upload_glyph_atlas(
                 device,
@@ -517,13 +524,13 @@ impl UiOverlayPipeline {
                 if frame.character.is_some() {
                     vertices.extend(build_character_pane_skin_vertices(
                         width.max(1),
-                        height.max(1),
+                        pane_height,
                     ));
                 }
                 if frame.discipline.is_some() {
                     vertices.extend(build_discipline_pane_skin_vertices(
                         width.max(1),
-                        height.max(1),
+                        pane_height,
                     ));
                 }
                 let mut controls = Vec::new();
@@ -531,7 +538,7 @@ impl UiOverlayPipeline {
                 if let Some(character) = frame.character.as_ref() {
                     let (pane_controls, pane_textures) = build_character_control_vertices(
                         width.max(1),
-                        height.max(1),
+                        pane_height,
                         &character.data,
                     );
                     controls.extend(pane_controls);
@@ -539,11 +546,12 @@ impl UiOverlayPipeline {
                 }
                 if let Some(discipline) = frame.discipline.as_ref() {
                     let (pane_controls, pane_textures) =
-                        build_discipline_control_vertices(width.max(1), height.max(1), discipline);
+                        build_discipline_control_vertices(width.max(1), pane_height, discipline);
                     controls.extend(pane_controls);
                     textures.extend(pane_textures);
                 }
                 vertices.extend(controls);
+                hang(&mut vertices);
                 (vertices, textures)
             }
         } else {
@@ -645,15 +653,16 @@ impl UiOverlayPipeline {
                 queue.write_buffer(buffer, 0, bytemuck::cast_slice(&frontend_menu_vertices));
             }
         }
-        let (quest_skin_vertices, quest_icon_texture_names) = if quest_skinned {
+        let (mut quest_skin_vertices, quest_icon_texture_names) = if quest_skinned {
             build_quest_skin_vertices(
                 width.max(1),
-                height.max(1),
+                pane_height,
                 frame.quest.as_ref().expect("quest frame"),
             )
         } else {
             (Vec::new(), Vec::new())
         };
+        hang(&mut quest_skin_vertices);
         self.quest_icon_texture_names = quest_icon_texture_names;
         self.quest_skin_vertex_count = quest_skin_vertices.len() as u32;
         if !quest_skin_vertices.is_empty() {
@@ -672,11 +681,11 @@ impl UiOverlayPipeline {
                 queue.write_buffer(buffer, 0, bytemuck::cast_slice(&quest_skin_vertices));
             }
         }
-        let (inventory_skin_vertices, inventory_icon_texture_names) = if inventory_skinned {
+        let (mut inventory_skin_vertices, inventory_icon_texture_names) = if inventory_skinned {
             let icon_sizes = self.inventory_skin.as_ref().map(|skin| &skin.icon_sizes);
             build_inventory_skin_vertices(
                 width.max(1),
-                height.max(1),
+                pane_height,
                 frame.inventory.as_ref(),
                 frame.held_inventory_item.as_ref(),
                 self.inventory_skin
@@ -688,6 +697,7 @@ impl UiOverlayPipeline {
         } else {
             (Vec::new(), Vec::new())
         };
+        hang(&mut inventory_skin_vertices);
         self.inventory_pane_visible = frame.inventory.is_some();
         let vault_frame = frame
             .inventory
@@ -892,6 +902,7 @@ impl UiOverlayPipeline {
             queue,
             width.max(1) as f32,
             height.max(1) as f32,
+            pane_height as f32,
             frame.buy_sell.as_ref(),
             &mut vertices,
         );

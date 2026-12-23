@@ -85,7 +85,7 @@ impl WindowShell {
     /// Whether `point` is on the vault's OK button.
     pub(crate) fn vault_ok_button_at(&self, point: [f32; 2]) -> bool {
         self.vault_open
-            && self.surface_size().is_some_and(|(width, height)| {
+            && self.pane_surface_size().is_some_and(|(width, height)| {
                 point_in_rect(point, self.vault_layout().ok_button_rect(width, height))
             })
     }
@@ -95,7 +95,7 @@ impl WindowShell {
     /// The inventory grid cell under `point`: the vault's grid too while the vault is open, and
     /// the belt while the status bar is shown.
     pub(crate) fn inventory_grid_cell_at(&self, point: [f32; 2]) -> Option<(u32, u32, u32)> {
-        let (width, height) = self.surface_size()?;
+        let (width, height) = self.pane_surface_size()?;
         re_ui::inventory_overlay_grid_cell_at(width, height, point)
             .or_else(|| {
                 self.vault_open
@@ -114,7 +114,7 @@ impl WindowShell {
         if cell.0 & 0x1ff != 0 {
             return Some(cell);
         }
-        let (_, height) = self.surface_size()?;
+        let (_, height) = self.pane_surface_size()?;
         let held = held_inventory_overlay_item(self.script_runtime.as_ref()?, [0, 0])?;
         let corner = held_item_corner_cell_point(
             point,
@@ -135,7 +135,7 @@ impl WindowShell {
     /// status bar; clicks there stay with the pane and nothing held is put down in the world.
     pub(crate) fn point_over_left_pane(&self, point: [f32; 2]) -> bool {
         self.left_pane_open()
-            && self.surface_size().is_some_and(|(width, height)| {
+            && self.pane_surface_size().is_some_and(|(width, height)| {
                 let [x, y, w, h] =
                     re_ui::ui_screen_rect(width as f32, height as f32, re_ui::VAULT_PANE_RECT);
                 point[0] < x + w && point[1] >= y && point[1] < y + h
@@ -145,7 +145,7 @@ impl WindowShell {
     /// Whether `point` is on the pane open on the right, the inventory or the disciplines.
     pub(crate) fn point_over_right_pane(&self, point: [f32; 2]) -> bool {
         (self.inventory_open || self.discipline_open)
-            && self.surface_size().is_some_and(|(width, height)| {
+            && self.pane_surface_size().is_some_and(|(width, height)| {
                 let [x, y, _, h] =
                     re_ui::ui_screen_rect(width as f32, height as f32, re_ui::INVENTORY_PANE_RECT);
                 point[0] >= x && point[1] >= y && point[1] < y + h

@@ -80,6 +80,26 @@ pub struct ConsoleOverlayFrame {
     /// Panels over everything else, the last on top.
     pub panels: Vec<UiPanelFrame>,
     pub ui_scale: Option<f32>,
+    /// How much bigger than usual the panes beside the world are; they grow down and to the
+    /// sides from the middle of the screen's top. Anything under 1 leaves them as they are.
+    pub pane_zoom: f32,
+}
+
+impl ConsoleOverlayFrame {
+    /// The height of the screen the panes are laid out for.
+    pub fn pane_height(&self, height: u32) -> u32 {
+        pane_height(height, self.pane_zoom)
+    }
+}
+
+/// The height of the screen that panes `zoom` times bigger than usual are laid out for: a
+/// canvas that hangs from the top of the screen grows with its height.
+pub fn pane_height(height: u32, zoom: f32) -> u32 {
+    if zoom > 1.0 {
+        (height as f32 * zoom).round() as u32
+    } else {
+        height
+    }
 }
 
 /// The words a lost game ends with.

@@ -552,6 +552,7 @@ impl WindowShell {
             self.desktop_input.pointer.last_cursor.and_then(|cursor| {
                 let point = [cursor.x as f32, cursor.y as f32];
                 let player_guid = self.script_runtime.as_ref()?.current_player_guid();
+                let (width, height) = self.pane_surface_size()?;
                 let (name, level) = self.discipline_pane_row_at_point(point, width, height)?;
                 self.status_bar_discipline_rollover(player_guid, &name, level)
             })
@@ -1081,6 +1082,7 @@ impl WindowShell {
                 }),
             panels: self.panel_frames(),
             ui_scale: self.console_ui_scale(width, height),
+            pane_zoom: self.pane_zoom(),
         }
     }
 

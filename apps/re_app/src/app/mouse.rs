@@ -72,8 +72,10 @@ impl WindowShell {
         }
         if self.inventory_open && self.cursor_over_side_pane() {
             if state == ElementState::Pressed
-                && let (Some(cursor), Some((width, height))) =
-                    (self.desktop_input.pointer.last_cursor, self.surface_size())
+                && let (Some(cursor), Some((width, height))) = (
+                    self.desktop_input.pointer.last_cursor,
+                    self.pane_surface_size(),
+                )
             {
                 let point = [cursor.x as f32, cursor.y as f32];
                 let item_guid = self
@@ -310,7 +312,8 @@ impl WindowShell {
         }
     }
 
-    pub(crate) fn on_left_mouse_released(&mut self, event_loop: &ActiveEventLoop) {
+    /// Lets the left button go. `leave` ends the program, for the button that asks for it.
+    pub(crate) fn on_left_mouse_released(&mut self, leave: &dyn Fn()) {
         if self.script_camera_holds_input() {
             return;
         }
@@ -327,7 +330,7 @@ impl WindowShell {
         }
         if self.message_log_grip.take().is_some()
             || self.release_read_text()
-            || self.release_buy_sell(self.cursor_on_canvas())
+            || self.release_buy_sell(self.cursor_on_pane_canvas())
         {
             return;
         }
@@ -346,7 +349,7 @@ impl WindowShell {
                     "mmsingleplayerbutton" => {
                         self.open_frontend(WindowFrontendMenu::SinglePlayer);
                     }
-                    "mmquitbutton" => event_loop.exit(),
+                    "mmquitbutton" => leave(),
                     "spnewbutton" => self.ask_for_new_game(),
                     "spmainmenubutton" => self.open_frontend(WindowFrontendMenu::Main),
                     _ => self.option_button(menu, &name),
@@ -464,9 +467,10 @@ impl WindowShell {
         if self.discipline_open
             && let pressed @ Some(_) = self.discipline_pane.pressed_control.take()
         {
-            let hovered = if let (Some(cursor), Some((width, height))) =
-                (self.desktop_input.pointer.last_cursor, self.surface_size())
-            {
+            let hovered = if let (Some(cursor), Some((width, height))) = (
+                self.desktop_input.pointer.last_cursor,
+                self.pane_surface_size(),
+            ) {
                 self.discipline_pane_control_at_point(
                     [cursor.x as f32, cursor.y as f32],
                     width,

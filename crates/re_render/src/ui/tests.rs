@@ -17,6 +17,7 @@ fn inactive_overlay_builds_no_vertices() {
         rollover_faded: 0.0,
         rollover_large_faded: 0.0,
         rollover_shift: [0.0; 2],
+        pane_zoom: 1.0,
         advancement: None,
         character: None,
         discipline: None,
@@ -56,6 +57,7 @@ fn active_overlay_builds_background_and_prompt_vertices() {
         rollover_faded: 0.0,
         rollover_large_faded: 0.0,
         rollover_shift: [0.0; 2],
+        pane_zoom: 1.0,
         advancement: None,
         character: None,
         discipline: None,
@@ -1969,4 +1971,27 @@ fn the_performance_display_stays_in_its_corner() {
     vertices.clear();
     push_performance(&mut vertices, 1280., 720., &Default::default(), None);
     assert!(vertices.is_empty());
+}
+
+#[test]
+fn bigger_panes_hang_from_the_top_of_the_screen() {
+    let frame = ConsoleOverlayFrame {
+        pane_zoom: 1.25,
+        ..Default::default()
+    };
+    let (width, height) = (2400.0, 1080.0);
+    let tall = frame.pane_height(1080) as f32;
+    assert_eq!(tall, 1350.0);
+    // The upper left corner of the canvas' right half stays, its foot goes down.
+    for (point, there) in [
+        ([320.0, 480.0], [1200.0, 0.0]),
+        ([320.0, 160.0], [1200.0, 900.0]),
+    ] {
+        let [x, y, ..] = ui_screen_rect(width, tall, [point[0], point[1], 0.0, 0.0]);
+        let laid_out = [x / width * 2.0 - 1.0, 1.0 - y / tall * 2.0];
+        let [x, y] = from_pane_height(laid_out, tall, height);
+        let shown = [(x + 1.0) * 0.5 * width, (1.0 - y) * 0.5 * height];
+        assert!((shown[0] - there[0]).abs() < 0.01 && (shown[1] - there[1]).abs() < 0.01);
+    }
+    assert_eq!(ConsoleOverlayFrame::default().pane_height(1080), 1080);
 }

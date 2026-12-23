@@ -2466,13 +2466,16 @@ fn picture(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<(
 #[cfg(target_os = "windows")]
 fn finger(shell: &mut WindowShell, id: u64, phase: TouchPhase, [x, y]: [f32; 2]) {
     shell.hands.led_by = LedBy::Fingers;
-    shell.handle_touch(Touch {
+    let released = shell.handle_touch(Touch {
         device_id: winit::event::DeviceId::dummy(),
         phase,
         location: PhysicalPosition::new(f64::from(x), f64::from(y)),
         force: None,
         id,
     });
+    if let Some(at) = released {
+        shell.lift_pointer(&|| (), at);
+    }
 }
 
 /// The fingers lead a player through the mines: the stick walks, the button strikes, the
@@ -2599,6 +2602,41 @@ fn fingers_lead_the_player() -> Result<()> {
         shell.hands.list = None;
     }
     assert!(shell.inventory_open);
+    // The finger pulls the scroll from the belt into the bag and back.
+    let (width, height) = shell.pane_surface_size().context("no surface")?;
+    let on_belt = |shell: &WindowShell| {
+        let items = inventory_overlay_items(shell.script_runtime.as_ref()?);
+        items.into_iter().find(|item| item.slot_code == 0x200)
+    };
+    let mut scroll = on_belt(&shell).context("nothing on the belt")?;
+    let belt = middle(TouchButton::Belt(scroll.grid_x)).context("no belt")?;
+    scroll.slot_code = 0x400;
+    (scroll.grid_x, scroll.grid_y) = (4, 2);
+    let bag = re_ui::inventory_overlay_item_rect(width, height, &scroll);
+    let [x, y, w, h] = bag.context("no bag")?;
+    let above = layout.unit * 30.0;
+    let bag = [x + w * 0.5, y + h * 0.5 + above];
+    let mut pull = |shell: &mut WindowShell, from: [f32; 2], to: [f32; 2]| {
+        finger(shell, 5, TouchPhase::Started, from);
+        let half = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];
+        finger(shell, 5, TouchPhase::Moved, half);
+        finger(shell, 5, TouchPhase::Moved, to);
+        picture(shell, &mut clock, "pull")?;
+        finger(shell, 5, TouchPhase::Ended, to);
+        anyhow::Ok(())
+    };
+    pull(&mut shell, belt, bag)?;
+    assert!(!shell.current_player_holds_item());
+    let runtime = shell.script_runtime.as_ref().context("no scripts")?;
+    let items = inventory_overlay_items(runtime);
+    let put = items.iter().find(|item| item.item_guid == scroll.item_guid);
+    let place = put.map(|item| (item.slot_code & 0x1ff, item.grid_x, item.grid_y));
+    assert_eq!(place, Some((0, 4, 2)));
+    pull(&mut shell, [bag[0], bag[1] - above], belt)?;
+    assert_eq!(
+        on_belt(&shell).map(|item| item.item_guid),
+        Some(scroll.item_guid)
+    );
     // The same corner closes what is open.
     let corner = middle(TouchButton::Menu).context("no button")?;
     finger(&mut shell, 4, TouchPhase::Started, corner);

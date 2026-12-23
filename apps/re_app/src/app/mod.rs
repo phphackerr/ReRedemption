@@ -496,7 +496,7 @@ impl ApplicationHandler for WindowShell {
                 ..
             } => {
                 self.desktop_input.pointer.left_button = false;
-                self.on_left_mouse_released(event_loop);
+                self.on_left_mouse_released(&|| event_loop.exit());
             }
             WindowEvent::MouseInput {
                 state,

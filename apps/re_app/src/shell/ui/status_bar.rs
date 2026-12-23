@@ -119,7 +119,7 @@ impl WindowShell {
         if !self.inventory_open || !self.play_shown() {
             return None;
         }
-        let (width, height) = self.surface_size()?;
+        let (width, height) = self.pane_surface_size()?;
         self.shown_inventory_items()
             .into_iter()
             .rev()

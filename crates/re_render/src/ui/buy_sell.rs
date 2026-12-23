@@ -121,6 +121,7 @@ impl UiOverlayPipeline {
         device: &wgpu::Device,
         queue: &crate::FrameQueue,
         width: f32,
+        screen_height: f32,
         height: f32,
         frame: Option<&BuySellOverlayFrame>,
         vertices: &mut Vec<ConsoleOverlayVertex>,
@@ -166,6 +167,9 @@ impl UiOverlayPipeline {
                 push_textured_rect_px(&mut art, width, height, rect, uv);
                 pass.icon = Some(name);
             }
+            for vertex in &mut art {
+                vertex.position = from_pane_height(vertex.position, height, screen_height);
+            }
             let buffer = pass.art.get_or_insert_with(|| {
                 let quads = skin.textures.len() + 1;
                 device.create_buffer(&wgpu::BufferDescriptor {
@@ -181,6 +185,7 @@ impl UiOverlayPipeline {
             .skin
             .as_ref()
             .map_or(BuySellLayout::fallback(), |skin| &skin.layout);
+        let texts = vertices.len();
         if let Some(font) = self.status_bar_font.as_ref() {
             for (rect, lines) in [
                 (layout.name_box, &frame.name_lines),
@@ -189,6 +194,9 @@ impl UiOverlayPipeline {
             ] {
                 push_status_bar_message_vertices(vertices, width, height, rect, lines, font, 1.0);
             }
+        }
+        for vertex in &mut vertices[texts..] {
+            vertex.position = from_pane_height(vertex.position, height, screen_height);
         }
     }
 

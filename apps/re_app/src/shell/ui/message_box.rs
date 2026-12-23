@@ -318,14 +318,16 @@ impl WindowShell {
     pub(crate) fn gold_button_under_cursor(&self) -> bool {
         let [x, y, width, height] = GOLD_BUTTON;
         self.inventory_open
-            && self.cursor_on_canvas().is_some_and(|point| {
+            && self.cursor_on_pane_canvas().is_some_and(|point| {
                 point[0] >= x && point[0] < x + width && point[1] >= y && point[1] < y + height
             })
     }
 
     /// The held button that throws money away, as drawn over the inventory pane.
     pub(crate) fn gold_button_frame(&self) -> Option<re_ui::UiPanelFrame> {
-        (self.gold_button_pressed && self.gold_button_under_cursor()).then(|| re_ui::UiPanelFrame {
+        // The art lies on the canvas, where the pane is not while it is bigger.
+        let shown = self.gold_button_pressed && self.pane_zoom() == 1.0;
+        (shown && self.gold_button_under_cursor()).then(|| re_ui::UiPanelFrame {
             art: vec![(GOLD_BUTTON_PRESSED.into(), GOLD_BUTTON)],
             ..re_ui::UiPanelFrame::default()
         })
