@@ -419,7 +419,8 @@ impl GameRuntime {
             let Some(actor_position) = self.actor_position(actor_guid) else {
                 continue;
             };
-            let permission = self.actor_action_permission(actor_guid);
+            // One sent somewhere by a script looks around on the way as well.
+            let permission = self.actor_permission_on_errand(actor_guid);
             let search_distance = if profile.search_distance.is_finite()
                 && permission != ActorActionPermission::Blocked
             {
@@ -489,6 +490,8 @@ impl GameRuntime {
                     actor_guid,
                     target_guid,
                 });
+            // Whatever walk it was on is over.
+            self.halt_actor_walk(actor_guid);
             let old_mode = self
                 .world_state
                 .actor(actor_guid)
@@ -627,6 +630,20 @@ impl GameRuntime {
                 .is_some_and(|actor| actor.target_guid.is_some())
             {
                 self.homeward.remove(&actor_guid);
+                self.cancel_actor_move_animation(actor_guid);
+            }
+        }
+        // A script that sends an enemy off in the middle of a fight does not hold it for long.
+        let sent_away = self.world_state.actors.values().filter(|actor| {
+            actor.send_to_pos.is_some()
+                && actor.target_guid.is_some()
+                && matches!(
+                    actor.ai_mode_raw,
+                    Some(AI_MODE_RAW_ENEMY | AI_MODE_RAW_GUARD)
+                )
+        });
+        for actor_guid in sent_away.map(|actor| actor.guid).collect::<Vec<_>>() {
+            if self.ai_dispatch_update_allowed_in_world(actor_guid, collision) {
                 self.cancel_actor_move_animation(actor_guid);
             }
         }

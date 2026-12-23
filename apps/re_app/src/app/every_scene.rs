@@ -1806,3 +1806,51 @@ fn barrels_break_under_attack() -> Result<()> {
     assert!(runtime.actor_target_for_guid(barrel, near).is_none());
     Ok(())
 }
+
+/// A monster its script sends to and fro sees whoever comes up to it and leaves its round.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn a_walking_guard_notices_the_leader() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let request = WindowLoadRequest::ChronicleScene {
+        chronicle: "prague.nsc".into(),
+        location: "SilverMines".into(),
+        scene: "SIM1_5_1.nsd".into(),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+    live(&mut shell, &mut clock, 1);
+    let actors = runtime_of(&mut shell).world_state.actors.keys();
+    let places: Vec<_> = actors.copied().collect();
+    let place = |shell: &mut WindowShell, guid| runtime_of(shell).actor_position(guid);
+    let starts: Vec<_> = places
+        .into_iter()
+        .filter_map(|guid| Some((guid, place(&mut shell, guid)?)))
+        .collect();
+    live(&mut shell, &mut clock, 5);
+    let walkers: Vec<_> = starts
+        .into_iter()
+        .filter(|&(guid, start)| place(&mut shell, guid).is_some_and(|now| now != start))
+        .collect();
+    let leader = runtime_of(&mut shell).current_player_guid();
+    let mut noticed = 0;
+    for (guid, start) in walkers {
+        let template = runtime_of(&mut shell).thing_template_name(guid);
+        if template.as_deref() != Some("szlachta") {
+            continue;
+        }
+        // The way it has come is clear.
+        let player = shell.player.as_mut().context("no player")?;
+        player.controller.position = start;
+        live(&mut shell, &mut clock, 2);
+        let runtime = runtime_of(&mut shell);
+        let enemy = runtime.world_state.actor(guid).context("gone")?;
+        println!("{guid}: {:?}", enemy.target_guid);
+        assert_eq!(enemy.target_guid, Some(leader));
+        noticed += 1;
+    }
+    assert!(noticed > 0);
+    Ok(())
+}

@@ -228,6 +228,18 @@ impl GameRuntime {
     }
 
     pub fn actor_action_permission(&self, actor_guid: i32) -> ActorActionPermission {
+        if self
+            .world_state
+            .actor(actor_guid)
+            .is_some_and(|actor| actor.send_to_pos.is_some())
+        {
+            return ActorActionPermission::Blocked;
+        }
+        self.actor_permission_on_errand(actor_guid)
+    }
+
+    /// As [`Self::actor_action_permission`], but an actor a script sent somewhere may act.
+    pub(crate) fn actor_permission_on_errand(&self, actor_guid: i32) -> ActorActionPermission {
         self.actor_action_permission_with_recovery(actor_guid, true)
     }
 
@@ -267,7 +279,6 @@ impl GameRuntime {
             || self.feed_bites.contains_key(&actor_guid)
             || self.feed_chasers.contains(&actor_guid)
             || actor.stopped_action
-            || actor.send_to_pos.is_some()
             || actor.flags & THING_AF_STAKED != 0
             || actor.flags2 & COMBAT_ACTOR_ACTION_LOCKED_FLAG2 != 0
             || self.actor_effect_action_disabled.contains(&actor_guid)
