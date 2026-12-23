@@ -198,7 +198,10 @@ fn vs_model(input: ModelVertexIn) -> VertexOut {
 fn vs_sky(input: ModelVertexIn) -> VertexOut {
     var out: VertexOut;
     let bone_index = min(input.bone_index, 7u);
-    let sky_position = globals.sky_bones[bone_index] * vec4<f32>(input.position, 1.0);
+    // Some phones' OpenGL ES drivers do not link the shader when the bone is picked right from
+    // the uniforms.
+    var bones = globals.sky_bones;
+    let sky_position = bones[bone_index] * vec4<f32>(input.position, 1.0);
     let clip = globals.sky_view_proj * sky_position;
     out.clip_position = vec4<f32>(clip.xy, clip.w * 0.999999, clip.w);
     out.base_uv = input.uv + material.base_uv_offset;
