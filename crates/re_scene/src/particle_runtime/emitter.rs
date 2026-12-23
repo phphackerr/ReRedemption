@@ -84,6 +84,8 @@ pub struct ParticleEmitterState {
     pub particles: Vec<ParticleInstance>,
     pub(crate) game_random: Option<re_core::rng::SharedRandom>,
     pub(crate) game_fast_random: Option<re_core::rng::SharedFastRandom>,
+    /// How dense the particles are set to be, 1 being as their emitters are written.
+    pub(crate) density: f32,
     pub(crate) emit_accumulator_ms: f32,
     /// Where the emitter was at the end of the last tick.
     pub(crate) previous_origin: Option<[f32; 3]>,
@@ -106,8 +108,8 @@ pub struct ParticleEmitterState {
     pub(crate) magic_records: Vec<MagicRecord>,
     pub(crate) pad_records: Vec<PadRecord>,
     pub(crate) rain_records: Vec<RainRecord>,
-    /// Since the rain stopped, and when it next thins by a drop; none while it falls.
-    pub(crate) rain_stop: Option<(f32, f32)>,
+    /// How the rain thins out; none while it falls.
+    pub(crate) rain_stop: Option<RainStop>,
     /// Where the scene is seen from, which the rain falls around.
     pub(crate) view_position: Option<[f32; 3]>,
     pub(crate) shock_time_ms: f32,
@@ -666,6 +668,69 @@ impl ParticleEmitterState {
         Self::new_with_optional_randoms(config, None, None)
     }
 
+    /// Sets how dense the particles are: fewer of them at a time, and most kinds less often.
+    pub fn set_density(&mut self, density: f32) {
+        if density == self.density {
+            return;
+        }
+        self.density = density;
+        let slots = self.slots();
+        match self.config.emitter_type {
+            ParticleEmitterType::Rain if self.rain_stop.is_none() => {
+                self.rain_records.clear();
+                self.particles.clear();
+            }
+            ParticleEmitterType::Pad
+            | ParticleEmitterType::Shock
+            | ParticleEmitterType::Ring
+            | ParticleEmitterType::Trail
+            | ParticleEmitterType::Beam => {}
+            _ => {
+                let let_go = self
+                    .fire_slot_ids
+                    .split_off(slots.min(self.fire_slot_ids.len()));
+                self.particles
+                    .retain(|particle| !let_go.contains(&particle.id));
+                self.particles.truncate(slots);
+            }
+        }
+    }
+
+    /// How many particles there are at most at the density set.
+    pub(crate) fn slots(&self) -> usize {
+        self.scaled_count(self.config.max_particles)
+    }
+
+    pub(crate) fn scaled_count(&self, count: usize) -> usize {
+        (count as f32 * self.density).max(0.0) as usize
+    }
+
+    /// How long from one birth to the next at the density set, which counts for no less than a
+    /// tenth.
+    pub(crate) fn birth_interval_ms(&self) -> f32 {
+        (self.config.birth_interval_ms.floor() / self.density.max(0.1)).floor()
+    }
+
+    /// Whether nothing is left to see of an emitter that has stopped.
+    pub fn is_spent(&self) -> bool {
+        match self.config.emitter_type {
+            // They go with the thing they are on.
+            ParticleEmitterType::Beam | ParticleEmitterType::Object => true,
+            ParticleEmitterType::Trail => self
+                .trail_records
+                .iter()
+                .all(|record| record.remaining_life_fraction <= 0.0),
+            ParticleEmitterType::Shock | ParticleEmitterType::Ring => self
+                .shock_records
+                .iter()
+                .all(|record| record.remaining_life_fraction <= 0.0),
+            ParticleEmitterType::Pad => {
+                self.pad_records.iter().all(|record| record.progress <= 0.0)
+            }
+            _ => self.particles.is_empty(),
+        }
+    }
+
     pub(crate) fn fast_next_u32(&mut self) -> u32 {
         self.game_fast_random.as_ref().map_or_else(
             || self.rng.next_u32(),
@@ -906,7 +971,7 @@ impl ParticleEmitterState {
                 0.0
             };
             self.spawn_particles(origin, spawn_count, backdate_ms);
-            if self.particles.len() >= self.config.max_particles {
+            if self.particles.len() >= self.slots() {
                 self.emit_accumulator_ms = 0.0;
                 break;
             }
@@ -1077,10 +1142,7 @@ impl ParticleEmitterState {
     }
 
     pub(crate) fn spawn_particles(&mut self, origin: [f32; 3], count: usize, backdate_ms: f32) {
-        let available = self
-            .config
-            .max_particles
-            .saturating_sub(self.particles.len());
+        let available = self.slots().saturating_sub(self.particles.len());
         for _ in 0..available.min(count) {
             let id = self.next_particle_id;
             self.next_particle_id = self.next_particle_id.wrapping_add(1).max(1);

@@ -262,6 +262,61 @@ pub(crate) fn downsample_rgba_box(
 }
 
 impl GpuSceneStaticResources {
+    /// Leaves a model `factor` of the vertices it can do without. Returns the batches that
+    /// changed, each with the number of indices it draws now.
+    pub(crate) fn set_drawable_detail(
+        &mut self,
+        queue: &wgpu::Queue,
+        drawable_index: usize,
+        factor: f32,
+    ) -> Vec<(usize, u32, u32)> {
+        let Some(model_index_buffer) = self.buffers.model_index.as_ref() else {
+            return Vec::new();
+        };
+        let mut changed = Vec::new();
+        for surface_index in 0..self.model_lod_surfaces.len() {
+            if self.model_lod_surfaces[surface_index].drawable_index != drawable_index {
+                continue;
+            }
+            let target_vertex_count = model_lod_vertex_count(
+                self.model_lod_surfaces[surface_index].min_vertex_count,
+                self.model_lod_surfaces[surface_index].vertex_count,
+                factor,
+            );
+            if target_vertex_count == self.model_lod_surfaces[surface_index].current_vertex_count {
+                continue;
+            }
+            let collapsed = collapse_model_lod_surface_indices(
+                &self.model_lod_surfaces[surface_index].original_indices,
+                self.model_lod_surfaces[surface_index].first_vertex,
+                target_vertex_count,
+                &self.model_lod_surfaces[surface_index].collapse_indices,
+            );
+            let first_index = self.model_lod_surfaces[surface_index].first_index as usize;
+            if first_index <= self.model_indices.len()
+                && collapsed.len() <= self.model_indices.len().saturating_sub(first_index)
+            {
+                self.model_indices[first_index..first_index + collapsed.len()]
+                    .copy_from_slice(&collapsed);
+                if !collapsed.is_empty() {
+                    queue.write_buffer(
+                        model_index_buffer,
+                        self.model_lod_surfaces[surface_index].first_index as u64 * 4,
+                        bytemuck::cast_slice(&collapsed),
+                    );
+                }
+            }
+            self.model_lod_surfaces[surface_index].current_vertex_count = target_vertex_count;
+            self.model_lod_surfaces[surface_index].current_index_count = collapsed.len() as u32;
+            changed.push((
+                drawable_index,
+                self.model_lod_surfaces[surface_index].batch_index,
+                collapsed.len() as u32,
+            ));
+        }
+        changed
+    }
+
     pub fn update_model_lod_for_camera(
         &mut self,
         queue: &wgpu::Queue,
@@ -269,9 +324,6 @@ impl GpuSceneStaticResources {
         camera_forward: [f32; 3],
         visual: &SceneVisualUpload,
     ) -> Vec<(usize, u32, u32)> {
-        let Some(model_index_buffer) = self.buffers.model_index.as_ref() else {
-            return Vec::new();
-        };
         let mut changed = Vec::new();
         for drawable_index in 0..self.model_drawables.len() {
             let Some(origin) = self.model_drawables[drawable_index].frame_position else {
@@ -297,48 +349,7 @@ impl GpuSceneStaticResources {
                 visual.model_lod_min,
                 visual.model_lod_max,
             );
-            for surface_index in 0..self.model_lod_surfaces.len() {
-                if self.model_lod_surfaces[surface_index].drawable_index != drawable_index {
-                    continue;
-                }
-                let target_vertex_count = model_lod_vertex_count(
-                    self.model_lod_surfaces[surface_index].min_vertex_count,
-                    self.model_lod_surfaces[surface_index].vertex_count,
-                    factor,
-                );
-                if target_vertex_count
-                    == self.model_lod_surfaces[surface_index].current_vertex_count
-                {
-                    continue;
-                }
-                let collapsed = collapse_model_lod_surface_indices(
-                    &self.model_lod_surfaces[surface_index].original_indices,
-                    self.model_lod_surfaces[surface_index].first_vertex,
-                    target_vertex_count,
-                    &self.model_lod_surfaces[surface_index].collapse_indices,
-                );
-                let first_index = self.model_lod_surfaces[surface_index].first_index as usize;
-                if first_index <= self.model_indices.len()
-                    && collapsed.len() <= self.model_indices.len().saturating_sub(first_index)
-                {
-                    self.model_indices[first_index..first_index + collapsed.len()]
-                        .copy_from_slice(&collapsed);
-                    if !collapsed.is_empty() {
-                        queue.write_buffer(
-                            model_index_buffer,
-                            self.model_lod_surfaces[surface_index].first_index as u64 * 4,
-                            bytemuck::cast_slice(&collapsed),
-                        );
-                    }
-                }
-                self.model_lod_surfaces[surface_index].current_vertex_count = target_vertex_count;
-                self.model_lod_surfaces[surface_index].current_index_count = collapsed.len() as u32;
-                changed.push((
-                    drawable_index,
-                    self.model_lod_surfaces[surface_index].batch_index,
-                    collapsed.len() as u32,
-                ));
-            }
+            changed.extend(self.set_drawable_detail(queue, drawable_index, factor));
         }
         changed
     }

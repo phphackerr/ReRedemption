@@ -689,9 +689,9 @@ fn trail_builds_world_strip_from_endpoint_history() {
     state.tick_with_transform(10.0, [11.0, 2.0, 3.0], [0.0; 3]);
     let corners = state.billboard_snapshot()[1].world_corners.unwrap();
     assert_eq!(corners[2..], [[5.0, 9.0, 0.0], [5.0, 0.0, 0.0]]);
-    assert!(!state.trail_has_faded());
+    assert!(!state.is_spent());
     state.tick_with_emission(200.0, [11.0, 2.0, 3.0], false);
-    assert!(state.trail_has_faded());
+    assert!(state.is_spent());
 }
 
 #[test]
@@ -1859,4 +1859,42 @@ fn full_sparks_replace_their_oldest_sparks() {
     // Births never stop for want of room.
     let late = &newest_seen[60..];
     assert!(late.last() > late.first());
+}
+
+#[test]
+fn thinner_particles_are_fewer_and_rarer() {
+    let state_of = |kind: &str| {
+        let text = format!(
+            "{kind} thinned\n lifespan 1000\n birthrate 100\n maxparticles 10\n startsize 4\nend\n"
+        );
+        let plan = emitter_plan(text.as_bytes());
+        ParticleEmitterState::new(ParticleEmitterRuntimeConfig::from_plan(&plan))
+    };
+    let mut fire = state_of("fire");
+    assert_eq!((fire.slots(), fire.birth_interval_ms()), (10, 100.0));
+    fire.tick(1000.0, [0.0; 3]);
+    let full = fire.particles.len();
+    assert!(full > 5);
+    fire.set_density(0.5);
+    assert_eq!((fire.slots(), fire.birth_interval_ms()), (5, 200.0));
+    assert_eq!(fire.particles.len(), 5);
+    // Too thin to show anything, births still keep their pace.
+    fire.set_density(0.05);
+    assert_eq!((fire.slots(), fire.birth_interval_ms()), (0, 1000.0));
+    fire.tick(3000.0, [0.0; 3]);
+    assert!(fire.is_spent());
+    fire.set_density(1.0);
+    fire.tick(1000.0, [0.0; 3]);
+    assert!(!fire.is_spent());
+
+    let mut rain = state_of("rain");
+    rain.tick(10.0, [0.0; 3]);
+    assert_eq!(rain.particles.len(), 10);
+    rain.set_density(0.5);
+    rain.tick(10.0, [0.0; 3]);
+    assert_eq!(rain.particles.len(), 5);
+    rain.tick_with_emission(401.0, [0.0; 3], false);
+    assert!(rain.particles.len() < 5 && !rain.is_spent());
+    rain.tick_with_emission(3000.0, [0.0; 3], false);
+    assert!(rain.is_spent());
 }

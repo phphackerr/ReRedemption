@@ -111,7 +111,7 @@ impl ParticleEmitterState {
             ];
             let particle = self.spawn_fire_particle(point, age_ms, orientation_degrees);
             self.store_slot_particle(particle);
-            let mut interval_ms = self.config.birth_interval_ms.floor();
+            let mut interval_ms = self.birth_interval_ms();
             if self.config.birth_interval_variance_ms != 0 {
                 interval_ms +=
                     (self.fast_next_u32() % self.config.birth_interval_variance_ms) as f32;
@@ -198,7 +198,10 @@ impl ParticleEmitterState {
 
     /// Puts `particle` in the next slot, replacing whatever particle still held it.
     pub(crate) fn store_slot_particle(&mut self, particle: ParticleInstance) {
-        let slots = self.config.max_particles;
+        let slots = self.slots();
+        if slots == 0 {
+            return;
+        }
         if self.fire_slot_index >= slots {
             self.fire_slot_index = 0;
         }

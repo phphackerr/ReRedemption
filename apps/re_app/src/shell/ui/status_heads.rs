@@ -182,9 +182,24 @@ impl WindowShell {
         for index in 0..drawable_count {
             self.sync_status_bar_head(index, time_ms, &moments);
         }
+        let detail = self.status_bar_head_detail();
         if let Some((renderer, scene)) = self.status_bar_heads_scene() {
+            scene.set_model_detail(renderer.queue(), detail);
             scene.set_animation_time_ms(renderer.queue(), time_ms, None);
         }
+    }
+
+    /// How much of their finer shape the heads keep: as set for them, within what is set for
+    /// every model.
+    fn status_bar_head_detail(&self) -> f32 {
+        let detail = self.options.head_detail();
+        self.scene_plan.as_ref().map_or(detail, |plan| {
+            if detail < plan.visual.model_lod_min {
+                plan.visual.model_lod_min
+            } else {
+                detail.min(plan.visual.model_lod_max)
+            }
+        })
     }
 
     /// Notes what `actor_guid` goes through, for its face in the bar to show.

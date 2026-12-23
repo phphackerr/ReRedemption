@@ -47,6 +47,7 @@ impl ParticleEmitterState {
             particles: Vec::new(),
             game_random,
             game_fast_random,
+            density: 1.0,
             emit_accumulator_ms: 0.0,
             previous_origin: None,
             fire_slot_ids: Vec::new(),

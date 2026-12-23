@@ -250,6 +250,14 @@ impl Options {
             self.user.set_float(RENDER, key, [0.2, 0.5, 1., 1.][level]);
         }
     }
+    /// How dense the particles are.
+    pub(crate) fn particle_density(&self) -> f32 {
+        self.float(RENDER, "particleLOD", 1.)
+    }
+    /// How much of their finer shape the heads in the status bar keep.
+    pub(crate) fn head_detail(&self) -> f32 {
+        self.float(RENDER, "uiHeadLOD", 1.)
+    }
     pub(crate) fn apply_audio(&self, audio: &mut AudioRuntime) {
         audio.set_output_levels(
             self.float(MIX, "musicVolume", 0.75),

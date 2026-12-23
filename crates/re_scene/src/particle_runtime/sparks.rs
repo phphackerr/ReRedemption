@@ -316,7 +316,7 @@ impl ParticleEmitterState {
     }
 
     pub(crate) fn ring_billboard_snapshot(&self) -> Vec<ParticleBillboard> {
-        let segments = self.config.ring_segments.max(1);
+        let segments = self.scaled_count(self.config.ring_segments);
         let texture_step = self.config.texture_rate / segments as f32;
         let mut billboards = Vec::new();
         for record in self
@@ -434,7 +434,7 @@ impl ParticleEmitterState {
             let backdate_ms = (self.magic_time_ms - self.magic_next_emit_ms).max(0.0);
             self.spawn_magic_particle(origin, backdate_ms);
             self.magic_next_emit_ms += self.magic_birth_interval_ms();
-            if self.particles.len() >= self.config.max_particles {
+            if self.particles.len() >= self.slots() {
                 break;
             }
         }
@@ -451,7 +451,7 @@ impl ParticleEmitterState {
     }
 
     pub(crate) fn spawn_magic_particle(&mut self, origin: [f32; 3], backdate_ms: f32) {
-        if self.particles.len() >= self.config.max_particles {
+        if self.particles.len() >= self.slots() {
             return;
         }
         let dt_seconds = backdate_ms * 0.001;

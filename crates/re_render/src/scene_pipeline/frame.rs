@@ -1877,9 +1877,20 @@ impl SceneRenderPipeline {
             camera.forward_direction(),
             &visual,
         );
-        if changed.is_empty() {
-            return;
+        self.draw_model_detail(changed);
+    }
+
+    /// Leaves every model `factor` of the vertices it can do without.
+    pub fn set_model_detail(&mut self, queue: &wgpu::Queue, factor: f32) {
+        for drawable_index in 0..self.resources.model_drawables.len() {
+            let changed = self
+                .resources
+                .set_drawable_detail(queue, drawable_index, factor);
+            self.draw_model_detail(changed);
         }
+    }
+
+    fn draw_model_detail(&mut self, changed: Vec<(usize, u32, u32)>) {
         for (drawable_index, batch_index, index_count) in changed {
             for item in &mut self.draw_plan.items {
                 let Some(draw) = self.resources.blueprint.draws.get(item.draw_index) else {

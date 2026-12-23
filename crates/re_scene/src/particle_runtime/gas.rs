@@ -62,7 +62,7 @@ impl ParticleEmitterState {
             self.gas_next_emit_ms = self.gas_time_ms - lifetime_ms;
         }
 
-        let birthrate_ms = self.config.birth_interval_ms.max(0.0);
+        let birthrate_ms = self.birth_interval_ms();
         if birthrate_ms <= 0.0 {
             return;
         }

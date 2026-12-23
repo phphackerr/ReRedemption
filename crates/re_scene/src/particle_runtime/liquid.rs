@@ -206,7 +206,7 @@ impl ParticleEmitterState {
         if self.liquid_time_ms - self.liquid_next_emit_ms > lifetime_ms {
             self.liquid_next_emit_ms = self.liquid_time_ms - lifetime_ms;
         }
-        let birth_interval_ms = self.config.birth_interval_ms.max(0.0).floor();
+        let birth_interval_ms = self.birth_interval_ms().max(0.0);
         let group_cohesion = self.config.group_cohesion;
         if group_cohesion <= 0.0 {
             // No roll can pass: nothing is ever born.

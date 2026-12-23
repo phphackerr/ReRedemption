@@ -332,6 +332,7 @@ impl WindowShell {
             (&self.renderer, &mut self.particle_runtime)
         {
             particle_runtime.set_view_position(camera_eye);
+            particle_runtime.set_density(self.options.particle_density());
             let mut billboards = particle_runtime.advance_and_snapshot(animation_time_ms);
             if let (Some(script_runtime), Some(game_time_ms), Some(particle_plan)) = (
                 self.script_runtime.as_ref(),

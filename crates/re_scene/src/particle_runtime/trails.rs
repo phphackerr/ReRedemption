@@ -72,13 +72,6 @@ impl ParticleEmitterState {
         self.trail_line = Some(line);
     }
 
-    /// Whether nothing is left to see of the trail.
-    pub fn trail_has_faded(&self) -> bool {
-        self.trail_records
-            .iter()
-            .all(|record| record.remaining_life_fraction <= 0.0)
-    }
-
     pub(crate) fn tick_trail_records(
         &mut self,
         delta_ms: f32,
@@ -92,7 +85,9 @@ impl ParticleEmitterState {
             && self.trail_next_emit_ms <= self.trail_time_ms
         {
             self.spawn_trail_record(origin, orientation_degrees);
-            self.trail_next_emit_ms = self.trail_time_ms + self.config.birth_interval_ms.max(1.0);
+            // A thinner trail is drawn on more often.
+            let interval_ms = (self.config.birth_interval_ms.floor() * self.density).floor();
+            self.trail_next_emit_ms = self.trail_time_ms + interval_ms.max(1.0);
         }
 
         let life_delta = delta_ms / self.config.lifetime_ms.max(1.0);
@@ -397,13 +392,15 @@ impl ParticleEmitterState {
                 endpoint[2] - start[2],
             ];
             let distance = vector_length_squared(direction).sqrt();
-            let count_minus_one = (record.sample_offsets.len() - 1) as f32;
+            let samples = self.scaled_count(record.sample_offsets.len()).max(2);
+            let samples = samples.min(record.sample_offsets.len());
+            let count_minus_one = (samples - 1) as f32;
             let color = lerp_color(
                 self.config.end_color_rgba,
                 self.config.start_color_rgba,
                 record.remaining_life_fraction,
             );
-            for segment in 0..record.sample_offsets.len() - 1 {
+            for segment in 0..samples - 1 {
                 let t0 = segment as f32 / count_minus_one;
                 let t1 = (segment + 1) as f32 / count_minus_one;
                 let point = |t: f32| {

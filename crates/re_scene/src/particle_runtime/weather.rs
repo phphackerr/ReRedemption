@@ -8,6 +8,15 @@ pub(crate) struct RainRecord {
     pub(crate) turbulence_xy: [f32; 2],
 }
 
+/// Rain that has stopped: since when, when it next thins by a drop, and how many are left of
+/// those it has at full density.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RainStop {
+    elapsed_ms: f32,
+    next_thin_ms: f32,
+    left: usize,
+}
+
 impl ParticleEmitterState {
     /// Where the scene is seen from; rain falls in a box around it.
     pub fn set_view_position(&mut self, position: Option<[f32; 3]>) {
@@ -30,7 +39,7 @@ impl ParticleEmitterState {
             self.particles.clear();
         }
         if self.rain_records.is_empty() && self.rain_stop.is_none() {
-            let count = self.config.max_particles;
+            let count = self.slots();
             self.rain_records.reserve(count);
             self.particles.reserve(count);
             for _ in 0..count {
@@ -83,18 +92,22 @@ impl ParticleEmitterState {
         }
 
         if !emission_enabled {
-            let (elapsed_ms, next_thin_ms) = self.rain_stop.get_or_insert((0.0, 0.0));
-            *elapsed_ms += delta_ms;
-            let mut count = self.rain_records.len();
-            let interval_ms = self.config.birth_interval_ms.floor();
-            while count > 0 && *next_thin_ms < *elapsed_ms {
-                count -= 1;
+            let mut stop = self.rain_stop.unwrap_or(RainStop {
+                elapsed_ms: 0.0,
+                next_thin_ms: 0.0,
+                left: self.config.max_particles,
+            });
+            stop.elapsed_ms += delta_ms;
+            let interval_ms = self.birth_interval_ms();
+            while self.scaled_count(stop.left) > 0 && stop.next_thin_ms < stop.elapsed_ms {
+                stop.left -= 1;
                 if interval_ms <= 0.0 {
-                    count = 0;
-                    break;
+                    stop.left = 0;
                 }
-                *next_thin_ms += interval_ms;
+                stop.next_thin_ms += interval_ms;
             }
+            self.rain_stop = Some(stop);
+            let count = self.scaled_count(stop.left);
             self.rain_records.truncate(count);
             self.particles.truncate(count);
         }

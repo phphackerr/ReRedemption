@@ -1076,6 +1076,13 @@ impl WindowSceneParticleRuntime {
         }
     }
 
+    /// How dense the particles of every emitter are.
+    pub(crate) fn set_density(&mut self, density: f32) {
+        for emitter in &mut self.emitters {
+            emitter.state.set_density(density);
+        }
+    }
+
     pub(crate) fn advance_and_snapshot(
         &mut self,
         animation_time_ms: u64,
@@ -1095,7 +1102,7 @@ impl WindowSceneParticleRuntime {
             }
         }
         self.emitters.retain(|emitter| {
-            emitter.weapon_trail.is_none() || emitter.enabled || !emitter.state.trail_has_faded()
+            emitter.weapon_trail.is_none() || emitter.enabled || !emitter.state.is_spent()
         });
         self.emitters
             .iter()
