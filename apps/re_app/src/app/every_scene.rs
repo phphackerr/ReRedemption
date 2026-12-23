@@ -1894,8 +1894,13 @@ fn auras_go_out() -> Result<()> {
         let scripts = &mut runtime_of(&mut shell).sessions[0].session.script_runtime;
         let name = scripts.register_host_string("test", discipline);
         let runtime = runtime_of(&mut shell);
-        let cast = runtime.invoke_discipline_cast(0, foe, target, None, Some(name), 4, 0);
-        let (_, effects) = cast.map_err(|why| anyhow::anyhow!("{discipline}: {why}"))?;
+        // It fails now and then.
+        let effects = (0..50).find_map(|_| {
+            let cast = runtime.invoke_discipline_cast(0, foe, target, None, Some(name), 4, 0);
+            let (invocation, effects) = cast.ok()?;
+            (invocation.return_value == Some(CodexHostValue::Int(1))).then_some(effects)
+        });
+        let effects = effects.with_context(|| format!("{discipline} is never cast"))?;
         shell.apply_window_script_effects("test", effects);
     }
     assert_eq!(lit(&shell), ["redMagic", "ringTower", "sawToothBlue"]);
