@@ -1,8 +1,6 @@
 //! The party's heads in the status bar. A scene of their own draws them into a texture the
 //! size of the bar's heads strip, which the bar then shows over its art.
 
-use super::*;
-
 #[derive(Debug)]
 pub(crate) struct StatusBarHeadsTarget {
     pub(crate) size: [u32; 2],
@@ -17,6 +15,8 @@ pub(crate) struct StatusBarHeads {
     pub(crate) target: Option<StatusBarHeadsTarget>,
     /// The bar shows the heads this frame.
     pub(crate) visible: bool,
+    /// Where in the texture each head keeps to; with none given they share all of it.
+    pub(crate) cells: Vec<[u32; 4]>,
 }
 
 impl StatusBarHeads {
@@ -29,21 +29,20 @@ impl StatusBarHeads {
             color_format,
             target: None,
             visible: false,
+            cells: Vec::new(),
         }
     }
 
-    /// Sizes the texture to the strip on a `width` x `height` screen and points the camera.
+    /// Makes the texture `size` pixels big and points the camera.
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &crate::FrameQueue,
         layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
-        width: u32,
-        height: u32,
+        size: [u32; 2],
     ) {
-        let rect = status_bar_heads_screen_rect(width, height);
-        let size = [rect[2].max(1.0) as u32, rect[3].max(1.0) as u32];
+        let size = size.map(|side| side.max(1));
         if self.target.as_ref().map(|target| target.size) != Some(size) {
             self.target = Some(create_status_bar_heads_target(
                 device,
@@ -64,6 +63,11 @@ impl StatusBarHeads {
         let Some(target) = self.target.as_ref().filter(|_| self.visible) else {
             return;
         };
+        if !self.cells.is_empty() {
+            self.scene
+                .encode_models_in_cells(encoder, &target.views, &self.cells);
+            return;
+        }
         self.scene
             .encode_frame(encoder, &target.views, wgpu::Color::TRANSPARENT, None);
     }

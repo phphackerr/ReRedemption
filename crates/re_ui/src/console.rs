@@ -59,6 +59,9 @@ pub struct ConsoleOverlayFrame {
     pub rollover_faded: f32,
     /// The same for the large description.
     pub rollover_large_faded: f32,
+    /// How far right and up the two descriptions lie from their place over the status bar, on
+    /// the UI canvas.
+    pub rollover_shift: [f32; 2],
     pub advancement: Option<AdvancementOverlayFrame>,
     pub character: Option<CharacterOverlayFrame>,
     pub discipline: Option<DisciplineOverlayFrame>,

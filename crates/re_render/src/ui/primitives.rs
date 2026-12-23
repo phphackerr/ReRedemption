@@ -14,49 +14,6 @@ pub(crate) struct ConsoleOverlayVertex {
 /// Texture coordinates of vertices drawn in a plain colour, without the glyph atlas.
 pub(crate) const SOLID_UV: [f32; 2] = [-1.0, -1.0];
 
-pub(crate) fn push_circle_px(
-    vertices: &mut Vec<ConsoleOverlayVertex>,
-    surface_width: f32,
-    surface_height: f32,
-    cx: f32,
-    cy: f32,
-    radius: f32,
-    segments: usize,
-    color: [f32; 4],
-) {
-    let segments = segments.max(8);
-    let center = [x_to_ndc(cx, surface_width), y_to_ndc(cy, surface_height)];
-    for index in 0..segments {
-        let a0 = index as f32 / segments as f32 * std::f32::consts::TAU;
-        let a1 = (index + 1) as f32 / segments as f32 * std::f32::consts::TAU;
-        let p0 = [
-            x_to_ndc(cx + a0.cos() * radius, surface_width),
-            y_to_ndc(cy + a0.sin() * radius, surface_height),
-        ];
-        let p1 = [
-            x_to_ndc(cx + a1.cos() * radius, surface_width),
-            y_to_ndc(cy + a1.sin() * radius, surface_height),
-        ];
-        vertices.extend_from_slice(&[
-            ConsoleOverlayVertex {
-                position: center,
-                color,
-                uv: SOLID_UV,
-            },
-            ConsoleOverlayVertex {
-                position: p0,
-                color,
-                uv: SOLID_UV,
-            },
-            ConsoleOverlayVertex {
-                position: p1,
-                color,
-                uv: SOLID_UV,
-            },
-        ]);
-    }
-}
-
 pub(crate) fn push_rect_px(
     vertices: &mut Vec<ConsoleOverlayVertex>,
     surface_width: f32,

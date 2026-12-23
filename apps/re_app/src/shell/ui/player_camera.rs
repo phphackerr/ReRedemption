@@ -59,7 +59,7 @@ impl WindowShell {
     /// The player's camera is steered by the player right now: classic controls, a living
     /// player under control, no script holding the camera and no screen taking over the input.
     pub(crate) fn player_camera_steerable(&self) -> bool {
-        self.control_scheme == re_input::ControlScheme::Classic
+        (self.control_scheme == re_input::ControlScheme::Classic || self.led_without_cursor())
             && self.camera.is_some()
             && !self.script_camera_owned
             && !self.console.active
@@ -156,11 +156,13 @@ impl WindowShell {
             self.desktop_input.pointer.last_cursor,
             self.surface_size(),
         ) {
-            (false, Some(cursor), Some((width, height))) => re_input::screen_edges_at(
-                [cursor.x as f32, cursor.y as f32],
-                width as f32,
-                height as f32,
-            ),
+            (false, Some(cursor), Some((width, height))) if !self.led_without_cursor() => {
+                re_input::screen_edges_at(
+                    [cursor.x as f32, cursor.y as f32],
+                    width as f32,
+                    height as f32,
+                )
+            }
             _ => re_input::ScreenEdges::default(),
         };
         self.player_camera.push_edges(edges, motion);

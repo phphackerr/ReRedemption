@@ -90,6 +90,18 @@ impl WindowShell {
             .is_some_and(|upload| !upload.drawables.is_empty())
     }
 
+    /// Whose heads are drawn, in the order they stand in.
+    pub(crate) fn drawn_heads(&self) -> Vec<i32> {
+        if self.console.hide_heads {
+            return Vec::new();
+        }
+        let upload = self.status_bar_heads.upload.as_ref();
+        upload.map_or_else(Vec::new, |upload| {
+            let drawn = upload.drawables.iter();
+            drawn.map(|head| head.thing_guid as i32).collect()
+        })
+    }
+
     /// The heads of the party the bar shows, in its order.
     fn status_bar_head_plans(&mut self) -> (usize, Vec<re_scene::StatusBarHeadPlan>) {
         let guids = self.status_bar_party_guids();

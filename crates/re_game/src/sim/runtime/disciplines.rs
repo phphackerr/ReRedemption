@@ -105,6 +105,17 @@ impl GameRuntime {
         changed
     }
 
+    /// The icon of the discipline `name`, if the actor has it.
+    pub fn actor_discipline_icon(&self, actor_guid: i32, name: &str) -> Option<String> {
+        self.sessions.iter().find_map(|session| {
+            session
+                .session
+                .script_runtime
+                .host()
+                .actor_discipline_icon(actor_guid, name)
+        })
+    }
+
     pub fn selected_discipline_targeting(&self, actor_guid: i32) -> Option<(u32, f32)> {
         self.sessions.iter().find_map(|session| {
             session

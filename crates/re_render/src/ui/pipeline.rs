@@ -70,6 +70,7 @@ pub struct UiOverlayPipeline {
     pub(crate) status_bar_heads: Option<StatusBarHeads>,
     /// The bar's vertices hold a quad for the heads strip after its art.
     pub(crate) status_bar_heads_quad: bool,
+    pub(crate) touch: TouchPass,
     pub(crate) map_skin: Option<MapGpuSkin>,
     pub(crate) map_vertex_buffer: Option<wgpu::Buffer>,
     pub(crate) map_vertex_capacity: usize,
@@ -347,6 +348,7 @@ impl UiOverlayPipeline {
             status_bar_icon_texture_names: Vec::new(),
             status_bar_heads: None,
             status_bar_heads_quad: false,
+            touch: TouchPass::default(),
             map_skin: None,
             map_vertex_buffer: None,
             map_vertex_capacity: 0,
@@ -787,14 +789,16 @@ impl UiOverlayPipeline {
                 .is_some_and(|status| status.heads_visible);
         if let Some(heads) = self.status_bar_heads.as_mut() {
             heads.visible = self.status_bar_heads_quad;
+            heads.cells.clear();
             if heads.visible {
+                let [_, _, strip_width, strip_height] =
+                    status_bar_heads_screen_rect(width.max(1), height.max(1));
                 heads.prepare(
                     device,
                     queue,
                     &self.rollover_texture_bind_group_layout,
                     &self.rollover_sampler,
-                    width.max(1),
-                    height.max(1),
+                    [strip_width as u32, strip_height as u32],
                 );
             }
         }
@@ -857,6 +861,15 @@ impl UiOverlayPipeline {
                 1.0 - frame.rollover_faded.clamp(0.0, 1.0),
             ));
         }
+        let [right, up] = rollover_shift_ndc(
+            width.max(1) as f32,
+            height.max(1) as f32,
+            frame.rollover_shift,
+        );
+        for vertex in &mut background_vertices {
+            vertex.position[0] += right;
+            vertex.position[1] += up;
+        }
         self.rollover_background_vertex_count = background_vertices.len() as u32;
         if !background_vertices.is_empty() {
             if background_vertices.len() > self.rollover_background_vertex_capacity {
@@ -897,6 +910,13 @@ impl UiOverlayPipeline {
             height.max(1) as f32,
             &frame.panels,
             &mut vertices,
+        );
+        self.update_touch(
+            device,
+            queue,
+            width.max(1) as f32,
+            height.max(1) as f32,
+            &frame.touch,
         );
         self.vertex_count = vertices.len() as u32;
         if vertices.is_empty() {
@@ -972,10 +992,11 @@ impl UiOverlayPipeline {
             && self.read_text.art_pieces == 0
             && !self.panels.drawn()
             && !self.buy_sell.drawn()
+            && !self.touch_drawn()
         {
             return;
         }
-        if self.status_bar_heads_quad
+        if (self.status_bar_heads_quad || self.touch.heads)
             && let Some(heads) = self.status_bar_heads.as_ref()
         {
             heads.encode(encoder);
@@ -1369,6 +1390,7 @@ impl UiOverlayPipeline {
                 vertex_offset += 6;
             }
         }
+        self.draw_touch(&mut pass);
         // The menu opened by Escape lies over the status bar, under the console text.
         self.draw_escape_menu(&mut pass);
         // A book or letter lies over everything, so its art goes between the rest of the UI's

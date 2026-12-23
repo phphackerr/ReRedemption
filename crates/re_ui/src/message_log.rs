@@ -216,6 +216,22 @@ impl MessageLog {
     }
 }
 
+impl MessageLog {
+    /// The last `count` lines with their colours, the newest last.
+    pub fn last_lines(&self, count: usize) -> Vec<(&str, [f32; 4])> {
+        let lines = |entry: &'_ MessageLogEntry| entry.lines.len();
+        let mut skipped = self.entries.iter().map(lines).sum::<usize>();
+        skipped = skipped.saturating_sub(count);
+        let mut last = self
+            .entries
+            .iter()
+            .flat_map(|entry| entry.lines.iter().map(|line| (line.as_str(), entry.color)))
+            .collect::<Vec<_>>();
+        last.drain(..skipped);
+        last
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

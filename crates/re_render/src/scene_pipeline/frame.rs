@@ -1963,6 +1963,29 @@ impl SceneRenderPipeline {
         self.draw_screen_effects(&mut pass);
     }
 
+    /// Draws each of the first models into a cell of its own: `cells` are their left, top, width
+    /// and height in pixels. Nothing of a model shows outside of its cell.
+    pub(crate) fn encode_models_in_cells(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &crate::SceneTarget,
+        cells: &[[u32; 4]],
+    ) {
+        let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let mut pass = target.begin_last_pass(encoder, "ReRedemption model cells pass", clear);
+        pass.set_bind_group(0, &self.globals_bind_group, &[]);
+        for (model, &[x, y, columns, rows]) in cells.iter().enumerate() {
+            if columns == 0 || rows == 0 {
+                continue;
+            }
+            pass.set_scissor_rect(x, y, columns, rows);
+            self.encode_draw_items(&mut pass, self.current_frustum.as_ref(), |item| {
+                self.model_drawable_index_for_draw_item(item) == Some(model)
+                    && self.draw_item_is_visible(item)
+            });
+        }
+    }
+
     /// Draws the items of the scene that `shown` lets through, seen through `frustum`.
     pub(crate) fn encode_draw_items(
         &self,

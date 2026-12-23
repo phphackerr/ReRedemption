@@ -43,4 +43,5 @@ pub use quests::*;
 pub(crate) use scripts::*;
 #[allow(unused_imports)]
 pub(crate) use shop::*;
+pub use world::AimQuery;
 pub(crate) use world::*;

@@ -139,7 +139,16 @@ pub(crate) fn build_rollover_large_background_vertices(
     vertices
 }
 
-/// The description boxes for what is under the pointer, and the touch overlay above them.
+/// A `shift` on the UI canvas as one of the screen's own coordinates.
+pub(crate) fn rollover_shift_ndc(width: f32, height: f32, shift: [f32; 2]) -> [f32; 2] {
+    let scale = height.max(1.0) / 480.0 * 2.0;
+    [
+        shift[0] * scale / width.max(1.0),
+        shift[1] * scale / height.max(1.0),
+    ]
+}
+
+/// The description boxes for what is under the pointer.
 fn push_rollover_boxes(
     vertices: &mut Vec<ConsoleOverlayVertex>,
     width: f32,
@@ -148,6 +157,7 @@ fn push_rollover_boxes(
     rollover_font: Option<&UiFont>,
     rollover_large_font: Option<&UiFont>,
 ) {
+    let first = vertices.len();
     if let Some(rollover_large) = frame.rollover_large.as_ref() {
         let start = vertices.len();
         push_rollover_large_overlay_vertices(
@@ -164,7 +174,11 @@ fn push_rollover_boxes(
         push_rollover_overlay_vertices(vertices, width, height, rollover, rollover_font);
         fade_vertices(&mut vertices[start..], frame.rollover_faded);
     }
-    push_touch_overlay_vertices(vertices, width, height, &frame.touch);
+    let [right, up] = rollover_shift_ndc(width, height, frame.rollover_shift);
+    for vertex in &mut vertices[first..] {
+        vertex.position[0] += right;
+        vertex.position[1] += up;
+    }
 }
 
 pub(crate) fn build_pane_vertices(
@@ -418,6 +432,14 @@ pub(crate) fn push_rollover_large_overlay_vertices(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// How wide a line of `text` is before it is scaled.
+pub(crate) fn rollover_text_width(font: &UiFont, text: &str) -> f32 {
+    text.chars()
+        .map(|ch| u8::try_from(u32::from(ch)).unwrap_or(b'?'))
+        .map(|code| font.glyphs[usize::from(code)].advance.max(0))
+        .sum::<i32>() as f32
+}
+
 pub(crate) fn push_rollover_text(
     vertices: &mut Vec<ConsoleOverlayVertex>,
     surface_width: f32,

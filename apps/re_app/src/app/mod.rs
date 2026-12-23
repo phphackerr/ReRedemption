@@ -10,7 +10,7 @@ mod every_level;
 #[cfg(test)]
 mod every_scene;
 mod frame;
-mod hotkeys;
+pub(crate) mod hotkeys;
 mod keyboard;
 mod leave;
 mod mouse;
@@ -71,6 +71,92 @@ fn skips_video(key: &winit::keyboard::Key) -> bool {
         key,
         Key::Named(NamedKey::Space | NamedKey::Enter | NamedKey::Escape | NamedKey::BrowserBack)
     )
+}
+
+/// A mouse moved by more than this many counts at once is in somebody's hand.
+const MOUSE_TAKES_OVER: f64 = 2.5;
+
+impl WindowShell {
+    /// The UI's drawing with all of its skins and fonts.
+    pub(crate) fn overlay_for(
+        &self,
+        renderer: &re_render::SurfaceRenderer,
+    ) -> re_render::UiOverlayPipeline {
+        let mut console_overlay =
+            re_render::UiOverlayPipeline::new(renderer.device(), renderer.surface_format());
+        console_overlay.set_rollover_font(self.rollover_font.clone());
+        console_overlay.set_rollover_backgrounds(
+            renderer.device(),
+            renderer.queue(),
+            self.rollover_backgrounds.as_ref(),
+        );
+        console_overlay.set_advancement_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.advancement_skin.as_ref(),
+        );
+        console_overlay.set_frontend_menu_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.frontend_menu_skin.as_ref(),
+        );
+        console_overlay.set_quest_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.quest_skin.as_ref(),
+        );
+        console_overlay.set_inventory_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.inventory_skin.as_ref(),
+        );
+        console_overlay.set_status_bar_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.status_bar_skin.as_ref(),
+        );
+        let [strike, take, talk] = load_window_touch_art(&self.provider);
+        console_overlay.set_touch_art(
+            renderer.device(),
+            renderer.queue(),
+            [strike.as_ref(), take.as_ref(), talk.as_ref()],
+        );
+        console_overlay.set_conversation_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.conversation_skin.as_ref(),
+        );
+        console_overlay.set_buy_sell_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.buy_sell_skin.as_ref(),
+        );
+        console_overlay.set_panel_textures(
+            renderer.device(),
+            renderer.queue(),
+            &self.panel_skin.pictures,
+        );
+        console_overlay.set_read_text_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.read_text_skin.as_ref(),
+        );
+        console_overlay.set_rollover_large_font(self.rollover_large_font.clone());
+        console_overlay.set_scene_title_font(self.scene_title_font.clone());
+        console_overlay.set_game_over_font(self.game_over_font.clone());
+        console_overlay.set_status_bar_font(self.status_bar_font.clone());
+        console_overlay.set_escape_menu_skin(
+            renderer.device(),
+            renderer.queue(),
+            self.escape_menu_skin.as_ref(),
+        );
+        console_overlay.set_rollover_large_backgrounds(
+            renderer.device(),
+            renderer.queue(),
+            self.rollover_large_backgrounds.as_ref(),
+        );
+        console_overlay
+    }
 }
 
 impl ApplicationHandler for WindowShell {
@@ -236,75 +322,8 @@ impl ApplicationHandler for WindowShell {
             .as_ref()
             .map(|upload| default_window_camera(upload, scene_bounds));
         self.window_id = Some(window.id());
-        let mut console_overlay =
-            re_render::UiOverlayPipeline::new(renderer.device(), renderer.surface_format());
-        console_overlay.set_rollover_font(self.rollover_font.clone());
-        console_overlay.set_rollover_backgrounds(
-            renderer.device(),
-            renderer.queue(),
-            self.rollover_backgrounds.as_ref(),
-        );
-        console_overlay.set_advancement_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.advancement_skin.as_ref(),
-        );
-        console_overlay.set_frontend_menu_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.frontend_menu_skin.as_ref(),
-        );
-        console_overlay.set_quest_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.quest_skin.as_ref(),
-        );
-        console_overlay.set_inventory_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.inventory_skin.as_ref(),
-        );
-        console_overlay.set_status_bar_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.status_bar_skin.as_ref(),
-        );
-        console_overlay.set_conversation_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.conversation_skin.as_ref(),
-        );
-        console_overlay.set_buy_sell_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.buy_sell_skin.as_ref(),
-        );
-        console_overlay.set_panel_textures(
-            renderer.device(),
-            renderer.queue(),
-            &self.panel_skin.pictures,
-        );
-        console_overlay.set_read_text_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.read_text_skin.as_ref(),
-        );
-        console_overlay.set_rollover_large_font(self.rollover_large_font.clone());
-        console_overlay.set_scene_title_font(self.scene_title_font.clone());
-        console_overlay.set_game_over_font(self.game_over_font.clone());
-        console_overlay.set_status_bar_font(self.status_bar_font.clone());
         self.performance_letter_size = None;
-        console_overlay.set_escape_menu_skin(
-            renderer.device(),
-            renderer.queue(),
-            self.escape_menu_skin.as_ref(),
-        );
-        console_overlay.set_rollover_large_backgrounds(
-            renderer.device(),
-            renderer.queue(),
-            self.rollover_large_backgrounds.as_ref(),
-        );
-        self.console_overlay = Some(console_overlay);
+        self.console_overlay = Some(self.overlay_for(&renderer));
         self.renderer = Some(renderer);
         self.scene_renderer = scene_renderer;
         self.scene_plan = scene_plan;
@@ -389,6 +408,12 @@ impl ApplicationHandler for WindowShell {
         // the cursor elsewhere must not turn the camera once play resumes.
         if let winit::event::DeviceEvent::MouseMotion { delta } = event
             && self.window_focused
+            && delta.0.hypot(delta.1) > MOUSE_TAKES_OVER
+        {
+            self.mouse_leads();
+        }
+        if let winit::event::DeviceEvent::MouseMotion { delta } = event
+            && self.window_focused
             && self.cursor_confined
         {
             self.desktop_input.pointer.raw_motion[0] += delta.0;
@@ -429,6 +454,22 @@ impl ApplicationHandler for WindowShell {
                 }) => return self.video.skip(),
                 _ => return,
             }
+        }
+        // The button a phone goes back with.
+        if let WindowEvent::KeyboardInput { event, .. } = &event
+            && event.logical_key
+                == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
+        {
+            if event.state.is_pressed() && !event.repeat {
+                self.go_back();
+            }
+            return;
+        }
+        match &event {
+            WindowEvent::MouseInput { .. } => self.mouse_leads(),
+            // It is reported to have moved as windows open and close, too.
+            WindowEvent::CursorMoved { .. } if self.led_without_cursor() => return,
+            _ => {}
         }
         if self.dialog.is_some() && !self.console.active && self.on_dialog_event(&event) {
             return;
@@ -508,20 +549,7 @@ impl ApplicationHandler for WindowShell {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => self.on_mouse_wheel(delta),
-            WindowEvent::Touch(touch) if self.frontend_menu.is_some() => {
-                self.on_cursor_moved(touch.location);
-                match touch.phase {
-                    TouchPhase::Started => self.on_left_mouse_pressed(),
-                    TouchPhase::Ended => self.on_left_mouse_released(event_loop),
-                    TouchPhase::Cancelled => {
-                        self.options.drag = None;
-                        self.options.pressed = None;
-                        self.frontend_menu_pressed_button = None;
-                    }
-                    TouchPhase::Moved => {}
-                }
-            }
-            WindowEvent::Touch(touch) => self.on_touch(touch),
+            WindowEvent::Touch(touch) => self.on_touch(event_loop, touch),
             WindowEvent::Ime(event) => self.on_ime(event_loop, event),
             WindowEvent::Resized(size) => {
                 self.make_cursors(event_loop, size.height);

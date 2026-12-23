@@ -107,7 +107,6 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
             draw(&mut vertices, &text, top, console_line_color(kind), false);
             top += h;
         }
-        push_touch_overlay_vertices(&mut vertices, width, height, &frame.touch);
         return vertices;
     }
     let layout = console_overlay_layout(width, height, frame.output.len(), frame.ui_scale);
@@ -161,6 +160,5 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
         [0.72, 1.0, 0.78, 1.0],
         layout.font_scale,
     );
-    push_touch_overlay_vertices(&mut vertices, width, height, &frame.touch);
     vertices
 }

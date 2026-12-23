@@ -66,9 +66,7 @@ impl WindowShell {
         self.close_status_bar_panes();
         self.desktop_input.keys.clear();
         self.desktop_input.pointer.looking = false;
-        self.touch_input.joystick_touch = None;
-        self.touch_input.look_touch = None;
-        self.touch_input.last_look_position = None;
+        self.release_touches();
     }
 
     /// Takes the camera for a cutscene framed on `first_guid` and `second_guid` (0 for

@@ -47,6 +47,7 @@ impl WindowShell {
             font,
             [width as i32, height as i32],
         );
+        self.hands.told_at = Some(Instant::now());
     }
 
     /// The lines showing in the status bar's message box.
@@ -557,7 +558,7 @@ impl WindowShell {
         } else {
             None
         };
-        let status_discipline_hint = if self.status_bar_shown()
+        let status_discipline_hint = if self.play_shown()
             && self.read_text.is_none()
             && self.conversation_choices.is_none()
         {
@@ -565,9 +566,7 @@ impl WindowShell {
                 let point = [cursor.x as f32, cursor.y as f32];
                 let player_guid = self.script_runtime.as_ref()?.current_player_guid();
                 let (slots, current) = status_bar_discipline_slots(self.script_runtime.as_ref()?);
-                if let Some(slot) = self
-                    .status_bar_layout()
-                    .discipline_slot_at(width, height, point)
+                if let Some(slot) = self.hot_slot_at(point)
                     && let Some(entry) = slots.iter().find(|entry| entry.slot == slot)
                 {
                     return self.status_bar_discipline_rollover(
@@ -576,11 +575,13 @@ impl WindowShell {
                         entry.level,
                     );
                 }
-                if point_in_rect(
-                    point,
-                    self.status_bar_layout()
-                        .current_discipline_rect(width, height),
-                ) && let Some(entry) = current.as_ref()
+                if self.status_bar_shown()
+                    && point_in_rect(
+                        point,
+                        self.status_bar_layout()
+                            .current_discipline_rect(width, height),
+                    )
+                    && let Some(entry) = current.as_ref()
                 {
                     return self.status_bar_discipline_rollover(
                         player_guid,
@@ -1045,11 +1046,12 @@ impl WindowShell {
                     text: line.text.clone(),
                 })
                 .collect(),
-            touch: self.touch_overlay_frame(width, height),
+            touch: self.touch_overlay_frame(),
             rollover,
             rollover_large,
             rollover_faded,
             rollover_large_faded,
+            rollover_shift: self.rollover_shift(),
             advancement: advancement_overlay,
             character,
             discipline,
@@ -1101,9 +1103,7 @@ impl WindowShell {
         self.console.history_cursor = None;
         self.desktop_input.keys.clear();
         self.desktop_input.pointer.looking = false;
-        self.touch_input.joystick_touch = None;
-        self.touch_input.look_touch = None;
-        self.touch_input.last_look_position = None;
+        self.release_touches();
         self.sync_console_text_input();
         self.update_window_title();
     }

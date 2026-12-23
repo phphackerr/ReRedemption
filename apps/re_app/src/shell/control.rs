@@ -1525,9 +1525,21 @@ impl WindowShell {
                     .or(floor_position)
             })
             .flatten();
+        self.cast_selected_discipline(route, actor_target_guid, item_target_guid, area_position);
+    }
+
+    /// Casts the chosen discipline at an actor, an item or a spot, whichever `route` it takes.
+    pub(crate) fn cast_selected_discipline(
+        &mut self,
+        route: DisciplinePointerRoute,
+        actor_target_guid: i32,
+        item_target_guid: i32,
+        area_position: Option<[f32; 3]>,
+    ) {
         let Some(script_runtime) = &mut self.script_runtime else {
             return;
         };
+        let actor_guid = script_runtime.current_player_guid();
         let effects = match route {
             DisciplinePointerRoute::Area => area_position.and_then(|position| {
                 script_runtime.cast_selected_discipline_position(actor_guid, position)

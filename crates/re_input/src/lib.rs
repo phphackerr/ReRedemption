@@ -9,6 +9,7 @@ mod geometry;
 mod keyboard;
 mod pointer;
 mod touch;
+mod touch_layout;
 
 pub use camera::{
     AutoSlew, ControlScheme, PLAYER_CAMERA_AIM_HEIGHT, PLAYER_CAMERA_COLLISION_RADIUS,
@@ -20,9 +21,7 @@ pub use camera::{
 pub use geometry::{point_in_circle, point_in_rect};
 pub use keyboard::{KeyboardState, MovementAxes, MovementBindings};
 pub use pointer::PointerState;
-pub use touch::{
-    TOUCH_JOYSTICK_DEADZONE, TOUCH_LOOK_SENSITIVITY, TouchControlLayout, TouchInputState,
-    touch_control_layout,
-};
+pub use touch::{TouchAct, TouchButton, TouchInputState, TouchRole, stick_axis};
+pub use touch_layout::{TouchArea, TouchLayout};
 
 pub use winit::keyboard::KeyCode;

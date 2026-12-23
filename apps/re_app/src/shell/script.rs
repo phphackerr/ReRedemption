@@ -1196,9 +1196,7 @@ impl WindowShell {
                     }
                     self.desktop_input.keys.clear();
                     self.desktop_input.pointer.looking = false;
-                    self.touch_input.joystick_touch = None;
-                    self.touch_input.look_touch = None;
-                    self.touch_input.last_look_position = None;
+                    self.release_touches();
                 }
             }
             if let ScriptSequenceEvent::Vault { .. } = event {
@@ -1229,9 +1227,7 @@ impl WindowShell {
                 self.close_status_bar_panes();
                 self.desktop_input.keys.clear();
                 self.desktop_input.pointer.looking = false;
-                self.touch_input.joystick_touch = None;
-                self.touch_input.look_touch = None;
-                self.touch_input.last_look_position = None;
+                self.release_touches();
                 self.game_control = WindowControlState::default();
             }
             if let ScriptSequenceEvent::ConversationUiClose = event {
@@ -1556,9 +1552,7 @@ impl WindowShell {
                     self.read_text_owner_guid = owner_guid;
                     self.desktop_input.keys.clear();
                     self.desktop_input.pointer.looking = false;
-                    self.touch_input.joystick_touch = None;
-                    self.touch_input.look_touch = None;
-                    self.touch_input.last_look_position = None;
+                    self.release_touches();
                 }
             }
             if let ScriptSequenceEvent::ActorKilled { actor_guid, .. } = *event {

@@ -381,14 +381,7 @@ impl WindowShell {
                 .desktop_input
                 .pointer
                 .last_cursor
-                .zip(self.surface_size())
-                .and_then(|(cursor, (width, height))| {
-                    self.status_bar_layout().discipline_slot_at(
-                        width,
-                        height,
-                        [cursor.x as f32, cursor.y as f32],
-                    )
-                });
+                .and_then(|cursor| self.hot_slot_at([cursor.x as f32, cursor.y as f32]));
             if let Some(slot) = hovered_slot
                 && let Some(runtime) = self.script_runtime.as_mut()
             {

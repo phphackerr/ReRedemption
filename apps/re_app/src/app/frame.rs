@@ -46,7 +46,7 @@ impl WindowShell {
     /// The half of the screen the world is drawn in while the status bar is up with a single
     /// side pane open: the half the pane leaves free.
     pub(crate) fn world_view_half(&self) -> Option<re_scene::CameraViewHalf> {
-        if !self.status_bar_shown() {
+        if !self.play_shown() {
             return None;
         }
         let left_pane = self.vault_open || self.character_open || self.quest_open;
@@ -267,6 +267,7 @@ impl WindowShell {
         let camera_start = Instant::now();
         self.advance_camera_path(simulation_dt);
         self.advance_cutscene_camera(simulation_dt);
+        self.advance_touches();
         self.apply_keyboard_camera_motion();
         self.advance_player_camera();
         self.sync_camera_view_area();

@@ -700,6 +700,8 @@ impl WindowShell {
         /// How high it stands above the status bar, and with no bar shown.
         const ABOVE_BAR: f32 = 131.0;
         const ALONE: f32 = 4.0;
+        /// How high above the belt that stands in for the bar.
+        const ABOVE_BELT: f32 = 72.0;
         const SCREEN_WIDTH: f32 = 640.0;
         let left = self.feed_bar_fraction()?;
         let bar = &self.panel_skin.feed_bar;
@@ -712,6 +714,8 @@ impl WindowShell {
             ((SCREEN_WIDTH - width) * 0.5).floor(),
             if self.status_bar_shown() {
                 ABOVE_BAR
+            } else if self.buttons_replace_bar() {
+                ABOVE_BELT
             } else {
                 ALONE
             },

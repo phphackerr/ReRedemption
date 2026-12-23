@@ -699,7 +699,7 @@ impl WindowShell {
             window.request_redraw();
         }
     }
-    pub(super) fn back_option(&mut self, page: Page) {
+    pub(crate) fn back_option(&mut self, page: Page) {
         match page {
             Main => {}
             // The pause menu stays alive underneath its dialogs to keep the game clock paused.

@@ -507,7 +507,7 @@ impl WindowShell {
         }
         self.combat.swung_player = None;
         self.halt_player_attack();
-        if self.repeat_attack {
+        if self.repeat_attack || self.strike_button_held() {
             self.repeat_held_player_attack();
         }
     }

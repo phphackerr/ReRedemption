@@ -2436,3 +2436,181 @@ fn bar_faces_follow_a_feeding() -> Result<()> {
     assert_eq!(shown(&mut shell, None, 20), [Some("head_idle")]);
     Ok(())
 }
+
+/// Writes the frame as it is now to `TOUCH_PICTURES`, if that names a folder.
+#[cfg(target_os = "windows")]
+fn picture(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<()> {
+    live_for(shell, clock, 16);
+    shell.sync_status_bar_heads();
+    shell.sync_runtime_model_rollover(1.0);
+    shell.sync_camera_view_area();
+    let (width, height) = shell.surface_size().context("no surface")?;
+    let frame = shell.console_overlay_frame(width, height);
+    let renderer = shell.renderer.as_mut().context("no renderer")?;
+    let overlay = shell.console_overlay.as_mut().context("no overlay")?;
+    overlay.update_frame(renderer.device(), renderer.queue(), width, height, &frame);
+    let scene = shell.scene_renderer.as_mut().context("no scene")?;
+    let camera = shell.camera.as_ref().context("no camera")?;
+    let runtime = shell.script_runtime.as_ref().context("no scripts")?;
+    scene.set_screen_effect_time_ms(renderer.queue(), runtime.current_game_time_ms(*clock));
+    let pixels = renderer.picture_with_console(scene, overlay, camera)?;
+    if let Ok(folder) = std::env::var("TOUCH_PICTURES") {
+        let mut file = format!("P6 {width} {height} 255\n").into_bytes();
+        file.extend(pixels.chunks(4).flat_map(|pixel| &pixel[..3]));
+        std::fs::write(PathBuf::from(folder).join(format!("{name}.ppm")), file)?;
+    }
+    Ok(())
+}
+
+/// Puts a finger on the screen, moves it or takes it off.
+#[cfg(target_os = "windows")]
+fn finger(shell: &mut WindowShell, id: u64, phase: TouchPhase, [x, y]: [f32; 2]) {
+    shell.hands.led_by = LedBy::Fingers;
+    shell.handle_touch(Touch {
+        device_id: winit::event::DeviceId::dummy(),
+        phase,
+        location: PhysicalPosition::new(f64::from(x), f64::from(y)),
+        force: None,
+        id,
+    });
+}
+
+/// The fingers lead a player through the mines: the stick walks, the button strikes, the
+/// wheel chooses and the lists open.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn fingers_lead_the_player() -> Result<()> {
+    use re_input::TouchButton;
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_companion(&mut clock)?;
+    let provider = shell.provider.clone();
+    shell.status_bar_skin = load_window_status_bar_skin(&provider);
+    shell.inventory_skin = load_window_inventory_skin(&provider);
+    shell.advancement_skin = load_window_advancement_skin(&provider);
+    shell.localized_strings = load_window_nls_catalog(&provider);
+    shell.rollover_font = load_window_rollover_font(&provider);
+    shell.rollover_backgrounds = load_window_rollover_backgrounds(&provider);
+    shell.rollover_large_font = load_window_bitmap_font(&provider, r"ui\DefaultFont.nfd");
+    shell.rollover_large_backgrounds = load_window_rollover_large_backgrounds(&provider);
+    shell.status_bar_font = load_window_bitmap_font(&provider, r"ui\defaultFont10.nfd");
+    let runtime = runtime_of(&mut shell);
+    let leader = runtime.current_player_guid();
+    let known = ["Feed", "BloodHealing", "Awe", "Berserk", "TheftOfVitae"];
+    for (slot, name) in known.into_iter().enumerate() {
+        for session in &mut runtime.sessions {
+            let host = session.session.script_runtime.host_mut();
+            host.set_actor_discipline_level(leader, name, 2);
+        }
+        runtime.assign_actor_discipline_hot_slot(leader, name, slot as i32);
+    }
+    assert!(shell.select_current_player_discipline_slot(1));
+    shell.push_status_message("Christof gains 100 experience", 0xffff_ffff);
+    let renderer = shell.renderer.as_mut().context("no renderer")?;
+    renderer.resize(PhysicalSize::new(2400, 1080));
+    let renderer = shell.renderer.as_ref().context("no renderer")?;
+    shell.console_overlay = Some(shell.overlay_for(renderer));
+    shell.hands.led_by = LedBy::Fingers;
+    if let Some(camera) = &mut shell.camera {
+        place_camera_behind_player(
+            camera,
+            shell.player.as_ref(),
+            PLAYER_CAMERA_SCENE_START_DISTANCE,
+        );
+    }
+    shell.sync_and_apply_player_visual_to_controller();
+    let layout = shell.touch_layout().context("no layout")?;
+    let middle = |button| layout.button(button).map(|area| area.middle());
+    picture(&mut shell, &mut clock, "play")?;
+    assert_eq!(shell.drawn_heads(), shell.status_bar_party_guids());
+
+    // Led back towards the camera, the player turns round and comes.
+    let rest = layout.stick_rest();
+    let from = shell.player_position_for_interaction().context("Nowhere")?;
+    finger(&mut shell, 1, TouchPhase::Started, rest);
+    let back = [rest[0], rest[1] + layout.stick_reach()];
+    finger(&mut shell, 1, TouchPhase::Moved, back);
+    for _ in 0..30 {
+        live_for(&mut shell, &mut clock, 16);
+        shell.game_frame_dt = 0.016;
+        shell.advance_touches();
+        shell.apply_keyboard_camera_motion();
+    }
+    let to = shell.player_position_for_interaction().context("Nowhere")?;
+    assert!(planar_distance(from, to) > 40.0, "{from:?} to {to:?}");
+    picture(&mut shell, &mut clock, "walk")?;
+    finger(&mut shell, 1, TouchPhase::Ended, back);
+    assert!(!shell.stick_walks());
+
+    // The camera turns under a finger on the other side.
+    let yaw = |shell: &WindowShell| shell.camera.as_ref().map(|camera| camera.yaw_radians);
+    let before = yaw(&shell);
+    finger(&mut shell, 2, TouchPhase::Started, [1500.0, 400.0]);
+    finger(&mut shell, 2, TouchPhase::Moved, [1600.0, 400.0]);
+    finger(&mut shell, 2, TouchPhase::Ended, [1600.0, 400.0]);
+    assert!(yaw(&shell) != before);
+
+    // A foe in front is aimed at and struck with the big button until it is let go.
+    let runtime = runtime_of(&mut shell);
+    let leader = runtime.current_player_guid();
+    let at = runtime.actor_position(leader).context("Nowhere")?;
+    let made = runtime.spawn_unowned_nex_thing(
+        leader,
+        "tremereneo_da",
+        [at[0] - 90.0, at[1], at[2]],
+        [0.0; 3],
+    );
+    let foe = made.projectile_guid.context("no foe")?;
+    let actor = runtime.world_state.actors.get_mut(&foe).context("no foe")?;
+    actor.flags |= 4;
+    actor.health_bits = 1.0e6_f32.to_bits();
+    shell.apply_script_render_updates(&made.render_updates);
+    shell.sync_runtime_model_rollover(0.1);
+    assert_eq!(shell.hands.aim, Some(foe));
+    let act = middle(TouchButton::Act).context("no button")?;
+    finger(&mut shell, 3, TouchPhase::Started, act);
+    for _ in 0..300 {
+        live_for(&mut shell, &mut clock, 16);
+        shell.game_frame_dt = 0.016;
+        shell.sync_runtime_model_rollover(0.016);
+        shell.advance_touches();
+        shell.apply_keyboard_camera_motion();
+    }
+    let begun = format!("combat_attack_start actor={leader} ");
+    let strikes = |shell: &WindowShell| {
+        let lines = shell.console.runtime.output().iter();
+        lines.filter(|line| line.text.starts_with(&begun)).count()
+    };
+    let struck = strikes(&shell);
+    assert!(struck >= 2, "{struck} strikes");
+    picture(&mut shell, &mut clock, "strike")?;
+    finger(&mut shell, 3, TouchPhase::Ended, act);
+    assert!(!shell.desktop_input.pointer.left_button);
+
+    // Held, the button of the disciplines opens the wheel; the menu opens under its button.
+    shell.hands.wheel = Some(Some(1));
+    picture(&mut shell, &mut clock, "wheel")?;
+    shell.hands.wheel = None;
+    for (button, name) in [(TouchButton::Menu, "menu"), (TouchButton::Items, "items")] {
+        let spot = middle(button).context("no button")?;
+        finger(&mut shell, 4, TouchPhase::Started, spot);
+        finger(&mut shell, 4, TouchPhase::Ended, spot);
+        picture(&mut shell, &mut clock, name)?;
+        shell.hands.list = None;
+    }
+    assert!(shell.inventory_open);
+    // The same corner closes what is open.
+    let corner = middle(TouchButton::Menu).context("no button")?;
+    finger(&mut shell, 4, TouchPhase::Started, corner);
+    finger(&mut shell, 4, TouchPhase::Ended, corner);
+    assert!(!shell.side_pane_open());
+    shell.hands.list = Some(TouchList::Member(1));
+    picture(&mut shell, &mut clock, "member")?;
+    shell.hands.list = None;
+    shell.press_pane_button(super::hotkeys::StatusBarPane::Disciplines);
+    picture(&mut shell, &mut clock, "disciplines")?;
+    shell.close_side_panes();
+    shell.hands.settings.game_bar = true;
+    picture(&mut shell, &mut clock, "bar")?;
+    Ok(())
+}

@@ -9,7 +9,7 @@ const NO_WAY_RETRY: std::time::Duration = std::time::Duration::from_millis(250);
 /// The speed above which the player moves with the running motion.
 const MOVE_RUN_MOTION_SPEED: f32 = 200.0;
 
-fn planar_distance(from: [f32; 3], to: [f32; 3]) -> f32 {
+pub(crate) fn planar_distance(from: [f32; 3], to: [f32; 3]) -> f32 {
     (to[0] - from[0]).hypot(to[1] - from[1])
 }
 
@@ -108,7 +108,7 @@ impl WindowShell {
             return;
         }
 
-        let [touch_right, touch_forward] = self.touch_movement_axis();
+        let [touch_right, touch_forward] = self.touch_stick();
         let Some(camera) = &mut self.camera else {
             return;
         };
@@ -135,7 +135,7 @@ impl WindowShell {
         if self.game_control.move_target.is_none() {
             self.game_control.move_route = None;
         }
-        let stick = self.walk_stick();
+        let stick = self.leading_stick();
         // The classic controls move the player by clicking; the movement keys only steer the
         // player under the free scheme.
         let axes = if self.control_scheme == re_input::ControlScheme::Free {
@@ -700,7 +700,7 @@ impl WindowShell {
 
     pub(crate) fn has_active_camera_input(&self) -> bool {
         self.has_active_camera_keys()
-            || self.touch_input.has_active_joystick()
+            || !self.touch_input.is_empty()
             || self.game_control.has_pending_action()
     }
 }

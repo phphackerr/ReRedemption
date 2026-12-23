@@ -800,6 +800,79 @@ impl SurfaceRenderer {
         })
     }
 
+    /// The pixels (red, green, blue, opacity) of a frame with the UI over it, drawn aside.
+    pub fn picture_with_console(
+        &mut self,
+        scene: &mut SceneRenderPipeline,
+        console: &UiOverlayPipeline,
+        camera: &SceneDebugCamera,
+    ) -> Result<Vec<u8>, RenderBackendError> {
+        let [width, height] = [self.config.width, self.config.height];
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        scene.update_camera_view(&self.queue, camera, width, height);
+        let (target, present_bind_group) = self.scene_target_and_present_bind_group(scene.gamma());
+        let picture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ReRedemption picture"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = picture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bytes_per_row = padded_rgba_bytes_per_row(width);
+        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ReRedemption picture readback"),
+            size: u64::from(bytes_per_row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        scene.encode_frame(&mut encoder, &target, scene.clear_color(), None);
+        encode_scene_present_pass(
+            &mut encoder,
+            &view,
+            &self.scene_present_pipeline,
+            &present_bind_group,
+        );
+        console.encode_overlay_pass(&mut encoder, &view);
+        encoder.copy_texture_to_buffer(
+            picture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            size,
+        );
+        self.queue.submit(Some(encoder.finish()));
+        let mut pixels = read_mapped(&self.device, &readback, |mapped| {
+            mapped
+                .chunks(bytes_per_row as usize)
+                .flat_map(|row| &row[..width as usize * 4])
+                .copied()
+                .collect::<Vec<_>>()
+        })?;
+        if matches!(
+            self.config.format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        ) {
+            pixels.chunks_mut(4).for_each(|pixel| pixel.swap(0, 2));
+        }
+        Ok(pixels)
+    }
+
     pub fn render_scene_with_particles_with_camera(
         &mut self,
         scene: &mut SceneRenderPipeline,
@@ -1293,6 +1366,17 @@ fn read_offscreen_rgba(
     height: u32,
     bytes_per_row: u32,
 ) -> Result<OffscreenReadbackStats, RenderBackendError> {
+    read_mapped(device, buffer, |mapped| {
+        summarize_offscreen_rgba(mapped, width, height, bytes_per_row)
+    })
+}
+
+/// Reads what the graphics card has put into `buffer`.
+fn read_mapped<Read>(
+    device: &wgpu::Device,
+    buffer: &wgpu::Buffer,
+    read: impl FnOnce(&[u8]) -> Read,
+) -> Result<Read, RenderBackendError> {
     let slice = buffer.slice(..);
     let (sender, receiver) = mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |result| {
@@ -1309,10 +1393,10 @@ fn read_offscreen_rgba(
     let mapped = slice
         .get_mapped_range()
         .map_err(RenderBackendError::MapRange)?;
-    let stats = summarize_offscreen_rgba(&mapped, width, height, bytes_per_row);
+    let read = read(&mapped);
     drop(mapped);
     buffer.unmap();
-    Ok(stats)
+    Ok(read)
 }
 
 fn summarize_offscreen_rgba(

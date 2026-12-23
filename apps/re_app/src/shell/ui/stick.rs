@@ -13,7 +13,7 @@ impl WindowShell {
     /// Where the stick that leads the player points, right and forward as seen on the screen,
     /// and how far out it is, up to 1.
     pub(crate) fn walk_stick(&self) -> [f32; 2] {
-        self.touch_movement_axis()
+        self.touch_stick()
     }
 
     /// Whether a stick leads the player.

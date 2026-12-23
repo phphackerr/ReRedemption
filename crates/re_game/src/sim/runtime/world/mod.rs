@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod aim;
 mod errands;
 mod interaction;
 mod motion;
@@ -10,6 +11,7 @@ mod paths;
 mod things;
 mod visuals;
 
+pub use aim::AimQuery;
 pub(crate) use errands::Errand;
 pub(crate) use interaction::*;
 #[allow(unused_imports)]

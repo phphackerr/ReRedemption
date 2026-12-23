@@ -56,6 +56,9 @@ impl WindowShell {
 
     /// Status bar: pane toggles, party controls, disciplines and quick-use belt. Returns `true` when the click was consumed.
     pub(crate) fn click_status_bar(&mut self) -> bool {
+        if self.buttons_replace_bar() && self.click_touch_strip() {
+            return true;
+        }
         if !self.status_bar_shown() {
             return false;
         }

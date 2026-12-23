@@ -51,9 +51,9 @@ pub(crate) fn inventory_click_without_moving_is_not_a_drag() {
 }
 
 impl WindowShell {
-    /// The bar is up during play; a script holding the camera (a camera path or a scripted
-    /// shot) hides it until it releases the camera.
-    pub(crate) fn status_bar_shown(&self) -> bool {
+    /// What the player plays with is on the screen, unless a script holds the camera (a camera
+    /// path or a scripted shot).
+    pub(crate) fn play_shown(&self) -> bool {
         !self.status_bar_hidden
             && self.frontend_menu.is_none()
             && self.advancement.is_none()
@@ -61,6 +61,11 @@ impl WindowShell {
             && !self.script_camera_owned
             && !self.conversation_ui_open
             && self.current_request.is_some()
+    }
+
+    /// The bar is up during play when no buttons stand in for it.
+    pub(crate) fn status_bar_shown(&self) -> bool {
+        self.play_shown() && !self.buttons_replace_bar()
     }
 
     /// Whether `point` is on the shown bar's art, where the bar takes the mouse instead of the
@@ -72,8 +77,11 @@ impl WindowShell {
             })
     }
 
-    /// The belt cell under `point` while the bar is shown.
+    /// The belt cell under `point`, on the bar or among the buttons that stand in for it.
     pub(crate) fn belt_slot_at(&self, point: [f32; 2]) -> Option<u32> {
+        if self.buttons_replace_bar() {
+            return self.touch_belt_cell_at(point);
+        }
         if !self.status_bar_shown() {
             return None;
         }
@@ -108,7 +116,7 @@ impl WindowShell {
         if let Some(slot) = self.belt_slot_at(point) {
             return self.belt_item_at_slot(slot).map(|(item_guid, _)| item_guid);
         }
-        if !self.inventory_open || !self.status_bar_shown() {
+        if !self.inventory_open || !self.play_shown() {
             return None;
         }
         let (width, height) = self.surface_size()?;

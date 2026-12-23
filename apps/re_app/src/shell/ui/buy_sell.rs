@@ -76,9 +76,7 @@ impl WindowShell {
         self.refill_buy_sell();
         self.desktop_input.keys.clear();
         self.desktop_input.pointer.looking = false;
-        self.touch_input.joystick_touch = None;
-        self.touch_input.look_touch = None;
-        self.touch_input.last_look_position = None;
+        self.release_touches();
     }
 
     /// Puts the shop's pane away with the inventory opened for it.
@@ -108,9 +106,7 @@ impl WindowShell {
         }
         self.desktop_input.keys.clear();
         self.desktop_input.pointer.looking = false;
-        self.touch_input.joystick_touch = None;
-        self.touch_input.look_touch = None;
-        self.touch_input.last_look_position = None;
+        self.release_touches();
     }
 
     /// Lists the goods the store has left, priced for whoever shops, and picks the first.

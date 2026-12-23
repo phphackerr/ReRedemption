@@ -132,9 +132,7 @@ impl WindowShell {
         let owner_guid = std::mem::take(&mut self.read_text_owner_guid);
         self.desktop_input.keys.clear();
         self.desktop_input.pointer.looking = false;
-        self.touch_input.joystick_touch = None;
-        self.touch_input.look_touch = None;
-        self.touch_input.last_look_position = None;
+        self.release_touches();
         if script_guid != 0 && owner_guid != 0 {
             let effects = self
                 .script_runtime

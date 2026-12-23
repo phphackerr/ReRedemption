@@ -543,6 +543,22 @@ fn load_window_vault_skin(provider: &re_assets::AssetProvider) -> Option<re_ui::
     })
 }
 
+/// The pictures a button wears that strikes, takes or talks: those of the game's cursors.
+pub(crate) fn load_window_touch_art(
+    provider: &re_assets::AssetProvider,
+) -> [Option<re_ui::RolloverTextureAsset>; 3] {
+    ["cursorAttack", "cursorPickup", "cursorTalk"].map(|name| {
+        let path = format!(r"ui\Materials\{name}.tga");
+        let blob = provider.open(&path, re_assets::AssetClass::UiLookup).ok()?;
+        let image = re_formats::decode_tga(&blob.bytes).ok()?;
+        Some(re_ui::RolloverTextureAsset {
+            width: u32::from(image.width),
+            height: u32::from(image.height),
+            rgba_pixels: image.rgba,
+        })
+    })
+}
+
 /// How big a discipline's icon is, and how big the one of the chosen discipline.
 const DISCIPLINE_ICON_SIZE: [u32; 2] = [27, 32];
 const BIG_DISCIPLINE_ICON_SIZE: [u32; 2] = [40, 48];

@@ -706,6 +706,12 @@ impl WindowShell {
             }
             _ => None,
         };
+        // With no cursor to point with, it is what the player would act on.
+        let target = if self.led_without_cursor() {
+            self.update_aim()
+        } else {
+            target
+        };
         let described = ui_item.or(target);
         let rollover_refresh_generation = described
             .and_then(|target_guid| {

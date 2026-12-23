@@ -145,6 +145,16 @@ impl RuntimeCodexHost {
         slots
     }
 
+    /// The icon of the discipline `name`, if the actor has it.
+    pub(crate) fn actor_discipline_icon(&self, actor_guid: i32, name: &str) -> Option<String> {
+        self.actor_disciplines(actor_guid)
+            .iter()
+            .map(|discipline| &discipline.state)
+            .find(|state| state.level != -1 && state.name.eq_ignore_ascii_case(name))
+            .and_then(|state| self.discipline_definition(&state.name))
+            .map(|definition| definition.icon.clone())
+    }
+
     pub(crate) fn selected_actor_discipline_status(
         &self,
         actor_guid: i32,
