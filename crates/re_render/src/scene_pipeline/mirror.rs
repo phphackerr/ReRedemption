@@ -227,7 +227,8 @@ impl SceneRenderPipeline {
 /// all that can be is drawn in one pass, and that pass averages the samples as it ends.
 #[derive(Debug, Clone)]
 pub struct SceneTarget {
-    pub multisampled: wgpu::TextureView,
+    /// None when a pixel has only one sample: then `resolved` is drawn into at once.
+    pub multisampled: Option<wgpu::TextureView>,
     pub resolved: wgpu::TextureView,
     pub depth: wgpu::TextureView,
 }
@@ -252,10 +253,14 @@ impl SceneTarget {
         color_load: wgpu::LoadOp<wgpu::Color>,
         resolved: Option<&wgpu::TextureView>,
     ) -> wgpu::RenderPass<'a> {
+        let (view, resolved) = match &self.multisampled {
+            Some(multisampled) => (multisampled, resolved),
+            None => (&self.resolved, None),
+        };
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.multisampled,
+                view,
                 resolve_target: resolved,
                 ops: wgpu::Operations {
                     load: color_load,

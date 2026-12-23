@@ -534,8 +534,8 @@ struct SurfaceSceneColorTarget {
     height: u32,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
-    /// The multisampled scene the passes draw into, resolved into `view`.
-    multisampled_view: wgpu::TextureView,
+    /// The multisampled scene the passes draw into, resolved into `view`, if edges are smoothed.
+    multisampled_view: Option<wgpu::TextureView>,
     present_bind_group: wgpu::BindGroup,
 }
 
@@ -1018,23 +1018,26 @@ fn create_multisampled_scene_view(
     format: wgpu::TextureFormat,
     width: u32,
     height: u32,
-) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("ReRedemption multisampled scene color"),
-            size: wgpu::Extent3d {
-                width: width.max(1),
-                height: height.max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: crate::SCENE_SAMPLE_COUNT,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        })
-        .create_view(&wgpu::TextureViewDescriptor::default())
+) -> Option<wgpu::TextureView> {
+    let sample_count = crate::scene_sample_count();
+    if sample_count == 1 {
+        return None;
+    }
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("ReRedemption multisampled scene color"),
+        size: wgpu::Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    Some(texture.create_view(&wgpu::TextureViewDescriptor::default()))
 }
 
 fn create_scene_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
@@ -1052,7 +1055,7 @@ fn create_scene_depth_target(device: &wgpu::Device, width: u32, height: u32) -> 
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
-        sample_count: crate::SCENE_SAMPLE_COUNT,
+        sample_count: crate::scene_sample_count(),
         dimension: wgpu::TextureDimension::D2,
         format: SCENE_DEPTH_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TRANSIENT_ATTACHMENT,

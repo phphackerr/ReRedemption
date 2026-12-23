@@ -103,15 +103,18 @@ fn create_status_bar_heads_target(
             })
             .create_view(&wgpu::TextureViewDescriptor::default())
     };
-    let multisampled = texture(
-        "ReRedemption status bar heads color",
-        crate::SCENE_SAMPLE_COUNT,
-        format,
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
-    );
+    let sample_count = crate::scene_sample_count();
+    let multisampled = (sample_count > 1).then(|| {
+        texture(
+            "ReRedemption status bar heads color",
+            sample_count,
+            format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        )
+    });
     let depth = texture(
         "ReRedemption status bar heads depth",
-        crate::SCENE_SAMPLE_COUNT,
+        sample_count,
         crate::SCENE_DEPTH_FORMAT,
         wgpu::TextureUsages::RENDER_ATTACHMENT,
     );

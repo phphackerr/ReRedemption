@@ -39,6 +39,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         .unwrap_or(false)
         .then(re_input::AutoSlew::default);
     let engine = re_config::EngineSettings::read(&game_settings);
+    re_render::set_smooth_edges(engine.smooth_edges);
     let repeat_attack = game_settings
         .flag(re_config::GAME_OPTIONS, "RepeatAttack")
         .unwrap_or(true);

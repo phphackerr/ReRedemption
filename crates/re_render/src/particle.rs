@@ -1031,7 +1031,7 @@ fn create_particle_pipeline(
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState {
-            count: crate::SCENE_SAMPLE_COUNT,
+            count: crate::scene_sample_count(),
             ..wgpu::MultisampleState::default()
         },
         fragment: Some(wgpu::FragmentState {

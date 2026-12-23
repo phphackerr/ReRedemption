@@ -4,9 +4,23 @@ use super::*;
 
 pub const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
+static SMOOTH_EDGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the edges of what is in the scene are smoothed. Everything that draws a scene has to
+/// be made for the same choice, so it is set before any of it is.
+pub fn set_smooth_edges(smooth: bool) {
+    SMOOTH_EDGES.store(smooth, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Samples taken per pixel of the 3D scene: its edges are smoothed by multisampling, and the
 /// samples are averaged into the scene colour before it is presented.
-pub const SCENE_SAMPLE_COUNT: u32 = 4;
+pub fn scene_sample_count() -> u32 {
+    if SMOOTH_EDGES.load(std::sync::atomic::Ordering::Relaxed) {
+        4
+    } else {
+        1
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SceneRenderPipelineStats {
@@ -195,7 +209,7 @@ pub(crate) fn create_screen_effect_pipeline(
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState {
-            count: crate::SCENE_SAMPLE_COUNT,
+            count: crate::scene_sample_count(),
             ..wgpu::MultisampleState::default()
         },
         fragment: Some(wgpu::FragmentState {
@@ -278,7 +292,7 @@ pub(crate) fn create_scene_pipeline_with_depth_compare_and_bias(
             bias: depth_bias,
         }),
         multisample: wgpu::MultisampleState {
-            count: crate::SCENE_SAMPLE_COUNT,
+            count: crate::scene_sample_count(),
             ..wgpu::MultisampleState::default()
         },
         fragment: Some(wgpu::FragmentState {

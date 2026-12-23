@@ -114,6 +114,7 @@ pub struct EngineSettings {
     pub backend: Backend,
     pub frame_rate: FrameRate,
     pub skip_videos: bool,
+    pub smooth_edges: bool,
     pub video_scaling: VideoScaling,
     pub performance: PerformanceDisplay,
     pub performance_side: PerformanceSide,
@@ -126,6 +127,10 @@ impl Default for EngineSettings {
 }
 
 impl EngineSettings {
+    /// Smooth edges take a phone half of its graphics card's time, and its pixels are too small
+    /// for the difference to be seen much.
+    pub const SMOOTH_EDGES_USUALLY: bool = !cfg!(target_os = "android");
+
     pub fn read(settings: &Settings) -> Self {
         fn choice<T: Default>(
             settings: &Settings,
@@ -147,6 +152,9 @@ impl EngineSettings {
                 }
             },
             skip_videos: settings.flag(ENGINE, "skipVideos").unwrap_or(false),
+            smooth_edges: settings
+                .flag(ENGINE, "smoothEdges")
+                .unwrap_or(Self::SMOOTH_EDGES_USUALLY),
             video_scaling: choice(settings, "videoScaling", VideoScaling::from_name),
             performance: choice(settings, "performance", PerformanceDisplay::from_name),
             performance_side: choice(settings, "performanceSide", PerformanceSide::from_name),
@@ -164,6 +172,7 @@ impl EngineSettings {
         settings.set(ENGINE, "vsync", vsync);
         settings.set(ENGINE, "maxFps", most);
         settings.set(ENGINE, "skipVideos", u32::from(self.skip_videos));
+        settings.set(ENGINE, "smoothEdges", u32::from(self.smooth_edges));
         settings.set(ENGINE, "videoScaling", self.video_scaling.name());
         settings.set(ENGINE, "performance", self.performance.name());
         settings.set(ENGINE, "performanceSide", self.performance_side.name());
@@ -181,6 +190,7 @@ mod tests {
             backend: Backend::OpenGl,
             frame_rate: FrameRate::Limit(144),
             skip_videos: true,
+            smooth_edges: !EngineSettings::SMOOTH_EDGES_USUALLY,
             video_scaling: VideoScaling::FsrDenoise,
             performance: PerformanceDisplay::Full,
             performance_side: PerformanceSide::Left,

@@ -132,6 +132,7 @@ const SETTINGS: &[Setting] = &[
     setting(Page::Display, "frameRate", "Frame rate", "V-Sync at the left end, no limit at the right", Store::FrameRate),
     setting(Page::Display, "performance", "Performance display", "Shown in a corner while playing", Store::Choice(Choice::Performance)),
     setting(Page::Display, "performanceSide", "Its corner", "", Store::Choice(Choice::PerformanceSide)),
+    setting(Page::Display, "smoothEdges", "Smooth edges", "Costs a phone much of its frame rate", Store::Flag(ENGINE, "smoothEdges", EngineSettings::SMOOTH_EDGES_USUALLY)),
     setting(Page::Display, "gamma", "Brightness", "", Store::Float(RENDER, "gamma", 1.4, limits(0.5, 2., 0.1))),
     setting(Page::Display, "skipVideos", "Skip videos", "Cutscenes played by the game itself stay", Store::Flag(ENGINE, "skipVideos", false)),
     setting(Page::Display, "videoScaling", "Video scaling", "", Store::Choice(Choice::VideoScaling)),
