@@ -367,11 +367,11 @@ impl WindowShell {
                                 run
                             }
                         };
-                        // A plain walk ends on the spot; walking up to something stops short of it.
+                        // A plain walk ends on the spot, as does one to put something down there,
+                        // which happens on the way; walking up to something stops short of it.
                         let walking_to_spot = self.game_control.pending_interactable.is_none()
                             && self.game_control.pending_teleporter.is_none()
                             && self.game_control.pending_pickup_item.is_none()
-                            && self.game_control.pending_drop_item.is_none()
                             && self.game_control.pending_unstake.is_none()
                             && self.game_control.pending_attack_target.is_none()
                             && self.game_control.pending_discipline_approach.is_none()
@@ -385,16 +385,11 @@ impl WindowShell {
                             MOVE_ARRIVE_DISTANCE
                         } else {
                             self.game_control
-                                .pending_drop_item
-                                .map(|_| 50.0)
-                                .or_else(|| {
-                                    self.game_control
-                                        .pending_discipline_approach
-                                        .map(|pending| {
-                                            f32::from_bits(pending.max_distance_bits)
-                                                .max(0.0)
-                                                .min(MOVE_STOP_RADIUS)
-                                        })
+                                .pending_discipline_approach
+                                .map(|pending| {
+                                    f32::from_bits(pending.max_distance_bits)
+                                        .max(0.0)
+                                        .min(MOVE_STOP_RADIUS)
                                 })
                                 .unwrap_or(if walking_to_spot {
                                     MOVE_ARRIVE_DISTANCE

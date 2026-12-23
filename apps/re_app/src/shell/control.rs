@@ -2288,9 +2288,6 @@ impl WindowShell {
         })
     }
 
-    /// Puts the item in hand down at the world spot under the pointer: the player walks there
-    /// first. Alt throws a throwable weapon at the spot instead (Shift, or the middle button,
-    /// with its second mode); Space drops it at once.
     /// The player takes a world item within reach: into the hand while the inventory is open,
     /// so it can be put where wanted, otherwise straight into the inventory.
     pub(crate) fn pick_up_world_item(&mut self, item_guid: i32) {
@@ -2307,6 +2304,9 @@ impl WindowShell {
         self.apply_window_script_effects("script_item_pickup", effects);
     }
 
+    /// Puts the item in hand down at the world spot under the pointer: the player walks there
+    /// first. Alt throws a throwable weapon at the spot instead (Shift, or the middle button,
+    /// with its second mode); Space drops it at once.
     pub(crate) fn put_held_item_in_world(&mut self) -> bool {
         if self.player_attack_busy() {
             return false;
@@ -2350,7 +2350,13 @@ impl WindowShell {
         if closed {
             self.refuse_order();
         }
-        !closed && self.start_held_inventory_drop(hit.position)
+        if closed || !self.start_held_inventory_drop(hit.position) {
+            return false;
+        }
+        if let Some(particle_runtime) = &mut self.particle_runtime {
+            particle_runtime.begin_walk_target_pulse(hit, re_core::clock::now());
+        }
+        true
     }
 
     pub(crate) fn start_held_inventory_drop(&mut self, target_position: [f32; 3]) -> bool {

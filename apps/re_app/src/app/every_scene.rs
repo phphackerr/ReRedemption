@@ -1910,3 +1910,59 @@ fn auras_go_out() -> Result<()> {
     assert!(!lit(&shell).contains(&"sawToothBlue".to_owned()));
     Ok(())
 }
+
+/// Told to put an item down some way off, the leader walks there without a stop and leaves it
+/// on the way.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn an_item_is_put_down_on_the_way() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    live(&mut shell, &mut clock, 1);
+    let player = shell.player.as_ref().context("No player")?;
+    let at = player.controller.position;
+    let spot = (0..16).find_map(|turn| {
+        let (y, x) = (turn as f32 * std::f32::consts::TAU / 16.0).sin_cos();
+        let there = [at[0] + x * 220.0, at[1] + y * 220.0, at[2]];
+        let way = player.collision.walk_route(at, there, 24.0, true);
+        (way != re_game::WalkRoute::Closed).then_some(there)
+    });
+    let spot = spot.context("no room")?;
+    let runtime = runtime_of(&mut shell);
+    let leader = runtime.current_player_guid();
+    let made = runtime.spawn_unowned_nex_thing(leader, "potionmajorhealth", at, [0.0; 3]);
+    let item = made.projectile_guid.context("no item")?;
+    runtime.pickup_world_item_into_hand(item, leader);
+    let held = |shell: &mut WindowShell| {
+        let actor = runtime_of(shell).world_state.actor(leader);
+        actor.is_some_and(|actor| actor.held_item_guid == Some(item))
+    };
+    assert!(held(&mut shell));
+    assert!(shell.start_held_inventory_drop(spot));
+    let mut stood = 0;
+    let mut steps = 0;
+    while held(&mut shell) && steps < 200 {
+        clock += Duration::from_millis(50);
+        re_core::clock::tick(clock);
+        let before = shell
+            .player
+            .as_ref()
+            .map(|player| player.controller.position);
+        shell.apply_keyboard_player_motion(0.05);
+        let after = shell
+            .player
+            .as_ref()
+            .map(|player| player.controller.position);
+        stood += usize::from(before == after);
+        shell.advance_pending_mouse_action();
+        steps += 1;
+    }
+    println!("{steps} steps, {stood} of them standing");
+    assert!(steps < 200 && stood <= 2);
+    let lies = runtime_of(&mut shell)
+        .thing_position(item)
+        .context("lost")?;
+    assert!(glam::Vec2::new(lies[0] - spot[0], lies[1] - spot[1]).length() < 1.0);
+    Ok(())
+}
