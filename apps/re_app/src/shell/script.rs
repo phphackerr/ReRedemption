@@ -1238,13 +1238,7 @@ impl WindowShell {
                 self.conversation_ui_open = false;
                 self.conversation_choices = None;
                 self.conversation_subtitles.clear();
-                if let Some(previous) = self.conversation_lipsync.take()
-                    && let Some(scene_renderer) = self.scene_renderer.as_mut()
-                    && previous.speaker_guid > 0
-                {
-                    scene_renderer
-                        .set_model_lipsync_for_thing_guid(previous.speaker_guid as u32, None);
-                }
+                self.quiet_conversation_mouth();
                 if let Some(audio) = &mut self.audio {
                     audio.stop_conversation_voice();
                 }
@@ -1269,13 +1263,7 @@ impl WindowShell {
             {
                 let key = voice_key.to_ascii_lowercase();
 
-                if let Some(previous) = self.conversation_lipsync.take()
-                    && let Some(scene_renderer) = self.scene_renderer.as_mut()
-                    && previous.speaker_guid > 0
-                {
-                    scene_renderer
-                        .set_model_lipsync_for_thing_guid(previous.speaker_guid as u32, None);
-                }
+                self.quiet_conversation_mouth();
                 self.conversation_lipsync = self
                     .voice_lipsync_catalog
                     .get(&key)
@@ -1308,13 +1296,7 @@ impl WindowShell {
                 }
             }
             if let ScriptSequenceEvent::ConversationClear = event {
-                if let Some(previous) = self.conversation_lipsync.take()
-                    && let Some(scene_renderer) = self.scene_renderer.as_mut()
-                    && previous.speaker_guid > 0
-                {
-                    scene_renderer
-                        .set_model_lipsync_for_thing_guid(previous.speaker_guid as u32, None);
-                }
+                self.quiet_conversation_mouth();
                 if let Some(audio) = &mut self.audio {
                     audio.stop_conversation_voice();
                 }
@@ -1336,13 +1318,7 @@ impl WindowShell {
             if let ScriptSequenceEvent::ConversationAutoEnd { .. } = event {
                 self.conversation_choices = None;
                 self.conversation_subtitles.clear();
-                if let Some(previous) = self.conversation_lipsync.take()
-                    && let Some(scene_renderer) = self.scene_renderer.as_mut()
-                    && previous.speaker_guid > 0
-                {
-                    scene_renderer
-                        .set_model_lipsync_for_thing_guid(previous.speaker_guid as u32, None);
-                }
+                self.quiet_conversation_mouth();
                 if let Some(audio) = &mut self.audio {
                     audio.stop_conversation_voice();
                 }

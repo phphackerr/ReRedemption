@@ -89,6 +89,9 @@ pub fn status_bar_head_lighting() -> RenderModelLighting {
     }
 }
 
+/// What the template name of a head in a scene's plan ends with.
+pub const HEAD_TEMPLATE_SUFFIX: &str = ":head";
+
 /// A scene of the heads of a party of `party_count`, in party order. Heads whose model cannot
 /// be loaded are left out.
 pub fn build_status_bar_heads_plan(

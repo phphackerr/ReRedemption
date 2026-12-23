@@ -362,48 +362,12 @@ impl WindowShell {
             speed,
             motion_resolution.loops(),
         );
-        let head_started = self.apply_player_head_motion_mode(
-            thing_guid,
-            motion_resolution.motion_set_mode,
-            speed,
-        );
         let weapon_started = self.apply_actor_weapon_motion_mode(
             thing_guid,
             motion_resolution.motion_set_mode,
             speed,
         );
-        (body_started || head_started || weapon_started).then_some(duration_ms)
-    }
-
-    pub(crate) fn apply_player_head_motion_mode(
-        &mut self,
-        thing_guid: u32,
-        motion_set_mode: i32,
-        speed: f32,
-    ) -> bool {
-        let head_drawable_index = self.scene_plan.as_ref().and_then(|plan| {
-            plan.instances
-                .iter()
-                .find(|instance| instance.thing_guid == thing_guid)
-                .and_then(|instance| instance.head_drawable_index)
-                .and_then(|index| usize::try_from(index).ok())
-        });
-        let Some(head_drawable_index) = head_drawable_index else {
-            return false;
-        };
-        let resolution =
-            self.resolve_render_drawable_motion_mode(head_drawable_index, motion_set_mode);
-        let Some(animation) =
-            self.load_render_drawable_motion_animation(head_drawable_index, &resolution)
-        else {
-            return false;
-        };
-        self.apply_render_drawable_motion_animation(
-            head_drawable_index,
-            animation,
-            speed,
-            resolution.loops(),
-        )
+        (body_started || weapon_started).then_some(duration_ms)
     }
 
     /// Lays an actor down with a motion of dying. Returns the motion it took.
@@ -447,7 +411,7 @@ impl WindowShell {
             return;
         };
         if self.play_actor_interruption(actor_guid, motion_mode, "flinch", now) {
-            self.status_bar_head_impact(actor_guid);
+            self.status_bar_head_moment(actor_guid, HeadMoment::Impact);
         }
     }
 

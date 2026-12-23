@@ -19,10 +19,6 @@ const MOTION_FEED_RELEASE_WRIST: i32 = 138;
 const MOTION_FEED_RELEASED_WRIST: i32 = 139;
 const MOTION_FEED_FAILED: i32 = 236;
 
-/// What a drinking player's face does, as the teeth go in and after.
-const HEAD_BITES: i32 = 8;
-const HEAD_DRINKS: i32 = 4;
-
 /// How often one walking up to a victim looks whether it is there.
 const CHASE_CHECK: Duration = Duration::from_millis(250);
 /// From how far off an actor runs to its victim.
@@ -374,7 +370,7 @@ impl WindowShell {
         };
         let feeder_ends = self.play_feed_clip(feeder_guid, feeder_clip);
         let victim_ends = self.play_feed_clip(victim_guid, victim_clip);
-        self.play_feeder_face(feeder_guid, HEAD_BITES);
+        self.status_bar_head_moment(feeder_guid, HeadMoment::Bites);
         self.combat
             .action_recovery_until
             .insert(feeder_guid, now + BITE_HOLD);
@@ -443,17 +439,6 @@ impl WindowShell {
         duration.filter(|_| started)
     }
 
-    fn play_feeder_face(&mut self, feeder_guid: i32, head_mode: i32) {
-        let is_player = self
-            .script_runtime
-            .as_ref()
-            .is_some_and(|runtime| runtime.world_state.player(feeder_guid).is_some());
-        if is_player && let Some(thing_guid) = self.render_motion_thing_guid_for_actor(feeder_guid)
-        {
-            self.apply_player_head_motion_mode(thing_guid, head_mode, COMBAT_MOTION_SPEED);
-        }
-    }
-
     /// The actor does nothing else until its clip has run out, then stands again.
     fn hold_until_clip_ends(&mut self, actor_guid: i32, clip: Option<Duration>, now: Instant) {
         let clip = clip.unwrap_or_default();
@@ -502,7 +487,7 @@ impl WindowShell {
             };
             if feeding.feeder_drinks_at.is_some_and(|at| now >= at) {
                 self.play_feed_clip(feeder_guid, drinks);
-                self.play_feeder_face(feeder_guid, HEAD_DRINKS);
+                self.status_bar_head_moment(feeder_guid, HeadMoment::Drinks);
                 if let Some(feeding) = self.combat.feedings.get_mut(&feeder_guid) {
                     feeding.feeder_drinks_at = None;
                 }
@@ -585,7 +570,7 @@ impl WindowShell {
             .as_ref()
             .and_then(|runtime| runtime.feed_bite(feeder_guid))
         else {
-            self.combat.feedings.remove(&feeder_guid);
+            self.forget_feeding(feeder_guid);
             return;
         };
         let victim_guid = bite.victim_guid;
@@ -599,7 +584,7 @@ impl WindowShell {
             self.drain_victim(feeder_guid, now);
             return;
         }
-        self.combat.feedings.remove(&feeder_guid);
+        self.forget_feeding(feeder_guid);
         let effects = self
             .script_runtime
             .as_mut()
@@ -634,9 +619,14 @@ impl WindowShell {
         self.apply_window_script_effects("feed_stop", effects);
     }
 
+    fn forget_feeding(&mut self, feeder_guid: i32) {
+        self.combat.feedings.remove(&feeder_guid);
+        self.status_bar_head_moment(feeder_guid, HeadMoment::LetsGo);
+    }
+
     /// The victim has no more blood to live on.
     fn drain_victim(&mut self, feeder_guid: i32, now: Instant) {
-        self.combat.feedings.remove(&feeder_guid);
+        self.forget_feeding(feeder_guid);
         let Some((runtime, bite)) = self
             .script_runtime
             .as_mut()

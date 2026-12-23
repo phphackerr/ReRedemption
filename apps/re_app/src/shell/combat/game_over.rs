@@ -12,7 +12,6 @@ const GAME_OVER_LINES: usize = 3;
 /// The colour a member's death is told in.
 const DEATH_MESSAGE_COLOR: u32 = 0xffff_0000;
 const MOTION_HUMANITY_LOST: i32 = 235;
-const HEAD_MOTION_HUMANITY_LOST: i32 = 6;
 
 pub(crate) struct WindowGameOver {
     lines: Vec<String>,
@@ -94,8 +93,8 @@ impl WindowShell {
     fn humanity_is_gone(&mut self, guid: i32) {
         self.play_actor_reaction_clip(guid, MOTION_HUMANITY_LOST);
         self.actor_remarks(guid, "vox_lostallhumanity");
-        if let Some(thing_guid) = self.render_motion_thing_guid_for_actor(guid) {
-            self.apply_player_head_motion_mode(thing_guid, HEAD_MOTION_HUMANITY_LOST, 1.0);
+        for member in self.status_bar_party_guids() {
+            self.status_bar_head_moment(member, HeadMoment::LosesHumanity);
         }
         let Some(runtime) = self.script_runtime.as_mut() else {
             return;

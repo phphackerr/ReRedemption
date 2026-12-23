@@ -290,6 +290,9 @@ impl WindowShell {
                 .and_then(|position| conversation_lipsync_sample(position, &state.shape_timeline));
             (state.speaker_guid, sample)
         });
+        if let Some((speaker_guid, sample)) = conversation_lipsync_update {
+            self.shape_mouth(speaker_guid, sample);
+        }
         self.update_spoken_line(game_now);
         // The lights of things take their places before the scene animates, so the models they
         // fall on and the shadows they cast follow them in the same frame.
@@ -298,11 +301,6 @@ impl WindowShell {
         let crossed_animation_events = if let (Some(renderer), Some(scene_renderer)) =
             (&self.renderer, &mut self.scene_renderer)
         {
-            if let Some((speaker_guid, sample)) = conversation_lipsync_update
-                && speaker_guid > 0
-            {
-                scene_renderer.set_model_lipsync_for_thing_guid(speaker_guid as u32, sample);
-            }
             let crossed_animation_events = scene_renderer.set_animation_time_ms(
                 renderer.queue(),
                 animation_time_ms,

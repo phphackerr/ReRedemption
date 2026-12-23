@@ -505,7 +505,7 @@ pub fn build_render_scene_plan_with_cache(
                                         thing_guid,
                                         selected_template_name
                                             .as_ref()
-                                            .map(|name| format!("{name}:head")),
+                                            .map(|name| format!("{name}{HEAD_TEMPLATE_SUFFIX}")),
                                         selected_thing_type,
                                         render_refs.thing_flags,
                                         &render_refs.head_model_name,

@@ -2404,3 +2404,35 @@ fn a_swung_sword_leaves_a_trail() -> Result<()> {
     }
     Ok(())
 }
+
+/// The face of a member in the bar bites, drinks and rests again.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn bar_faces_follow_a_feeding() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    let renderer = shell.renderer.as_ref().context("no renderer")?;
+    let overlay = re_render::UiOverlayPipeline::new(renderer.device(), renderer.surface_format());
+    shell.console_overlay = Some(overlay);
+    let guid = runtime_of(&mut shell).current_player_guid();
+    let mut shown = |shell: &mut WindowShell, moment: Option<HeadMoment>, seconds: usize| {
+        live(shell, &mut clock, seconds);
+        if let Some(moment) = moment {
+            shell.status_bar_head_moment(guid, moment);
+        }
+        shell.sync_status_bar_heads();
+        shell.status_bar_heads.shown()
+    };
+    assert_eq!(shown(&mut shell, None, 1), [Some("head_idle")]);
+    let bites = shown(&mut shell, Some(HeadMoment::Bites), 1);
+    assert_eq!(bites, [Some("head_bite")]);
+    let drinks = shown(&mut shell, Some(HeadMoment::Drinks), 1);
+    assert_eq!(drinks, [Some("head_feed")]);
+    assert_eq!(shown(&mut shell, None, 20), [Some("head_feed")]);
+    let rests = shown(&mut shell, Some(HeadMoment::LetsGo), 0);
+    assert_eq!(rests, [Some("head_idle")]);
+    shown(&mut shell, Some(HeadMoment::Bites), 0);
+    assert_eq!(shown(&mut shell, None, 20), [Some("head_idle")]);
+    Ok(())
+}

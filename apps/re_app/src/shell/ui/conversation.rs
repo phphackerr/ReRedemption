@@ -93,20 +93,24 @@ impl WindowShell {
         let Some(state) = &self.spoken_lipsync else {
             return;
         };
+        let speaker_guid = state.speaker_guid;
         let sample = position
             .and_then(|position| conversation_lipsync_sample(position, &state.shape_timeline));
         if sample.is_none() {
-            self.quiet_spoken_mouth();
-        } else if let Some(scene_renderer) = self.scene_renderer.as_mut() {
-            scene_renderer.set_model_lipsync_for_thing_guid(state.speaker_guid as u32, sample);
+            self.spoken_lipsync = None;
         }
+        self.shape_mouth(speaker_guid, sample);
     }
 
     fn quiet_spoken_mouth(&mut self) {
-        if let Some(state) = self.spoken_lipsync.take()
-            && let Some(scene_renderer) = self.scene_renderer.as_mut()
-        {
-            scene_renderer.set_model_lipsync_for_thing_guid(state.speaker_guid as u32, None);
+        if let Some(state) = self.spoken_lipsync.take() {
+            self.shape_mouth(state.speaker_guid, None);
+        }
+    }
+
+    pub(crate) fn quiet_conversation_mouth(&mut self) {
+        if let Some(state) = self.conversation_lipsync.take() {
+            self.shape_mouth(state.speaker_guid, None);
         }
     }
 

@@ -226,7 +226,15 @@ pub(crate) fn build_model_ambient_uploads(
 }
 
 pub(crate) fn should_upload_drawable_for_render(drawable: &crate::RenderSceneDrawable) -> bool {
-    !is_invisible_trigger_drawable(drawable)
+    !is_invisible_trigger_drawable(drawable) && !is_status_bar_head(drawable)
+}
+
+/// A player's head is only seen in the status bar, which draws it in a scene of its own.
+fn is_status_bar_head(drawable: &crate::RenderSceneDrawable) -> bool {
+    drawable
+        .template_name
+        .as_deref()
+        .is_some_and(|name| name.ends_with(crate::render_scene::HEAD_TEMPLATE_SUFFIX))
 }
 
 pub(crate) fn is_invisible_trigger_drawable(drawable: &crate::RenderSceneDrawable) -> bool {

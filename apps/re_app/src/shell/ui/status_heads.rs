@@ -15,6 +15,10 @@ const HEAD_STAKED: &str = "head_staked";
 const HEAD_FRENZY: &str = "head_frenzy";
 /// When its member flinches from a hit.
 const HEAD_IMPACT: &str = "head_impact";
+/// As its member's teeth go in.
+const HEAD_BITE: &str = "head_bite";
+/// While its member drinks.
+const HEAD_FEED: &str = "head_feed";
 /// The move speed at or below which a member counts as hurt.
 const HEAD_HURT_MOVE_SPEED: f32 = 0.8;
 
@@ -25,10 +29,25 @@ pub(crate) struct StatusBarHeadsState {
     upload: Option<re_scene::RenderSceneUpload>,
     /// Each drawn head's motions, by drawable.
     motions: Vec<StatusBarHeadMotions>,
-    /// Members who flinched from a hit since the last frame.
-    impacts: Vec<i32>,
+    /// What happened to members since the last frame that their faces show.
+    moments: Vec<(i32, HeadMoment)>,
     /// The head model and its motion set each player template names, once looked up.
     template_heads: BTreeMap<String, Option<(String, Option<String>)>>,
+}
+
+/// Something a member goes through that its face in the bar shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeadMoment {
+    /// It flinches from a hit.
+    Impact,
+    /// Its teeth go in.
+    Bites,
+    /// It drinks, until it lets go.
+    Drinks,
+    /// It lets its victim go.
+    LetsGo,
+    /// The beast takes it for good.
+    LosesHumanity,
 }
 
 /// What a head plays: a resting loop, and over it a motion its member's state or a moment
@@ -51,6 +70,14 @@ struct StatusBarHeadOverlay {
 
 /// The overlays the member's states call for, in the order a head that appears picks them up.
 const HEAD_STATE_MODES: [&str; 3] = [HEAD_TORPOR, HEAD_STAKED, HEAD_FRENZY];
+
+#[cfg(test)]
+impl StatusBarHeadsState {
+    /// The motion each head shows.
+    pub(crate) fn shown(&self) -> Vec<Option<&'static str>> {
+        self.motions.iter().map(|head| head.showing).collect()
+    }
+}
 
 impl WindowShell {
     pub(crate) fn status_bar_heads_visible(&self) -> bool {
@@ -151,18 +178,36 @@ impl WindowShell {
             return;
         };
         let time_ms = self.current_scene_animation_time_ms();
-        let impacts = std::mem::take(&mut self.status_bar_heads.impacts);
+        let moments = std::mem::take(&mut self.status_bar_heads.moments);
         for index in 0..drawable_count {
-            self.sync_status_bar_head(index, time_ms, &impacts);
+            self.sync_status_bar_head(index, time_ms, &moments);
         }
         if let Some((renderer, scene)) = self.status_bar_heads_scene() {
             scene.set_animation_time_ms(renderer.queue(), time_ms, None);
         }
     }
 
-    /// Notes that `actor_guid` flinched from a hit, for its head in the bar to flinch too.
-    pub(crate) fn status_bar_head_impact(&mut self, actor_guid: i32) {
-        self.status_bar_heads.impacts.push(actor_guid);
+    /// Notes what `actor_guid` goes through, for its face in the bar to show.
+    pub(crate) fn status_bar_head_moment(&mut self, actor_guid: i32, moment: HeadMoment) {
+        self.status_bar_heads.moments.push((actor_guid, moment));
+    }
+
+    /// Shapes the mouth of `speaker_guid`, in the world and in the bar; with no sample it goes
+    /// back to how its motion holds it.
+    pub(crate) fn shape_mouth(
+        &mut self,
+        speaker_guid: i32,
+        sample: Option<re_scene::ModelLipsyncSample>,
+    ) {
+        let Some(speaker) = u32::try_from(speaker_guid).ok().filter(|&guid| guid != 0) else {
+            return;
+        };
+        if let Some(scene) = self.scene_renderer.as_mut() {
+            scene.set_model_lipsync_for_thing_guid(speaker, sample);
+        }
+        if let Some((_, scene)) = self.status_bar_heads_scene() {
+            scene.set_model_lipsync_for_thing_guid(speaker, sample);
+        }
     }
 
     fn status_bar_heads_scene(
@@ -179,7 +224,7 @@ impl WindowShell {
         Some((renderer, scene))
     }
 
-    fn sync_status_bar_head(&mut self, index: usize, time_ms: u64, impacts: &[i32]) {
+    fn sync_status_bar_head(&mut self, index: usize, time_ms: u64, moments: &[(i32, HeadMoment)]) {
         let Some(guid) = self
             .status_bar_heads
             .upload
@@ -225,13 +270,31 @@ impl WindowShell {
             motions.overlay = None;
         }
         let mut start = None;
+        let its_own = moments.iter().filter(|(member, _)| *member == guid);
+        for (_, moment) in its_own {
+            let mode = match moment {
+                // A staked member or one in torpor does not flinch.
+                HeadMoment::Impact if states[0] || states[1] => continue,
+                HeadMoment::Impact => HEAD_IMPACT,
+                HeadMoment::Bites => HEAD_BITE,
+                HeadMoment::Drinks => HEAD_FEED,
+                HeadMoment::LosesHumanity => HEAD_FRENZY,
+                HeadMoment::LetsGo => {
+                    start = None;
+                    motions.overlay = None;
+                    continue;
+                }
+            };
+            start = Some(mode);
+        }
         match motions.states {
             // A head that appears takes up the state its member is already in.
             None => {
                 start = HEAD_STATE_MODES
                     .iter()
                     .zip(states)
-                    .find_map(|(mode, state)| state.then_some(*mode));
+                    .find_map(|(mode, state)| state.then_some(*mode))
+                    .or(start);
             }
             Some(previous) => {
                 for ((mode, was), is) in HEAD_STATE_MODES.iter().zip(previous).zip(states) {
@@ -247,11 +310,6 @@ impl WindowShell {
             }
         }
         motions.states = Some(states);
-        // A staked member or one in torpor does not flinch.
-        if start.is_none() && impacts.contains(&guid) && !states[0] && !states[1] {
-            start = Some(HEAD_IMPACT);
-        }
-
         if let Some(mode) = start
             && let Some((animation, flags)) = self.status_bar_head_animation(index, mode)
         {
@@ -279,9 +337,10 @@ impl WindowShell {
             && let Some(mode) = motions.resting
         {
             motions.showing = Some(mode);
-            if let Some((animation, _)) = self.status_bar_head_animation(index, mode)
+            if let Some((mut animation, _)) = self.status_bar_head_animation(index, mode)
                 && let Some((renderer, scene)) = self.status_bar_heads_scene()
             {
+                animation.no_fade_in = false;
                 scene.set_model_animation_for_drawable_index_with_looping(
                     renderer.queue(),
                     index,
@@ -314,7 +373,7 @@ impl WindowShell {
             heads,
             upload: None,
             motions: Vec::new(),
-            impacts: Vec::new(),
+            moments: Vec::new(),
             template_heads,
         };
         let (Some(renderer), Some(console_overlay)) =
@@ -385,6 +444,9 @@ impl WindowShell {
             return None;
         }
         self.cached_motion_animation(&base, &motion_set_name, &entry_mode, &animation_name)
-            .map(|animation| (animation, flags))
+            .map(|mut animation| {
+                animation.no_fade_in = flags & re_formats::MOTION_NO_FADE_IN != 0;
+                (animation, flags)
+            })
     }
 }
