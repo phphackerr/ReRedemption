@@ -782,8 +782,8 @@ mod tests {
             let now = Instant::now();
             shell
                 .rollover_fade
-                .update(Some(&hint), now - Duration::from_secs(1));
-            shell.rollover_fade.update(Some(&hint), now);
+                .update(Some(&hint), false, now - Duration::from_secs(1));
+            shell.rollover_fade.update(Some(&hint), false, now);
             assert!(shell.rollover_fade.small().is_some());
             let frame = shell.console_overlay_frame(640, 480);
             assert!(frame.rollover.is_none() && frame.rollover_large.is_none());

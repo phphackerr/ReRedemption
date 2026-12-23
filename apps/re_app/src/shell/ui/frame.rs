@@ -578,6 +578,7 @@ impl WindowShell {
             None
         };
         let pointer_away = self.script_camera_owned && self.conversation_choices.is_none();
+        let mut large_waits = false;
         let description = if self.menu_blocks_rollover() || pointer_away {
             // Never carry a fading world or HUD tooltip onto a menu or into a scripted scene,
             // where there is no pointer.
@@ -586,6 +587,15 @@ impl WindowShell {
         } else if self.advancement.is_some() {
             advancement_hint
         } else {
+            // In the world and in the bar the large description comes a while after the small
+            // one, in the panes at once.
+            large_waits = !self
+                .desktop_input
+                .pointer
+                .last_cursor
+                .is_some_and(|cursor| {
+                    self.point_over_side_pane([cursor.x as f32, cursor.y as f32])
+                });
             discipline_pane_hint
                 .or(status_discipline_hint)
                 .or(status_hotspot_hint)
@@ -596,7 +606,7 @@ impl WindowShell {
         // The boxes fade in as the pointer comes over something and out, still showing the
         // last description, once it leaves.
         self.rollover_fade
-            .update(description.as_ref(), Instant::now());
+            .update(description.as_ref(), large_waits, Instant::now());
         let (rollover, rollover_faded) =
             self.rollover_fade
                 .small()
