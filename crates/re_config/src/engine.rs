@@ -76,13 +76,22 @@ impl Backend {
     }
 }
 
+/// How many frames are drawn in a second.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameRate {
+    /// As many as the screen shows, each at its turn.
+    #[default]
+    VSync,
+    /// At most this many, but at least one.
+    Limit(u32),
+    Unlimited,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineSettings {
     pub display: DisplayMode,
     pub backend: Backend,
-    pub vsync: bool,
-    /// The most frames to draw in a second; 0 for as many as there can be.
-    pub max_fps: u32,
+    pub frame_rate: FrameRate,
     pub skip_videos: bool,
     pub video_scaling: VideoScaling,
 }
@@ -106,8 +115,14 @@ impl EngineSettings {
         Self {
             display: choice(settings, "display", DisplayMode::from_name),
             backend: choice(settings, "backend", Backend::from_name),
-            vsync: settings.flag(ENGINE, "vsync").unwrap_or(true),
-            max_fps: settings.u32(ENGINE, "maxFps").unwrap_or(0),
+            frame_rate: if settings.flag(ENGINE, "vsync").unwrap_or(true) {
+                FrameRate::VSync
+            } else {
+                match settings.u32(ENGINE, "maxFps") {
+                    None | Some(0) => FrameRate::Unlimited,
+                    Some(most) => FrameRate::Limit(most),
+                }
+            },
             skip_videos: settings.flag(ENGINE, "skipVideos").unwrap_or(false),
             video_scaling: choice(settings, "videoScaling", VideoScaling::from_name),
         }
@@ -116,8 +131,13 @@ impl EngineSettings {
     pub fn write(&self, settings: &mut Settings) {
         settings.set(ENGINE, "display", self.display.name());
         settings.set(ENGINE, "backend", self.backend.name());
-        settings.set(ENGINE, "vsync", u32::from(self.vsync));
-        settings.set(ENGINE, "maxFps", self.max_fps);
+        let (vsync, most) = match self.frame_rate {
+            FrameRate::VSync => (1, 0),
+            FrameRate::Limit(most) => (0, most),
+            FrameRate::Unlimited => (0, 0),
+        };
+        settings.set(ENGINE, "vsync", vsync);
+        settings.set(ENGINE, "maxFps", most);
         settings.set(ENGINE, "skipVideos", u32::from(self.skip_videos));
         settings.set(ENGINE, "videoScaling", self.video_scaling.name());
     }
@@ -132,8 +152,7 @@ mod tests {
         let chosen = EngineSettings {
             display: DisplayMode::FullScreen,
             backend: Backend::OpenGl,
-            vsync: false,
-            max_fps: 144,
+            frame_rate: FrameRate::Limit(144),
             skip_videos: true,
             video_scaling: VideoScaling::FsrDenoise,
         };
@@ -141,6 +160,14 @@ mod tests {
         chosen.write(&mut settings);
         assert_eq!(EngineSettings::read(&settings), chosen);
         assert_eq!(settings.u32(crate::RENDER, "maxMips"), Some(6));
+        for frame_rate in [FrameRate::Unlimited, FrameRate::VSync] {
+            let chosen = EngineSettings {
+                frame_rate,
+                ..chosen
+            };
+            chosen.write(&mut settings);
+            assert_eq!(EngineSettings::read(&settings), chosen);
+        }
     }
 
     #[test]
@@ -149,6 +176,6 @@ mod tests {
         let read = EngineSettings::read(&settings);
         assert_eq!(read.display, DisplayMode::Window);
         assert_eq!(read.backend, Backend::Vulkan);
-        assert!(read.vsync);
+        assert_eq!(read.frame_rate, FrameRate::VSync);
     }
 }

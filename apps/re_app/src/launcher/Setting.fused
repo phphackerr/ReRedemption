@@ -13,7 +13,7 @@
         {#if !row.note.is_empty()}<p class="note">{row.note.to_owned()}</p>{/if}
     </div>
     {#if row.kind == crate::launcher::Kind::Toggle}<input class="box" type="checkbox" checked={row.value != 0.} onchange={toggle} disabled={off || row.idle} />{/if}
-    {#if matches!(row.kind, crate::launcher::Kind::Slider { .. })}
+    {#if matches!(row.kind, crate::launcher::Kind::Slider(..))}
     <div class="slider">
         <input class="range" type="range" min={row.limits().min} max={row.limits().max} step={row.limits().step} value={row.value} onchange={slide} disabled={off || row.idle} />
         <p class="value">{row.shown()}</p>
@@ -29,8 +29,8 @@
     .note { width: 100%; font-size: 13px; color: #9b9088; }
     .box { width: 20px; height: 20px; background: #241f1c; border: 1px solid #5a4f47; accent-color: #a8242f; }
     .slider { flex-direction: row; gap: 12px; }
-    .range { width: 190px; background: #3a322d; accent-color: #c2323c; }
-    .value { width: 44px; text-align: right; color: #cfc5ba; font-size: 14px; }
+    .range { width: 176px; background: #3a322d; accent-color: #c2323c; }
+    .value { width: 58px; text-align: right; color: #cfc5ba; font-size: 14px; }
     select { width: 246px; background: #241f1c; border: 1px solid #453c36; accent-color: #a8242f; color: #e8e0d6; padding: 8px 10px; }
     select:hover { background: #2e2824; }
 </style>

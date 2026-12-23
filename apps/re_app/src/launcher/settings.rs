@@ -3,8 +3,8 @@
 use super::Page;
 use re_assets::AssetProvider;
 use re_config::{
-    Backend, CUSTOM_DETAIL, DisplayMode, ENGINE, EngineSettings, GAME_OPTIONS, RENDER, Settings,
-    VideoScaling,
+    Backend, CUSTOM_DETAIL, DisplayMode, ENGINE, EngineSettings, FrameRate, GAME_OPTIONS, RENDER,
+    Settings, VideoScaling,
 };
 use std::path::Path;
 
@@ -26,7 +26,8 @@ pub(crate) struct Row {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Kind {
     Toggle,
-    Slider { limits: Limits, percent: bool },
+    /// Its limits and its value in words.
+    Slider(Limits, String),
     Choice(Vec<String>),
 }
 
@@ -40,7 +41,7 @@ pub(crate) struct Limits {
 impl Row {
     pub(crate) fn limits(&self) -> Limits {
         match self.kind {
-            Kind::Slider { limits, .. } => limits,
+            Kind::Slider(limits, _) => limits,
             _ => limits(0., 1., 1.),
         }
     }
@@ -54,10 +55,9 @@ impl Row {
 
     /// The value of a slider in words.
     pub(crate) fn shown(&self) -> String {
-        match self.kind {
-            Kind::Slider { percent: true, .. } => format!("{:.0}%", self.value * 100.),
-            Kind::Slider { limits, .. } if limits.step < 1. => format!("{:.1}", self.value),
-            _ => format!("{:.0}", self.value),
+        match &self.kind {
+            Kind::Slider(_, shown) => shown.clone(),
+            _ => String::new(),
         }
     }
 }
@@ -78,6 +78,7 @@ enum Store {
     /// Section, key, the usual value and the limits.
     Float(&'static str, &'static str, f32, Limits),
     Choice(Choice),
+    FrameRate,
 }
 
 #[derive(Clone, Copy)]
@@ -85,7 +86,6 @@ enum Choice {
     Display,
     Resolution,
     Backend,
-    FrameLimit,
     VideoScaling,
     Detail,
     TextureSize,
@@ -115,6 +115,11 @@ const fn setting(
     }
 }
 
+/// The frame limits a slider goes through between V-Sync and none.
+const FRAME_LIMITS: Limits = limits(30., 300., 5.);
+/// The last place of that slider.
+const NO_LIMIT: f32 = (FRAME_LIMITS.max - FRAME_LIMITS.min) / FRAME_LIMITS.step + 2.;
+
 const PART: Limits = limits(0., 1., 0.05);
 
 #[rustfmt::skip]
@@ -122,8 +127,7 @@ const SETTINGS: &[Setting] = &[
     setting(Page::Display, "display", "Screen", "", Store::Choice(Choice::Display)),
     setting(Page::Display, "resolution", "Resolution", "", Store::Choice(Choice::Resolution)),
     setting(Page::Display, "backend", "Graphics", "If the computer lacks the chosen one, another is used", Store::Choice(Choice::Backend)),
-    setting(Page::Display, "vsync", "Vertical sync", "", Store::Flag(ENGINE, "vsync", true)),
-    setting(Page::Display, "maxFps", "Frame limit", "", Store::Choice(Choice::FrameLimit)),
+    setting(Page::Display, "frameRate", "Frame rate", "V-Sync at the left end, no limit at the right", Store::FrameRate),
     setting(Page::Display, "gamma", "Brightness", "", Store::Float(RENDER, "gamma", 1.4, limits(0.5, 2., 0.1))),
     setting(Page::Display, "skipVideos", "Skip videos", "Cutscenes played by the game itself stay", Store::Flag(ENGINE, "skipVideos", false)),
     setting(Page::Display, "videoScaling", "Video scaling", "", Store::Choice(Choice::VideoScaling)),
@@ -198,14 +202,31 @@ impl Choices {
             }
             Store::Number(key, usual, limits) => {
                 let value = self.number(RENDER, key).unwrap_or(usual) as f32;
-                let percent = false;
-                (value, Kind::Slider { limits, percent })
+                let value = value.clamp(limits.min, limits.max);
+                (value, Kind::Slider(limits, value.to_string()))
             }
             Store::Float(section, key, usual, limits) => {
                 let value = self.text(section, key).and_then(re_config::parse_float);
                 let value = value.filter(|value| value.is_finite()).unwrap_or(usual);
-                let percent = limits == PART;
-                (value, Kind::Slider { limits, percent })
+                let value = value.clamp(limits.min, limits.max);
+                let shown = if limits == PART {
+                    format!("{:.0}%", value * 100.)
+                } else {
+                    format!("{value:.1}")
+                };
+                (value, Kind::Slider(limits, shown))
+            }
+            Store::FrameRate => {
+                let (place, shown) = match EngineSettings::read(&self.user).frame_rate {
+                    FrameRate::VSync => (0., "V-Sync".to_owned()),
+                    FrameRate::Limit(most) => {
+                        let near = (most as f32).clamp(FRAME_LIMITS.min, FRAME_LIMITS.max);
+                        let place = ((near - FRAME_LIMITS.min) / FRAME_LIMITS.step).round() + 1.;
+                        (place, most.to_string())
+                    }
+                    FrameRate::Unlimited => (NO_LIMIT, "No limit".to_owned()),
+                };
+                (place, Kind::Slider(limits(0., NO_LIMIT, 1.), shown))
             }
             Store::Choice(choice) => {
                 let (options, chosen) = self.options(choice);
@@ -217,10 +238,7 @@ impl Choices {
             id: setting.id,
             label: setting.label,
             note: setting.note,
-            value: match kind {
-                Kind::Slider { limits, .. } => value.clamp(limits.min, limits.max),
-                _ => value,
-            },
+            value,
             kind,
             idle: setting.id == "resolution" && display == DisplayMode::Borderless,
         }
@@ -279,14 +297,6 @@ impl Choices {
                 let names = sizes.iter().map(|(w, h)| format!("{w} × {h}"));
                 (names.collect(), place)
             }
-            Choice::FrameLimit => {
-                let (limits, place) = self.frame_limits();
-                let name = |limit: &u32| match limit {
-                    0 => "None".to_owned(),
-                    limit => limit.to_string(),
-                };
-                (limits.iter().map(name).collect(), place)
-            }
             Choice::TextureSize => {
                 let size = self.number(RENDER, "maxMipSize").unwrap_or(256).max(1);
                 let names = TEXTURE_SIZES.map(|size| format!("{size} × {size}"));
@@ -301,13 +311,6 @@ impl Choices {
         including(
             screen_sizes(),
             (own("screenWidth", 1280), own("screenHeight", 720)),
-        )
-    }
-
-    fn frame_limits(&self) -> (Vec<u32>, usize) {
-        including(
-            vec![0, 30, 60, 75, 120, 144, 165, 240],
-            EngineSettings::read(&self.user).max_fps,
         )
     }
 
@@ -328,6 +331,18 @@ impl Choices {
             Store::Number(key, ..) => self.user.set(RENDER, key, value.round() as u32),
             Store::Float(section, key, ..) => self.user.set_float(section, key, value),
             Store::Choice(choice) => self.choose(choice, value as usize),
+            Store::FrameRate => {
+                let mut engine = EngineSettings::read(&self.user);
+                engine.frame_rate = if value < 1. {
+                    FrameRate::VSync
+                } else if value >= NO_LIMIT {
+                    FrameRate::Unlimited
+                } else {
+                    let most = FRAME_LIMITS.min + (value.round() - 1.) * FRAME_LIMITS.step;
+                    FrameRate::Limit(most as u32)
+                };
+                engine.write(&mut self.user);
+            }
         }
         if setting.page == Page::Detail && !matches!(setting.store, Store::Choice(Choice::Detail)) {
             self.user.set(RENDER, "curDetailLevel", CUSTOM_DETAIL);
@@ -345,7 +360,6 @@ impl Choices {
             Choice::Display => pick(DisplayMode::ALL, place, &mut engine.display),
             Choice::Backend => pick(Backend::of_this_system(), place, &mut engine.backend),
             Choice::VideoScaling => pick(VideoScaling::ALL, place, &mut engine.video_scaling),
-            Choice::FrameLimit => pick(&self.frame_limits().0, place, &mut engine.max_fps),
             Choice::Detail => {
                 return re_config::change_detail_level(&mut self.user, &self.base, place);
             }
@@ -454,7 +468,7 @@ mod tests {
             let row = choices.row(setting);
             let values = match &row.kind {
                 Kind::Toggle => vec![0., 1.],
-                Kind::Slider { limits, .. } => vec![limits.min, limits.max],
+                Kind::Slider(limits, _) => vec![limits.min, limits.max],
                 Kind::Choice(options) => (0..options.len()).map(|place| place as f32).collect(),
             };
             for value in values {
@@ -483,6 +497,25 @@ mod tests {
         choices.set("bloodless", 0.);
         assert_eq!(chosen(&choices, "bloodless").value, 0.);
         assert_eq!(choices.user.u32(RENDER, "maxThingLights"), None);
+    }
+
+    #[test]
+    fn the_frame_rate_goes_from_vsync_to_no_limit() {
+        let mut choices = Choices::default();
+        let mut shown = |place| {
+            choices.set("frameRate", place);
+            let row = chosen(&choices, "frameRate");
+            assert_eq!(row.value, place);
+            row.shown()
+        };
+        assert_eq!(shown(0.), "V-Sync");
+        assert_eq!(shown(1.), "30");
+        assert_eq!(shown(7.), "60");
+        assert_eq!(shown(NO_LIMIT - 1.), "300");
+        assert_eq!(shown(NO_LIMIT), "No limit");
+        // One written in the file by hand shows as it is.
+        choices.user = Settings::parse("[engine]\nvsync=0\nmaxFps=144\n");
+        assert_eq!(chosen(&choices, "frameRate").shown(), "144");
     }
 
     #[test]

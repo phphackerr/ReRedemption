@@ -115,7 +115,10 @@ pub(crate) fn run_window_shell_with_event_loop(
         user_folder: start.user_folder.clone(),
         engine: re_config::EngineSettings {
             display: start.display.unwrap_or(engine.display),
-            vsync: engine.vsync && !start.no_vsync,
+            frame_rate: match engine.frame_rate {
+                re_config::FrameRate::VSync if start.no_vsync => re_config::FrameRate::Unlimited,
+                rate => rate,
+            },
             ..engine
         },
         new_game,
@@ -134,7 +137,9 @@ pub(crate) fn run_window_shell_with_event_loop(
         android_app: _options.android_app,
         ..WindowShell::default()
     };
-    app.console.max_fps = engine.max_fps as f32;
+    if let re_config::FrameRate::Limit(most) = engine.frame_rate {
+        app.console.max_fps = most as f32;
+    }
     event_loop.run_app(&mut app)?;
     app.failure.take().map_or(Ok(()), Err)
 }

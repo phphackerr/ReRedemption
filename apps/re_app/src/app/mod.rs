@@ -11,8 +11,8 @@ mod hotkeys;
 mod keyboard;
 mod leave;
 mod mouse;
-mod placement;
 pub(crate) mod options;
+mod placement;
 mod pointer;
 pub(crate) mod saves;
 mod touch;
@@ -97,7 +97,7 @@ impl ApplicationHandler for WindowShell {
         self.autosaves = true;
         let window = Arc::new(window);
         let mut config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
-        if !self.engine.vsync {
+        if self.engine.frame_rate != re_config::FrameRate::VSync {
             config.present_mode = wgpu::PresentMode::Immediate;
         }
         config.backend = backend(self.engine.backend);
