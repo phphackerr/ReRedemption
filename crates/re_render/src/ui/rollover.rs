@@ -148,6 +148,22 @@ pub(crate) fn rollover_shift_ndc(width: f32, height: f32, shift: [f32; 2]) -> [f
     ]
 }
 
+/// Moves `vertices` over the UI canvas, right and up.
+fn shift_vertices(vertices: &mut [ConsoleOverlayVertex], width: f32, height: f32, shift: [f32; 2]) {
+    let [right, up] = rollover_shift_ndc(width, height, shift);
+    for vertex in vertices {
+        vertex.position[0] += right;
+        vertex.position[1] += up;
+    }
+}
+
+/// The foot and the top of what `vertices` draw.
+fn vertical_span(vertices: &[ConsoleOverlayVertex]) -> Option<[f32; 2]> {
+    let heights = || vertices.iter().map(|vertex| vertex.position[1]);
+    let foot = heights().reduce(f32::min)?;
+    Some([foot, heights().reduce(f32::max)?])
+}
+
 /// The description boxes for what is under the pointer.
 fn push_rollover_boxes(
     vertices: &mut Vec<ConsoleOverlayVertex>,
@@ -157,42 +173,51 @@ fn push_rollover_boxes(
     rollover_font: Option<&UiFont>,
     rollover_large_font: Option<&UiFont>,
 ) {
-    let first = vertices.len();
-    if let Some(rollover_large) = frame.rollover_large.as_ref() {
-        let start = vertices.len();
+    let mut large = Vec::new();
+    if let Some(description) = frame.rollover_large.as_ref() {
         push_rollover_large_overlay_vertices(
-            vertices,
+            &mut large,
             width,
             height,
-            rollover_large,
+            description,
             rollover_large_font,
         );
-        fade_vertices(&mut vertices[start..], frame.rollover_large_faded);
+        fade_vertices(&mut large, frame.rollover_large_faded);
     }
+    let mut small = Vec::new();
     if let Some(rollover) = frame.rollover.as_ref() {
-        let start = vertices.len();
-        if frame.rollover_shift.is_some() {
-            // A shadow lets it be read over a bright floor.
-            const SHADE: f32 = 1.0;
-            let shade = RolloverOverlayFrame {
-                text: rollover.text.clone(),
-                color: [0.0, 0.0, 0.0, 0.8],
-            };
-            push_rollover_overlay_vertices(vertices, width, height, &shade, rollover_font);
-            let [right, up] = rollover_shift_ndc(width, height, [SHADE, -SHADE]);
-            for vertex in &mut vertices[start..] {
-                vertex.position[0] += right;
-                vertex.position[1] += up;
-            }
-        }
-        push_rollover_overlay_vertices(vertices, width, height, rollover, rollover_font);
-        fade_vertices(&mut vertices[start..], frame.rollover_faded);
+        push_rollover_overlay_vertices(&mut small, width, height, rollover, rollover_font);
+        fade_vertices(&mut small, frame.rollover_faded);
     }
-    let [right, up] = rollover_shift_ndc(width, height, frame.rollover_shift.unwrap_or_default());
-    for vertex in &mut vertices[first..] {
-        vertex.position[0] += right;
-        vertex.position[1] += up;
+    let Some(shift) = frame.rollover_shift else {
+        vertices.extend(large);
+        vertices.extend(small);
+        return;
+    };
+    // Without their boxes the two lie close together, and wholly on the screen.
+    const GAP: f32 = 2.0;
+    // The screen's own coordinates go from -1 to 1 over the 480 units of its height.
+    let in_units = 2.0 / 480.0;
+    if let Some(([foot, _], [_, top])) = vertical_span(&small).zip(vertical_span(&large)) {
+        let up = (foot - top) / in_units - GAP;
+        shift_vertices(&mut large, width, height, [0.0, up]);
     }
+    let mut words = large;
+    words.extend(small);
+    shift_vertices(&mut words, width, height, shift);
+    if let Some([foot, _]) = vertical_span(&words) {
+        let below = (-1.0 - foot) / in_units + GAP;
+        shift_vertices(&mut words, width, height, [0.0, below.max(0.0)]);
+    }
+    // A shadow lets them be read over a bright floor.
+    const SHADE: f32 = 1.0;
+    let mut shade = words.clone();
+    for vertex in &mut shade {
+        vertex.color = [0.0, 0.0, 0.0, vertex.color[3] * 0.8];
+    }
+    shift_vertices(&mut shade, width, height, [SHADE, -SHADE]);
+    vertices.extend(shade);
+    vertices.extend(words);
 }
 
 pub(crate) fn build_pane_vertices(
