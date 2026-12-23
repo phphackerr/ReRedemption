@@ -2240,3 +2240,59 @@ fn the_view_goes_steadily_to_the_door() -> Result<()> {
     assert_eq!(yaw(&shell), view);
     Ok(())
 }
+
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn the_view_goes_steadily_up_the_mine() -> Result<()> {
+    const FULL: f32 = 354.87;
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = WindowShell {
+        renderer: Some(hidden_renderer()?),
+        provider: Arc::new(provider),
+        ..Default::default()
+    };
+    let request = WindowLoadRequest::ChronicleScene {
+        chronicle: "prague.nsc".into(),
+        location: "SilverMines".into(),
+        scene: "SIM1_5_1.nsd".into(),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+    let collision = &shell.player.as_ref().context("a player")?.collision;
+    let [start, goal] = [[218.0, 2060.0, -71.0], [-944.0, 2216.0, 128.0]];
+    let re_game::WalkRoute::Through(stops) = collision.walk_route(start, goal, 30.0, true) else {
+        bail!("no way up the mine");
+    };
+    let mut path = vec![start];
+    for stop in stops {
+        for _ in 0..1000 {
+            let from = path[path.len() - 1];
+            let (at, _, there) = collision.walk_towards(from, stop, 4.0, 30.0);
+            path.push(at);
+            if there {
+                break;
+            }
+        }
+    }
+    assert!(path.len() > 300, "{} steps", path.len());
+    for heading in (-90..=90).step_by(5) {
+        let mut camera = shell.camera.context("a camera")?;
+        camera.yaw_radians = (heading as f32).to_radians();
+        camera.pitch_radians = PLAYER_CAMERA_PITCH_DEGREES.to_radians();
+        camera.distance = FULL;
+        for (step, at) in path.iter().enumerate() {
+            let before = camera.distance;
+            camera.target = [at[0], at[1], at[2] + 128.0];
+            follow_at_distance(&mut camera, FULL, 1.0 / 60.0, Some(collision));
+            assert!(
+                step == 0 || camera.distance > before - 20.0,
+                "heading {heading}, at {at:?}: {before} -> {}",
+                camera.distance
+            );
+        }
+    }
+    Ok(())
+}

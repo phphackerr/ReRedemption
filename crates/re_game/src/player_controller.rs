@@ -500,7 +500,7 @@ impl WorldCollisionMesh {
                 let center = [0, 1, 2].map(|axis| origin[axis] + direction[axis] * distance);
                 let height = dot3(center, normal) - d;
                 let foot = [0, 1, 2].map(|axis| center[axis] - normal[axis] * height);
-                (triangle.distance_sq_in_plane(foot) <= radius * radius).then_some(distance)
+                (triangle.distance_sq_in_plane(foot, normal) <= radius * radius).then_some(distance)
             })
             .min_by(f32::total_cmp)
     }
@@ -1425,14 +1425,13 @@ impl CollisionTriangle {
         })
     }
 
-    /// How far, squared, the triangle is from `point`, a point in its plane.
-    fn distance_sq_in_plane(&self, point: [f32; 3]) -> f32 {
+    /// How far, squared, the triangle is from `point`, a point in its plane, whose normal is
+    /// `normal`. The corners of some lie on one line: which way such a one faces only its
+    /// surface can tell.
+    fn distance_sq_in_plane(&self, point: [f32; 3], normal: [f32; 3]) -> f32 {
         let edges = [(self.a, self.b), (self.b, self.c), (self.c, self.a)];
-        let cross = cross3(sub3(self.b, self.a), sub3(self.c, self.a));
-        let inside = edges
-            .iter()
-            .all(|&(from, to)| dot3(cross3(sub3(to, from), sub3(point, from)), cross) >= 0.0);
-        if inside {
+        let sides = edges.map(|(from, to)| dot3(cross3(sub3(to, from), sub3(point, from)), normal));
+        if sides.iter().all(|&side| side >= 0.0) || sides.iter().all(|&side| side <= 0.0) {
             return 0.0;
         }
         edges
@@ -2117,6 +2116,36 @@ mod tests {
         assert_eq!(view(&mesh), Some(10.0));
         mesh.set_view_planes(vec![None, None]);
         assert_eq!(view(&mesh), None);
+    }
+
+    #[test]
+    fn a_sphere_passes_far_above_a_wall_sliver_whose_corners_lie_on_one_line() {
+        // Corners as a level has them: rounded, so that they are all but on one line.
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices(
+            &[
+                [24.0, 2368.0, -232.0],
+                [120.0, 2286.7693, -232.0],
+                [128.0, 2280.0, -232.0],
+            ],
+            &[0, 1, 2],
+        );
+        let length = 88.0f32.hypot(104.0);
+        let normal = [-88.0 / length, -104.0 / length, 0.0];
+        let d = normal[0] * 128.0 + normal[1] * 2280.0;
+        mesh.set_view_planes(vec![Some([normal[0], normal[1], normal[2], d])]);
+
+        let [x, y] = [76.0, 2324.0];
+        let way = [-normal[0], -normal[1], 0.0];
+        for height in [-150.0, 0.0, 120.0] {
+            let sweep = mesh.sweep_sphere_facing([x, y, height], normal.map(|n| -n), 300.0, 10.0);
+            assert_eq!(sweep, None, "{height} up");
+        }
+        let start = [x - way[0] * 50.0, y - way[1] * 50.0, -232.0];
+        let sweep = mesh.sweep_sphere_facing(start, way, 300.0, 10.0);
+        assert!(
+            sweep.is_some_and(|sweep| (sweep - 40.0).abs() < 1.0),
+            "{sweep:?}"
+        );
     }
 
     #[test]
