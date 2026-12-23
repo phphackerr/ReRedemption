@@ -543,6 +543,45 @@ fn load_window_vault_skin(provider: &re_assets::AssetProvider) -> Option<re_ui::
     })
 }
 
+/// How big a discipline's icon is, and how big the one of the chosen discipline.
+const DISCIPLINE_ICON_SIZE: [u32; 2] = [27, 32];
+const BIG_DISCIPLINE_ICON_SIZE: [u32; 2] = [40, 48];
+
+/// The icons of all disciplines whose files' names end with `ending`. The files keep padding
+/// at the top and right of an icon, which is cut off here.
+fn load_window_discipline_icons(
+    provider: &re_assets::AssetProvider,
+    ending: &str,
+    [width, height]: [u32; 2],
+) -> Vec<(String, re_ui::RolloverTextureAsset)> {
+    let Ok(blob) = provider.open("misc/game.ndd", re_assets::AssetClass::Store) else {
+        return Vec::new();
+    };
+    let mut loaded: Vec<(String, re_ui::RolloverTextureAsset)> = Vec::new();
+    for definition in re_formats::parse_ndd(&blob.bytes).definitions {
+        let icon = definition.icon;
+        if loaded
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case(&icon))
+        {
+            continue;
+        }
+        let path = format!(r"ui\Icons\{icon}{ending}.tga");
+        let Ok(blob) = provider.open(&path, re_assets::AssetClass::UiLookup) else {
+            continue;
+        };
+        if let Ok(image) = re_formats::decode_tga(&blob.bytes) {
+            let art = re_ui::RolloverTextureAsset {
+                width: u32::from(image.width),
+                height: u32::from(image.height),
+                rgba_pixels: image.rgba,
+            };
+            loaded.push((icon, art.bottom_left(width, height)));
+        }
+    }
+    loaded
+}
+
 pub(crate) fn load_window_status_bar_skin(
     provider: &re_assets::AssetProvider,
 ) -> Option<re_ui::StatusBarSkinAssets> {
@@ -570,29 +609,16 @@ pub(crate) fn load_window_status_bar_skin(
         .iter()
         .map(|quad| load(provider, &format!(r"ui\Materials\{}.tga", quad.material)))
         .collect::<Option<Vec<_>>>()?;
-    let discipline_icons = provider
-        .open("misc/game.ndd", re_assets::AssetClass::Store)
-        .ok()
-        .map(|blob| re_formats::parse_ndd(&blob.bytes))
-        .map(|table| {
-            let mut loaded = Vec::new();
-            for definition in table.definitions {
-                if loaded
-                    .iter()
-                    .any(|(name, _): &(String, re_ui::RolloverTextureAsset)| {
-                        name.eq_ignore_ascii_case(&definition.icon)
-                    })
-                {
-                    continue;
-                }
-                let path = format!(r"ui\Icons\{}.tga", definition.icon);
-                if let Some(asset) = load(provider, &path) {
-                    loaded.push((definition.icon, asset));
-                }
-            }
-            loaded
-        })
-        .unwrap_or_default();
+    let mut discipline_icons = load_window_discipline_icons(provider, "", DISCIPLINE_ICON_SIZE);
+    // The chosen discipline is shown bigger, with art of its own.
+    let big = load_window_discipline_icons(provider, "_L", BIG_DISCIPLINE_ICON_SIZE);
+    for (name, small) in discipline_icons.clone() {
+        let own = big
+            .iter()
+            .find(|(icon, _)| icon.eq_ignore_ascii_case(&name));
+        let art = own.map_or(small, |(_, art)| art.clone());
+        discipline_icons.push((re_ui::big_discipline_icon(&name), art));
+    }
     Some(re_ui::StatusBarSkinAssets {
         layout,
         pane,
@@ -770,52 +796,9 @@ pub(crate) fn load_window_advancement_skin(
             loaded
         })
         .unwrap_or_default();
-    let discipline_icons = provider
-        .open("misc/game.ndd", re_assets::AssetClass::Store)
-        .ok()
-        .map(|blob| re_formats::parse_ndd(&blob.bytes))
-        .map(|table| {
-            let mut loaded = Vec::new();
-            for definition in table.definitions {
-                if loaded
-                    .iter()
-                    .any(|(name, _): &(String, re_ui::RolloverTextureAsset)| {
-                        name.eq_ignore_ascii_case(&definition.icon)
-                    })
-                {
-                    continue;
-                }
-                let path = format!(r"ui\Icons\{}.tga", definition.icon);
-                if let Some(asset) = load(provider, &path) {
-                    loaded.push((definition.icon, asset));
-                }
-            }
-            loaded
-        })
-        .unwrap_or_default();
-    let discipline_rollover_icons = provider
-        .open("misc/game.ndd", re_assets::AssetClass::Store)
-        .ok()
-        .map(|blob| re_formats::parse_ndd(&blob.bytes))
-        .map(|table| {
-            let mut loaded = Vec::new();
-            for definition in table.definitions {
-                if loaded
-                    .iter()
-                    .any(|(name, _): &(String, re_ui::RolloverTextureAsset)| {
-                        name.eq_ignore_ascii_case(&definition.icon)
-                    })
-                {
-                    continue;
-                }
-                let path = format!(r"ui\Icons\{}_R.tga", definition.icon);
-                if let Some(asset) = load(provider, &path) {
-                    loaded.push((definition.icon, asset));
-                }
-            }
-            loaded
-        })
-        .unwrap_or_default();
+    let discipline_icons = load_window_discipline_icons(provider, "", DISCIPLINE_ICON_SIZE);
+    let discipline_rollover_icons =
+        load_window_discipline_icons(provider, "_R", DISCIPLINE_ICON_SIZE);
     Some(re_ui::AdvancementSkinAssets {
         character_pane: load_many(&[
             r"ui\Materials\CharacterPane01.tga",

@@ -25,6 +25,11 @@ pub struct StatusBarOverlayFrame {
     pub message_slider: [f32; 4],
 }
 
+/// The name among the discipline icons of the bigger one of `icon`.
+pub fn big_discipline_icon(icon: &str) -> String {
+    format!("{icon}_L")
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StatusBarDisciplineOverlaySlot {
     pub slot: i32,

@@ -216,7 +216,7 @@ pub(crate) fn build_status_bar_skin_vertices(
             layout.current_discipline_rect(width as u32, height as u32),
             [0.0, 0.0, 1.0, 1.0],
         );
-        discipline_texture_names.push(entry.icon.to_ascii_lowercase());
+        discipline_texture_names.push(big_discipline_icon(&entry.icon).to_ascii_lowercase());
     }
     let mut icon_names = Vec::new();
     let mut quick_use_items = frame

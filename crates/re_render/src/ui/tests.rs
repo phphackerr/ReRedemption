@@ -910,7 +910,7 @@ fn status_bar_discipline_strip_matches_authored_slots_and_current_icon() {
     );
     assert_eq!(vertices.len(), 12 * 6);
     assert!(party_textures.is_empty());
-    assert_eq!(disciplines, vec!["fireicon", "decayicon", "decayicon"]);
+    assert_eq!(disciplines, vec!["fireicon", "decayicon", "decayicon_l"]);
     assert!(icons.is_empty());
 }
 
