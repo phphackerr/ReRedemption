@@ -121,12 +121,10 @@ fn play(shell: &mut WindowShell, clock: &mut Instant) {
     }
 }
 
-#[cfg(target_os = "windows")]
 fn hidden_renderer() -> Result<re_render::SurfaceRenderer> {
     hidden_renderer_through(None)
 }
 
-#[cfg(target_os = "windows")]
 fn hidden_renderer_through(backend: Option<wgpu::Backend>) -> Result<re_render::SurfaceRenderer> {
     use winit::platform::windows::EventLoopBuilderExtWindows;
     let events = winit::event_loop::EventLoop::builder()
@@ -142,7 +140,6 @@ fn hidden_renderer_through(backend: Option<wgpu::Backend>) -> Result<re_render::
 }
 
 /// The university of Prague, where Wilhem has just joined the leader.
-#[cfg(target_os = "windows")]
 fn with_wilhem(
     provider: &Arc<re_assets::AssetProvider>,
     renderer: re_render::SurfaceRenderer,
@@ -173,7 +170,6 @@ fn with_wilhem(
 }
 
 /// The names of those in the party, the leader first.
-#[cfg(target_os = "windows")]
 fn party_of(shell: &WindowShell) -> Vec<String> {
     let runtime = shell.script_runtime.as_ref().unwrap();
     let leader = runtime.current_player_guid();
@@ -186,7 +182,6 @@ fn party_of(shell: &WindowShell) -> Vec<String> {
         .collect()
 }
 
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn the_party_goes_from_chronicle_to_chronicle() -> Result<()> {
@@ -222,7 +217,6 @@ fn the_party_goes_from_chronicle_to_chronicle() -> Result<()> {
 }
 
 /// Lets everyone fight and walk for a while.
-#[cfg(target_os = "windows")]
 fn live(shell: &mut WindowShell, clock: &mut Instant, seconds: usize) {
     // What a scene started while it loaded counts from then.
     *clock = (*clock).max(Instant::now());
@@ -231,7 +225,6 @@ fn live(shell: &mut WindowShell, clock: &mut Instant, seconds: usize) {
     }
 }
 
-#[cfg(target_os = "windows")]
 fn live_for(shell: &mut WindowShell, clock: &mut Instant, millis: u64) {
     let seconds = millis as f32 / 1000.0;
     *clock += Duration::from_millis(millis);
@@ -255,7 +248,6 @@ fn live_for(shell: &mut WindowShell, clock: &mut Instant, millis: u64) {
 }
 
 /// The leader alone in the mines, with whoever is there already.
-#[cfg(target_os = "windows")]
 fn in_the_mines(clock: &mut Instant) -> Result<WindowShell> {
     let root = PathBuf::from(std::env::var("GAME_DATA")?);
     let mut provider = re_assets::AssetProvider::new();
@@ -277,7 +269,6 @@ fn in_the_mines(clock: &mut Instant) -> Result<WindowShell> {
 }
 
 /// The leader tries a discipline until it works, and `strings` tell of it.
-#[cfg(target_os = "windows")]
 fn cast(
     runtime: &mut GameRuntime,
     strings: &BTreeMap<String, String>,
@@ -309,7 +300,6 @@ fn cast(
 }
 
 /// Majesty awes those who stand by, and shadows gather around friends and no one else.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn disciplines_reach_those_around() -> Result<()> {
@@ -359,7 +349,6 @@ fn disciplines_reach_those_around() -> Result<()> {
 
 /// A soul called by the leader is on the leader's side and fights those who are not, and all
 /// of it still holds once the game is saved and loaded.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn who_is_summoned_fights_for_the_summoner() -> Result<()> {
@@ -433,7 +422,6 @@ fn who_is_summoned_fights_for_the_summoner() -> Result<()> {
 }
 
 /// A vampire who finds the leader uses the disciplines it has.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn enemies_use_their_disciplines() -> Result<()> {
@@ -471,12 +459,10 @@ fn enemies_use_their_disciplines() -> Result<()> {
 }
 
 /// The leader in the mines with a companion.
-#[cfg(target_os = "windows")]
 fn in_the_mines_with_a_companion(clock: &mut Instant) -> Result<WindowShell> {
     in_the_mines_through(None, clock)
 }
 
-#[cfg(target_os = "windows")]
 fn in_the_mines_through(
     backend: Option<wgpu::Backend>,
     clock: &mut Instant,
@@ -501,7 +487,6 @@ fn in_the_mines_through(
 }
 
 /// A companion with someone to fight uses the disciplines it has, and strikes too.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn companions_use_their_disciplines() -> Result<()> {
@@ -561,7 +546,6 @@ fn companions_use_their_disciplines() -> Result<()> {
 
 /// A companion from another scene walks after the leader, steps aside when the leader is in the
 /// way of its shot, shoots as one shoots a crossbow, and puts that away when the bolts are gone.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn companions_see_to_their_shots() -> Result<()> {
@@ -657,7 +641,6 @@ fn companions_see_to_their_shots() -> Result<()> {
 
 /// A submachine gun goes on firing for as long as the mouse button is held over its target, or
 /// wherever the cursor points at when it was fired at the ground.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn a_held_button_keeps_a_gun_firing() -> Result<()> {
@@ -765,7 +748,6 @@ fn a_held_button_keeps_a_gun_firing() -> Result<()> {
 
 /// `SCENE_LOG` is a folder the record goes to; `SCENE_PART` ("2/8") names the share of the
 /// scenes to play, so several can run at once.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA, SCENE_LOG and a Windows GPU"]
 fn every_scene_plays() -> Result<()> {
@@ -915,7 +897,6 @@ fn it_snows_in_vienna() -> Result<()> {
 }
 
 /// Whatever was gained in the dark ages is gone when the leader wakes in London.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn the_purse_is_empty_on_waking() -> Result<()> {
@@ -939,7 +920,6 @@ fn the_purse_is_empty_on_waking() -> Result<()> {
 
 /// The dead man in the knights' cells gets up while the camera stands still, walks to the lever
 /// and opens the door with it.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn the_dead_man_opens_the_door() -> Result<()> {
@@ -999,7 +979,6 @@ fn the_dead_man_opens_the_door() -> Result<()> {
 }
 
 /// Who melds with the earth looks like the floor there.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn earth_covers_who_melds_with_it() -> Result<()> {
@@ -1051,7 +1030,6 @@ fn runtime_of(shell: &mut WindowShell) -> &mut GameRuntime {
 
 /// The controlled vampire goes out of its mind at the height of its frenzy and comes to itself
 /// again. A new rank makes it hardier.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn frenzy_and_rank_change_the_leader() -> Result<()> {
@@ -1087,7 +1065,6 @@ fn frenzy_and_rank_change_the_leader() -> Result<()> {
 
 /// Wounds bleed, spark and burn, monsters lose pieces and heads, and everyone dies as fits the
 /// wound.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn wounds_and_deaths_look_their_part() -> Result<()> {
@@ -1222,7 +1199,6 @@ fn wounds_and_deaths_look_their_part() -> Result<()> {
 }
 
 /// Burning wounds, torches in hands and explosions give off light for as long as they burn.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn burning_things_give_off_light() -> Result<()> {
@@ -1338,7 +1314,6 @@ fn the_light_of_a_thing_falls_on_the_world() -> Result<()> {
 }
 
 /// Fire scorches the floor for a while, and a severed head leaves blood where it lands.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn blasts_and_thrown_pieces_leave_marks() -> Result<()> {
@@ -1384,7 +1359,6 @@ fn blasts_and_thrown_pieces_leave_marks() -> Result<()> {
 }
 
 /// Heads and pieces of a body fly off, come down and lie there until their time is over.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn thrown_pieces_are_seen_flying() -> Result<()> {
@@ -1453,7 +1427,6 @@ fn thrown_pieces_are_seen_flying() -> Result<()> {
 }
 
 /// Scorches darken the wall they are on and blood reddens it.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn marks_are_seen_on_the_walls() -> Result<()> {
@@ -1492,7 +1465,6 @@ fn marks_are_seen_on_the_walls() -> Result<()> {
 }
 
 /// A scene drawn anew after a change shows what it did: the same poses, shadows and pictures.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn a_changed_scene_looks_as_it_did() -> Result<()> {
@@ -1543,7 +1515,6 @@ fn a_changed_scene_looks_as_it_did() -> Result<()> {
 
 /// Models added to a scene on the graphics card, and those changed there, look as they do in a
 /// scene made with them.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn models_join_and_change_as_if_always_there() -> Result<()> {
@@ -1747,7 +1718,6 @@ fn models_join_and_change_as_if_always_there() -> Result<()> {
 }
 
 /// A staked vampire stays as the stake left it until someone pulls the stake out.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn a_stake_holds_a_vampire_until_it_is_pulled_out() -> Result<()> {
@@ -1804,7 +1774,6 @@ fn a_stake_holds_a_vampire_until_it_is_pulled_out() -> Result<()> {
 }
 
 /// An enemy at rest gets up when it first sees the leader, and is not to be hurried.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn an_enemy_at_rest_gets_up_to_fight() -> Result<()> {
@@ -1835,7 +1804,6 @@ fn an_enemy_at_rest_gets_up_to_fight() -> Result<()> {
 }
 
 /// The character the player takes the lead of shines white for a moment.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn the_new_leader_shines() -> Result<()> {
@@ -1866,7 +1834,6 @@ fn the_new_leader_shines() -> Result<()> {
 }
 
 /// The leader breaks a barrel that an attack is ordered at.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn barrels_break_under_attack() -> Result<()> {
@@ -1899,7 +1866,6 @@ fn barrels_break_under_attack() -> Result<()> {
 }
 
 /// A monster its script sends to and fro sees whoever comes up to it and leaves its round.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn a_walking_guard_notices_the_leader() -> Result<()> {
@@ -1948,7 +1914,6 @@ fn a_walking_guard_notices_the_leader() -> Result<()> {
 
 /// What a discipline lights around its bearer goes out in its own time, and the aura under
 /// the bearer's feet goes once the bearer dies.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn auras_go_out() -> Result<()> {
@@ -2009,7 +1974,6 @@ fn auras_go_out() -> Result<()> {
 
 /// Told to put an item down some way off, the leader walks there without a stop and leaves it
 /// on the way.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn an_item_is_put_down_on_the_way() -> Result<()> {
@@ -2065,7 +2029,6 @@ fn an_item_is_put_down_on_the_way() -> Result<()> {
 
 /// What the leader puts on changes the numbers on the sheet, a drink is gone once drunk, and
 /// both are heard.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn rings_and_drinks_do_their_part() -> Result<()> {
@@ -2155,7 +2118,6 @@ fn rings_and_drinks_do_their_part() -> Result<()> {
 
 /// The view goes along with the leader through the lane to Unorna's house without a jerk: past
 /// the corners of the houses, over the talk before the door and when a script turns the leader.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn the_view_goes_steadily_to_the_door() -> Result<()> {
@@ -2263,7 +2225,6 @@ fn the_view_goes_steadily_to_the_door() -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn the_view_goes_steadily_up_the_mine() -> Result<()> {
@@ -2320,7 +2281,6 @@ fn the_view_goes_steadily_up_the_mine() -> Result<()> {
 }
 
 /// What an actor puts away is gone from the shadow too, and is back there with it.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn what_is_put_away_casts_no_shadow() -> Result<()> {
@@ -2360,7 +2320,6 @@ fn what_is_put_away_casts_no_shadow() -> Result<()> {
 }
 
 /// The second blow of a sword draws its trail along the blade; the first does not.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn a_swung_sword_leaves_a_trail() -> Result<()> {
@@ -2421,7 +2380,6 @@ fn a_swung_sword_leaves_a_trail() -> Result<()> {
 }
 
 /// The face of a member in the bar bites, drinks and rests again.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn bar_faces_follow_a_feeding() -> Result<()> {
@@ -2453,7 +2411,6 @@ fn bar_faces_follow_a_feeding() -> Result<()> {
 }
 
 /// Writes the frame as it is now to `TOUCH_PICTURES`, if that names a folder.
-#[cfg(target_os = "windows")]
 fn picture(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<Vec<u8>> {
     live_for(shell, clock, 16);
     shell.sync_status_bar_heads();
@@ -2478,7 +2435,6 @@ fn picture(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<V
 }
 
 /// Puts a finger on the screen, moves it or takes it off.
-#[cfg(target_os = "windows")]
 fn finger(shell: &mut WindowShell, id: u64, phase: TouchPhase, [x, y]: [f32; 2]) {
     shell.hands.led_by = LedBy::Fingers;
     let released = shell.handle_touch(Touch {
@@ -2494,12 +2450,10 @@ fn finger(shell: &mut WindowShell, id: u64, phase: TouchPhase, [x, y]: [f32; 2])
 }
 
 /// The mines on a phone's screen, with a companion, a bar and disciplines on it.
-#[cfg(target_os = "windows")]
 fn in_the_mines_with_a_bar(clock: &mut Instant) -> Result<WindowShell> {
     with_a_bar(in_the_mines_with_a_companion(clock)?)
 }
 
-#[cfg(target_os = "windows")]
 fn with_a_bar(mut shell: WindowShell) -> Result<WindowShell> {
     let provider = shell.provider.clone();
     shell.status_bar_skin = load_window_status_bar_skin(&provider);
@@ -2539,7 +2493,6 @@ fn with_a_bar(mut shell: WindowShell) -> Result<WindowShell> {
 }
 
 /// Puts a foe who bears any number of strikes in front of the player.
-#[cfg(target_os = "windows")]
 fn foe_ahead(shell: &mut WindowShell, aside: f32) -> Result<i32> {
     let runtime = runtime_of(shell);
     let leader = runtime.current_player_guid();
@@ -2559,7 +2512,6 @@ fn foe_ahead(shell: &mut WindowShell, aside: f32) -> Result<i32> {
 }
 
 /// How many times the player has struck.
-#[cfg(target_os = "windows")]
 fn strikes(shell: &WindowShell) -> usize {
     let begun = format!("combat_attack_start actor={} ", shell.current_player_guid());
     let lines = shell.console.runtime.output().iter();
@@ -2567,7 +2519,6 @@ fn strikes(shell: &WindowShell) -> usize {
 }
 
 /// Lets frames pass with the controls at work.
-#[cfg(target_os = "windows")]
 fn lead(shell: &mut WindowShell, clock: &mut Instant, frames: usize) {
     for _ in 0..frames {
         live_for(shell, clock, 16);
@@ -2581,7 +2532,6 @@ fn lead(shell: &mut WindowShell, clock: &mut Instant, frames: usize) {
 
 /// A gamepad walks, turns the camera, strikes, casts, and leads a pointer through the panes
 /// and the menus.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn a_gamepad_leads_the_player() -> Result<()> {
@@ -2749,7 +2699,6 @@ fn a_gamepad_leads_the_player() -> Result<()> {
 
 /// The first wound brings textures that no particle of the scene had, and the flames of the
 /// scene burn on in the same frame.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA"]
 fn a_wound_leaves_the_flames_burning() -> Result<()> {
@@ -2785,7 +2734,6 @@ fn a_wound_leaves_the_flames_burning() -> Result<()> {
 
 /// Has the player begin the conversation `name` and passes over what is said until there are
 /// answers to choose from.
-#[cfg(target_os = "windows")]
 fn talk_until_asked(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<()> {
     use re_game::{CodexHost, CodexNativeCall, CodexNativeOutcome};
     while runtime_of(shell).abort_live_conversation(true).is_some() {}
@@ -2846,7 +2794,6 @@ fn talk_until_asked(shell: &mut WindowShell, clock: &mut Instant, name: &str) ->
 
 /// The answers of a conversation are big enough for a finger, which gives the one it lifts
 /// off and may slide away from it.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA"]
 fn a_finger_gives_an_answer() -> Result<()> {
@@ -2914,7 +2861,6 @@ fn a_finger_gives_an_answer() -> Result<()> {
 
 /// The fingers lead a player through the mines: the stick walks, the button strikes, the
 /// wheel chooses and the lists open.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn fingers_lead_the_player() -> Result<()> {
@@ -3035,7 +2981,6 @@ fn fingers_lead_the_player() -> Result<()> {
 }
 
 /// Brings the player to the smith's store.
-#[cfg(target_os = "windows")]
 fn at_the_smith(shell: &mut WindowShell) -> Result<()> {
     shell.try_scene_request(new_place("prague.nsc", "SmithyDay"), None, None)?;
     let runtime = runtime_of(shell);
@@ -3056,7 +3001,6 @@ fn at_the_smith(shell: &mut WindowShell) -> Result<()> {
 }
 
 /// Every window is shown to the fingers, and its lists are pushed along by them.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn fingers_use_every_window() -> Result<()> {
@@ -3270,7 +3214,6 @@ fn fingers_use_every_window() -> Result<()> {
 
 /// Whatever a click does something to is aimed at from wherever it is in reach: gates that hang
 /// by a point far over the head, and those who stand behind a counter.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn what_can_be_clicked_can_be_aimed_at() -> Result<()> {
@@ -3382,7 +3325,6 @@ fn a_place_planned_ahead_is_the_same() -> Result<()> {
 
 /// OpenGL shows the world anew in every frame while the bar is up, and the faces of the whole
 /// party.
-#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "GAME_DATA and a Windows GPU"]
 fn the_world_goes_on_above_the_bar() -> Result<()> {

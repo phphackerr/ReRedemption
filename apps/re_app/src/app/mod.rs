@@ -7,7 +7,8 @@ pub(crate) mod cursor;
 mod dialogs;
 #[cfg(test)]
 mod every_level;
-#[cfg(test)]
+// They open a hidden window from beside the main thread, which only Windows allows.
+#[cfg(all(test, windows))]
 mod every_scene;
 mod frame;
 pub(crate) mod hotkeys;

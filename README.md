@@ -38,8 +38,9 @@ the last game had to say if there was no console to say it in.
 
 ## Requirements
 
-- Rust (stable, edition 2024) to build it. On Linux also the ALSA development files
-  (`libasound2-dev`), those of udev (`libudev-dev`) and `pkg-config`.
+- Rust (stable, edition 2024) to build it. On Linux also `pkg-config` and the
+  development files of ALSA, Fontconfig and udev (`libasound2-dev`, `libfontconfig-dev`,
+  `libudev-dev`).
 - A GPU with DirectX 12, Vulkan, Metal or OpenGL support. On Windows the order is DirectX 12
   (which also runs on DirectX 11 class GPUs), then Vulkan, then OpenGL; elsewhere Vulkan, then
   Metal, then OpenGL. Choose one in the launcher, or set `WGPU_BACKEND` (`dx12`, `vulkan`, `metal`,

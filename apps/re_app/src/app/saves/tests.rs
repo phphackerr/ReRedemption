@@ -1639,6 +1639,7 @@ fn the_map_shows_where_the_party_is(shell: &mut WindowShell, place: &str) -> Res
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
 fn the_first_quest_is_there_in_the_morning(shell: &mut WindowShell) -> Result<()> {
     let enter = |shell: &mut WindowShell, location: &str| {
         free_replaced_gpu_resources(shell)?;

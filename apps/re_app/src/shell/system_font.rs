@@ -92,12 +92,11 @@ fn rasterize(font: &FontVec, size: u32) -> Option<RolloverBitmapFont> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(windows)]
     fn the_system_has_letters_of_the_size_asked_for() {
         let font = system_font(20).unwrap();
         let glyph = |ch: u8| font.glyphs[usize::from(ch)];
