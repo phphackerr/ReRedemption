@@ -135,7 +135,7 @@ impl WindowShell {
         if self.game_control.move_target.is_none() {
             self.game_control.move_route = None;
         }
-        let [touch_right, touch_forward] = self.touch_movement_axis();
+        let stick = self.walk_stick();
         // The classic controls move the player by clicking; the movement keys only steer the
         // player under the free scheme.
         let axes = if self.control_scheme == re_input::ControlScheme::Free {
@@ -143,8 +143,8 @@ impl WindowShell {
         } else {
             re_input::MovementAxes::default()
         };
-        let local_right = (axes.right - touch_right).clamp(-1.0, 1.0);
-        let local_forward = (axes.forward + touch_forward).clamp(-1.0, 1.0);
+        let local_right = (axes.right - stick[0]).clamp(-1.0, 1.0);
+        let local_forward = (axes.forward + stick[1]).clamp(-1.0, 1.0);
         // A player flinching from a wound stands until it is over, and so does one drinking
         // from someone, whom a step makes let go.
         let wants_to_move = local_right.abs() > 0.001 || local_forward.abs() > 0.001;
@@ -191,6 +191,7 @@ impl WindowShell {
                 }
             }
         }
+        self.stick_runs = stick_runs(stick, self.stick_runs);
         let move_speeds = self.current_player_move_speeds();
         let walker_radius = self.script_runtime.as_ref().map_or(0.0, |runtime| {
             runtime.actor_collision_radius(runtime.current_player_guid())
@@ -235,6 +236,7 @@ impl WindowShell {
                 let mut next_stop = None;
                 // There is no way to what the player was sent to.
                 let mut order_dropped = false;
+                let mut stick_led = false;
                 let (local_right, local_forward, run, yaw_radians) = if manual_move {
                     self.game_control.move_target = None;
                     self.game_control.pending_interactable = None;
@@ -245,12 +247,18 @@ impl WindowShell {
                     self.game_control.pending_feed_target = None;
                     self.game_control.pending_attack_target = None;
                     self.game_control.pending_discipline_approach = None;
-                    (
-                        local_right,
-                        local_forward,
-                        self.desktop_input.keys.shift(),
-                        camera.yaw_radians,
-                    )
+                    if stick != [0.0; 2] && !self.first_person_view {
+                        // A stick turns the player to where it points instead of having them
+                        // go aside or backwards.
+                        stick_led = !player.noclip
+                            && player.collision.can_steer_from(player.controller.position);
+                        let heading = stick_heading(stick, camera.yaw_radians);
+                        let yaw_radians = movement_yaw_from_direction(heading);
+                        (0.0, 1.0, self.stick_runs, yaw_radians)
+                    } else {
+                        let run = self.desktop_input.keys.shift() || self.stick_runs;
+                        (local_right, local_forward, run, camera.yaw_radians)
+                    }
                 } else if let Some(mut target) = self.game_control.move_target {
                     let now = re_core::clock::now();
                     // Having stepped aside around a thing, the player heads on for the spot
@@ -437,7 +445,25 @@ impl WindowShell {
                 let before = player.controller.position;
                 let routed = next_stop.filter(|_| !player.noclip);
                 let mut stop_reached = false;
-                let mut report = if let Some(stop) = routed {
+                let mut step_part = 1.0;
+                let mut report = if stick_led {
+                    let is_free = |spot| {
+                        self.script_runtime.as_ref().is_none_or(|runtime| {
+                            let walker = runtime.current_player_guid();
+                            runtime.walker_step_blocker(walker, before, spot).is_none()
+                        })
+                    };
+                    let (report, part) = player.controller.step_with_stick(
+                        &player.collision,
+                        stick_heading(stick, camera.yaw_radians),
+                        run,
+                        walker_radius,
+                        dt,
+                        is_free,
+                    );
+                    step_part = part;
+                    report
+                } else if let Some(stop) = routed {
                     player.controller.yaw_radians = yaw_radians;
                     let (report, reached) = player.controller.step_towards(
                         &player.collision,
@@ -610,7 +636,7 @@ impl WindowShell {
                 // The running motion goes with the speed, so a slowed runner walks.
                 let running_motion = move_speeds.map_or(run, |(walk, run_speed)| {
                     (if run { run_speed } else { walk }) > MOVE_RUN_MOTION_SPEED
-                });
+                }) && run_shows(step_part);
                 (
                     sync_window_player_visual_state_to_controller(player),
                     stop_player_action || order_dropped,

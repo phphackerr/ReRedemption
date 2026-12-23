@@ -357,6 +357,8 @@ pub(crate) struct WindowShell {
     pub(crate) dynamic_model_attachments: BTreeMap<i32, WindowDynamicModelAttachment>,
     pub(crate) desktop_input: DesktopInput,
     pub(crate) touch_input: TouchInputState,
+    /// The stick that leads the player is out far enough for a run.
+    pub(crate) stick_runs: bool,
     pub(crate) console: WindowConsoleState,
     pub(crate) animation_start: Option<Instant>,
     /// A scene was loaded during the current frame.

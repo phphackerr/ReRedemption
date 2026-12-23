@@ -165,6 +165,7 @@ impl WindowShell {
         };
         self.player_camera.push_edges(edges, motion);
 
+        let stick_walks = self.stick_walks();
         let Some(camera) = &mut self.camera else {
             return;
         };
@@ -175,7 +176,11 @@ impl WindowShell {
         // The AutoSlew option turns the view back to the player's heading once the player
         // holds it, overriding the turn asked for this frame.
         self.player_camera_clock += dt;
-        if let (Some(slew), Some(player)) = (&mut self.player_camera_auto_slew, &self.player) {
+        // It would have a player led by a stick walk in circles.
+        if stick_walks && let Some(slew) = &mut self.player_camera_auto_slew {
+            slew.reset();
+        } else if let (Some(slew), Some(player)) = (&mut self.player_camera_auto_slew, &self.player)
+        {
             let player_yaw = player.controller.yaw_radians;
             let player_forward = [-player_yaw.cos(), -player_yaw.sin()];
             let view_forward = [-camera.yaw_radians.cos(), -camera.yaw_radians.sin()];

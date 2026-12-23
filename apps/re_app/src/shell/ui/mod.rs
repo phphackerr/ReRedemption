@@ -17,6 +17,7 @@ mod rollover_fade;
 mod scene_title;
 mod status_bar;
 mod status_heads;
+mod stick;
 mod touch;
 mod vault;
 
@@ -40,6 +41,7 @@ pub(crate) use scene_title::*;
 pub(crate) use status_bar::*;
 #[allow(unused_imports)]
 pub(crate) use status_heads::*;
+pub(crate) use stick::*;
 #[allow(unused_imports)]
 pub(crate) use touch::*;
 #[allow(unused_imports)]

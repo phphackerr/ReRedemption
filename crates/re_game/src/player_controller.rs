@@ -112,6 +112,42 @@ impl PlayerController {
         (report, arrived)
     }
 
+    /// Walks (or runs) where a stick points, along what stands in the way there, and turns the
+    /// player to where they go. Returns that and the part of the full step that was made.
+    pub fn step_with_stick(
+        &mut self,
+        world: &WorldCollisionMesh,
+        heading: [f32; 2],
+        run: bool,
+        radius: f32,
+        dt_seconds: f32,
+        is_free: impl Fn([f32; 3]) -> bool,
+    ) -> (PlayerMoveReport, f32) {
+        let dt = dt_seconds.clamp(0.0, 0.05);
+        let speed = self.move_speed * if run { self.run_multiplier } else { 1.0 };
+        let step = world.steer(self.position, heading, speed * dt, radius, is_free);
+        let direction = step.map_or(heading, |step| step.direction);
+        let yaw = (-direction[1]).atan2(-direction[0]);
+        let turn = (yaw - self.yaw_radians + std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI;
+        self.yaw_radians += turn.clamp(-STICK_TURN_RATE * dt, STICK_TURN_RATE * dt);
+        // Facing the other way, the player turns before they go.
+        let step = step.filter(|_| turn.abs() < STICK_TURNS_STANDING);
+        if let Some(step) = step {
+            self.position = step.position;
+            self.grounded = true;
+        }
+        let report = PlayerMoveReport {
+            position: self.position,
+            moved: step.is_some() || turn.abs() >= STICK_TURNS_STANDING,
+            blocked: step.is_none(),
+            grounded: self.grounded,
+            sector_index: step.and_then(|step| step.sector_index),
+        };
+        (report, step.map_or(0.0, |step| step.part))
+    }
+
     pub fn step(
         &mut self,
         input: PlayerMoveInput,
@@ -260,6 +296,10 @@ const WALK_FLOOR_RISE: f32 = 50.0;
 const WALK_FLOOR_DROP: f32 = 90.0;
 /// How far apart floors lying on one another may be.
 const FLOORS_LIE_TOGETHER: f32 = 1.0;
+/// How fast a player led by a stick turns, in radians a second.
+const STICK_TURN_RATE: f32 = 14.0;
+/// A turn wider than this is made standing.
+const STICK_TURNS_STANDING: f32 = 1.9;
 /// The highest single step up or down between floors the level joins.
 const JOINED_STEP: f32 = 34.0;
 /// The highest one between floors that merely lie beside each other.
