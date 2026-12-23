@@ -136,7 +136,7 @@ pub(crate) fn load_window_request_pipeline(
     provider: &re_assets::AssetProvider,
     request: &WindowLoadRequest,
     renderer: &SceneGpu,
-    static_scene_cache: &mut BTreeMap<String, WindowStaticSceneCacheEntry>,
+    static_scene_cache: &mut BTreeMap<String, PlannedScene>,
     bitmap_cache: &mut BitmapTextureLoadCache,
     particle_texture_cache: &mut ParticleTextureLoadCache,
     render_build_cache: &mut re_scene::RenderSceneBuildCache,
@@ -204,7 +204,6 @@ pub(crate) fn load_window_request_pipeline(
                 renderer,
                 WindowLoadRequest::Scene(scene_path.clone()),
                 None,
-                static_scene_cache,
                 bitmap_cache,
                 particle_texture_cache,
                 render_build_cache,
@@ -234,7 +233,6 @@ pub(crate) fn load_window_request_pipeline(
                 renderer,
                 WindowLoadRequest::Level(level_path.clone()),
                 None,
-                static_scene_cache,
                 bitmap_cache,
                 particle_texture_cache,
                 render_build_cache,
@@ -307,7 +305,7 @@ pub(crate) fn load_window_chronicle_pipeline(
     scene_override: Option<&str>,
     entrance: Option<i32>,
     renderer: &SceneGpu,
-    static_scene_cache: &mut BTreeMap<String, WindowStaticSceneCacheEntry>,
+    static_scene_cache: &mut BTreeMap<String, PlannedScene>,
     bitmap_cache: &mut BitmapTextureLoadCache,
     particle_texture_cache: &mut ParticleTextureLoadCache,
     render_build_cache: &mut re_scene::RenderSceneBuildCache,
@@ -339,11 +337,23 @@ pub(crate) fn load_window_chronicle_pipeline(
         chronicle, location.name, location.level_name, base_scene_path, scene_path
     );
     let initial_plan_start = Instant::now();
-    let initial_plan =
-        re_scene::build_render_scene_plan_with_cache(provider, &scene_path, render_build_cache)
-            .with_context(|| {
-                format!("building chronicle scene plan for {chronicle}:{scene_path}")
-            })?;
+    let layered = asset_stem_key(&base_scene_path) != asset_stem_key(&scene_path);
+    let planned = if layered {
+        static_scene_cache.remove(&format!("{base_scene_path}+{scene_path}"))
+    } else {
+        static_scene_cache.remove(&scene_path)
+    };
+    let planned_ahead = planned.is_some();
+    let (planned, planned_base) = planned.map_or((None, None), |p| (Some(p.scene), p.base));
+    let initial_plan = match planned {
+        Some(plan) => plan,
+        None => {
+            re_scene::build_render_scene_plan_with_cache(provider, &scene_path, render_build_cache)
+                .with_context(|| {
+                    format!("building chronicle scene plan for {chronicle}:{scene_path}")
+                })?
+        }
+    };
     let entrance_start = entrance.map(|entrance| WindowEntranceStartSelection {
         entrance,
         start: None,
@@ -353,9 +363,7 @@ pub(crate) fn load_window_chronicle_pipeline(
     let initial_plan_ms = elapsed_ms(initial_plan_start);
     let mut base_plan_ms = 0.0;
     let mut merge_ms = 0.0;
-    let (plan, script_scene_layers, loaded_path) = if asset_stem_key(&base_scene_path)
-        == asset_stem_key(&scene_path)
-    {
+    let (plan, script_scene_layers, loaded_path) = if !layered {
         let alternate_starts = initial_plan.alternate_starts.clone();
         (
             initial_plan,
@@ -368,11 +376,17 @@ pub(crate) fn load_window_chronicle_pipeline(
         )
     } else {
         let base_plan_start = Instant::now();
-        match re_scene::build_render_scene_plan_with_cache(
-            provider,
-            &base_scene_path,
-            render_build_cache,
-        ) {
+        let base_plan = planned_base.map_or_else(
+            || {
+                re_scene::build_render_scene_plan_with_cache(
+                    provider,
+                    &base_scene_path,
+                    render_build_cache,
+                )
+            },
+            Ok,
+        );
+        match base_plan {
             Ok(base_plan) => {
                 base_plan_ms = elapsed_ms(base_plan_start);
                 let merge_start = Instant::now();
@@ -418,7 +432,7 @@ pub(crate) fn load_window_chronicle_pipeline(
         }
     };
     println!(
-        "window_chronicle_plan path={} initial_plan_ms={:.1} base_plan_ms={:.1} merge_ms={:.1}",
+        "window_chronicle_plan path={} planned_ahead={planned_ahead} initial_plan_ms={:.1} base_plan_ms={:.1} merge_ms={:.1}",
         loaded_path, initial_plan_ms, base_plan_ms, merge_ms
     );
     let resolved_request = match scene_override {
@@ -442,7 +456,6 @@ pub(crate) fn load_window_chronicle_pipeline(
         renderer,
         resolved_request,
         entrance_start,
-        static_scene_cache,
         bitmap_cache,
         particle_texture_cache,
         render_build_cache,
@@ -465,7 +478,6 @@ pub(crate) fn load_window_plan_pipeline(
     renderer: &SceneGpu,
     resolved_request: WindowLoadRequest,
     entrance_start: Option<WindowEntranceStartSelection>,
-    static_scene_cache: &mut BTreeMap<String, WindowStaticSceneCacheEntry>,
     bitmap_cache: &mut BitmapTextureLoadCache,
     particle_texture_cache: &mut ParticleTextureLoadCache,
     render_build_cache: &mut re_scene::RenderSceneBuildCache,
@@ -654,19 +666,15 @@ pub(crate) fn load_window_plan_pipeline(
             );
         }
     }
-    let persistent_teleporter_count = sequence_context
-        .as_ref()
-        .map(|context| {
-            append_window_persistent_teleporters_to_render_plan(
-                provider,
-                &mut plan,
-                render_build_cache,
-                sequence_exit_state,
-                context.current_location_index,
-            )
-        })
-        .transpose()?
-        .unwrap_or_default();
+    if let Some(context) = &sequence_context {
+        append_window_persistent_teleporters_to_render_plan(
+            provider,
+            &mut plan,
+            render_build_cache,
+            sequence_exit_state,
+            context.current_location_index,
+        )?;
+    }
     // Things added to the scene keep the guids they came with.
     for instance in &plan.instances {
         if thing_guids.index(instance.thing_guid) != Some(instance.thing_index) {
@@ -702,85 +710,37 @@ pub(crate) fn load_window_plan_pipeline(
     )
     .with_context(|| format!("dressing the players as they came into {loaded_path}"))?;
     let upload_start = Instant::now();
-    // Runtime teleporter instances are Chronicle state, not immutable scene content, and so
-    // are the players' models. Never reuse a cached upload that predates either.
-    let cached_static_scene = static_scene_cache.remove(loaded_path).filter(|cached| {
-        persistent_teleporter_count == 0
-            && persistent_rpg_state.saved_companions.is_empty()
-            && cached.player_models == window_player_models(&plan)
-            && cached.thing_guids == scene_thing_guids(&plan)
-            && cached.player_visual.map(|visual| visual.thing_guid)
-                == plan_player_visual.map(|visual| visual.thing_guid)
-    });
-    let (
-        upload,
-        bounds,
-        mut scene_renderer,
-        cached_player_visual,
-        bitmap_report,
-        bitmaps_ms,
-        gpu_resources_ms,
-        scene_renderer_ms,
-        static_cache_hit,
-    ) = if let Some(mut cached) = cached_static_scene {
-        cached.upload.debug_camera_start = plan
-            .debug_camera_start
-            .map(scene_camera_start_upload_from_render_start);
-        (
-            cached.upload,
-            cached.bounds,
-            cached.scene_renderer,
-            cached.player_visual,
-            BitmapTextureLoadReport::default(),
-            0.0,
-            0.0,
-            0.0,
-            true,
-        )
-    } else {
-        let upload = re_scene::build_scene_upload(&plan);
-        let bounds = re_scene::SceneBounds::from_upload(&upload);
-        let bitmap_start = Instant::now();
-        let bitmap_report = load_bitmap_textures_for_upload(provider, &upload, bitmap_cache);
-        let bitmaps_ms = elapsed_ms(bitmap_start);
-        if bitmap_report.missing != 0 || bitmap_report.decode_errors != 0 {
-            bail!(
-                "window scene bitmap load failed: missing={} decode_errors={}",
-                bitmap_report.missing,
-                bitmap_report.decode_errors
-            );
-        }
-        let resources_start = Instant::now();
-        let resources = re_render::upload_scene_static_resources_with_bitmaps(
-            renderer.device(),
-            renderer.queue(),
-            &upload,
-            &bitmap_report.textures,
-        )?;
-        let gpu_resources_ms = elapsed_ms(resources_start);
-        let scene_renderer_start = Instant::now();
-        let scene_renderer = re_render::SceneRenderPipeline::new(
-            renderer.device(),
-            renderer.queue(),
-            renderer.scene_format(),
-            resources,
-            bounds,
+    let upload = re_scene::build_scene_upload(&plan);
+    let bounds = re_scene::SceneBounds::from_upload(&upload);
+    let bitmap_start = Instant::now();
+    let bitmap_report = load_bitmap_textures_for_upload(provider, &upload, bitmap_cache);
+    let bitmaps_ms = elapsed_ms(bitmap_start);
+    if bitmap_report.missing != 0 || bitmap_report.decode_errors != 0 {
+        bail!(
+            "window scene bitmap load failed: missing={} decode_errors={}",
+            bitmap_report.missing,
+            bitmap_report.decode_errors
         );
-        let scene_renderer_ms = elapsed_ms(scene_renderer_start);
-        (
-            upload,
-            bounds,
-            scene_renderer,
-            plan_player_visual,
-            bitmap_report,
-            bitmaps_ms,
-            gpu_resources_ms,
-            scene_renderer_ms,
-            false,
-        )
-    };
+    }
+    let resources_start = Instant::now();
+    let resources = re_render::upload_scene_static_resources_with_bitmaps(
+        renderer.device(),
+        renderer.queue(),
+        &upload,
+        &bitmap_report.textures,
+    )?;
+    let gpu_resources_ms = elapsed_ms(resources_start);
+    let scene_renderer_start = Instant::now();
+    let mut scene_renderer = re_render::SceneRenderPipeline::new(
+        renderer.device(),
+        renderer.queue(),
+        renderer.scene_format(),
+        resources,
+        bounds,
+    );
+    let scene_renderer_ms = elapsed_ms(scene_renderer_start);
     let upload_ms = elapsed_ms(upload_start);
-    let player = build_window_player_state(provider, &upload, &plan, bounds, cached_player_visual);
+    let player = build_window_player_state(provider, &upload, &plan, bounds, plan_player_visual);
     if let Some(player) = &player
         && let Some(visual) = player.visual
     {
@@ -931,7 +891,7 @@ pub(crate) fn load_window_plan_pipeline(
         .map(|motion_set| motion_set.motions.len())
         .sum::<usize>();
     println!(
-        "window_scene path={} draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} model_light_style_vertices={} actor_ai={} actor_mind_flags={} actor_healths={} model_motion_sets={} model_motion_entries={} draw_bind_groups={} fallback_bind_groups={} bitmap_loaded={} bitmap_rgba_bytes={} static_cache={}",
+        "window_scene path={} draw_items={} sky_items={} world_items={} model_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} model_light_style_vertices={} actor_ai={} actor_mind_flags={} actor_healths={} model_motion_sets={} model_motion_entries={} draw_bind_groups={} fallback_bind_groups={} bitmap_loaded={} bitmap_rgba_bytes={}",
         loaded_path,
         stats.draw_items,
         stats.sky_items,
@@ -949,8 +909,7 @@ pub(crate) fn load_window_plan_pipeline(
         stats.draw_bind_groups,
         stats.fallback_bind_groups,
         bitmap_report.loaded,
-        bitmap_report.rgba_bytes,
-        if static_cache_hit { "hit" } else { "miss" }
+        bitmap_report.rgba_bytes
     );
     let particles_start = Instant::now();
     let particle_overlay = if !script_scene_layers.is_empty() || !plan.weapon_fx.is_empty() {

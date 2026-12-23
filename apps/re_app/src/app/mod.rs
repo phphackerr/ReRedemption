@@ -230,9 +230,7 @@ impl ApplicationHandler for WindowShell {
         self.static_scene_preload_worker = Some(start_window_static_scene_preload_worker(
             self.game_data.clone(),
             self.user_folder.clone(),
-            renderer.device().clone(),
-            renderer.queue().clone(),
-            renderer.scene_format(),
+            self.bitmap_cache.clone(),
         ));
         let mut loaded_scene_path = self.scene_path.clone();
         let (

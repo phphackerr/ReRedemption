@@ -1,7 +1,19 @@
 use crate::*;
 
+/// The bitmaps read so far. Those who load scenes at the same time share them through its clones.
+#[derive(Clone, Default)]
+pub(crate) struct BitmapTextureLoadCache(Arc<std::sync::Mutex<LoadedBitmaps>>);
+
+impl BitmapTextureLoadCache {
+    pub(crate) fn loaded(&self) -> std::sync::MutexGuard<'_, LoadedBitmaps> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 #[derive(Default)]
-pub(crate) struct BitmapTextureLoadCache {
+pub(crate) struct LoadedBitmaps {
     pub(crate) textures: BTreeMap<String, re_render::BitmapTextureUpload>,
     pub(crate) missing: BTreeMap<String, String>,
     pub(crate) decode_errors: BTreeMap<String, String>,
@@ -45,7 +57,8 @@ pub(crate) fn load_bitmap_textures(
         }
         report.requests += 1;
 
-        if let Some(texture) = cache.textures.get(&key) {
+        let loaded = cache.loaded();
+        if let Some(texture) = loaded.textures.get(&key) {
             let mut texture = texture.clone();
             texture.no_mip |= request.no_mip;
             texture.user_count = request.user_count;
@@ -54,14 +67,15 @@ pub(crate) fn load_bitmap_textures(
             report.textures.push(texture);
             continue;
         }
-        if cache.missing.contains_key(&key) {
+        if loaded.missing.contains_key(&key) {
             report.missing += 1;
             continue;
         }
-        if cache.decode_errors.contains_key(&key) {
+        if loaded.decode_errors.contains_key(&key) {
             report.decode_errors += 1;
             continue;
         }
+        drop(loaded);
 
         match re_assets::load_material_rgba_texture(provider, &request.name) {
             Ok(texture) => {
@@ -81,7 +95,7 @@ pub(crate) fn load_bitmap_textures(
                     no_mip: false,
                     user_count: request.user_count,
                 };
-                cache.textures.insert(key, upload_texture.clone());
+                cache.loaded().textures.insert(key, upload_texture.clone());
                 let mut upload_texture = upload_texture;
                 upload_texture.no_mip = request.no_mip;
                 report.rgba_bytes += upload_texture.rgba_byte_len();
@@ -92,11 +106,11 @@ pub(crate) fn load_bitmap_textures(
                 ..
             })) => {
                 report.missing += 1;
-                cache.missing.insert(key, request.name.clone());
+                cache.loaded().missing.insert(key, request.name.clone());
             }
             Err(error) => {
                 report.decode_errors += 1;
-                cache.decode_errors.insert(key, error.to_string());
+                cache.loaded().decode_errors.insert(key, error.to_string());
             }
         }
     }
@@ -748,7 +762,7 @@ pub(crate) fn run_render_scene_gpu_smoke_batch(args: &Args) -> Result<()> {
         bitmap_rgba_bytes,
         bitmap_missing,
         bitmap_decode_errors,
-        bitmap_cache.textures.len(),
+        bitmap_cache.loaded().textures.len(),
         resource_buffers,
         resource_buffer_bytes,
         resource_textures,
@@ -758,10 +772,10 @@ pub(crate) fn run_render_scene_gpu_smoke_batch(args: &Args) -> Result<()> {
         build_cache.cached_nod_model_count(),
         build_cache.cached_material_count()
     );
-    for missing in bitmap_cache.missing.values().take(16) {
+    for missing in bitmap_cache.loaded().missing.values().take(16) {
         println!("render_scene_gpu_smoke_bitmap_missing name={missing}");
     }
-    for (name, error) in bitmap_cache.decode_errors.iter().take(16) {
+    for (name, error) in bitmap_cache.loaded().decode_errors.iter().take(16) {
         println!("render_scene_gpu_smoke_bitmap_decode_error name={name} error={error}");
     }
 
@@ -1035,7 +1049,7 @@ pub(crate) fn run_render_scene_smoke(args: &Args) -> Result<()> {
         bitmap_rgba_bytes,
         bitmap_missing,
         bitmap_decode_errors,
-        bitmap_cache.textures.len(),
+        bitmap_cache.loaded().textures.len(),
         resource_buffers,
         resource_buffer_bytes,
         resource_textures,
@@ -1059,10 +1073,10 @@ pub(crate) fn run_render_scene_smoke(args: &Args) -> Result<()> {
         build_cache.cached_nod_model_count(),
         build_cache.cached_material_count()
     );
-    for missing in bitmap_cache.missing.values().take(16) {
+    for missing in bitmap_cache.loaded().missing.values().take(16) {
         println!("render_scene_smoke_bitmap_missing name={missing}");
     }
-    for (name, error) in bitmap_cache.decode_errors.iter().take(16) {
+    for (name, error) in bitmap_cache.loaded().decode_errors.iter().take(16) {
         println!("render_scene_smoke_bitmap_decode_error name={name} error={error}");
     }
 

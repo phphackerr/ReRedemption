@@ -37,7 +37,7 @@ impl SceneGpu {
 /// that loads one and comes back with the scene.
 #[derive(Default)]
 struct LoadingState {
-    static_scenes: BTreeMap<String, WindowStaticSceneCacheEntry>,
+    static_scenes: BTreeMap<String, PlannedScene>,
     bitmaps: BitmapTextureLoadCache,
     particle_textures: ParticleTextureLoadCache,
     render_builds: re_scene::RenderSceneBuildCache,

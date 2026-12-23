@@ -382,7 +382,8 @@ pub(crate) struct WindowShell {
     pub(crate) sequence_exit_state: SequenceExitState,
     /// The scene loading while a movie plays.
     pub(crate) loading_ahead: Option<SceneLoadAhead>,
-    pub(crate) static_scene_cache: BTreeMap<String, WindowStaticSceneCacheEntry>,
+    /// Scenes planned ahead, by path.
+    pub(crate) static_scene_cache: BTreeMap<String, PlannedScene>,
     /// The guids the things of each scene went by when it was last loaded, by its path.
     pub(crate) thing_guid_tables: BTreeMap<String, re_scene::templates::ThingGuids>,
     pub(crate) static_scene_preload_queue: VecDeque<WindowStaticScenePreloadTarget>,

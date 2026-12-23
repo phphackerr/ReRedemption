@@ -3281,3 +3281,47 @@ fn what_can_be_clicked_can_be_aimed_at() -> Result<()> {
     }
     Ok(())
 }
+
+/// A place that was planned while the party was next door is the one its files make when it is
+/// entered without that, and it is entered sooner.
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn a_place_planned_ahead_is_the_same() -> Result<()> {
+    const CHRONICLE: &str = "prague.nsc";
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = with_wilhem(&Arc::new(provider), hidden_renderer()?)?;
+    let mut clock = Instant::now();
+    let mut enter = |shell: &mut WindowShell, location: &str| -> Result<_> {
+        let start = Instant::now();
+        shell.try_scene_request(new_place(CHRONICLE, location), None, None)?;
+        println!("{location}: {:.0?}", start.elapsed());
+        live_for(shell, &mut clock, 16);
+        shell.scene_plan.clone().context("no plan")
+    };
+    for (location, next_door) in [("OldTown", "Unorna"), ("Unorna", "NQuarter")] {
+        enter(&mut shell, location)?;
+        enter(&mut shell, next_door)?;
+        let files = enter(&mut shell, location)?;
+        let target = WindowStaticScenePreloadTarget {
+            chronicle: CHRONICLE.into(),
+            location: location.into(),
+            scene_override: shell.sequence_exit_state.changed_scene(location),
+            loaded_path: shell.scene_path.clone().context("no scene")?,
+        };
+        enter(&mut shell, next_door)?;
+        let (path, planned, _) = preload_window_static_scene(
+            &shell.provider,
+            &target,
+            &mut Default::default(),
+            &mut Default::default(),
+        )?;
+        assert!(planned.base.is_some());
+        shell.static_scene_cache.insert(path, planned);
+        let ahead = enter(&mut shell, location)?;
+        assert!(shell.static_scene_cache.is_empty(), "the plan was not used");
+        assert!(ahead == files, "{location} differs");
+    }
+    Ok(())
+}

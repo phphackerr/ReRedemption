@@ -480,6 +480,7 @@ impl WindowShell {
             .as_ref()
             .map(GameRuntime::console_switches)
             .unwrap_or_default();
+        let leave_start = Instant::now();
         if self.loading_ahead.as_ref().is_none_or(|a| !a.ready()) {
             self.show_loading_plate();
         }
@@ -521,6 +522,7 @@ impl WindowShell {
         };
         let renderer = SceneGpu::of(self.renderer.as_ref().expect("renderer checked above"));
         let request_label = request.label();
+        let left_ms = elapsed_ms(leave_start);
         let load_start = Instant::now();
         let loaded = loaded_ahead.unwrap_or_else(|| {
             load_window_request_pipeline(
@@ -553,6 +555,7 @@ impl WindowShell {
         });
         match loaded {
             Ok(mut loaded) => {
+                let restore_start = Instant::now();
                 if let Some(runtime) = loaded.script_runtime.as_mut() {
                     runtime.keep_console_switches(console_switches);
                 }
@@ -596,6 +599,8 @@ impl WindowShell {
                 }
                 let resolved_request = loaded.resolved_request.clone();
                 let teleporter_arrival_target = loaded.teleporter_arrival_target;
+                let restore_ms = elapsed_ms(restore_start);
+                let enter_start = Instant::now();
                 self.camera = loaded
                     .scene_upload
                     .as_ref()
@@ -721,9 +726,13 @@ impl WindowShell {
                 }
                 // The scripts remember what they open a scene with, and do not open it so again.
                 // It is saved before that, to be opened in the same way when it is loaded.
+                let enter_ms = elapsed_ms(enter_start);
+                let autosave_start = Instant::now();
                 if !restored {
                     self.autosave();
                 }
+                let autosave_ms = elapsed_ms(autosave_start);
+                let begin_start = Instant::now();
                 self.begin_shown_scene();
                 if let Some(camera) = &mut self.camera {
                     place_camera_behind_player(
@@ -738,6 +747,11 @@ impl WindowShell {
                 self.start_scene_title();
                 self.scene_just_loaded = true;
                 self.schedule_neighbor_static_preloads();
+                println!(
+                    "window_change_stages path={} leave_ms={left_ms:.1} restore_ms={restore_ms:.1} enter_ms={enter_ms:.1} autosave_ms={autosave_ms:.1} begin_ms={:.1}",
+                    loaded.scene_path,
+                    elapsed_ms(begin_start)
+                );
                 self.console.runtime.print(format!(
                     "loaded {} -> {} load_ms={:.1}",
                     request_label,
@@ -819,28 +833,11 @@ impl WindowShell {
             if !keep.insert(loaded_path.clone()) {
                 continue;
             }
-            // The scene takes its guids now, as it will when it loads, unless a save gives
-            // them.
-            let thing_guids = self.thing_guid_tables.get(&loaded_path).cloned();
-            let saved = self.saves.loaded.as_ref().is_some_and(|save| {
-                asset_stem_key(&save.campaign.chronicle) == asset_stem_key(&chronicle_name)
-                    && save.scene_guids(&location.name).is_some()
-            });
-            let guid_counter = (thing_guids.is_none() && !saved)
-                .then(|| {
-                    self.codex_runtime_template
-                        .as_ref()
-                        .map(|runtime| runtime.host().thing_guids().clone())
-                })
-                .flatten();
             targets.push(WindowStaticScenePreloadTarget {
                 chronicle: chronicle_name.clone(),
                 location: location.name.clone(),
                 scene_override,
                 loaded_path,
-                thing_guids,
-                guid_counter,
-                player_guid: self.persistent_rpg_state.leader_guid,
             });
         }
         self.static_scene_preload_keep = keep;
@@ -849,6 +846,8 @@ impl WindowShell {
             .filter(|target| {
                 target.loaded_path != current_loaded_path
                     && !self.static_scene_cache.contains_key(&target.loaded_path)
+                    // What has been entered before is known without planning it ahead.
+                    && !self.thing_guid_tables.contains_key(&target.loaded_path)
             })
             .take(MAX_WINDOW_STATIC_SCENE_CACHE_ENTRIES)
             .collect();
@@ -899,15 +898,6 @@ impl WindowShell {
                 .retain(|queued| queued.loaded_path != target.loaded_path);
             match result.result {
                 Ok((loaded_path, entry, timings)) => {
-                    if target.guid_counter.is_some()
-                        && !self.thing_guid_tables.contains_key(&loaded_path)
-                    {
-                        let mut guids = re_scene::templates::ThingGuids::default();
-                        for &(index, guid) in &entry.thing_guids {
-                            guids.insert(index, guid);
-                        }
-                        self.thing_guid_tables.insert(loaded_path.clone(), guids);
-                    }
                     if self.scene_path.as_deref() != Some(loaded_path.as_str()) {
                         self.static_scene_cache.insert(loaded_path.clone(), entry);
                     }
@@ -918,14 +908,11 @@ impl WindowShell {
                         self.console.max_scenes,
                     );
                     println!(
-                        "window_preload_static_scene path={} location={} status=loaded plan_ms={:.1} upload_ms={:.1} bitmaps_ms={:.1} gpu_resources_ms={:.1} scene_renderer_ms={:.1} total_ms={:.1} cache_entries={} queue={} thread=background",
+                        "window_preload_static_scene path={} location={} status=loaded plan_ms={:.1} bitmaps_ms={:.1} total_ms={:.1} cache_entries={} queue={} thread=background",
                         loaded_path,
                         target.location,
                         timings.plan_ms,
-                        timings.upload_ms,
                         timings.bitmaps_ms,
-                        timings.gpu_resources_ms,
-                        timings.scene_renderer_ms,
                         result.total_ms,
                         self.static_scene_cache.len(),
                         self.static_scene_preload_queue.len()

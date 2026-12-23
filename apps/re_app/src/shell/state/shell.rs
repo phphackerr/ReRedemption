@@ -50,27 +50,12 @@ pub(crate) struct ShownScene {
     pub(crate) bounds: Option<re_scene::SceneBounds>,
 }
 
-/// A scene built ahead of time and not entered yet.
-pub(crate) struct WindowStaticSceneCacheEntry {
-    pub(crate) upload: re_scene::RenderSceneUpload,
-    pub(crate) bounds: Option<re_scene::SceneBounds>,
-    pub(crate) scene_renderer: re_render::SceneRenderPipeline,
-    pub(crate) player_visual: Option<WindowPlayerVisualState>,
-    pub(crate) player_models: WindowPlayerModels,
-    /// The index and guid of each thing of the scene the upload was built for. The renderer
-    /// knows things by guid, so it serves only a scene whose things go by the same ones.
-    pub(crate) thing_guids: Vec<(usize, u32)>,
-}
-
-/// The index and guid of each thing of a scene.
-pub(crate) fn scene_thing_guids(plan: &re_scene::RenderScenePlan) -> Vec<(usize, u32)> {
-    let mut guids: Vec<_> = plan
-        .instances
-        .iter()
-        .map(|instance| (instance.thing_index, instance.thing_guid))
-        .collect();
-    guids.sort_unstable();
-    guids
+/// A scene planned ahead of time and not entered yet: what its files say, with nothing in it of
+/// the party or of what has happened there. It serves whoever enters, by whatever way.
+pub(crate) struct PlannedScene {
+    pub(crate) scene: re_scene::RenderScenePlan,
+    /// The scene it lies over, when it has one.
+    pub(crate) base: Option<re_scene::RenderScenePlan>,
 }
 
 #[derive(Debug, Clone)]

@@ -214,7 +214,7 @@ pub(crate) fn loaded_path_for_window_chronicle_location(
 }
 
 pub(crate) fn prune_static_scene_cache_to_budget(
-    cache: &mut BTreeMap<String, WindowStaticSceneCacheEntry>,
+    cache: &mut BTreeMap<String, PlannedScene>,
     keep: &BTreeSet<String>,
     queue: &VecDeque<WindowStaticScenePreloadTarget>,
     limit: Option<usize>,
@@ -235,42 +235,6 @@ pub(crate) fn prune_static_scene_cache_to_budget(
             break;
         };
         cache.remove(&remove_key);
-    }
-}
-
-pub(crate) fn build_window_static_chronicle_plan(
-    provider: &re_assets::AssetProvider,
-    chronicle: &str,
-    location: &str,
-    scene_override: Option<&str>,
-    render_build_cache: &mut re_scene::RenderSceneBuildCache,
-) -> Result<(re_scene::RenderScenePlan, String, Vec<usize>)> {
-    let (location, default_scene_path) =
-        resolve_window_chronicle_scene(provider, chronicle, Some(location))?;
-    let scene_path = scene_override
-        .map(|scene| scene_path_for_window_chronicle_location(provider, &location, Some(scene)))
-        .unwrap_or(default_scene_path);
-    let base_scene_path = scene_path_from_level_name(&location.level_name);
-    let initial_plan =
-        re_scene::build_render_scene_plan_with_cache(provider, &scene_path, render_build_cache)
-            .with_context(|| format!("building preload scene plan for {chronicle}:{scene_path}"))?;
-    if asset_stem_key(&base_scene_path) == asset_stem_key(&scene_path) {
-        return Ok((initial_plan, scene_path, vec![0]));
-    }
-    match re_scene::build_render_scene_plan_with_cache(
-        provider,
-        &base_scene_path,
-        render_build_cache,
-    ) {
-        Ok(base_plan) => {
-            let layer_offsets = vec![0, base_plan.instances.len()];
-            Ok((
-                merge_render_scene_layers(base_plan, initial_plan),
-                format!("{}+{}", base_scene_path, scene_path),
-                layer_offsets,
-            ))
-        }
-        Err(_) => Ok((initial_plan, scene_path, vec![0])),
     }
 }
 
@@ -450,9 +414,7 @@ pub(crate) fn visual_yaw_degrees_to_player_controller_yaw(yaw_degrees: f32) -> f
 pub(crate) fn start_window_static_scene_preload_worker(
     game_data: PathBuf,
     user_folder: Option<PathBuf>,
-    device: wgpu::Device,
-    queue: re_render::FrameQueue,
-    surface_format: wgpu::TextureFormat,
+    mut bitmap_cache: BitmapTextureLoadCache,
 ) -> WindowStaticScenePreloadWorker {
     let (command_tx, command_rx) = mpsc::channel();
     let (result_tx, result_rx) = mpsc::channel();
@@ -461,7 +423,6 @@ pub(crate) fn start_window_static_scene_preload_worker(
         let provider_error = StartOptions::mount(&mut provider, &game_data, user_folder.as_deref())
             .err()
             .map(|error| format!("{error:#}"));
-        let mut bitmap_cache = BitmapTextureLoadCache::default();
         let mut render_build_cache = re_scene::RenderSceneBuildCache::default();
         let mut generation = 0u64;
         let mut targets = VecDeque::<WindowStaticScenePreloadTarget>::new();
@@ -524,9 +485,6 @@ pub(crate) fn start_window_static_scene_preload_worker(
             } else {
                 preload_window_static_scene(
                     &provider,
-                    &device,
-                    &queue,
-                    surface_format,
                     &target,
                     &mut bitmap_cache,
                     &mut render_build_cache,
@@ -551,94 +509,46 @@ pub(crate) fn start_window_static_scene_preload_worker(
     }
 }
 
+/// Plans a scene ahead and reads the pictures it shows.
 pub(crate) fn preload_window_static_scene(
     provider: &re_assets::AssetProvider,
-    device: &wgpu::Device,
-    queue: &re_render::FrameQueue,
-    surface_format: wgpu::TextureFormat,
     target: &WindowStaticScenePreloadTarget,
     bitmap_cache: &mut BitmapTextureLoadCache,
     render_build_cache: &mut re_scene::RenderSceneBuildCache,
-) -> Result<(
-    String,
-    WindowStaticSceneCacheEntry,
-    WindowStaticScenePreloadTiming,
-)> {
+) -> Result<(String, PlannedScene, WindowStaticScenePreloadTiming)> {
     let mut timings = WindowStaticScenePreloadTiming::default();
     let plan_start = Instant::now();
-    let (mut plan, loaded_path, layer_offsets) = build_window_static_chronicle_plan(
-        provider,
-        &target.chronicle,
-        &target.location,
-        target.scene_override.as_deref(),
-        render_build_cache,
-    )?;
-    let thing_guids = match (&target.thing_guids, &target.guid_counter) {
-        (Some(guids), _) if plan.instances.iter().all(|i| guids.contains(i.thing_index)) => {
-            Some(guids.clone())
-        }
-        (_, Some(counter)) => Some(counter.number_scene(&plan.instances, &layer_offsets)),
-        _ => None,
+    let (location, default_scene_path) =
+        resolve_window_chronicle_scene(provider, &target.chronicle, Some(&target.location))?;
+    let scene_path = match target.scene_override.as_deref() {
+        Some(scene) => scene_path_for_window_chronicle_location(provider, &location, Some(scene)),
+        None => default_scene_path,
     };
-    if let Some(guids) = &thing_guids {
-        plan.renumber_things(guids);
-    }
-    // The party's leader enters the scene, unless it has them already.
-    let player_visual_guid = target
-        .player_guid
-        .filter(|&leader| !plan.instances.iter().any(|i| i.thing_guid == leader))
-        .unwrap_or(PLAYER_VISUAL_THING_GUID);
-    let player_visual = append_window_player_visual_to_render_plan(
-        provider,
-        &mut plan,
-        render_build_cache,
-        None,
-        player_visual_guid,
-    );
+    let base_scene_path = scene_path_from_level_name(&location.level_name);
+    let scene =
+        re_scene::build_render_scene_plan_with_cache(provider, &scene_path, render_build_cache)
+            .with_context(|| format!("planning {}:{scene_path}", target.chronicle))?;
+    let base = (asset_stem_key(&base_scene_path) != asset_stem_key(&scene_path))
+        .then(|| {
+            re_scene::build_render_scene_plan_with_cache(
+                provider,
+                &base_scene_path,
+                render_build_cache,
+            )
+            .ok()
+        })
+        .flatten();
     timings.plan_ms = elapsed_ms(plan_start);
 
-    let upload_start = Instant::now();
-    let upload = re_scene::build_scene_upload(&plan);
-    let bounds = re_scene::SceneBounds::from_upload(&upload);
-    timings.upload_ms = elapsed_ms(upload_start);
-
+    // Whatever cannot be read is told of when the scene is entered.
     let bitmap_start = Instant::now();
-    let bitmap_report = load_bitmap_textures_for_upload(provider, &upload, bitmap_cache);
-    timings.bitmaps_ms = elapsed_ms(bitmap_start);
-    if bitmap_report.missing != 0 || bitmap_report.decode_errors != 0 {
-        bail!(
-            "preload bitmap load failed: missing={} decode_errors={}",
-            bitmap_report.missing,
-            bitmap_report.decode_errors
-        );
+    for plan in std::iter::once(&scene).chain(&base) {
+        let upload = re_scene::build_scene_upload(plan);
+        load_bitmap_textures_for_upload(provider, &upload, bitmap_cache);
     }
-
-    let resources_start = Instant::now();
-    let resources = re_render::upload_scene_static_resources_with_bitmaps(
-        device,
-        queue,
-        &upload,
-        &bitmap_report.textures,
-    )?;
-    timings.gpu_resources_ms = elapsed_ms(resources_start);
-
-    let scene_renderer_start = Instant::now();
-    let scene_renderer =
-        re_render::SceneRenderPipeline::new(device, queue, surface_format, resources, bounds);
-    timings.scene_renderer_ms = elapsed_ms(scene_renderer_start);
-
-    Ok((
-        loaded_path,
-        WindowStaticSceneCacheEntry {
-            upload,
-            bounds,
-            scene_renderer,
-            player_visual,
-            player_models: window_player_models(&plan),
-            thing_guids: scene_thing_guids(&plan),
-        },
-        timings,
-    ))
+    timings.bitmaps_ms = elapsed_ms(bitmap_start);
+    let loaded_path = target.loaded_path.clone();
+    Ok((loaded_path, PlannedScene { scene, base }, timings))
 }
 
 pub(crate) fn chronicle_location_matches(
