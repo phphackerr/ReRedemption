@@ -972,6 +972,29 @@ pub(crate) fn proximity_scan_uses_guid_stagger_and_authored_radius() {
 }
 
 #[test]
+pub(crate) fn a_walker_meets_a_ball_as_an_upright_drum() {
+    let mut world = crate::RuntimeWorldState::default();
+    for (guid, kind, height) in [
+        (5, THING_COLLIDE_CYL, 50.0f32),
+        (6, THING_COLLIDE_SPHERE, 0.0),
+        (7, THING_COLLIDE_SPHERE, 0.0),
+    ] {
+        world.seed_thing_kind(guid, crate::RuntimeThingKind::Prop);
+        world.seed_thing_collision_profile(guid, kind, 10.0f32.to_bits(), height.to_bits());
+    }
+    let runtime = GameRuntime::from_world_state(world);
+    let touches = |walker, at| runtime.walker_touches_thing_at(walker, [0.0; 3], 7, at);
+    // Beside the walker's very top the ball still counts at its full width.
+    assert!(touches(5, [19.0, 0.0, 59.0]));
+    assert!(!touches(5, [19.0, 0.0, 61.0]));
+    assert!(touches(5, [19.0, 0.0, -9.0]));
+    assert!(!touches(5, [21.0, 0.0, 20.0]));
+    // Two balls meet as balls.
+    assert!(touches(6, [0.0, 0.0, 19.0]));
+    assert!(!touches(6, [15.0, 0.0, 15.0]));
+}
+
+#[test]
 pub(crate) fn proximity_cylinder_query_uses_bbox_sat() {
     let mut world = crate::RuntimeWorldState::default();
     world.seed_thing_kind(32, crate::RuntimeThingKind::Prop);

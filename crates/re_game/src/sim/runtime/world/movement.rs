@@ -733,11 +733,11 @@ impl GameRuntime {
 
     /// Whether a walker standing at `walker_position` would touch `other`'s collide shape.
     ///
-    /// The walker's shape is its cylinder (or sphere) taken as a vertical segment from its
-    /// radius above its feet to its radius below its top, padded by its radius. Against a
-    /// cylinder the two must overlap in height and their centres be within both radii on the
-    /// ground; against a sphere the segment must come within both radii of its centre;
-    /// against a box the padded segment must overlap the box along each of the box's own axes.
+    /// A cylinder and a cylinder or a sphere touch when they overlap in height, a sphere being
+    /// as tall as it is wide, and their centres are within both radii on the ground; two
+    /// spheres touch when their centres are within both radii. Against a box the walker is a
+    /// vertical segment from its radius above its feet to its radius below its top, padded by
+    /// its radius, which must overlap the box along each of the box's own axes.
     pub(crate) fn walker_touches_thing_at(
         &self,
         walker_guid: i32,
@@ -779,20 +779,18 @@ impl GameRuntime {
         );
         let other_at = glam::Vec3::from_array(other_position);
         match other.collide_type {
-            THING_COLLIDE_SPHERE => {
-                let segment = high - low;
-                let along = if segment.length_squared() > 0.0 {
-                    ((other_at - low).dot(segment) / segment.length_squared()).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                (low + segment * along).distance(other_at) <= radius + other_radius
+            THING_COLLIDE_SPHERE if walker.collide_type == THING_COLLIDE_SPHERE => {
+                low.distance(other_at) <= radius + other_radius
             }
-            THING_COLLIDE_CYL => {
-                other_at.z <= feet + height
-                    && feet <= other_at.z + other_height
-                    && glam::Vec2::new(low.x - other_at.x, low.y - other_at.y).length()
-                        <= radius + other_radius
+            THING_COLLIDE_SPHERE | THING_COLLIDE_CYL => {
+                let (bottom, top) = if other.collide_type == THING_COLLIDE_SPHERE {
+                    (other_at.z - other_radius, other_at.z + other_radius)
+                } else {
+                    (other_at.z, other_at.z + other_height)
+                };
+                bottom <= feet + height
+                    && feet <= top
+                    && low.truncate().distance(other_at.truncate()) <= radius + other_radius
             }
             THING_COLLIDE_BBOX => {
                 let Some(bounds) = self.thing_render_bounds.get(&other_guid).copied() else {
