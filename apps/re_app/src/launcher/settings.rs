@@ -393,7 +393,7 @@ fn screen_sizes() -> Vec<(u32, u32)> {
     #[cfg(windows)]
     let sizes = {
         use windows_sys::Win32::Graphics::Gdi::{
-            DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+            DEVMODEW, ENUM_REGISTRY_SETTINGS, EnumDisplaySettingsW,
         };
         let mode = |number| {
             let mut mode = DEVMODEW {
@@ -406,7 +406,7 @@ fn screen_sizes() -> Vec<(u32, u32)> {
         };
         let mut sizes: Vec<_> = (0..).map_while(mode).collect();
         sizes.extend(usual);
-        if let Some((width, height)) = mode(ENUM_CURRENT_SETTINGS) {
+        if let Some((width, height)) = mode(ENUM_REGISTRY_SETTINGS) {
             sizes.retain(|size| size.0 <= width && size.1 <= height);
         }
         sizes.retain(|size| size.0 >= 640 && size.1 >= 480);

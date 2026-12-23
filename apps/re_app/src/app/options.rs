@@ -279,6 +279,38 @@ impl Options {
     }
 }
 
+/// The resolutions to choose from on a monitor with this size and these modes. In full screen
+/// its size is only the resolution of the moment, and its modes are all it can change to.
+fn offered_modes(
+    monitor: Option<((u32, u32), Vec<(u32, u32)>)>,
+    chosen: (u32, u32),
+    full_screen: bool,
+) -> Vec<(u32, u32)> {
+    let usual = [
+        (640, 480),
+        (800, 600),
+        (1024, 768),
+        (1280, 720),
+        (1600, 900),
+        (1920, 1080),
+    ];
+    let mut modes = match monitor {
+        Some((_, modes)) if full_screen && !modes.is_empty() => modes,
+        Some((size, mut modes)) => {
+            modes.extend(usual);
+            modes.retain(|&(w, h)| w <= size.0 && h <= size.1);
+            modes
+        }
+        None => usual.to_vec(),
+    };
+    if chosen.0 > 0 && chosen.1 > 0 {
+        modes.push(chosen);
+    }
+    modes.sort_unstable();
+    modes.dedup();
+    modes
+}
+
 fn vertical(e: &Element) -> bool {
     e.attributes.get("vertical").is_some_and(|s| s == "1")
 }
@@ -565,29 +597,16 @@ impl WindowShell {
                 self.options.adapter = info.name;
                 self.options.driver = format!("{:?} {}", info.backend, info.driver);
             }
-            let mut modes = vec![
-                (640, 480),
-                (800, 600),
-                (1024, 768),
-                (1280, 720),
-                (1600, 900),
-                (1920, 1080),
-            ];
-            if let Some(monitor) = self.window.as_ref().and_then(|w| w.current_monitor()) {
-                modes.extend(
-                    monitor
-                        .video_modes()
-                        .map(|m| (m.size().width, m.size().height)),
-                );
-                let size = monitor.size();
-                modes.retain(|&(w, h)| w <= size.width && h <= size.height);
-            }
             let mode = self.options.mode();
-            if mode.0 > 0 && mode.1 > 0 {
-                modes.push(mode);
-            }
-            modes.sort_unstable();
-            modes.dedup();
+            let monitor = self.window.as_ref().and_then(|w| w.current_monitor());
+            let modes = offered_modes(
+                monitor.map(|monitor| {
+                    let modes = monitor.video_modes().map(|mode| mode.size().into());
+                    (monitor.size().into(), modes.collect())
+                }),
+                mode,
+                self.engine.display == re_config::DisplayMode::FullScreen,
+            );
             self.options.modes = modes;
             self.options.first_mode = self
                 .options
@@ -721,6 +740,18 @@ impl WindowShell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_smaller_full_screen_still_offers_the_larger_ones() {
+        let modes = vec![(1920, 1080), (1280, 720), (1920, 1080), (640, 480)];
+        let monitor = Some(((1280, 720), modes));
+        assert_eq!(
+            offered_modes(monitor.clone(), (1280, 720), true),
+            [(640, 480), (1280, 720), (1920, 1080)]
+        );
+        // A window larger than the desktop is of no use.
+        assert!(!offered_modes(monitor, (1280, 720), false).contains(&(1920, 1080)));
+    }
 
     #[test]
     fn pause_menus_clear_visible_tooltips_immediately() {
