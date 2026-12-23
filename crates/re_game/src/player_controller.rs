@@ -3,7 +3,7 @@ use std::{
     collections::{BTreeMap, BinaryHeap},
 };
 
-use crate::{triangle_grid::TriangleGrid, walk_graph::WalkGraph};
+use crate::{floor_outline::FloorOutline, triangle_grid::TriangleGrid, walk_graph::WalkGraph};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerController {
@@ -239,6 +239,8 @@ pub struct WorldCollisionMesh {
     walk_floors: Option<Vec<usize>>,
     /// Which triangles lie near a spot.
     grid: TriangleGrid,
+    /// Where the floors end, found when it is first asked for.
+    floor_outline: std::sync::OnceLock<FloorOutline>,
 }
 
 /// The way a walk takes to its goal.
@@ -258,6 +260,10 @@ const WALK_FLOOR_RISE: f32 = 50.0;
 const WALK_FLOOR_DROP: f32 = 90.0;
 /// How far apart floors lying on one another may be.
 const FLOORS_LIE_TOGETHER: f32 = 1.0;
+/// The highest single step up or down between floors the level joins.
+const JOINED_STEP: f32 = 34.0;
+/// The highest one between floors that merely lie beside each other.
+const FREE_STEP: f32 = 18.0;
 /// How much lower than a walker's step up a floor may lie to be stepped down onto.
 const STEP_DOWN_ALLOWANCE: f32 = 10.0;
 
@@ -341,6 +347,7 @@ impl WorldCollisionMesh {
             triangle_polished: Vec::new(),
             walk_graph: WalkGraph::default(),
             path_node_areas: Vec::new(),
+            floor_outline: Default::default(),
             walk_floors: None,
             grid,
         }
@@ -524,6 +531,7 @@ impl WorldCollisionMesh {
         }
         self.triangle_path_nodes = triangle_path_nodes;
         self.walk_graph = WalkGraph::new(path_nodes);
+        self.floor_outline.take();
     }
 
     /// Which source triangles (in the order the mesh was built from) can be walked on.
@@ -536,6 +544,7 @@ impl WorldCollisionMesh {
                 .map(|(index, _)| index)
                 .collect(),
         );
+        self.floor_outline.take();
     }
 
     /// Whether a click on `triangle_index` can send the player there.
@@ -666,6 +675,64 @@ impl WorldCollisionMesh {
                 }
             });
         Some((widest, floor.z))
+    }
+
+    /// The floor a walker at height `z` steps onto at a spot, out of those of the path nodes
+    /// `nodes` and those that belong to none: its path node, height and sector. It is the
+    /// highest that a step reaches, and of floors lying on one another the widest.
+    pub(crate) fn floor_among(
+        &self,
+        nodes: &[u32],
+        [x, y, z]: [f32; 3],
+    ) -> Option<(Option<u32>, f32, Option<u32>)> {
+        let floors = || {
+            self.grid
+                .at(x, y)
+                .filter(|&index| self.triangles[index].is_walkable())
+                .filter_map(|index| {
+                    let triangle = &self.triangles[index];
+                    let node = *self.triangle_path_nodes.get(triangle.source_index)?;
+                    if node.is_none() && !self.can_walk_on(index) {
+                        return None;
+                    }
+                    let floor_z = triangle.plane_z_at_xy(x, y)?;
+                    let joined = node.is_some_and(|node| nodes.contains(&node));
+                    let highest = if joined { JOINED_STEP } else { FREE_STEP };
+                    ((floor_z - z).abs() <= highest).then_some((
+                        node,
+                        floor_z,
+                        triangle.sector_index,
+                    ))
+                })
+        };
+        let highest = floors().max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let area = |node: Option<u32>| {
+            node.and_then(|node| self.path_node_areas.get(node as usize).copied())
+        };
+        floors()
+            .filter(|floor| highest.1 - floor.1 <= FLOORS_LIE_TOGETHER)
+            .max_by(|a, b| area(a.0).partial_cmp(&area(b.0)).unwrap_or(Ordering::Equal))
+    }
+
+    /// Where the floors a walker steps on end.
+    pub(crate) fn floor_outline(&self) -> &FloorOutline {
+        self.floor_outline.get_or_init(|| {
+            let floors = self
+                .triangles
+                .iter()
+                .enumerate()
+                .filter(|&(index, triangle)| {
+                    let node = self.triangle_path_nodes.get(triangle.source_index);
+                    triangle.is_walkable()
+                        && (matches!(node, Some(Some(_))) || self.can_walk_on(index))
+                });
+            let corners = floors.map(|(_, triangle)| [triangle.a, triangle.b, triangle.c]);
+            FloorOutline::new(&corners.collect::<Vec<_>>(), JOINED_STEP)
+        })
+    }
+
+    pub(crate) fn walk_graph(&self) -> &WalkGraph {
+        &self.walk_graph
     }
 
     /// Whether the level tells how its floors hang together.

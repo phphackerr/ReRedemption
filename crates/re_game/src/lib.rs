@@ -3,9 +3,11 @@ pub mod codex;
 mod console;
 mod conversation_playback;
 mod data_check;
+mod floor_outline;
 mod player_controller;
 mod runtime_world;
 pub mod sim;
+mod steered_walk;
 mod triangle_grid;
 mod voice_timing;
 mod walk_graph;
@@ -112,6 +114,7 @@ pub use runtime_world::{
     RuntimeActorState, RuntimeAlphaState, RuntimeItemTemplateEffectState, RuntimeItemTemplateState,
     RuntimeScaleState, RuntimeThingState, RuntimeWorldState,
 };
+pub use steered_walk::SteeredStep;
 pub use voice_timing::VoiceTimingCatalog;
 
 use std::collections::{BTreeMap, BTreeSet};

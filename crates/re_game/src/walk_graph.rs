@@ -49,6 +49,13 @@ impl WalkGraph {
             .map(|node| node.edges.as_slice())
     }
 
+    /// The ways from a floor onto the ones beside it.
+    pub(crate) fn links(&self, node: u32) -> &[NilPathLink] {
+        self.nodes
+            .get(node as usize)
+            .map_or(&[], |node| node.links.as_slice())
+    }
+
     /// The stops on the way from `start` on floor `start_node` to `goal` on floor `goal_node`:
     /// the spot where each floor in between is stepped onto, leaving out `goal` itself. A walker
     /// of `radius` keeps clear of the walls beside each way through. `None` when there is no way.
