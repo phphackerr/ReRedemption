@@ -7,7 +7,5 @@ mod runtime;
 mod spatial;
 
 pub use catalog::{load_voice_catalog, load_voice_duration_catalog};
-pub use runtime::{
-    AudioRuntime, ManagedAudio, SpatialAudioSource, codex_sound_prefers_streamed_audio,
-};
-pub use spatial::{spatial_audio_geometry, stereo_pan_gains};
+pub use runtime::{AudioRuntime, SpatialAudioSource, codex_sound_prefers_streamed_audio};
+pub use spatial::{spatial_gains, stereo_pan_gains};

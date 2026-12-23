@@ -1,42 +1,43 @@
-pub fn stereo_pan_gains(pan: i32) -> [f32; 2] {
-    fn pan_table(index: usize) -> u8 {
-        if index < 63 { (index * 2) as u8 } else { 128 }
-    }
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
 
-    let normalized = (pan.clamp(-100, 100) as f32 + 100.0) * 0.005;
-    let pan7 = (normalized * 127.0) as usize;
-    [
-        f32::from(pan_table(127 - pan7)) / 128.0,
-        f32::from(pan_table(pan7)) / 128.0,
-    ]
+/// How loud the left and the right side are at `step` of 127, 63 being the middle.
+fn balance_gains(step: usize) -> [f32; 2] {
+    fn side(index: usize) -> f32 {
+        if index < 63 { index as f32 / 64.0 } else { 1.0 }
+    }
+    [side(127 - step), side(step)]
 }
 
-pub fn spatial_audio_geometry(
+pub fn stereo_pan_gains(pan: i32) -> [f32; 2] {
+    let normalized = (pan.clamp(-100, 100) as f32 + 100.0) * 0.005;
+    balance_gains((normalized * 127.0) as usize)
+}
+
+/// How loud a sound in the world is to the left and to the right of one who stands at
+/// `listener_position` looking along `listener_forward`. It is at its loudest up to
+/// `min_distance`, fades with the distance from there on, and is not heard past
+/// `max_distance`. What is behind is muffled.
+pub fn spatial_gains(
     emitter_position: [f32; 3],
     listener_position: [f32; 3],
     listener_forward: [f32; 3],
     min_distance: f32,
     max_distance: f32,
-) -> ([f32; 3], [f32; 3], [f32; 3], f32) {
-    let listener = glam::Vec3::from_array(listener_position);
-    let emitter = glam::Vec3::from_array(emitter_position);
-    let delta = emitter - listener;
+) -> [f32; 2] {
+    const BEHIND: f32 = 0.71;
+    let delta =
+        glam::Vec3::from_array(emitter_position) - glam::Vec3::from_array(listener_position);
     let distance = delta.length();
     let min_distance = min_distance.max(1.0);
-    let max_distance = max_distance.max(min_distance);
-
-    // The game hands min/max distance to a 3D sound backend whose default rolloff
-    // is inverse-distance from minDist; SpatialPlayer itself uses inverse-square
-    // attenuation, so remap radial distance through sqrt() to preserve the same
-    // inverse-distance gain curve while retaining its stereo ear panning.
-    let normalized_radius = if distance <= min_distance {
-        1.0
-    } else {
-        (distance / min_distance).sqrt()
+    if distance > max_distance.max(min_distance) {
+        return [0.0; 2];
+    }
+    let Some(direction) = delta.try_normalize() else {
+        return [1.0; 2];
     };
-    let direction = delta.try_normalize().unwrap_or(glam::Vec3::Y);
-    let transformed_emitter = direction * normalized_radius;
-
     let forward = glam::Vec3::from_array(listener_forward)
         .try_normalize()
         .unwrap_or(glam::Vec3::Y);
@@ -44,17 +45,46 @@ pub fn spatial_audio_geometry(
         .cross(glam::Vec3::Z)
         .try_normalize()
         .unwrap_or(glam::Vec3::X);
-    let ear_half_width = 0.08;
-    let left_ear = -right * ear_half_width;
-    let right_ear = right * ear_half_width;
-    let gain = if distance > max_distance { 0.0 } else { 1.0 };
+    let mut gain = (min_distance / distance).min(1.0);
+    if direction.dot(forward) < 0.0 {
+        gain *= BEHIND;
+    }
+    let turn = direction.dot(right).clamp(-1.0, 1.0).acos() / std::f32::consts::PI;
+    balance_gains(127 - (turn * 127.0).round() as usize).map(|side| side * gain)
+}
 
-    (
-        transformed_emitter.to_array(),
-        left_ear.to_array(),
-        right_ear.to_array(),
-        gain,
-    )
+/// The two sides of a playing sound, changed from outside while it plays.
+#[derive(Clone)]
+pub(crate) struct SideGains(Arc<[AtomicU32; 2]>);
+
+impl SideGains {
+    pub fn new(gains: [f32; 2]) -> Self {
+        Self(Arc::new(gains.map(|gain| AtomicU32::new(gain.to_bits()))))
+    }
+
+    pub fn set(&self, gains: [f32; 2]) {
+        for (side, gain) in self.0.iter().zip(gains) {
+            side.store(gain.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    fn get(&self) -> [f32; 2] {
+        [0, 1].map(|side| f32::from_bits(self.0[side].load(Ordering::Relaxed)))
+    }
+
+    /// Plays `source` as loud on each side as told.
+    pub fn apply<S: rodio::Source>(&self, source: S) -> impl rodio::Source + use<S> {
+        use rodio::Source as _;
+        let gains = self.clone();
+        rodio::source::ChannelVolume::new(source, self.get().to_vec()).periodic_access(
+            std::time::Duration::from_millis(10),
+            move |source| {
+                for (side, gain) in gains.get().into_iter().enumerate() {
+                    source.set_volume(side, gain);
+                }
+            },
+        )
+    }
 }
 
 #[cfg(test)]
@@ -63,28 +93,15 @@ mod tests {
     use crate::codex_sound_prefers_streamed_audio;
 
     #[test]
-    fn spatial_audio_geometry_uses_min_and_max_distance_shape() {
-        let (emitter, left, right, gain) = spatial_audio_geometry(
-            [0.0, 100.0, 0.0],
-            [0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            100.0,
-            500.0,
-        );
-        assert!((glam::Vec3::from_array(emitter).length() - 1.0).abs() < 1.0e-5);
-        assert_eq!(gain, 1.0);
-        assert!(left[0] < 0.0);
-        assert!(right[0] > 0.0);
-
-        let (far_emitter, _, _, far_gain) = spatial_audio_geometry(
-            [0.0, 900.0, 0.0],
-            [0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            100.0,
-            500.0,
-        );
-        assert!((glam::Vec3::from_array(far_emitter).length() - 3.0).abs() < 1.0e-5);
-        assert_eq!(far_gain, 0.0);
+    fn a_sound_fades_with_distance_and_leans_to_its_side() {
+        let heard = |at: [f32; 3]| spatial_gains(at, [0.0; 3], [0.0, 1.0, 0.0], 100.0, 500.0);
+        assert_eq!(heard([0.0; 3]), [1.0; 2]);
+        assert_eq!(heard([0.0, 90.0, 0.0]), [1.0; 2]);
+        assert_eq!(heard([0.0, 400.0, 0.0]), [0.25; 2]);
+        assert_eq!(heard([0.0, 501.0, 0.0]), [0.0; 2]);
+        assert_eq!(heard([0.0, -50.0, 0.0]), [0.71; 2]);
+        assert_eq!(heard([50.0, 0.0, 0.0]), [0.0, 1.0]);
+        assert_eq!(heard([-200.0, 0.0, 0.0]), [0.5, 0.0]);
     }
 
     #[test]

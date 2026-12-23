@@ -347,11 +347,8 @@ impl WindowShell {
             return false;
         };
         let result = if selected.flags & 0x06 != 0 {
-            let emitter_position = self.foley_emitter_position(emitter_guid);
-            let listener = self
-                .camera
-                .as_ref()
-                .map(|camera| (camera.eye_position(), camera.forward_direction()));
+            let emitter_position = self.sounding_position(emitter_guid);
+            let listener = self.listener();
             match (self.audio.as_ref(), emitter_position, listener) {
                 (
                     Some(audio),
@@ -455,14 +452,8 @@ impl WindowShell {
                 return;
             };
             let sound_guid = Self::moving_foley_sound_guid(thing_guid);
-            let emitter_position = self
-                .script_runtime
-                .as_ref()
-                .and_then(|runtime| runtime.thing_position(thing_guid));
-            let listener = self
-                .camera
-                .as_ref()
-                .map(|camera| (camera.eye_position(), camera.forward_direction()));
+            let emitter_position = self.sounding_position(thing_guid);
+            let listener = self.listener();
             let result = if selected.flags & 0x06 != 0 {
                 match (&mut self.audio, emitter_position, listener) {
                     (
@@ -665,7 +656,8 @@ impl WindowShell {
 
     /// Where a sound from `emitter_guid` comes from: its place in the world, the place of the
     /// one carrying it when it is held, and the controlled character's own place for the player.
-    fn foley_emitter_position(&self, emitter_guid: i32) -> Option<[f32; 3]> {
+    /// Where the sounds of a thing come from; what is carried sounds from its carrier.
+    pub(crate) fn sounding_position(&self, emitter_guid: i32) -> Option<[f32; 3]> {
         let runtime = self.script_runtime.as_ref()?;
         let player_guid = runtime.current_player_guid();
         let carrier_guid = runtime

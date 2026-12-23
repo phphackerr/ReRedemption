@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-use crate::spatial::{spatial_audio_geometry, stereo_pan_gains};
+use crate::spatial::{SideGains, spatial_gains, stereo_pan_gains};
 
 pub struct AudioRuntime {
     sound_cache: std::cell::RefCell<crate::cache::SoundCache>,
@@ -49,14 +49,14 @@ fn background_volume(volume: f32, lowered: bool) -> f32 {
     volume.clamp(0.0, 1.0) * if lowered { 0.5 } else { 1.0 }
 }
 
-pub enum ManagedAudio {
+pub(crate) enum ManagedAudio {
     Plain(rodio::Player),
     Spatial {
-        player: rodio::SpatialPlayer,
+        player: rodio::Player,
+        sides: SideGains,
         source: SpatialAudioSource,
         min_distance: f32,
         max_distance: f32,
-        base_volume: f32,
     },
 }
 
@@ -406,18 +406,17 @@ impl AudioRuntime {
             .with_hint(hint)
             .build()
             .with_context(|| format!("decoding audio asset {}", blob.resolved_path))?;
-        let (emitter, left_ear, right_ear, gain) = spatial_audio_geometry(
+        let sides = SideGains::new(spatial_gains(
             emitter_position,
             listener_position,
             listener_forward,
             min_distance,
             max_distance,
-        );
-        let player =
-            rodio::SpatialPlayer::connect_new(&self.room.mixer, emitter, left_ear, right_ear);
-        player.set_volume(self.effects_gain * (volume * gain).clamp(0.0, 1.0));
+        ));
+        let player = rodio::Player::connect_new(&self.room.mixer);
+        player.set_volume(self.effects_gain * volume.clamp(0.0, 1.0));
         player.set_speed(speed.max(0.01));
-        player.append(decoder);
+        player.append(sides.apply(decoder));
         player.detach();
         Ok(())
     }
@@ -521,30 +520,29 @@ impl AudioRuntime {
         if let Some(old) = self.sounds.remove(&sound_guid) {
             old.stop();
         }
-        let (emitter, left_ear, right_ear, gain) = spatial_audio_geometry(
+        let sides = SideGains::new(spatial_gains(
             emitter_position,
             listener_position,
             listener_forward,
             min_distance,
             max_distance,
-        );
-        let player =
-            rodio::SpatialPlayer::connect_new(&self.room.mixer, emitter, left_ear, right_ear);
-        player.set_volume(self.effects_gain * (volume * gain).clamp(0.0, 1.0));
+        ));
+        let player = rodio::Player::connect_new(&self.room.mixer);
+        player.set_volume(self.effects_gain * volume.clamp(0.0, 1.0));
         if flags & Self::SOUND_FLAG_LOOP != 0 {
             use rodio::Source as _;
-            player.append(decoder.repeat_infinite());
+            player.append(sides.apply(decoder.repeat_infinite()));
         } else {
-            player.append(decoder);
+            player.append(sides.apply(decoder));
         }
         self.sounds.insert(
             sound_guid,
             ManagedAudio::Spatial {
                 player,
+                sides,
                 source,
                 min_distance,
                 max_distance,
-                base_volume: volume.clamp(0.0, 1.0),
             },
         );
         self.prune_finished();
@@ -604,26 +602,21 @@ impl AudioRuntime {
         listener_forward: [f32; 3],
     ) {
         let Some(ManagedAudio::Spatial {
-            player,
-            source: _,
+            sides,
             min_distance,
             max_distance,
-            base_volume,
+            ..
         }) = self.sounds.get(&sound_guid)
         else {
             return;
         };
-        let (emitter, left_ear, right_ear, gain) = spatial_audio_geometry(
+        sides.set(spatial_gains(
             emitter_position,
             listener_position,
             listener_forward,
             *min_distance,
             *max_distance,
-        );
-        player.set_emitter_position(emitter);
-        player.set_left_ear_position(left_ear);
-        player.set_right_ear_position(right_ear);
-        player.set_volume(self.effects_gain * (*base_volume * gain).clamp(0.0, 1.0));
+        ));
     }
 
     pub fn start_music(

@@ -24,15 +24,24 @@ pub(crate) fn conversation_lipsync_sample(
 }
 
 impl WindowShell {
+    /// Where the world is heard from, and which way that one faces: in play from where the
+    /// leader stands, turned as the camera is.
+    pub(crate) fn listener(&self) -> Option<([f32; 3], [f32; 3])> {
+        let camera = self.camera.as_ref()?;
+        let position = match &self.player {
+            Some(player) => player.controller.position,
+            None => camera.eye_position(),
+        };
+        Some((position, camera.forward_direction()))
+    }
+
     pub(crate) fn sync_scene_environment_audio(&mut self) {
+        let Some((listener_position, listener_forward)) = self.listener() else {
+            return;
+        };
         let Some(audio) = &mut self.audio else {
             return;
         };
-        let Some(camera) = self.camera.as_ref() else {
-            return;
-        };
-        let listener_position = camera.eye_position();
-        let listener_forward = camera.forward_direction();
         let current_sector = self
             .player
             .as_ref()
@@ -99,11 +108,9 @@ impl WindowShell {
 
     pub(crate) fn sync_spatial_audio(&mut self) {
         self.sync_scene_environment_audio();
-        let Some(camera) = self.camera.as_ref() else {
+        let Some((listener_position, listener_forward)) = self.listener() else {
             return;
         };
-        let listener_position = camera.eye_position();
-        let listener_forward = camera.forward_direction();
         let bindings = self
             .audio
             .as_ref()
@@ -113,10 +120,7 @@ impl WindowShell {
             .into_iter()
             .filter_map(|(sound_guid, source)| {
                 let position = match source {
-                    SpatialAudioSource::Thing(thing_guid) => self
-                        .script_runtime
-                        .as_ref()
-                        .and_then(|runtime| runtime.thing_position(thing_guid)),
+                    SpatialAudioSource::Thing(guid) => self.sounding_position(guid),
                     SpatialAudioSource::Position(position) => Some(position),
                 }?;
                 Some((sound_guid, position))

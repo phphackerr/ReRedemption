@@ -1382,14 +1382,8 @@ impl WindowShell {
             } = event
             {
                 let volume = (*volume).clamp(0, 100) as f32 * 0.01;
-                let source_position = self
-                    .script_runtime
-                    .as_ref()
-                    .and_then(|runtime| runtime.thing_position(*thing_guid));
-                let listener = self
-                    .camera
-                    .as_ref()
-                    .map(|camera| (camera.eye_position(), camera.forward_direction()));
+                let source_position = self.sounding_position(*thing_guid);
+                let listener = self.listener();
                 if let (
                     Some(audio),
                     Some(source_position),
@@ -1471,15 +1465,17 @@ impl WindowShell {
             {
                 let emitter_position = position_bits.map(f32::from_bits);
                 let volume = (*volume).clamp(0, 100) as f32 * 0.01;
-                if let (Some(audio), Some(camera)) = (&mut self.audio, self.camera.as_ref())
+                let listener = self.listener();
+                if let (Some(audio), Some((listener_position, listener_forward))) =
+                    (&mut self.audio, listener)
                     && let Err(error) = audio.play_managed_spatial_asset(
                         &self.provider,
                         *sound_guid,
                         name,
                         SpatialAudioSource::Position(emitter_position),
                         emitter_position,
-                        camera.eye_position(),
-                        camera.forward_direction(),
+                        listener_position,
+                        listener_forward,
                         f32::from_bits(*min_dist_bits),
                         f32::from_bits(*max_dist_bits),
                         volume,
