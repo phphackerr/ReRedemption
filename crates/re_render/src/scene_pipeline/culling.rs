@@ -236,16 +236,13 @@ impl SceneRenderPipeline {
         };
         let mut indices = BTreeSet::new();
         for item in &self.draw_plan.items {
-            if item.index_count == 0 || !(self.draw_item_is_visible(item) || in_mirror(item)) {
-                continue;
-            }
-            let Some(draw) = self.resources.blueprint.draws.get(item.draw_index) else {
+            let Some(drawable_index) = self.model_drawable_index_for_draw_item(item) else {
                 continue;
             };
-            if draw.kind != crate::DrawResourceKind::Model {
-                continue;
-            }
-            if let Some(drawable_index) = draw.drawable_index {
+            if item.index_count != 0
+                && !indices.contains(&drawable_index)
+                && (self.draw_item_is_visible(item) || in_mirror(item))
+            {
                 indices.insert(drawable_index);
             }
         }

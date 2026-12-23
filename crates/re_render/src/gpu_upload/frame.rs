@@ -26,7 +26,13 @@ pub struct GpuSceneStaticResources {
     /// The parts of models, by drawable and batch, that are put away and cast no shadow.
     pub parts_without_shadow: BTreeSet<(usize, u32)>,
     pub(crate) silhouette_shadow_drawings: Vec<SilhouetteShadowDrawing>,
+    /// Whether each full shadow has moved since it was seen what it falls on.
+    pub(crate) silhouette_receivers_outdated: Vec<bool>,
+    /// The things whose round shadows are not where they should be.
+    pub(crate) outdated_shadowblob_things: BTreeSet<usize>,
     pub(crate) model_animation_scratch: AnimationScratch,
+    /// One for each model posed at the same time.
+    pub(crate) model_animation_scratches: Vec<AnimationScratch>,
     pub model_light_style_vertices: Vec<GpuModelLightStyleVertex>,
     /// The models lit by the light of things last time, by their place in `model_drawables`.
     pub(crate) thing_lit_drawables: BTreeSet<usize>,
@@ -133,13 +139,6 @@ pub(crate) fn normalize_vec3_or_zero(value: [f32; 3]) -> [f32; 3] {
         return [0.0; 3];
     }
     scale_vec3(value, 1.0 / length_sq.sqrt())
-}
-
-pub(crate) fn transform_model_normal(
-    normal: [f32; 3],
-    rotation_degrees: Option<[f32; 3]>,
-) -> [f32; 3] {
-    rotate_model_vector(normal, rotation_degrees)
 }
 
 pub(crate) fn clamp_model_scale(scale: [f32; 3]) -> [f32; 3] {

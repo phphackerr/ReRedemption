@@ -214,9 +214,9 @@ impl GpuSceneStaticResources {
         queue: &wgpu::Queue,
         updates: &[(usize, Option<u32>)],
         light_styles: &re_scene::LightStyleRuntime,
-    ) -> (usize, usize, Vec<usize>) {
+    ) -> (usize, Vec<usize>) {
         if updates.is_empty() {
-            return (0, 0, Vec::new());
+            return (0, Vec::new());
         }
         let sectors = updates.iter().copied().collect::<BTreeMap<_, _>>();
         let migrated_casters = update_shadow_caster_sectors(
@@ -224,13 +224,13 @@ impl GpuSceneStaticResources {
             &sectors,
             &self.blueprint.sector_topology,
         );
-        let (changed_rough_casters, changed_silhouette_slots) = if migrated_casters != 0 {
+        let changed_silhouette_slots = if migrated_casters != 0 {
             self.reselect_rough_shadow_sources_for_current_active_sectors(light_styles)
         } else {
-            (0, Vec::new())
+            Vec::new()
         };
         let Some(model_vertex_buffer) = self.buffers.model_vertex.as_ref() else {
-            return (0, changed_rough_casters, changed_silhouette_slots);
+            return (0, changed_silhouette_slots);
         };
         let lights = &self.blueprint.model_lights;
         let mut ranges = Vec::new();
@@ -279,7 +279,7 @@ impl GpuSceneStaticResources {
                 &mut ranges,
             );
         }
-        (changed, changed_rough_casters, changed_silhouette_slots)
+        (changed, changed_silhouette_slots)
     }
 
     /// Puts the lights of things in place of the last ones. Returns whether anything changed.

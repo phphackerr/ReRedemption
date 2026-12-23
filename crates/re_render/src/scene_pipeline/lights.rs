@@ -150,12 +150,9 @@ impl SceneRenderPipeline {
         queue: &wgpu::Queue,
         updates: &[(usize, Option<u32>)],
     ) -> usize {
-        let (relit, changed_rough_casters, changed_silhouette_slots) = self
+        let (relit, changed_silhouette_slots) = self
             .resources
             .relight_model_drawables_by_thing_sectors(queue, updates, &self.light_styles);
-        if changed_rough_casters != 0 {
-            self.update_world_shadowblob_bind_groups(queue);
-        }
         if !changed_silhouette_slots.is_empty() {
             self.update_silhouette_shadow_receiver_bind_groups_for_indices(
                 queue,

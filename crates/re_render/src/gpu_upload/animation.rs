@@ -1,6 +1,7 @@
 //! Animated model updates and skinning.
 
 use super::*;
+use rayon::prelude::*;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GpuModelAnimationDrawable {
@@ -244,6 +245,7 @@ pub(crate) fn apply_model_animation_with_skin_matrices(
     if max_vertices == 0 {
         return false;
     }
+    let turn = ModelTurn::of(animation.frame_aux_vector);
     for (local_index, base_vertex) in animation
         .base_vertices
         .iter()
@@ -286,15 +288,61 @@ pub(crate) fn apply_model_animation_with_skin_matrices(
         position = multiply_model_vec3(position, scale);
         normal = scaled_model_normal(normal, scale);
 
-        vertex.position = transform_model_position(
-            position,
-            animation.frame_position,
-            animation.frame_aux_vector,
-        );
-        vertex.normal =
-            transform_model_normal(normalize_vec3_or_zero(normal), animation.frame_aux_vector);
+        let turned = turn.apply(position);
+        vertex.position = animation
+            .frame_position
+            .map_or(turned, |place| add_vec3(turned, place));
+        vertex.normal = turn.apply(normalize_vec3_or_zero(normal));
     }
     true
+}
+
+/// From how many models on it pays to have several threads pose them.
+const MODELS_WORTH_SHARING_OUT: usize = 3;
+
+/// A model about to be posed.
+struct ModelPose<'a> {
+    drawable: &'a GpuModelAnimationDrawable,
+    /// The model whose pose it follows.
+    parent: Option<&'a GpuModelAnimationDrawable>,
+    lipsync: Option<ModelLipsyncSample>,
+    scale: [f32; 3],
+    vertices: &'a mut [ModelUploadVertex],
+    scratch: &'a mut AnimationScratch,
+}
+
+impl ModelPose<'_> {
+    /// Poses the model. Returns which vertices that changed.
+    fn apply(self, animation_time_ms: u64) -> Option<(usize, usize)> {
+        let (first, count) = (self.drawable.vertex_base, self.drawable.vertex_count);
+        let posed = if let Some(parent) = self.parent {
+            apply_model_animation_from_parent_pose(
+                self.vertices,
+                0,
+                count,
+                &self.drawable.animation,
+                &parent.animation,
+                parent.local_animation_time_ms(animation_time_ms),
+                self.scale,
+                self.lipsync,
+                parent.crossfade_at(animation_time_ms),
+                self.scratch,
+            )
+        } else {
+            apply_model_animation(
+                self.vertices,
+                0,
+                count,
+                &self.drawable.animation,
+                self.drawable.local_animation_time_ms(animation_time_ms),
+                self.scale,
+                self.lipsync,
+                self.drawable.crossfade_at(animation_time_ms),
+                self.scratch,
+            )
+        };
+        posed.then(|| (first as usize, first.saturating_add(count) as usize))
+    }
 }
 
 impl GpuSceneStaticResources {
@@ -424,84 +472,70 @@ impl GpuSceneStaticResources {
             return false;
         };
 
-        let mut ranges = Vec::new();
-        let animation_drawables = &self.model_animation_drawables;
-        let model_drawables = &self.model_drawables;
-        let lipsync_samples = &self.model_lipsync_samples;
-        let model_vertices = &mut self.model_vertices;
-        let animation_scratch = &mut self.model_animation_scratch;
-        for drawable in animation_drawables {
-            if let (Some(active), Some(drawable_index)) =
-                (active_model_drawables, drawable.drawable_index)
-                && !active.contains(&drawable_index)
-            {
-                continue;
-            }
-            if let (Some(frozen), Some(drawable_index)) =
-                (frozen_model_thing_guids, drawable.drawable_index)
-                && model_drawables
-                    .get(drawable_index)
-                    .is_some_and(|info| frozen.contains(&info.thing_guid))
-            {
-                continue;
-            }
-            let lipsync = drawable
-                .drawable_index
-                .and_then(|index| model_drawables.get(index))
-                .and_then(|info| lipsync_samples.get(&info.thing_guid))
-                .copied();
-            let scale = drawable
-                .drawable_index
-                .and_then(|index| model_drawables.get(index))
-                .map(|info| info.current_scale)
-                .unwrap_or([1.0; 3]);
-            let updated = drawable
-                .parent_pose_drawable_index
-                .and_then(|parent_index| {
-                    animation_drawables
-                        .iter()
-                        .find(|candidate| candidate.drawable_index == Some(parent_index))
-                })
-                .map(|parent| {
-                    let parent_lipsync = parent
-                        .drawable_index
-                        .and_then(|index| model_drawables.get(index))
-                        .and_then(|info| lipsync_samples.get(&info.thing_guid))
-                        .copied();
-                    Some(apply_model_animation_from_parent_pose(
-                        model_vertices,
-                        drawable.vertex_base,
-                        drawable.vertex_count,
-                        &drawable.animation,
-                        &parent.animation,
-                        parent.local_animation_time_ms(animation_time_ms),
-                        scale,
-                        parent_lipsync,
-                        parent.crossfade_at(animation_time_ms),
-                        animation_scratch,
-                    ))
-                })
-                .flatten()
-                .unwrap_or_else(|| {
-                    apply_model_animation(
-                        model_vertices,
-                        drawable.vertex_base,
-                        drawable.vertex_count,
-                        &drawable.animation,
-                        drawable.local_animation_time_ms(animation_time_ms),
-                        scale,
-                        lipsync,
-                        drawable.crossfade_at(animation_time_ms),
-                        animation_scratch,
-                    )
-                });
-            if updated {
-                ranges.push((
-                    drawable.vertex_base as usize,
-                    drawable.vertex_base.saturating_add(drawable.vertex_count) as usize,
-                ));
-            }
+        let animations = &self.model_animation_drawables;
+        let info = |drawable: &GpuModelAnimationDrawable| {
+            let index = drawable.drawable_index?;
+            self.model_drawables.get(index)
+        };
+        let lipsync = |drawable: &GpuModelAnimationDrawable| {
+            let sample = self.model_lipsync_samples.get(&info(drawable)?.thing_guid);
+            sample.copied()
+        };
+        let mut due = animations
+            .iter()
+            .filter(|drawable| {
+                let unseen = active_model_drawables
+                    .zip(drawable.drawable_index)
+                    .is_some_and(|(active, index)| !active.contains(&index));
+                let frozen = frozen_model_thing_guids
+                    .zip(info(drawable))
+                    .is_some_and(|(frozen, info)| frozen.contains(&info.thing_guid));
+                !unseen && !frozen
+            })
+            .collect::<Vec<_>>();
+        due.sort_by_key(|drawable| drawable.vertex_base);
+        if self.model_animation_scratches.len() < due.len() {
+            self.model_animation_scratches
+                .resize_with(due.len(), Default::default);
         }
+
+        // Every model has vertices of its own, so that all can be posed at the same time.
+        let mut poses = Vec::with_capacity(due.len());
+        let mut rest = self.model_vertices.as_mut_slice();
+        let mut rest_start = 0usize;
+        for (drawable, scratch) in due.into_iter().zip(&mut self.model_animation_scratches) {
+            let start = drawable.vertex_base as usize;
+            let end = start.saturating_add(drawable.vertex_count as usize);
+            let Some(before) = start.checked_sub(rest_start) else {
+                continue;
+            };
+            let Some((vertices, after)) = rest
+                .split_at_mut_checked(before)
+                .and_then(|(_, rest)| rest.split_at_mut_checked(end - start))
+            else {
+                break;
+            };
+            (rest, rest_start) = (after, end);
+            let parent = drawable.parent_pose_drawable_index.and_then(|parent| {
+                animations
+                    .iter()
+                    .find(|candidate| candidate.drawable_index == Some(parent))
+            });
+            poses.push(ModelPose {
+                drawable,
+                parent,
+                lipsync: lipsync(parent.unwrap_or(drawable)),
+                scale: info(drawable).map_or([1.0; 3], |info| info.current_scale),
+                vertices,
+                scratch,
+            });
+        }
+        let pose = |pose: ModelPose| pose.apply(animation_time_ms);
+        let mut ranges = if poses.len() < MODELS_WORTH_SHARING_OUT {
+            poses.into_iter().filter_map(pose).collect::<Vec<_>>()
+        } else {
+            poses.into_par_iter().filter_map(pose).collect::<Vec<_>>()
+        };
 
         if ranges.is_empty() {
             return false;

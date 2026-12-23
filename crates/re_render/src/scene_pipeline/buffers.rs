@@ -23,7 +23,6 @@ impl SceneRenderPipeline {
             .resources
             .translate_model_drawables_by_thing_indices(queue, updates, &self.light_styles);
         if moved != 0 {
-            self.update_world_shadowblob_bind_groups(queue);
             if !changed_silhouette_slots.is_empty() {
                 self.update_silhouette_shadow_receiver_bind_groups_for_indices(
                     queue,
@@ -43,7 +42,6 @@ impl SceneRenderPipeline {
             .resources
             .rotate_model_drawables_around_pivots_by_thing_indices(queue, updates);
         if moved != 0 {
-            self.update_world_shadowblob_bind_groups(queue);
             if !changed_silhouette_slots.is_empty() {
                 self.update_silhouette_shadow_receiver_bind_groups_for_indices(
                     queue,

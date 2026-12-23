@@ -954,7 +954,6 @@ impl SceneRenderPipeline {
                 .map(|(index, _)| index)
                 .collect::<Vec<_>>();
             self.update_silhouette_shadow_receiver_bind_groups_for_indices(queue, &shadows);
-            self.update_world_shadowblob_bind_groups(queue);
             // Those shadows have yet to pick their lights.
             self.thing_lights_changed = true;
         }
@@ -1667,6 +1666,10 @@ impl SceneRenderPipeline {
     }
 
     pub(crate) fn draw_item_is_hidden_model(&self, item: &SceneDrawItem) -> bool {
+        let draw = self.resources.blueprint.draws.get(item.draw_index);
+        if draw.is_none_or(|draw| draw.kind != crate::DrawResourceKind::Model) {
+            return false;
+        }
         self.model_drawable_index_for_draw_item(item)
             .is_some_and(|drawable_index| {
                 self.hidden_model_drawable_indices.contains(&drawable_index)
@@ -1768,13 +1771,10 @@ impl SceneRenderPipeline {
             globals.view_proj,
         );
         if !active_sectors.is_empty() && active_sectors != self.current_active_sectors {
-            let (changed_rough_casters, changed_silhouette_slots) = self
+            let changed_silhouette_slots = self
                 .resources
                 .update_rough_shadow_active_sectors(&active_sectors, &self.light_styles);
             self.current_active_sectors = active_sectors;
-            if changed_rough_casters != 0 {
-                self.update_world_shadowblob_bind_groups(queue);
-            }
             if !changed_silhouette_slots.is_empty() {
                 self.update_silhouette_shadow_receiver_bind_groups_for_indices(
                     queue,

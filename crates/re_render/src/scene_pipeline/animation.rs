@@ -301,12 +301,9 @@ impl SceneRenderPipeline {
                 > 1.0e-6
         });
         if light_styles_changed || std::mem::take(&mut self.thing_lights_changed) {
-            let (changed_rough_casters, changed_silhouette_slots) = self
+            let changed_silhouette_slots = self
                 .resources
                 .update_rough_shadow_light_styles(&self.light_styles);
-            if changed_rough_casters != 0 {
-                self.update_world_shadowblob_bind_groups(queue);
-            }
             if !changed_silhouette_slots.is_empty() {
                 self.update_silhouette_shadow_receiver_bind_groups_for_indices(
                     queue,

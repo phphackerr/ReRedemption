@@ -853,7 +853,7 @@ impl GpuSceneStaticResources {
                 }
             }
             if !changed_things.is_empty() {
-                self.rebuild_world_shadowblob_membership_for_thing_indices(&changed_things);
+                self.outdated_shadowblob_things.extend(&changed_things);
             }
             return;
         }
@@ -873,60 +873,39 @@ impl GpuSceneStaticResources {
             max_sources,
         );
         if changed {
-            self.rebuild_world_shadowblob_membership_for_things(updates);
+            self.outdated_shadowblob_things
+                .extend(updates.iter().map(|(thing_index, _)| thing_index));
         }
     }
 
-    pub(crate) fn rebuild_world_shadowblob_membership_for_things(
-        &mut self,
-        updates: &[(usize, glam::Vec3)],
-    ) {
-        let changed_things = updates
+    /// The things that have moved since it was worked out where their round shadows fall, but for
+    /// those that a full shadow takes the place of now. They are no longer out of date then.
+    fn take_things_to_move_shadowblobs_of(&mut self) -> BTreeSet<usize> {
+        let full = self
+            .active_silhouette_shadow_indices
             .iter()
-            .map(|(thing_index, _)| *thing_index)
+            .filter_map(|&index| self.silhouette_shadows.get(index))
+            .map(|shadow| (shadow.thing_index, shadow.thing_guid))
             .collect::<BTreeSet<_>>();
-        self.rebuild_world_shadowblob_membership_for_thing_indices(&changed_things);
-    }
-
-    pub(crate) fn rebuild_world_shadowblob_membership_for_thing_indices(
-        &mut self,
-        changed_things: &BTreeSet<usize>,
-    ) {
-        if changed_things.is_empty() {
-            return;
-        }
-        self.blueprint
-            .world_shadowblobs
-            .retain(|shadow| !changed_things.contains(&shadow.thing_index));
-        let moved_sources = self
-            .blueprint
-            .world_shadow_sources
-            .iter()
-            .copied()
-            .filter(|source| changed_things.contains(&source.thing_index))
-            .collect::<Vec<_>>();
-        if moved_sources.is_empty() {
-            return;
-        }
-        let remaining_capacity = re_scene::upload::MAX_WORLD_SHADOWBLOB_DRAWS
-            .saturating_sub(self.blueprint.world_shadowblobs.len());
-        if remaining_capacity == 0 {
-            return;
-        }
-        let mut moved_shadowblobs = re_scene::upload::world_shadowblobs_for_runtime_sources(
-            &moved_sources,
-            &self.blueprint.world_shadow_receivers,
-            &self.world_vertices,
-            self.blueprint.visual.shadow_height,
-        );
-        moved_shadowblobs.truncate(remaining_capacity);
-        self.blueprint.world_shadowblobs.extend(moved_shadowblobs);
+        let sources = &self.blueprint.world_shadow_sources;
+        let is_replaced = |&thing_index: &usize| {
+            full.iter().any(|&(index, _)| index == thing_index)
+                && sources
+                    .iter()
+                    .filter(|source| source.thing_index == thing_index)
+                    .all(|source| full.contains(&(thing_index, source.thing_guid)))
+        };
+        let (replaced, due) = std::mem::take(&mut self.outdated_shadowblob_things)
+            .into_iter()
+            .partition(is_replaced);
+        self.outdated_shadowblob_things = replaced;
+        due
     }
 
     pub fn update_rough_shadow_light_styles(
         &mut self,
         light_styles: &re_scene::LightStyleRuntime,
-    ) -> (usize, Vec<usize>) {
+    ) -> Vec<usize> {
         self.reselect_rough_shadow_sources_for_current_active_sectors(light_styles)
     }
 
@@ -934,9 +913,9 @@ impl GpuSceneStaticResources {
         &mut self,
         active_sectors: &BTreeSet<u32>,
         light_styles: &re_scene::LightStyleRuntime,
-    ) -> (usize, Vec<usize>) {
+    ) -> Vec<usize> {
         if active_sectors.is_empty() {
-            return (0, Vec::new());
+            return Vec::new();
         }
         self.active_shadow_sectors = active_sectors.clone();
         self.reselect_rough_shadow_sources_for_current_active_sectors(light_styles)
@@ -952,9 +931,9 @@ impl GpuSceneStaticResources {
     pub(crate) fn reselect_rough_shadow_sources_for_current_active_sectors(
         &mut self,
         light_styles: &re_scene::LightStyleRuntime,
-    ) -> (usize, Vec<usize>) {
+    ) -> Vec<usize> {
         if self.blueprint.visual.shadow_mode <= 1 {
-            return (0, Vec::new());
+            return Vec::new();
         }
         let filtered_lights = self.current_active_shadow_lights();
         let max_sources = self.blueprint.visual.max_thing_shadows as usize;
@@ -968,14 +947,11 @@ impl GpuSceneStaticResources {
             max_lights,
             max_sources,
         );
-        let changed_count = changed.len();
-        if changed_count != 0 {
-            self.rebuild_world_shadowblob_membership_for_thing_indices(&changed);
-        }
+        self.outdated_shadowblob_things.extend(&changed);
         let (changed_silhouette_slots, mask_changed_slots) =
             self.sync_silhouette_shadow_sources_from_rough_for_things(&changed);
         self.outdate_silhouette_shadows(&mask_changed_slots);
-        (changed_count, changed_silhouette_slots)
+        changed_silhouette_slots
     }
 
     pub(crate) fn sync_silhouette_shadow_sources_from_rough_for_things(
@@ -1035,8 +1011,12 @@ impl GpuSceneStaticResources {
                 changed_things.insert(shadow.thing_index);
             }
         }
-        for thing_index in changed_things {
-            self.recompute_silhouette_shadow_receivers_for_thing(thing_index);
+        for (shadow, outdated) in self
+            .silhouette_shadows
+            .iter()
+            .zip(&mut self.silhouette_receivers_outdated)
+        {
+            *outdated |= changed_things.contains(&shadow.thing_index);
         }
         changed_shadow_indices.sort_unstable();
         changed_shadow_indices.dedup();
@@ -1065,52 +1045,104 @@ impl GpuSceneStaticResources {
         }
     }
 
-    pub(crate) fn recompute_silhouette_shadow_receivers_for_thing(&mut self, thing_index: usize) {
-        let receivers = &self.blueprint.world_shadow_receivers;
-        for (index, shadow) in self.silhouette_shadows.iter().enumerate() {
-            if shadow.thing_index != thing_index {
-                continue;
-            }
-            if let Some(ranges) = self.silhouette_shadow_receiver_ranges.get_mut(index) {
-                *ranges = silhouette_shadow_receiver_ranges(
-                    shadow,
-                    receivers,
-                    &self.shadow_receivers_by_sector,
-                    self.blueprint.visual.shadow_height,
-                    &self.blueprint.sector_topology,
-                    caster_sector(&self.blueprint.world_shadow_casters, thing_index),
-                );
-            }
-        }
-    }
-
-    /// Draws anew the pictures that are out of date of the shadows about to be seen. However
-    /// often a model has moved since the last frame, its shadows are drawn once.
-    pub(crate) fn redraw_silhouette_shadows(&mut self, queue: &wgpu::Queue) {
+    /// Brings the shadows about to be seen up to date: draws their pictures and finds what they
+    /// fall on. However often a model has moved since the last frame, this is done once. Returns
+    /// whether any round shadows have changed.
+    pub(crate) fn renew_shadows(&mut self, queue: &wgpu::Queue) -> bool {
+        let is_set = |flags: &[bool], index: usize| flags.get(index) == Some(&true);
         let due = self
             .active_silhouette_shadow_indices
             .iter()
             .copied()
-            .filter(|&index| self.silhouette_shadows_outdated.get(index) == Some(&true))
+            .filter(|&index| {
+                is_set(&self.silhouette_shadows_outdated, index)
+                    || is_set(&self.silhouette_receivers_outdated, index)
+            })
             .collect::<Vec<_>>();
-        if self.silhouette_shadow_drawings.len() < due.len() {
-            self.silhouette_shadow_drawings
-                .resize_with(due.len(), Default::default);
+        let moved_things = self.take_things_to_move_shadowblobs_of();
+        if due.is_empty() && moved_things.is_empty() {
+            return false;
         }
-        let shadows = &self.silhouette_shadows;
-        let hidden = &self.parts_without_shadow;
-        let (vertices, indices) = (&self.model_vertices, &self.model_indices);
-        due.par_iter()
-            .zip(&mut self.silhouette_shadow_drawings)
-            .for_each(|(&index, drawing)| {
-                drawing.draw(&shadows[index], hidden, vertices, indices);
-            });
-        for (&index, drawing) in due.iter().zip(&self.silhouette_shadow_drawings) {
-            if let Some(mask) = self.silhouette_shadow_masks.get(index) {
+        let mut drawings = std::mem::take(&mut self.silhouette_shadow_drawings);
+        if drawings.len() < due.len() {
+            drawings.resize_with(due.len(), Default::default);
+        }
+        let (receivers, shadowblobs) = rayon::join(
+            || self.draw_silhouette_shadows(&due, &mut drawings),
+            || self.world_shadowblobs_of_things(&moved_things),
+        );
+
+        for ((index, drawing), receivers) in due.into_iter().zip(&drawings).zip(receivers) {
+            if std::mem::take(&mut self.silhouette_shadows_outdated[index])
+                && let Some(mask) = self.silhouette_shadow_masks.get(index)
+            {
                 write_silhouette_shadow_mask(queue, &mask.texture, &drawing.mask);
             }
-            self.silhouette_shadows_outdated[index] = false;
+            if let Some(receivers) = receivers {
+                self.silhouette_shadow_receiver_ranges[index] = receivers;
+                self.silhouette_receivers_outdated[index] = false;
+            }
         }
+        self.silhouette_shadow_drawings = drawings;
+
+        let shown = &mut self.blueprint.world_shadowblobs;
+        shown.retain(|shadow| !moved_things.contains(&shadow.thing_index));
+        shown.extend(shadowblobs);
+        shown.truncate(re_scene::upload::MAX_WORLD_SHADOWBLOB_DRAWS);
+        !moved_things.is_empty()
+    }
+
+    /// Draws those of these full shadows whose pictures are out of date, each into its own of
+    /// `drawings`. Returns what those that have moved fall on.
+    fn draw_silhouette_shadows(
+        &self,
+        indices: &[usize],
+        drawings: &mut [SilhouetteShadowDrawing],
+    ) -> Vec<Option<Vec<(u32, u32)>>> {
+        indices
+            .par_iter()
+            .zip(drawings)
+            .map(|(&index, drawing)| {
+                let shadow = &self.silhouette_shadows[index];
+                if self.silhouette_shadows_outdated[index] {
+                    drawing.draw(
+                        shadow,
+                        &self.parts_without_shadow,
+                        &self.model_vertices,
+                        &self.model_indices,
+                    );
+                }
+                self.silhouette_receivers_outdated[index].then(|| {
+                    silhouette_shadow_receiver_ranges(
+                        shadow,
+                        &self.blueprint.world_shadow_receivers,
+                        &self.shadow_receivers_by_sector,
+                        self.blueprint.visual.shadow_height,
+                        &self.blueprint.sector_topology,
+                        caster_sector(&self.blueprint.world_shadow_casters, shadow.thing_index),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    fn world_shadowblobs_of_things(
+        &self,
+        things: &BTreeSet<usize>,
+    ) -> Vec<re_scene::WorldShadowblobUpload> {
+        let sources = self
+            .blueprint
+            .world_shadow_sources
+            .iter()
+            .copied()
+            .filter(|source| things.contains(&source.thing_index))
+            .collect::<Vec<_>>();
+        re_scene::upload::world_shadowblobs_for_runtime_sources(
+            &sources,
+            &self.blueprint.world_shadow_receivers,
+            &self.world_vertices,
+            self.blueprint.visual.shadow_height,
+        )
     }
 
     pub(crate) fn select_active_silhouette_shadows(

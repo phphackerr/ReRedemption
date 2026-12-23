@@ -292,7 +292,10 @@ pub fn upload_changed_scene_static_resources(
         silhouette_shadows_outdated: vec![true; upload.silhouette_shadows.len()],
         parts_without_shadow: BTreeSet::new(),
         silhouette_shadow_drawings: Vec::new(),
+        silhouette_receivers_outdated: vec![false; upload.silhouette_shadows.len()],
+        outdated_shadowblob_things: BTreeSet::new(),
         model_animation_scratch: AnimationScratch::default(),
+        model_animation_scratches: Vec::new(),
         model_light_style_vertices: models.light_style_vertices,
         thing_lit_drawables: BTreeSet::new(),
         model_drawables: models.drawables,
@@ -629,7 +632,7 @@ impl GpuSceneStaticResources {
             let made = world.shadow_sources.iter().cloned();
             sources.extend(made.filter(|source| things.contains(&source.thing_index)));
         }
-        self.rebuild_world_shadowblob_membership_for_thing_indices(&things);
+        self.outdated_shadowblob_things.extend(&things);
 
         for (index, shadow) in upload.silhouette_shadows.iter().enumerate() {
             if !things.contains(&shadow.thing_index) {
@@ -642,6 +645,7 @@ impl GpuSceneStaticResources {
                 // Its mask is drawn anew before it is next seen.
                 self.silhouette_shadow_receiver_ranges[index] = receivers;
                 self.silhouette_shadows_outdated[index] = true;
+                self.silhouette_receivers_outdated[index] = false;
                 self.silhouette_shadows[index] = shadow;
                 continue;
             }
@@ -660,6 +664,7 @@ impl GpuSceneStaticResources {
                 ));
             self.silhouette_shadow_receiver_ranges.push(receivers);
             self.silhouette_shadows_outdated.push(true);
+            self.silhouette_receivers_outdated.push(false);
             self.silhouette_shadows.push(shadow);
         }
     }

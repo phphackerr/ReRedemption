@@ -753,11 +753,24 @@ pub fn multiply_model_vec3(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
 }
 
 pub fn rotate_model_vector(vector: [f32; 3], rotation_degrees: Option<[f32; 3]>) -> [f32; 3] {
-    let Some(rotation_degrees) = rotation_degrees else {
-        return vector;
-    };
-    if !rotation_degrees.iter().all(|value| value.is_finite()) {
-        return vector;
+    ModelTurn::of(rotation_degrees).apply(vector)
+}
+
+/// How a model is turned, worked out once for all of its vertices.
+#[derive(Debug, Clone, Copy)]
+pub struct ModelTurn(Option<[f32; 12]>);
+
+impl ModelTurn {
+    pub fn of(rotation_degrees: Option<[f32; 3]>) -> Self {
+        Self(rotation_degrees.and_then(crate::thing_transform_for_orientation))
     }
-    crate::thing_transform_vector_for_orientation(rotation_degrees, vector).unwrap_or(vector)
+
+    pub fn apply(&self, vector: [f32; 3]) -> [f32; 3] {
+        match self.0 {
+            Some(matrix) if vector.iter().all(|value| value.is_finite()) => {
+                mat34_transform_vector(matrix, vector)
+            }
+            _ => vector,
+        }
+    }
 }

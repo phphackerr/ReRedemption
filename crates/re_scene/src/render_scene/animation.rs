@@ -706,15 +706,19 @@ pub fn thing_transform_vector_for_orientation(
     orientation_degrees: [f32; 3],
     vector: [f32; 3],
 ) -> Option<[f32; 3]> {
-    if !orientation_degrees.iter().all(|value| value.is_finite())
-        || !vector.iter().all(|value| value.is_finite())
-    {
+    if !vector.iter().all(|value| value.is_finite()) {
         return None;
     }
-    Some(mat34_transform_vector(
-        thing_mat34_from_orientation_degrees(orientation_degrees),
-        vector,
-    ))
+    thing_transform_for_orientation(orientation_degrees)
+        .map(|matrix| mat34_transform_vector(matrix, vector))
+}
+
+/// What [`thing_transform_vector_for_orientation`] applies to every vector.
+pub fn thing_transform_for_orientation(orientation_degrees: [f32; 3]) -> Option<[f32; 12]> {
+    orientation_degrees
+        .iter()
+        .all(|value| value.is_finite())
+        .then(|| thing_mat34_from_orientation_degrees(orientation_degrees))
 }
 
 pub fn camera_transform_vector_for_orientation(

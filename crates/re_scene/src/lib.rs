@@ -97,7 +97,8 @@ pub use render_scene::{
     thing_inverse_transform_vector_for_orientation, thing_light_of_template,
     thing_orientation_after_rotation, thing_orientation_degrees_from_mat34,
     thing_orientation_for_forward, thing_orientation_rotation_between, thing_sector_index,
-    thing_transform_vector_for_orientation, weapon_template_combat_stats_from_templates,
+    thing_transform_for_orientation, thing_transform_vector_for_orientation,
+    weapon_template_combat_stats_from_templates,
 };
 pub use scene_particles::{
     SceneParticleInstance, SceneParticlePlan, build_scene_particle_billboards,

@@ -369,7 +369,9 @@ impl SceneRenderPipeline {
             !self.hidden_model_thing_indices.contains(&thing_index)
         });
         self.resources.active_silhouette_shadow_indices = active;
-        self.resources.redraw_silhouette_shadows(queue);
+        if self.resources.renew_shadows(queue) {
+            self.update_world_shadowblob_bind_groups(queue);
+        }
     }
 
     pub(crate) fn encode_projected_shadow_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
