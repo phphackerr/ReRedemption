@@ -275,6 +275,7 @@ impl WindowShell {
             stats.fallback_base_textures,
             stats.fallback_lightmap_textures
         ));
+        self.perf.last.count(&stats);
         self.console
             .runtime
             .print(format_frame_diagnostics(self.perf.last));
@@ -286,6 +287,9 @@ impl WindowShell {
                 self.console
                     .runtime
                     .print(format!("perf_enabled={}", self.perf.enabled));
+                if let Some(scene) = &self.scene_renderer {
+                    self.perf.last.count(&scene.stats());
+                }
                 self.console.runtime.print(self.perf.summary_line());
             }
             Some(value) if value == "on" || value == "1" || value == "true" => {

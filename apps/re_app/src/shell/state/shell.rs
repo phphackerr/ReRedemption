@@ -244,6 +244,21 @@ pub(crate) struct WindowFrameDiagnostics {
     pub(crate) status: Option<re_render::SurfaceFrameStatus>,
 }
 
+impl WindowFrameDiagnostics {
+    /// Notes how much of the scene there is and how much is in view.
+    pub(crate) fn count(&mut self, scene: &re_render::SceneRenderPipelineStats) {
+        self.draw_items = scene.draw_items;
+        self.visible_draw_items = scene.visible_draw_items;
+        self.culled_draw_items = scene.culled_draw_items;
+        self.world_dynamic_lights = scene.world_dynamic_lights;
+        self.world_shadowblobs = scene.world_shadowblobs;
+        self.silhouette_shadows = scene.silhouette_shadows;
+        self.model_animation_drawables = scene.model_animation_drawables;
+        self.visible_model_drawables = scene.visible_model_drawables;
+        self.model_light_style_vertices = scene.model_light_style_vertices;
+    }
+}
+
 pub(crate) fn format_frame_diagnostics(frame: WindowFrameDiagnostics) -> String {
     format!(
         "frame_ms={:.2} camera_ms={:.2} scene_update_ms={:.2} scene_anim=[total={:.2} styles={:.2} visible={:.2} model={:.2} model_light={:.2} material={:.2}] particle_update_ms={:.2} console_update_ms={:.2} render_ms={:.2} surface_acquire_ms={:.2} surface_encode_ms={:.2} surface_present_ms={:.2} draw_items={} visible_draw_items={} culled_draw_items={} world_dynamic_lights={} world_shadowblobs={} silhouette_shadows={} model_anim_drawables={} visible_model_drawables={} model_light_style_vertices={} particle_billboards={} particle_draw_items={} status={:?}",

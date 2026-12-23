@@ -486,10 +486,14 @@ impl WindowPerfDiagnostics {
         self.last_report = Some(Instant::now());
     }
 
-    pub(crate) fn record(&mut self, frame: WindowFrameDiagnostics) -> Option<String> {
+    pub(crate) fn record(
+        &mut self,
+        frame: WindowFrameDiagnostics,
+        report_is_due: bool,
+    ) -> Option<String> {
         self.last = frame;
         self.accumulated.record(frame);
-        if !self.report_is_due() {
+        if !report_is_due {
             return None;
         }
         self.last_report = Some(Instant::now());

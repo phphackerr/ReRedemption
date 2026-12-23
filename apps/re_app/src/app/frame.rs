@@ -594,13 +594,6 @@ impl WindowShell {
             .as_ref()
             .map(re_render::SurfaceRenderer::last_frame_timing)
             .unwrap_or_default();
-        // Counting what is in view takes a while: only for a frame that is told about.
-        let counted = self.perf.report_is_due() || elapsed_ms(frame_start) >= SLOW_FRAME_MS;
-        let scene_stats = self
-            .scene_renderer
-            .as_ref()
-            .filter(|_| counted)
-            .map(|scene| scene.stats());
         let scene_animation_timing = self
             .scene_renderer
             .as_ref()
@@ -610,7 +603,7 @@ impl WindowShell {
             .particle_renderer
             .as_ref()
             .map(|particles| particles.stats());
-        let diagnostics = WindowFrameDiagnostics {
+        let mut diagnostics = WindowFrameDiagnostics {
             frame_ms: elapsed_ms(frame_start),
             camera_ms,
             scene_update_ms,
@@ -626,39 +619,22 @@ impl WindowShell {
             surface_acquire_ms: surface_timing.acquire_ms,
             surface_encode_ms: surface_timing.encode_ms,
             surface_submit_present_ms: surface_timing.submit_present_ms,
-            draw_items: scene_stats.as_ref().map_or(0, |stats| stats.draw_items),
-            visible_draw_items: scene_stats
-                .as_ref()
-                .map_or(0, |stats| stats.visible_draw_items),
-            culled_draw_items: scene_stats
-                .as_ref()
-                .map_or(0, |stats| stats.culled_draw_items),
-            world_dynamic_lights: scene_stats
-                .as_ref()
-                .map_or(0, |stats| stats.world_dynamic_lights),
-            world_shadowblobs: scene_stats
-                .as_ref()
-                .map_or(0, |stats| stats.world_shadowblobs),
-            silhouette_shadows: scene_stats
-                .as_ref()
-                .map_or(0, |stats| stats.silhouette_shadows),
-            model_animation_drawables: scene_stats
-                .as_ref()
-                .map_or(0, |stats| stats.model_animation_drawables),
-            visible_model_drawables: scene_stats
-                .as_ref()
-                .map_or(0, |stats| stats.visible_model_drawables),
-            model_light_style_vertices: scene_stats
-                .as_ref()
-                .map_or(0, |stats| stats.model_light_style_vertices),
             particle_billboards: particle_stats.as_ref().map_or(0, |stats| stats.billboards),
             particle_draw_items: particle_stats.as_ref().map_or(0, |stats| stats.draw_items),
             status: result.as_ref().ok().copied(),
+            ..Default::default()
         };
+        // Counting what is in view takes a while: only for a frame that is told about.
+        let report_is_due = self.perf.report_is_due();
+        if (report_is_due || diagnostics.frame_ms >= SLOW_FRAME_MS)
+            && let Some(scene) = &self.scene_renderer
+        {
+            diagnostics.count(&scene.stats());
+        }
         if diagnostics.frame_ms >= SLOW_FRAME_MS {
             println!("slow_frame {}", format_frame_diagnostics(diagnostics));
         }
-        if let Some(line) = self.perf.record(diagnostics) {
+        if let Some(line) = self.perf.record(diagnostics, report_is_due) {
             println!("{line}");
             self.console.runtime.print(line);
         }
