@@ -855,8 +855,10 @@ impl UiOverlayPipeline {
             }
         }
         let mut background_vertices = Vec::new();
-        self.rollover_large_background_shown =
-            frame.rollover_large.is_some() && self.rollover_large_backgrounds.is_some();
+        // Their art is made to lie behind the frame of the bar. Away from it they have none.
+        self.rollover_large_background_shown = frame.rollover_large.is_some()
+            && frame.rollover_shift.is_none()
+            && self.rollover_large_backgrounds.is_some();
         if self.rollover_large_background_shown {
             background_vertices.extend(build_rollover_large_background_vertices(
                 width.max(1),
@@ -864,7 +866,6 @@ impl UiOverlayPipeline {
                 1.0 - frame.rollover_large_faded.clamp(0.0, 1.0),
             ));
         }
-        // The small one's art is made to lie behind the frame of the bar.
         if frame.rollover.is_some()
             && frame.rollover_shift.is_none()
             && self.rollover_backgrounds.is_some()
