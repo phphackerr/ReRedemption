@@ -37,7 +37,7 @@ fn backend(chosen: re_config::Backend) -> Option<wgpu::Backend> {
 }
 
 /// How the window covers the screen, or `None` for a window like any other. A screen that has
-/// no such resolution keeps its own.
+/// no such resolution keeps its own. It also keeps its refresh rate where it can.
 fn full_screen(
     display: re_config::DisplayMode,
     size: PhysicalSize<u32>,
@@ -49,8 +49,12 @@ fn full_screen(
         DisplayMode::Window => return None,
         DisplayMode::Borderless => None,
         DisplayMode::FullScreen => monitor.and_then(|monitor| {
+            let rate = monitor.refresh_rate_millihertz();
             let modes = monitor.video_modes().filter(|mode| mode.size() == size);
-            modes.max_by_key(|mode| (mode.bit_depth(), mode.refresh_rate_millihertz()))
+            modes.max_by_key(|mode| {
+                let own_rate = Some(mode.refresh_rate_millihertz()) == rate;
+                (mode.bit_depth(), own_rate, mode.refresh_rate_millihertz())
+            })
         }),
     };
     Some(mode.map_or(Fullscreen::Borderless(None), Fullscreen::Exclusive))
@@ -65,13 +69,10 @@ impl ApplicationHandler for WindowShell {
         let attrs = Window::default_attributes()
             .with_title("ReRedemption")
             .with_inner_size(self.options.window_size())
-            .with_fullscreen(full_screen(
-                self.engine.display,
-                self.options.window_size(),
-                event_loop
-                    .primary_monitor()
-                    .or_else(|| event_loop.available_monitors().next()),
-            ));
+            .with_fullscreen(
+                (self.engine.display == re_config::DisplayMode::Borderless)
+                    .then_some(winit::window::Fullscreen::Borderless(None)),
+            );
         #[cfg(target_os = "windows")]
         let attrs = {
             use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
@@ -105,6 +106,17 @@ impl ApplicationHandler for WindowShell {
                     return;
                 }
             };
+        // DirectX cannot begin to draw on a screen that has just changed its resolution, so the
+        // screen changes only now that the renderer is there.
+        if self.engine.display == re_config::DisplayMode::FullScreen {
+            let monitor = window.current_monitor();
+            let monitor = monitor.or_else(|| event_loop.primary_monitor());
+            window.set_fullscreen(full_screen(
+                self.engine.display,
+                self.options.window_size(),
+                monitor,
+            ));
+        }
         info!(
             ?config,
             state = ?renderer.backend_state(),
