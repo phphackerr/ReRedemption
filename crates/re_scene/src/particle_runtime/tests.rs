@@ -1201,7 +1201,7 @@ fn pad_uses_progress_reverse_rotation_and_world_geometry() {
     let config = ParticleEmitterRuntimeConfig::from_plan(&plan);
     assert_eq!(
         config.rotational_velocity_degrees_per_second,
-        [0.0, 90.0, 0.0]
+        [0.0, 0.0, 90.0]
     );
     let mut state = ParticleEmitterState::new(config);
 
@@ -1215,7 +1215,9 @@ fn pad_uses_progress_reverse_rotation_and_world_geometry() {
     let billboard = &state.billboard_snapshot()[0];
     assert!((billboard.age_fraction - 0.25).abs() < 0.0001);
     let corners = billboard.world_corners.expect("pad world corners");
-    assert!(corners.iter().any(|corner| (corner[2] - 4.0).abs() > 0.01));
+    // It turns lying flat.
+    assert!(corners.iter().all(|corner| (corner[2] - 4.0).abs() < 0.01));
+    assert!((corners[0][0] - corners[3][0]).abs() > 1.0);
 
     state.tick_with_transform_and_emission(250.0, [1.0, 2.0, 3.0], [0.0; 3], false);
     assert_eq!(state.pad_records[0].progress, 0.0);

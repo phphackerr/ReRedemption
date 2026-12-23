@@ -559,8 +559,9 @@ impl ParticleEmitterRuntimeConfig {
                 },
             ),
             velocity_variance: scalar_parameter(emitter, "velocityvar").unwrap_or(0.0),
+            // Written as pitch, turn about the upright axis, roll.
             rotational_velocity_degrees_per_second: vector_parameter(emitter, "rotvel")
-                .unwrap_or([0.0; 3]),
+                .map_or([0.0; 3], |[pitch, turn, roll]| [pitch, roll, turn]),
             streak_length: scalar_parameter(emitter, "length").unwrap_or(0.0),
             render_width: scalar_parameter(emitter, "width").unwrap_or(start_size),
             trail_start_pos: vector_parameter(emitter, "startpos").unwrap_or([0.0, 10.0, 0.0]),
