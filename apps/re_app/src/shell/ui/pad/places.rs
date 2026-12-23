@@ -162,8 +162,9 @@ impl WindowShell {
             }
         }
         if self.buy_sell.is_some() {
+            let shop_place_at = self.shop_places();
             places.extend(felt_out(left, step, |point| {
-                self.shop_place_at(re_ui::ui_canvas_point(width as f32, height as f32, point))
+                shop_place_at(re_ui::ui_canvas_point(width as f32, height as f32, point))
             }));
         }
         if self.discipline_open {

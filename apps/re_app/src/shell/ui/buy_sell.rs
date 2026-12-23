@@ -282,9 +282,13 @@ impl WindowShell {
         self.buy_sell_layout().control_at(&page, scroll, point)
     }
 
-    /// The button or the row of goods at canvas point `point`.
-    pub(crate) fn shop_place_at(&self, point: [f32; 2]) -> Option<BuySellControl> {
-        self.buy_sell_control_at(point).filter(|control| {
+    /// Tells the button or the row of goods at a point of the canvas. The goods are laid out
+    /// once for all the points.
+    pub(crate) fn shop_places(&self) -> impl Fn([f32; 2]) -> Option<BuySellControl> + '_ {
+        let page = self.buy_sell_page().unwrap_or_default();
+        let scroll = self.buy_sell.as_ref().map_or(0, |shop| shop.scroll);
+        move |point| {
+            let control = self.buy_sell_layout().control_at(&page, scroll, point)?;
             matches!(
                 control,
                 BuySellControl::Buy
@@ -292,7 +296,8 @@ impl WindowShell {
                     | BuySellControl::Done
                     | BuySellControl::Row(_)
             )
-        })
+            .then_some(control)
+        }
     }
 
     fn buy_sell_control_under_cursor(&self) -> Option<BuySellControl> {
