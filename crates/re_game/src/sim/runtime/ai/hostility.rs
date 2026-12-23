@@ -978,7 +978,7 @@ impl GameRuntime {
                 if interaction_distance(actor_position, to) <= 0.0001 {
                     continue;
                 }
-                if let Some(orientation) = look_at_orientation_from_positions(actor_position, to) {
+                if let Some(orientation) = self.walk_orientation(actor_guid, actor_position, to) {
                     let key = (session_index, thing_handle);
                     let from_orientation = self
                         .render_orientations
@@ -1134,7 +1134,7 @@ impl GameRuntime {
             if interaction_distance(actor_position, to) <= 0.0001 {
                 continue;
             }
-            if let Some(orientation) = look_at_orientation_from_positions(actor_position, to) {
+            if let Some(orientation) = self.walk_orientation(actor_guid, actor_position, to) {
                 let key = (session_index, thing_handle);
                 let from_orientation = self
                     .render_orientations
@@ -1325,7 +1325,7 @@ impl GameRuntime {
             if interaction_distance(actor_position, to) <= 0.0001 {
                 continue;
             }
-            if let Some(orientation) = look_at_orientation_from_positions(actor_position, to) {
+            if let Some(orientation) = self.walk_orientation(actor_guid, actor_position, to) {
                 let key = (session_index, thing_handle);
                 let from_orientation = self
                     .render_orientations

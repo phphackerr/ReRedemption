@@ -770,7 +770,7 @@ impl GameRuntime {
             if interaction_distance(render_actor_position, to) <= 0.0001 {
                 continue;
             }
-            if let Some(orientation) = look_at_orientation_from_positions(render_actor_position, to)
+            if let Some(orientation) = self.walk_orientation(actor_guid, render_actor_position, to)
             {
                 let key = (session_index, thing_handle);
                 let from_orientation = self
@@ -1088,7 +1088,7 @@ impl GameRuntime {
             if interaction_distance(actor_position, to) <= 0.0001 {
                 continue;
             }
-            if let Some(orientation) = look_at_orientation_from_positions(actor_position, to) {
+            if let Some(orientation) = self.walk_orientation(actor_guid, actor_position, to) {
                 let key = (session_index, thing_handle);
                 let from_orientation = self
                     .render_orientations
@@ -1222,13 +1222,15 @@ impl GameRuntime {
                 self.actor_nav_paths.remove(&actor_guid);
                 continue;
             }
-            updates.extend(self.face_actor_towards_render_update(
-                actor_guid,
-                (session_index, thing_handle),
-                thing_index,
-                actor_position,
-                to,
-            ));
+            if let Some(orientation) = self.walk_orientation(actor_guid, actor_position, to) {
+                updates.extend(self.turn_actor_render_update(
+                    actor_guid,
+                    (session_index, thing_handle),
+                    thing_index,
+                    actor_position,
+                    orientation,
+                ));
+            }
             moving_actors.insert(actor_guid);
             self.render_positions
                 .insert((session_index, thing_handle), to);

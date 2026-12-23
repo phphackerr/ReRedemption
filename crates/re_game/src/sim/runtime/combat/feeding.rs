@@ -564,9 +564,8 @@ impl GameRuntime {
         let mut running = BTreeSet::new();
         let place = self
             .actor_render_position(feeder_guid)
-            .map(|(session_index, _, _, position)| (session_index, position))
             .zip(self.actor_position(victim_guid));
-        if let Some(((session_index, from), victim_at)) = place
+        if let Some(((session_index, thing_handle, thing_index, from), victim_at)) = place
             && !self.feed_in_reach(feeder_guid, from, victim_guid)
         {
             let speed = self
@@ -595,7 +594,15 @@ impl GameRuntime {
                     collision,
                 );
                 if interaction_distance(from, to) > 0.0001 {
-                    updates.extend(self.face_actor_towards_position(feeder_guid, to));
+                    if let Some(orientation) = self.walk_orientation(feeder_guid, from, to) {
+                        updates.extend(self.turn_actor_render_update(
+                            feeder_guid,
+                            (session_index, thing_handle),
+                            thing_index,
+                            from,
+                            orientation,
+                        ));
+                    }
                     updates.extend(self.set_position_render_update(session_index, feeder_guid, to));
                     self.seed_thing_position(feeder_guid, to);
                     moving.insert(feeder_guid);

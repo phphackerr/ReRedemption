@@ -196,6 +196,18 @@ impl GameRuntime {
         to: [f32; 3],
     ) -> Option<ScriptRenderUpdate> {
         let orientation = look_at_orientation_from_positions(from, to)?;
+        self.turn_actor_render_update(actor_guid, key, thing_index, from, orientation)
+    }
+
+    /// Turns an actor standing at `at` to `orientation`.
+    pub(crate) fn turn_actor_render_update(
+        &mut self,
+        actor_guid: i32,
+        key: (usize, u32),
+        thing_index: usize,
+        at: [f32; 3],
+        orientation: [f32; 3],
+    ) -> Option<ScriptRenderUpdate> {
         let (session_index, thing_handle) = key;
         let from_orientation = self
             .render_orientations
@@ -221,7 +233,7 @@ impl GameRuntime {
             .then_some(ScriptRenderUpdate::RotatePivot {
                 thing_index,
                 thing_handle,
-                pivot: from,
+                pivot: at,
                 rotation_degrees,
             })
     }

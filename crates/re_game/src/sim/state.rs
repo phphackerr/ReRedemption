@@ -620,6 +620,8 @@ pub struct GameRuntime {
     pub actor_nav_paths: BTreeMap<i32, ActorNavPath>,
     /// What those walking of their own accord do about someone or something in their way.
     pub(crate) actor_walk_hindrances: BTreeMap<i32, WalkHindrance>,
+    /// Which way the walkers look, and for which stop of their walk.
+    pub(crate) actor_walk_facings: BTreeMap<i32, WalkFacing>,
     pub actor_next_search_at: BTreeMap<i32, Instant>,
     pub(crate) actor_next_frenzied_at: BTreeMap<i32, Instant>,
     pub(crate) actor_next_mesmerized_at: BTreeMap<i32, Instant>,
@@ -2059,6 +2061,13 @@ pub(crate) struct WalkHindrance {
     pub waited: bool,
 }
 
+/// Which way a walker looks while it goes to `stop`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WalkFacing {
+    pub stop: [f32; 3],
+    pub orientation: [f32; 3],
+}
+
 /// How a step of such a walk left it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ScriptWalkStep {
@@ -2235,6 +2244,7 @@ impl GameRuntime {
             actor_move_animations: BTreeMap::new(),
             actor_nav_paths: BTreeMap::new(),
             actor_walk_hindrances: BTreeMap::new(),
+            actor_walk_facings: BTreeMap::new(),
             actor_next_search_at: BTreeMap::new(),
             actor_next_frenzied_at: BTreeMap::new(),
             actor_next_mesmerized_at: BTreeMap::new(),

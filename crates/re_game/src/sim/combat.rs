@@ -1443,6 +1443,7 @@ pub fn load_script_runtime(
         actor_move_animations: BTreeMap::new(),
         actor_nav_paths: BTreeMap::new(),
         actor_walk_hindrances: BTreeMap::new(),
+        actor_walk_facings: BTreeMap::new(),
         actor_next_search_at: BTreeMap::new(),
         actor_next_frenzied_at: BTreeMap::new(),
         actor_next_mesmerized_at: BTreeMap::new(),

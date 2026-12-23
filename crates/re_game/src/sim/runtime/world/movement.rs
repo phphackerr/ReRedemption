@@ -1018,9 +1018,53 @@ impl GameRuntime {
         collision: Option<&crate::WorldCollisionMesh>,
     ) -> [f32; 3] {
         let now = re_core::clock::now();
-        collision.map_or(desired_to, |mesh| {
-            self.own_walk_step(actor_guid, from, desired_to, nav_target, mesh, now)
-        })
+        let Some(mesh) = collision else {
+            self.actor_walk_facings.remove(&actor_guid);
+            return desired_to;
+        };
+        self.own_walk_step(actor_guid, from, desired_to, nav_target, mesh, now)
+    }
+
+    /// Which way an actor looks that has just walked from `from` to `to`.
+    pub(crate) fn walk_orientation(
+        &self,
+        actor_guid: i32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Option<[f32; 3]> {
+        self.actor_walk_facings
+            .get(&actor_guid)
+            .map(|facing| facing.orientation)
+            .or_else(|| look_at_orientation_from_positions(from, to))
+    }
+
+    /// A walker turns to each stop of its walk as it sets out for it, and looks that way until
+    /// it is there, also while it slips past someone.
+    fn face_next_stop(&mut self, actor_guid: i32, from: [f32; 3], to: [f32; 3], goal: [f32; 3]) {
+        let stop = match self.actor_nav_paths.get(&actor_guid) {
+            Some(path) => path.waypoints.get(path.next_waypoint).copied(),
+            None => Some(goal),
+        };
+        let looks = self.world_state.thing(actor_guid);
+        let looks = looks.and_then(|thing| thing.orientation_bits);
+        let known = self.actor_walk_facings.get(&actor_guid);
+        let holds = known.is_some_and(|known| {
+            stop.is_none_or(|stop| interaction_distance(known.stop, stop) <= 0.1)
+                && looks.is_none_or(|looks| looks == known.orientation.map(f32::to_bits))
+        });
+        if holds {
+            return;
+        }
+        let stop = stop.unwrap_or(goal);
+        let (eye, ahead) = if interaction_distance(to, stop) > 1.0 {
+            (to, stop)
+        } else {
+            (from, to)
+        };
+        if let Some(orientation) = look_at_orientation_from_positions(eye, ahead) {
+            self.actor_walk_facings
+                .insert(actor_guid, WalkFacing { stop, orientation });
+        }
     }
 
     pub(crate) fn own_walk_step(
@@ -1048,7 +1092,9 @@ impl GameRuntime {
             self.actor_walk_hindrances.insert(actor_guid, hindrance);
             return from;
         }
-        hindrance.held_until = None;
+        if hindrance.held_until.take().is_some() {
+            self.actor_walk_facings.remove(&actor_guid);
+        }
         let step = interaction_distance(from, desired_to);
         let goal = hindrance.aside.unwrap_or(nav_target);
         let desired_to = hindrance.aside.map_or(desired_to, |aside| {
@@ -1056,6 +1102,7 @@ impl GameRuntime {
             lerp_vec3(from, aside, if way > step { step / way } else { 1.0 })
         });
         let to = self.actor_ground_step(actor_guid, from, desired_to, goal, mesh);
+        self.face_next_stop(actor_guid, from, to, goal);
         let Some(blocker) = self.walker_step_blocker(actor_guid, from, to) else {
             // Beside the thing it went around, or with no way there: on to the goal itself.
             if hindrance.aside.is_some() {

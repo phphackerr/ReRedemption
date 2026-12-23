@@ -1240,6 +1240,7 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
         paths: BTreeMap::new(),
         actor_nav_paths: BTreeMap::new(),
         actor_walk_hindrances: BTreeMap::new(),
+        actor_walk_facings: BTreeMap::new(),
         actor_next_search_at: BTreeMap::new(),
         actor_next_frenzied_at: BTreeMap::new(),
         actor_next_mesmerized_at: BTreeMap::new(),
@@ -1587,18 +1588,28 @@ fn an_actor_on_its_own_walk_goes_round_whoever_is_in_the_way() {
         runtime.actor_move_animations.clear();
         runtime.seed_thing_position(6, other);
         let mut at = [50.0, 200.0, 0.0];
+        let mut looked = Vec::new();
         let arrived = (1..2000).any(|frame| {
             let now = start + Duration::from_millis(16 * frame);
             let way = glam::Vec3::from_array(goal) - glam::Vec3::from_array(at);
             let ahead = glam::Vec3::from_array(at) + way.clamp_length_max(1.6);
             at = runtime.own_walk_step(5, at, ahead.to_array(), goal, &mesh, now);
             runtime.seed_thing_position(5, at);
+            if let Some(orientation) = runtime.walk_orientation(5, at, goal) {
+                runtime.seed_thing_orientation(5, orientation);
+                if looked.last() != Some(&orientation[2]) {
+                    looked.push(orientation[2]);
+                }
+            }
             let apart = (at[0] - other[0]).hypot(at[1] - other[1]);
             assert!(apart >= 39.0, "walked into the other at {at:?}");
             (at[0] - goal[0]).hypot(at[1] - goal[1]) < 0.5
         });
         assert!(arrived, "ended at {at:?}");
         assert!(runtime.actor_walk_hindrances.is_empty());
+        // It looks where it is going, and does not turn while it slips past the other.
+        let turns = if other[1] > 200.0 { 1 } else { 6 };
+        assert!(looked.len() <= turns, "{looked:?}");
     }
 }
 
