@@ -357,6 +357,8 @@ pub(crate) struct WindowShell {
     pub(crate) surface_marks: WindowMarks,
     pub(crate) dynamic_model_attachments: BTreeMap<i32, WindowDynamicModelAttachment>,
     pub(crate) desktop_input: DesktopInput,
+    /// What was typed last, to leave out what a phone tells twice.
+    pub(crate) typed_keys: TypedKeys<PhysicalKey, KeyEvent>,
     pub(crate) touch_input: TouchInputState,
     pub(crate) hands: HandControls,
     pub(crate) pads: PadControls,

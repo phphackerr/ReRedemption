@@ -19,6 +19,8 @@ mod placement;
 mod pointer;
 pub(crate) mod saves;
 mod touch;
+mod typing;
+pub(crate) use typing::TypedKeys;
 pub(crate) mod video;
 
 pub(crate) fn status_party_current_only_modifier(keys: &re_input::KeyboardState) -> bool {
@@ -470,6 +472,26 @@ impl ApplicationHandler for WindowShell {
             WindowEvent::CursorMoved { .. } if self.led_without_cursor() => return,
             _ => {}
         }
+        let takes_text = self.console.active || self.dialog_takes_text();
+        let event = match event {
+            WindowEvent::KeyboardInput {
+                device_id,
+                event,
+                is_synthetic,
+            } if takes_text && cfg!(target_os = "android") => {
+                let pressed = event.state.is_pressed();
+                let key = event.physical_key;
+                let Some(event) = self.typed_keys.pass(key, event, pressed, Instant::now()) else {
+                    return;
+                };
+                WindowEvent::KeyboardInput {
+                    device_id,
+                    event,
+                    is_synthetic,
+                }
+            }
+            event => event,
+        };
         if self.dialog.is_some() && !self.console.active && self.on_dialog_event(&event) {
             return;
         }
