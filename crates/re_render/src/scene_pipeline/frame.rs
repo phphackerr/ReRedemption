@@ -1961,6 +1961,7 @@ impl SceneRenderPipeline {
             pass.set_scissor_rect(0, 0, width, height);
         }
         self.draw_screen_effects(&mut pass);
+        target.end_last_pass(pass);
     }
 
     /// Draws each of the first models into a cell of its own: `cells` are their left, top, width
@@ -1984,6 +1985,7 @@ impl SceneRenderPipeline {
                     && self.draw_item_is_visible(item)
             });
         }
+        target.end_last_pass(pass);
     }
 
     /// Draws the items of the scene that `shown` lets through, seen through `frustum`.

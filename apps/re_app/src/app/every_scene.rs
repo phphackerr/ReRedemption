@@ -123,13 +123,19 @@ fn play(shell: &mut WindowShell, clock: &mut Instant) {
 
 #[cfg(target_os = "windows")]
 fn hidden_renderer() -> Result<re_render::SurfaceRenderer> {
+    hidden_renderer_through(None)
+}
+
+#[cfg(target_os = "windows")]
+fn hidden_renderer_through(backend: Option<wgpu::Backend>) -> Result<re_render::SurfaceRenderer> {
     use winit::platform::windows::EventLoopBuilderExtWindows;
     let events = winit::event_loop::EventLoop::builder()
         .with_any_thread(true)
         .build()?;
     #[allow(deprecated)]
     let window = Arc::new(events.create_window(Window::default_attributes().with_visible(false))?);
-    let config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
+    let mut config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
+    config.backend = backend;
     Ok(pollster::block_on(re_render::SurfaceRenderer::new(
         window, config,
     ))?)
@@ -467,10 +473,19 @@ fn enemies_use_their_disciplines() -> Result<()> {
 /// The leader in the mines with a companion.
 #[cfg(target_os = "windows")]
 fn in_the_mines_with_a_companion(clock: &mut Instant) -> Result<WindowShell> {
+    in_the_mines_through(None, clock)
+}
+
+#[cfg(target_os = "windows")]
+fn in_the_mines_through(
+    backend: Option<wgpu::Backend>,
+    clock: &mut Instant,
+) -> Result<WindowShell> {
     let root = PathBuf::from(std::env::var("GAME_DATA")?);
     let mut provider = re_assets::AssetProvider::new();
     re_assets::mount_default_game_data(&mut provider, &root)?;
-    let mut shell = with_wilhem(&Arc::new(provider), hidden_renderer()?)?;
+    let renderer = hidden_renderer_through(backend)?;
+    let mut shell = with_wilhem(&Arc::new(provider), renderer)?;
     shell.remember_departure(&new_place("prague.nsc", "OldTown"));
     let runtime = shell.script_runtime.as_ref().context("No runtime")?;
     shell.persistent_rpg_state.capture_from_runtime(runtime);
@@ -2439,7 +2454,7 @@ fn bar_faces_follow_a_feeding() -> Result<()> {
 
 /// Writes the frame as it is now to `TOUCH_PICTURES`, if that names a folder.
 #[cfg(target_os = "windows")]
-fn picture(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<()> {
+fn picture(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<Vec<u8>> {
     live_for(shell, clock, 16);
     shell.sync_status_bar_heads();
     shell.sync_runtime_model_rollover(1.0);
@@ -2459,7 +2474,7 @@ fn picture(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<(
         file.extend(pixels.chunks(4).flat_map(|pixel| &pixel[..3]));
         std::fs::write(PathBuf::from(folder).join(format!("{name}.ppm")), file)?;
     }
-    Ok(())
+    Ok(pixels)
 }
 
 /// Puts a finger on the screen, moves it or takes it off.
@@ -2481,7 +2496,11 @@ fn finger(shell: &mut WindowShell, id: u64, phase: TouchPhase, [x, y]: [f32; 2])
 /// The mines on a phone's screen, with a companion, a bar and disciplines on it.
 #[cfg(target_os = "windows")]
 fn in_the_mines_with_a_bar(clock: &mut Instant) -> Result<WindowShell> {
-    let mut shell = in_the_mines_with_a_companion(clock)?;
+    with_a_bar(in_the_mines_with_a_companion(clock)?)
+}
+
+#[cfg(target_os = "windows")]
+fn with_a_bar(mut shell: WindowShell) -> Result<WindowShell> {
     let provider = shell.provider.clone();
     shell.status_bar_skin = load_window_status_bar_skin(&provider);
     shell.inventory_skin = load_window_inventory_skin(&provider);
@@ -3357,6 +3376,49 @@ fn a_place_planned_ahead_is_the_same() -> Result<()> {
         let ahead = enter(&mut shell, location)?;
         assert!(shell.static_scene_cache.is_empty(), "the plan was not used");
         assert!(ahead == files, "{location} differs");
+    }
+    Ok(())
+}
+
+/// OpenGL shows the world anew in every frame while the bar is up, and the faces of the whole
+/// party.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn the_world_goes_on_above_the_bar() -> Result<()> {
+    let mut clock = Instant::now();
+    let mines = in_the_mines_through(Some(wgpu::Backend::Gl), &mut clock)?;
+    let mut shell = with_a_bar(mines)?;
+    let (width, height) = shell.surface_size().context("no surface")?;
+    let differ = |a: &[u8], b: &[u8], [x, y, columns, rows]: [u32; 4]| {
+        let places = (y..y + rows).flat_map(|y| (x..x + columns).map(move |x| (y * width + x) * 4));
+        let differ = places.filter(|&at| a[at as usize..][..3] != b[at as usize..][..3]);
+        differ.count() as f32 / (columns * rows) as f32
+    };
+    assert!(shell.status_bar_shown());
+    let before = picture(&mut shell, &mut clock, "gl_before")?;
+    shell.camera.as_mut().context("no camera")?.yaw_radians += 1.5;
+    let after = picture(&mut shell, &mut clock, "gl_after")?;
+    let turned = differ(&before, &after, [0, 0, width, height / 2]);
+    assert!(turned > 0.5, "{turned} of the world changed");
+
+    shell.hands.led_by = LedBy::Fingers;
+    let faces = picture(&mut shell, &mut clock, "gl_faces")?;
+    let layout = shell.touch_layout().context("no buttons")?;
+    for member in 0..2 {
+        let place = layout.button(TouchButton::Member(member));
+        let Some(re_input::TouchArea::Square([x, y, side, tall])) = place else {
+            anyhow::bail!("no place for {member}");
+        };
+        let place = [x, y, side, tall].map(|at| at as u32);
+        let mut colours = std::collections::BTreeSet::new();
+        for y in place[1]..place[1] + place[3] {
+            let row = ((y * width + place[0]) * 4) as usize;
+            let row = &faces[row..row + place[2] as usize * 4];
+            colours.extend(row.chunks(4).map(|pixel| [pixel[0], pixel[1], pixel[2]]));
+        }
+        println!("member={member} colours={}", colours.len());
+        assert!(colours.len() > 500, "no face for {member}");
     }
     Ok(())
 }

@@ -244,6 +244,13 @@ impl SceneTarget {
         self.begin_pass(encoder, label, color_load, Some(&self.resolved))
     }
 
+    /// Ends the pass after which only the averaged picture is needed. OpenGL averages no more
+    /// than the part of the picture that is drawn in just then, so all of it has to be.
+    pub(crate) fn end_last_pass(&self, mut pass: wgpu::RenderPass<'_>) {
+        let whole = self.resolved.texture().size();
+        pass.set_scissor_rect(0, 0, whole.width, whole.height);
+    }
+
     /// Begins a pass with a fresh depth buffer. Without `resolved` its samples are kept for the
     /// next pass.
     fn begin_pass<'a>(
