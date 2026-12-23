@@ -2614,6 +2614,16 @@ fn a_gamepad_leads_the_player() -> Result<()> {
     let struck = strikes(&shell);
     assert!(struck >= 2, "{struck} strikes");
     picture(&mut shell, &mut clock, "pad_strike")?;
+    // What only stands about is passed over.
+    let runtime = shell.script_runtime.as_ref().context("no scripts")?;
+    let things = runtime.thing_game_types.keys().copied();
+    let named = |guid, part| {
+        let name = runtime.thing_template_name(guid);
+        name.is_some_and(|name| name.to_ascii_lowercase().starts_with(part))
+    };
+    let lanterns: Vec<i32> = things.filter(|&guid| named(guid, "lantern")).collect();
+    assert!(!lanterns.is_empty());
+    assert!(!lanterns.iter().any(|&guid| runtime.hears_clicks(guid)));
     button(&mut shell, PadButton::RightTrigger, false);
     assert!(!shell.strike_button_held());
     tap(&mut shell, PadButton::East);

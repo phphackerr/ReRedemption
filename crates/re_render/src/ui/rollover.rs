@@ -171,10 +171,24 @@ fn push_rollover_boxes(
     }
     if let Some(rollover) = frame.rollover.as_ref() {
         let start = vertices.len();
+        if frame.rollover_shift.is_some() {
+            // A shadow lets it be read over a bright floor.
+            const SHADE: f32 = 1.0;
+            let shade = RolloverOverlayFrame {
+                text: rollover.text.clone(),
+                color: [0.0, 0.0, 0.0, 0.8],
+            };
+            push_rollover_overlay_vertices(vertices, width, height, &shade, rollover_font);
+            let [right, up] = rollover_shift_ndc(width, height, [SHADE, -SHADE]);
+            for vertex in &mut vertices[start..] {
+                vertex.position[0] += right;
+                vertex.position[1] += up;
+            }
+        }
         push_rollover_overlay_vertices(vertices, width, height, rollover, rollover_font);
         fade_vertices(&mut vertices[start..], frame.rollover_faded);
     }
-    let [right, up] = rollover_shift_ndc(width, height, frame.rollover_shift);
+    let [right, up] = rollover_shift_ndc(width, height, frame.rollover_shift.unwrap_or_default());
     for vertex in &mut vertices[first..] {
         vertex.position[0] += right;
         vertex.position[1] += up;

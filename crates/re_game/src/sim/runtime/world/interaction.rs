@@ -1194,6 +1194,22 @@ impl GameRuntime {
     }
 
     /// `user_guid` clicks a thing. Answers with how many scripts heard of it.
+    /// Whether anything comes of a click on `thing_guid` beside the player walking up to it.
+    pub fn hears_clicks(&self, thing_guid: i32) -> bool {
+        self.is_container(thing_guid)
+            || self
+                .teleporter_target_for_guid(thing_guid, [0.0; 3])
+                .is_some()
+            || u32::try_from(thing_guid).is_ok_and(|handle| {
+                self.sessions.iter().any(|session| {
+                    let session = &session.session;
+                    !session
+                        .thing_capture_callback_targets(handle, "clicked")
+                        .is_empty()
+                })
+            })
+    }
+
     pub(crate) fn click(&mut self, thing_handle: u32, user_guid: i32) -> (usize, ScriptEffects) {
         let mut effects = ScriptEffects::default();
         let mut invocations = 0;

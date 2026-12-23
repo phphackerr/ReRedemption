@@ -77,25 +77,42 @@ impl WindowShell {
         self.hands.led_by == LedBy::Fingers && !self.hands.settings.game_bar
     }
 
-    /// How far from their place over the bar the descriptions go. Without the bar they are at
+    /// How much of the top of the screen the portraits, on the `left`, or the buttons at the
+    /// right take, in pixels.
+    pub(crate) fn touch_row_foot(&self, left: bool) -> f32 {
+        let first = if left {
+            TouchButton::Member(0)
+        } else {
+            TouchButton::Menu
+        };
+        let layout = self.touch_layout().filter(|_| self.buttons_replace_bar());
+        match layout.and_then(|layout| layout.button(first)) {
+            Some(re_input::TouchArea::Square([_, y, _, height])) => y + height,
+            _ => 0.0,
+        }
+    }
+
+    /// How far from their place over the bar the descriptions go without it. They are then at
     /// the top of the screen, clear of the fingers, in the part an open pane leaves free.
-    pub(crate) fn rollover_shift(&self) -> [f32; 2] {
+    pub(crate) fn rollover_shift(&self) -> Option<[f32; 2]> {
         /// From the foot of the screen to its top.
         const TO_TOP: f32 = 341.0;
         /// From the middle of the screen to that of its free half.
         const TO_SIDE: f32 = 160.0;
         if !self.buttons_replace_bar() {
-            return [0.0; 2];
+            return None;
         }
-        match (
-            self.left_pane_open(),
-            self.inventory_open || self.discipline_open,
-        ) {
-            (true, true) => [0.0; 2],
-            (true, false) => [TO_SIDE, TO_TOP],
-            (false, true) => [-TO_SIDE, TO_TOP],
-            (false, false) => [0.0, TO_TOP],
-        }
+        Some(
+            match (
+                self.left_pane_open(),
+                self.inventory_open || self.discipline_open,
+            ) {
+                (true, true) => [0.0; 2],
+                (true, false) => [TO_SIDE, TO_TOP],
+                (false, true) => [-TO_SIDE, TO_TOP],
+                (false, false) => [0.0, TO_TOP],
+            },
+        )
     }
 
     /// How much bigger than usual the panes beside the world are: without the bar there is

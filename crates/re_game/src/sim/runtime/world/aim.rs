@@ -132,6 +132,10 @@ impl GameRuntime {
         {
             return None;
         }
+        // Much of what stands about can be clicked on to no effect.
+        if game_type == THING_TYPE_PROP && !self.hears_clicks(guid) {
+            return None;
+        }
         self.click_target_for_thing(guid, query.position)?;
         Some(if strikes { STRIKE_LEAD } else { 0.0 })
     }

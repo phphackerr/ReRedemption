@@ -46,7 +46,7 @@ pub(crate) fn push_performance(
     } else {
         (width - w - inside_x).max(0.)
     };
-    let top = inside_x;
+    let top = frame.below + inside_x;
     push_rect_px(vertices, width, height, left, top, w, h, [0., 0., 0., 0.5]);
     for (line, row) in frame.rows.iter().enumerate() {
         let y = top + inside_y + line as f32 * line_height;

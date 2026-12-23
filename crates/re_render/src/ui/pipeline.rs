@@ -864,7 +864,11 @@ impl UiOverlayPipeline {
                 1.0 - frame.rollover_large_faded.clamp(0.0, 1.0),
             ));
         }
-        if frame.rollover.is_some() && self.rollover_backgrounds.is_some() {
+        // The small one's art is made to lie behind the frame of the bar.
+        if frame.rollover.is_some()
+            && frame.rollover_shift.is_none()
+            && self.rollover_backgrounds.is_some()
+        {
             background_vertices.extend(build_rollover_background_vertices(
                 width.max(1),
                 height.max(1),
@@ -874,7 +878,7 @@ impl UiOverlayPipeline {
         let [right, up] = rollover_shift_ndc(
             width.max(1) as f32,
             height.max(1) as f32,
-            frame.rollover_shift,
+            frame.rollover_shift.unwrap_or_default(),
         );
         for vertex in &mut background_vertices {
             vertex.position[0] += right;

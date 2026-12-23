@@ -40,6 +40,8 @@ pub struct PerformanceOverlayFrame {
     pub widest: &'static [&'static str],
     /// In the left corner instead of the right one.
     pub left: bool,
+    /// How much of the top of the screen something else takes, in pixels.
+    pub below: f32,
     /// The size of the letters in pixels.
     pub letter_size: f32,
 }
@@ -60,8 +62,8 @@ pub struct ConsoleOverlayFrame {
     /// The same for the large description.
     pub rollover_large_faded: f32,
     /// How far right and up the two descriptions lie from their place over the status bar, on
-    /// the UI canvas.
-    pub rollover_shift: [f32; 2],
+    /// the UI canvas, when the bar is not there to be a ground for them.
+    pub rollover_shift: Option<[f32; 2]>,
     pub advancement: Option<AdvancementOverlayFrame>,
     pub character: Option<CharacterOverlayFrame>,
     pub discipline: Option<DisciplineOverlayFrame>,

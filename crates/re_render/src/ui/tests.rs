@@ -16,7 +16,7 @@ fn inactive_overlay_builds_no_vertices() {
         rollover_large: None,
         rollover_faded: 0.0,
         rollover_large_faded: 0.0,
-        rollover_shift: [0.0; 2],
+        rollover_shift: None,
         pane_zoom: 1.0,
         advancement: None,
         character: None,
@@ -56,7 +56,7 @@ fn active_overlay_builds_background_and_prompt_vertices() {
         rollover_large: None,
         rollover_faded: 0.0,
         rollover_large_faded: 0.0,
-        rollover_shift: [0.0; 2],
+        rollover_shift: None,
         pane_zoom: 1.0,
         advancement: None,
         character: None,
@@ -1945,6 +1945,7 @@ fn the_performance_display_stays_in_its_corner() {
     let cells = |row: &[&str]| row.iter().map(|cell| (*cell).to_owned()).collect();
     let mut frame = ConsoleOverlayFrame {
         performance: PerformanceOverlayFrame {
+            below: 0.0,
             left: false,
             rows: vec![
                 cells(&["FPS 60", "0.1% 41", "AVG 58"]),
