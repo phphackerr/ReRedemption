@@ -213,12 +213,20 @@ pub(crate) fn silhouette_shadow_params_uniform(
 /// half the frame.
 #[derive(Debug, Default)]
 pub(crate) struct FullShadowTriangles {
-    /// The shadows that are drawn, and which of the indices are theirs.
-    draws: Vec<(usize, std::ops::Range<u32>)>,
+    draws: Vec<FullShadowDraw>,
     indices: Vec<u32>,
     /// What the buffer holds.
     written: Vec<u32>,
     buffer: Option<wgpu::Buffer>,
+}
+
+#[derive(Debug)]
+struct FullShadowDraw {
+    shadow: usize,
+    indices: std::ops::Range<u32>,
+    /// The part of the screen the shadow is in: left, top, right and bottom. The triangles go on
+    /// far past it.
+    screen: Option<[u32; 4]>,
 }
 
 impl FullShadowTriangles {
@@ -247,29 +255,100 @@ impl FullShadowTriangles {
     }
 }
 
-/// Whether some of a full shadow may lie on the triangle, going by the very values the shader
-/// throws its pixels away by.
-fn full_shadow_touches(shadow: &MaterialParamsUniform, triangle: [glam::Vec3; 3]) -> bool {
-    const MARGIN: f32 = 0.01;
-    let vector = |[x, y, z, _]: [f32; 4]| glam::Vec3::new(x, y, z);
-    let center = vector(shadow.lightblob_center_radius);
-    let (u_axis, v_axis) = (
-        vector(shadow.lightblob_u_axis),
-        vector(shadow.lightblob_v_axis),
-    );
-    let direction = u_axis.normalize().cross(v_axis.normalize()).normalize();
-    let max_distance = shadow.lightblob_v_axis[3];
-    let corners = triangle.map(|corner| {
-        let delta = corner - center;
-        [delta.dot(u_axis), delta.dot(v_axis), delta.dot(direction)]
-    });
-    let all = |outside: &dyn Fn(&[f32; 3]) -> bool| corners.iter().all(outside);
-    // A comparison with what is not a number keeps the triangle.
-    !(all(&|corner| corner[0] < -1.0 - MARGIN)
-        || all(&|corner| corner[0] > 1.0 + MARGIN)
-        || all(&|corner| corner[1] < -1.0 - MARGIN)
-        || all(&|corner| corner[1] > 1.0 + MARGIN)
-        || all(&|corner| corner[2] > max_distance * (1.0 + MARGIN) + MARGIN))
+/// Where a full shadow may lie, going by the very values the shader throws its pixels away by.
+struct FullShadowFrame {
+    center: glam::Vec3,
+    u_axis: glam::Vec3,
+    v_axis: glam::Vec3,
+    direction: glam::Vec3,
+    /// How far along each of the five ways out of the frame it ends.
+    ends: [f32; 5],
+}
+
+impl FullShadowFrame {
+    fn new(shadow: &MaterialParamsUniform) -> Self {
+        const MARGIN: f32 = 0.01;
+        let vector = |[x, y, z, _]: [f32; 4]| glam::Vec3::new(x, y, z);
+        let (u_axis, v_axis) = (
+            vector(shadow.lightblob_u_axis),
+            vector(shadow.lightblob_v_axis),
+        );
+        let side = 1.0 + MARGIN;
+        Self {
+            center: vector(shadow.lightblob_center_radius),
+            u_axis,
+            v_axis,
+            direction: u_axis.normalize().cross(v_axis.normalize()).normalize(),
+            ends: [
+                side,
+                side,
+                side,
+                side,
+                shadow.lightblob_v_axis[3] * side + MARGIN,
+            ],
+        }
+    }
+
+    /// How far outside the frame the point is on each side; less than nothing is inside.
+    fn outside(&self, point: glam::Vec3) -> [f32; 5] {
+        let delta = point - self.center;
+        let (u, v) = (delta.dot(self.u_axis), delta.dot(self.v_axis));
+        let ways = [-u, u, -v, v, delta.dot(self.direction)];
+        std::array::from_fn(|side| ways[side] - self.ends[side])
+    }
+
+    /// Cuts the triangle to what of it is in the frame. The outline is left in `outline`.
+    fn cut(&self, triangle: [glam::Vec3; 3], outline: &mut Vec<glam::Vec3>) {
+        outline.clear();
+        let corners = triangle.map(|corner| self.outside(corner));
+        if (0..5).any(|side| corners.iter().all(|corner| corner[side] > 0.0)) {
+            return;
+        }
+        outline.extend(triangle);
+        let mut whole = Vec::with_capacity(8);
+        for side in 0..5 {
+            std::mem::swap(outline, &mut whole);
+            outline.clear();
+            for (index, &to) in whole.iter().enumerate() {
+                let from = whole[(index + whole.len() - 1) % whole.len()];
+                let (before, after) = (self.outside(from)[side], self.outside(to)[side]);
+                if (before > 0.0) != (after > 0.0) {
+                    outline.push(from.lerp(to, before / (before - after)));
+                }
+                if after <= 0.0 {
+                    outline.push(to);
+                }
+            }
+        }
+    }
+}
+
+/// The part of a screen that `points` are in. All of it when some of them are beside or behind
+/// the eye.
+fn screen_bounds(
+    projection: glam::Mat4,
+    [width, height]: [u32; 2],
+    points: &[glam::Vec3],
+) -> Option<[u32; 4]> {
+    let (mut min, mut max) = (glam::Vec2::INFINITY, glam::Vec2::NEG_INFINITY);
+    for point in points {
+        let clip = projection * point.extend(1.0);
+        if !clip.is_finite() || clip.w < 0.01 {
+            return Some([0, 0, width, height]);
+        }
+        let place = glam::Vec2::new(clip.x, -clip.y) / clip.w * 0.5 + 0.5;
+        (min, max) = (min.min(place), max.max(place));
+    }
+    // The samples of a pixel are around its middle.
+    let size = glam::Vec2::new(width as f32, height as f32);
+    let min = (min * size - 2.0).clamp(glam::Vec2::ZERO, size);
+    let max = (max * size + 2.0).ceil().clamp(glam::Vec2::ZERO, size);
+    (min.x < max.x && min.y < max.y).then_some([
+        min.x as u32,
+        min.y as u32,
+        max.x as u32,
+        max.y as u32,
+    ])
 }
 
 /// What draws the scene's full shadows from the `first` on.
@@ -446,6 +525,7 @@ impl SceneRenderPipeline {
         shadows.indices.clear();
         let resources = &self.resources;
         let frustum = self.current_frustum.as_ref();
+        let mut outline = Vec::new();
         for &index in &resources.active_silhouette_shadow_indices {
             let (Some(shadow), Some(ranges)) = (
                 resources.silhouette_shadows.get(index),
@@ -453,8 +533,9 @@ impl SceneRenderPipeline {
             ) else {
                 continue;
             };
-            let uniform = silhouette_shadow_params_uniform(shadow);
+            let frame = FullShadowFrame::new(&silhouette_shadow_params_uniform(shadow));
             let first = shadows.indices.len() as u32;
+            let mut screen = None::<[u32; 4]>;
             for &(first_index, index_count) in ranges {
                 let range = first_index as usize..(first_index + index_count) as usize;
                 let surface = resources.world_indices.get(range).unwrap_or_default();
@@ -467,16 +548,35 @@ impl SceneRenderPipeline {
                         min: corners[0].min(corners[1]).min(corners[2]).to_array(),
                         max: corners[0].max(corners[1]).max(corners[2]).to_array(),
                     };
-                    if full_shadow_touches(&uniform, corners)
-                        && frustum.is_none_or(|frustum| frustum.bounds_visible(bounds))
-                    {
-                        shadows.indices.extend(triangle);
+                    if frustum.is_some_and(|frustum| !frustum.bounds_visible(bounds)) {
+                        continue;
                     }
+                    frame.cut(corners, &mut outline);
+                    if outline.is_empty() {
+                        continue;
+                    }
+                    if let Some((projection, size)) = self.current_projection {
+                        let Some(part) = screen_bounds(projection, size, &outline) else {
+                            continue;
+                        };
+                        let [left, top, right, bottom] = screen.unwrap_or(part);
+                        screen = Some([
+                            left.min(part[0]),
+                            top.min(part[1]),
+                            right.max(part[2]),
+                            bottom.max(part[3]),
+                        ]);
+                    }
+                    shadows.indices.extend(triangle);
                 }
             }
             let end = shadows.indices.len() as u32;
             if first != end {
-                shadows.draws.push((index, first..end));
+                shadows.draws.push(FullShadowDraw {
+                    shadow: index,
+                    indices: first..end,
+                    screen,
+                });
             }
         }
         shadows.write(queue);
@@ -592,8 +692,15 @@ impl SceneRenderPipeline {
         pass.set_pipeline(&self.silhouette_shadow_receiver_pipeline);
         pass.set_vertex_buffer(0, vertex.slice(..));
         pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
-        for (shadow_index, indices) in &shadows.draws {
-            let Some(shadow) = self.resources.silhouette_shadows.get(*shadow_index) else {
+        // The world may have a part of the screen only.
+        let size = self.current_projection.map(|(_, size)| size);
+        let world = match (self.view_rect, size) {
+            (Some(([x, y, columns, rows], _, _)), _) => [x, y, x + columns, y + rows],
+            (None, Some([width, height])) => [0, 0, width, height],
+            (None, None) => [0; 4],
+        };
+        for draw in &shadows.draws {
+            let Some(shadow) = self.resources.silhouette_shadows.get(draw.shadow) else {
                 continue;
             };
             if self.model_thing_is_hidden(shadow.thing_index)
@@ -603,14 +710,23 @@ impl SceneRenderPipeline {
             {
                 continue;
             }
-            let Some(bind_group) = self
-                .silhouette_shadow_receiver_bind_groups
-                .get(*shadow_index)
+            let Some(bind_group) = self.silhouette_shadow_receiver_bind_groups.get(draw.shadow)
             else {
                 continue;
             };
+            if let Some([left, top, right, bottom]) = draw.screen {
+                let (left, top) = (left.max(world[0]), top.max(world[1]));
+                let (right, bottom) = (right.min(world[2]), bottom.min(world[3]));
+                if left >= right || top >= bottom {
+                    continue;
+                }
+                pass.set_scissor_rect(left, top, right - left, bottom - top);
+            }
             pass.set_bind_group(1, &bind_group.bind_group, &[]);
-            pass.draw_indexed(indices.clone(), 0, 0..1);
+            pass.draw_indexed(draw.indices.clone(), 0, 0..1);
+        }
+        if size.is_some() {
+            pass.set_scissor_rect(world[0], world[1], world[2] - world[0], world[3] - world[1]);
         }
     }
 
@@ -676,30 +792,51 @@ fn rough_shadow_distance_fallback() {
 }
 
 #[test]
-fn a_full_shadow_lies_on_triangles_that_cross_its_frame_only() {
+fn a_full_shadow_lies_on_the_part_of_a_triangle_in_its_frame() {
     // A frame 20 wide and 10 high looking down, which reaches 50 far.
-    let shadow = MaterialParamsUniform {
+    let frame = FullShadowFrame::new(&MaterialParamsUniform {
         lightblob_center_radius: [100.0, 0.0, 40.0, 1.0],
         lightblob_u_axis: [0.1, 0.0, 0.0, 0.0],
         lightblob_v_axis: [0.0, -0.2, 0.0, 50.0],
         ..default_material_params_uniform()
-    };
-    let at = |x: f32, y: f32, z: f32, size: f32| {
+    });
+    let cut = |x: f32, y: f32, z: f32, size: f32| {
         let corner = glam::Vec3::new(x, y, z);
-        full_shadow_touches(
-            &shadow,
-            [
-                corner,
-                corner + glam::Vec3::X * size,
-                corner + glam::Vec3::Y * size,
-            ],
-        )
+        let across = [glam::Vec3::X * size, glam::Vec3::Y * size];
+        let mut outline = Vec::new();
+        frame.cut(
+            [corner, corner + across[0], corner + across[1]],
+            &mut outline,
+        );
+        outline
     };
-    assert!(at(100.0, 0.0, 0.0, 1.0));
-    // Larger than the frame, with every corner outside it.
-    assert!(at(50.0, -50.0, 0.0, 200.0));
-    assert!(!at(111.0, 0.0, 0.0, 1.0));
-    assert!(!at(100.0, 6.0, 0.0, 1.0));
-    assert!(!at(100.0, 0.0, -11.0, 1.0));
-    assert!(at(f32::NAN, 0.0, 0.0, 1.0));
+    assert_eq!(cut(100.0, 0.0, 0.0, 1.0).len(), 3);
+    // Larger than the frame, with every corner outside it: the frame is what is left.
+    let whole = cut(50.0, -50.0, 0.0, 200.0);
+    assert!(!whole.is_empty());
+    for corner in whole {
+        assert!(((corner.x - 100.0).abs() - 10.1).abs() < 0.001, "{corner}");
+        assert!((corner.y.abs() - 5.05).abs() < 0.001, "{corner}");
+    }
+    assert!(cut(111.0, 0.0, 0.0, 1.0).is_empty());
+    assert!(cut(100.0, 6.0, 0.0, 1.0).is_empty());
+    assert!(cut(100.0, 0.0, -11.0, 1.0).is_empty());
+}
+
+#[test]
+fn what_is_in_view_takes_its_part_of_the_screen() {
+    // A right angle wide, looking along -z.
+    let mut projection = glam::Mat4::from_diagonal(glam::Vec4::new(1.0, 1.0, -1.0, 0.0));
+    projection.z_axis.w = -1.0;
+    projection.w_axis.z = -1.0;
+    let bounds = |points: &[[f32; 3]]| {
+        let points = points.iter().map(|&point| point.into()).collect::<Vec<_>>();
+        screen_bounds(projection, [100, 100], &points)
+    };
+    // Up is towards the top of the screen.
+    let part = bounds(&[[0.0, 0.0, -10.0], [5.0, 5.0, -10.0]]);
+    assert_eq!(part, Some([48, 23, 77, 52]));
+    assert_eq!(bounds(&[[30.0, 0.0, -10.0], [40.0, 5.0, -10.0]]), None);
+    let behind = bounds(&[[0.0, 0.0, -10.0], [0.0, 0.0, 10.0]]);
+    assert_eq!(behind, Some([0, 0, 100, 100]));
 }

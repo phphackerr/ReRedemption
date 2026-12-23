@@ -116,6 +116,8 @@ pub struct SceneRenderPipeline {
     pub(crate) disable_dynamic_lights: bool,
     pub(crate) light_styles: re_scene::LightStyleRuntime,
     pub(crate) current_frustum: Option<SceneFrustum>,
+    /// How the world comes to the screen, and the size of the screen.
+    pub(crate) current_projection: Option<(glam::Mat4, [u32; 2])>,
     pub(crate) current_camera_position: Option<[f32; 3]>,
     /// The pixel rectangle the world is drawn in, with the screen size, when that is not the
     /// whole screen.
