@@ -1,6 +1,6 @@
 //! Where the game is, and what the launcher remembers from one start to the next.
 
-use super::is_game;
+use super::{Language, is_game};
 use re_config::Settings;
 use std::path::{Path, PathBuf};
 
@@ -41,16 +41,26 @@ pub(crate) fn starts_at_once() -> bool {
     remembered().flag(SECTION, "startAtOnce").unwrap_or(false)
 }
 
-pub(crate) fn remember(folder: &str, at_once: bool) -> Result<(), String> {
+/// The code of the language the player has chosen; empty for that of the system.
+pub(crate) fn chosen_language() -> String {
+    let settings = remembered();
+    settings.value(SECTION, "language").unwrap_or("").to_owned()
+}
+
+/// `code` is that of [`chosen_language`].
+pub(crate) fn remember(folder: &str, at_once: bool, code: &str) -> Result<(), String> {
+    let language = super::speak(code);
     let save = || {
-        let own = own_folder().ok_or_else(|| std::io::Error::other("no folder for them"))?;
+        let own = own_folder()
+            .ok_or_else(|| std::io::Error::other(language.text("problem.remember.folder")))?;
         std::fs::create_dir_all(&own)?;
         let mut settings = remembered();
         settings.set(SECTION, "folder", folder.trim());
         settings.set(SECTION, "startAtOnce", u32::from(at_once));
+        settings.set(SECTION, "language", code);
         settings.save(&own.join("launcher.ini"))
     };
-    save().map_err(|error| format!("The launcher's choices could not be saved: {error}"))
+    save().map_err(|error| language.with("problem.remember", &[("reason", &error)]))
 }
 
 /// The game's folder: the one that was typed, or else the launcher's own or the current one.
@@ -67,9 +77,9 @@ pub(crate) fn find_game(typed: &str) -> Option<PathBuf> {
     folders.into_iter().flatten().find(|folder| is_game(folder))
 }
 
-pub(crate) fn found(folder: &Option<PathBuf>) -> String {
+pub(crate) fn found(folder: &Option<PathBuf>, language: Language) -> String {
     let folder = folder.as_deref().unwrap_or(Path::new(""));
-    format!("The game is in {}", folder.display())
+    language.with("folder.found", &[("folder", &folder.display())])
 }
 
 /// The end of the game's path, which says the most.
@@ -87,12 +97,13 @@ pub(crate) fn short(folder: &Option<PathBuf>) -> String {
     format!("…{}", &end[start..])
 }
 
-pub(crate) fn missing(typed: &str) -> String {
-    if typed.trim().is_empty() {
-        "The game is not in the launcher's folder. Choose where it is.".to_owned()
+pub(crate) fn missing(typed: &str, language: Language) -> String {
+    let key = if typed.trim().is_empty() {
+        "folder.missing"
     } else {
-        "The game is not in this folder: Chronicles or Resource.nob is missing.".to_owned()
-    }
+        "folder.wrong"
+    };
+    language.text(key).to_owned()
 }
 
 /// The folder to begin with when the player looks for the game.

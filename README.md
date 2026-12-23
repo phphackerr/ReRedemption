@@ -22,6 +22,10 @@ resolution, DirectX 12, Vulkan or OpenGL), detail, sound, controls, gameplay and
 itself, where the folder can be changed later. **Play** starts the game, and leaving the game brings
 the launcher back. With *Start the game at once* the launcher stays out of sight until then.
 
+The launcher speaks English and Russian, on Android too: the system's language, or the one chosen on
+its last page. To add another, translate a copy of [`en.txt`](apps/re_app/languages/en.txt) in the
+same folder; nothing else has to change.
+
 Settings are kept in `reredemption.ini` in the game's folder and saves go to its `SaveGames` folder,
 so keep a copy of saves you care about. The launcher remembers the game's folder in `launcher.ini`
 under `%APPDATA%\ReRedemption` (`~/.config/ReRedemption` on Linux). `game.log` beside it holds what

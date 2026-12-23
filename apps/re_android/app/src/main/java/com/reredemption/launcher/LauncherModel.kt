@@ -48,12 +48,24 @@ class LauncherModel(private val app: Application) : AndroidViewModel(app) {
     var startsAtOnce by mutableStateOf(memory.getBoolean(AT_ONCE, false))
         private set
 
+    /** The code of the language the player has chosen; empty for that of the phone. */
+    var language by mutableStateOf(memory.getString(LANGUAGE, null).orEmpty())
+        private set
+
     /** Something the player has to be told. */
     var message by mutableStateOf<Message?>(null)
 
     data class Message(val title: String, val text: String, val hasLog: Boolean = false)
 
     private var search: Job? = null
+
+    fun speak(code: String = language) {
+        language = code
+        memory.edit { putString(LANGUAGE, code) }
+        Words.speak(code)
+        val folder = game ?: return
+        viewModelScope.launch { show(folder) }
+    }
 
     /** Finds out what may have changed while the launcher was out of sight. */
     fun refresh() {
@@ -92,7 +104,7 @@ class LauncherModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun show(folder: String?) {
-        settings = folder?.let { withContext(files) { Setting.parse(Engine.settings(it)) } }.orEmpty()
+        settings = folder?.let { withContext(files) { Setting.parse(Engine.settings(Words.language, it)) } }.orEmpty()
         game = folder
     }
 
@@ -100,8 +112,8 @@ class LauncherModel(private val app: Application) : AndroidViewModel(app) {
         val folder = game ?: return
         settings = settings.map { if (it.id == setting.id) it.copy(value = value) else it }
         viewModelScope.launch {
-            val problem = withContext(files) { Engine.change(folder, setting.id, value) }
-            if (problem.isNotEmpty()) message = Message("Not saved", problem)
+            val problem = withContext(files) { Engine.change(Words.language, folder, setting.id, value) }
+            if (problem.isNotEmpty()) message = Message(say("phone.notSaved"), problem)
             show(folder)
         }
     }
@@ -109,7 +121,7 @@ class LauncherModel(private val app: Application) : AndroidViewModel(app) {
     /** The value of a slider in words. */
     suspend fun preview(setting: Setting, value: Float): String? {
         val folder = game ?: return null
-        val changed = withContext(files) { Setting.parse(Engine.preview(folder, setting.id, value)) }
+        val changed = withContext(files) { Setting.parse(Engine.preview(Words.language, folder, setting.id, value)) }
         return (changed.firstOrNull()?.kind as? Setting.Kind.Slider)?.shown
     }
 
@@ -132,19 +144,19 @@ class LauncherModel(private val app: Application) : AndroidViewModel(app) {
         val own = File(app.filesDir, "game-error.txt")
         val words = runCatching { own.readText() }.getOrNull()?.trim()
         own.delete()
-        if (!words.isNullOrEmpty()) return Message("The game ended with an error", words, hasLog = true)
+        if (!words.isNullOrEmpty()) return Message(say("phone.error"), words, hasLog = true)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val end = manager.getHistoricalProcessExitReasons(app.packageName, 0, 8)
             .firstOrNull { it.processName.endsWith(GAME) && it.timestamp >= started }
         val text = when (end?.reason) {
             ApplicationExitInfo.REASON_LOW_MEMORY ->
-                "Android closed the game: the phone was short of memory. Closing other apps helps."
+                say("phone.cut.memory")
             ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE ->
-                "The game crashed. The log says where."
-            ApplicationExitInfo.REASON_ANR -> "The game stopped answering, and Android closed it."
+                say("phone.cut.crash")
+            ApplicationExitInfo.REASON_ANR -> say("phone.cut.stuck")
             else -> return null
         }
-        return Message("The game was cut short", text, hasLog = true)
+        return Message(say("phone.cut"), text, hasLog = true)
     }
 
     /** The last words of the game and the launcher. */
@@ -156,6 +168,7 @@ class LauncherModel(private val app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val FOLDER = "folder"
+        const val LANGUAGE = "language"
         const val AT_ONCE = "startAtOnce"
         const val STARTED = "started"
         const val GAME = ":game"

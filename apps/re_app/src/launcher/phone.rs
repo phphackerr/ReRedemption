@@ -1,36 +1,37 @@
 //! What the launcher on a phone asks for. Its window is made in Kotlin, in `apps/re_android`; the
 //! settings and what counts as the game are the same as in the window of this program.
 
-use super::{Choices, Kind, Page, Row, choices_with, rows};
+use super::{Choices, Kind, Language, Page, Row, choices_with, rows};
 use std::path::Path;
 
 /// The settings of the game in `folder`, one in each line, with the page it is on. The parts of
 /// a line are separated by tabs.
-fn settings(folder: &Path) -> String {
+fn settings(folder: &Path, language: Language) -> String {
     let choices = Choices::read(Some(folder));
     let pages = Page::ALL.into_iter().map(|page| {
-        let rows = rows(page, &choices).into_iter();
-        rows.map(|row| line(page, &row)).collect::<String>()
+        let rows = rows(page, &choices, language).into_iter();
+        rows.map(|row| line(page.title(language), &row))
+            .collect::<String>()
     });
     pages.collect()
 }
 
 /// How the setting `id` would look with another value.
-fn preview(folder: &Path, id: &str, value: f32) -> String {
+fn preview(folder: &Path, id: &str, value: f32, language: Language) -> String {
     let choices = choices_with(folder, id, value);
     let pages = Page::ALL
         .into_iter()
-        .map(|page| (page, rows(page, &choices)));
+        .map(|page| (page, rows(page, &choices, language)));
     pages
         .flat_map(|(page, rows)| rows.into_iter().map(move |row| (page, row)))
         .find(|(_, row)| row.id == id)
-        .map(|(page, row)| line(page, &row))
+        .map(|(page, row)| line(page.title(language), &row))
         .unwrap_or_default()
 }
 
-fn line(page: Page, row: &Row) -> String {
+fn line(page: &str, row: &Row) -> String {
     let mut parts = vec![
-        page.title(),
+        page.to_owned(),
         row.id.to_owned(),
         row.label.to_owned(),
         row.note.to_owned(),
@@ -50,6 +51,13 @@ fn line(page: Page, row: &Row) -> String {
         }
     }
     parts.join("\t") + "\n"
+}
+
+/// The languages to choose from: the code of each and how it calls itself.
+fn languages() -> String {
+    let all = Language::all();
+    all.map(|one| format!("{}\t{}\n", one.code(), one.text("language")))
+        .collect()
 }
 
 #[cfg(target_os = "android")]
@@ -76,6 +84,44 @@ mod calls {
         .resolve::<LogErrorAndDefault>()
     }
 
+    fn known(code: &str) -> Language {
+        Language::chosen_or(code, [])
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_com_reredemption_launcher_Engine_languages<'a>(
+        env: EnvUnowned<'a>,
+        _this: JObject<'a>,
+    ) -> JString<'a> {
+        text(env, |_| Ok(languages()))
+    }
+
+    /// The code of the language to speak. `system` lists those of the phone, the best known first.
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_com_reredemption_launcher_Engine_language<'a>(
+        env: EnvUnowned<'a>,
+        _this: JObject<'a>,
+        chosen: JString<'a>,
+        system: JString<'a>,
+    ) -> JString<'a> {
+        text(env, |env| {
+            let system = system.try_to_string(env)?;
+            let language = Language::chosen_or(&chosen.try_to_string(env)?, system.split(','));
+            Ok(language.code().to_owned())
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_com_reredemption_launcher_Engine_texts<'a>(
+        env: EnvUnowned<'a>,
+        _this: JObject<'a>,
+        language: JString<'a>,
+    ) -> JString<'a> {
+        text(env, |env| {
+            Ok(known(&language.try_to_string(env)?).everything())
+        })
+    }
+
     #[unsafe(no_mangle)]
     extern "system" fn Java_com_reredemption_launcher_Engine_isGame<'a>(
         mut env: EnvUnowned<'a>,
@@ -92,10 +138,12 @@ mod calls {
     extern "system" fn Java_com_reredemption_launcher_Engine_settings<'a>(
         env: EnvUnowned<'a>,
         _this: JObject<'a>,
+        language: JString<'a>,
         folder: JString<'a>,
     ) -> JString<'a> {
         text(env, |env| {
-            Ok(settings(Path::new(&folder.try_to_string(env)?)))
+            let language = known(&language.try_to_string(env)?);
+            Ok(settings(Path::new(&folder.try_to_string(env)?), language))
         })
     }
 
@@ -103,13 +151,15 @@ mod calls {
     extern "system" fn Java_com_reredemption_launcher_Engine_preview<'a>(
         env: EnvUnowned<'a>,
         _this: JObject<'a>,
+        language: JString<'a>,
         folder: JString<'a>,
         id: JString<'a>,
         value: jfloat,
     ) -> JString<'a> {
         text(env, |env| {
-            let folder = folder.try_to_string(env)?;
-            Ok(preview(Path::new(&folder), &id.try_to_string(env)?, value))
+            let language = known(&language.try_to_string(env)?);
+            let (folder, id) = (folder.try_to_string(env)?, id.try_to_string(env)?);
+            Ok(preview(Path::new(&folder), &id, value, language))
         })
     }
 
@@ -118,13 +168,15 @@ mod calls {
     extern "system" fn Java_com_reredemption_launcher_Engine_change<'a>(
         env: EnvUnowned<'a>,
         _this: JObject<'a>,
+        language: JString<'a>,
         folder: JString<'a>,
         id: JString<'a>,
         value: jfloat,
     ) -> JString<'a> {
         text(env, |env| {
-            let folder = folder.try_to_string(env)?;
-            let changed = change(Path::new(&folder), &id.try_to_string(env)?, value);
+            let language = known(&language.try_to_string(env)?);
+            let (folder, id) = (folder.try_to_string(env)?, id.try_to_string(env)?);
+            let changed = change(Path::new(&folder), &id, value, language);
             Ok(changed.err().unwrap_or_default())
         })
     }
@@ -137,7 +189,7 @@ mod tests {
     #[test]
     fn a_line_tells_all_there_is_about_a_setting() {
         let folder = tempfile::tempdir().unwrap();
-        let text = settings(folder.path());
+        let text = settings(folder.path(), Language::english());
         let find = |id: &str| {
             let lines = text
                 .lines()
@@ -155,11 +207,23 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_speaks_the_same_languages() {
+        assert!(languages().lines().any(|line| line == "ru\tРусский"));
+        let folder = tempfile::tempdir().unwrap();
+        let text = settings(folder.path(), Language::of(["ru"]));
+        assert!(text.starts_with("Экран\t"), "{text}");
+        assert!(text.contains("\tСубтитры\t"));
+    }
+
+    #[test]
     fn a_preview_changes_nothing() {
         let folder = tempfile::tempdir().unwrap();
-        let shown = preview(folder.path(), "music", 0.5);
+        let shown = preview(folder.path(), "music", 0.5, Language::english());
         assert!(shown.ends_with("\t50%\n"), "{shown}");
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
-        assert_eq!(preview(folder.path(), "nothing", 1.), "");
+        assert_eq!(
+            preview(folder.path(), "nothing", 1., Language::english()),
+            ""
+        );
     }
 }

@@ -9,14 +9,23 @@ object Engine {
     /** Whether [folder] has what the game cannot do without. */
     external fun isGame(folder: String): Boolean
 
+    /** The languages the launcher knows: in each line the code, a tab, and how it calls itself. */
+    external fun languages(): String
+
+    /** The code of the [chosen] language, or of the first in [system] that the launcher knows. */
+    external fun language(chosen: String, system: String): String
+
+    /** What the launcher says in a language: in each line the name of a text, a tab, and the text. */
+    external fun texts(language: String): String
+
     /** The settings of the game in [folder]: see [Setting.parse]. */
-    external fun settings(folder: String): String
+    external fun settings(language: String, folder: String): String
 
     /** The setting [id] as it would be with another value. */
-    external fun preview(folder: String, id: String, value: Float): String
+    external fun preview(language: String, folder: String, id: String, value: Float): String
 
     /** Changes a setting; returns what went wrong, or nothing. */
-    external fun change(folder: String, id: String, value: Float): String
+    external fun change(language: String, folder: String, id: String, value: Float): String
 }
 
 /** One line of a page of settings. */

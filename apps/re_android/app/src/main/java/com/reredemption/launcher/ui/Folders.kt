@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reredemption.launcher.Engine
 import com.reredemption.launcher.Storage
+import com.reredemption.launcher.say
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -68,9 +69,9 @@ fun Folders(storage: Storage, back: () -> Unit, choose: (File) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Night.copy(alpha = .72f)).safeDrawingPadding()) {
-        Header("Where is the game?", ::up)
+        Header(say("phone.folders"), ::up)
         Text(
-            path?.let(::short) ?: "This phone",
+            path?.let(::short) ?: say("phone.folders.all"),
             Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp),
             style = Quiet,
             maxLines = 1,
@@ -87,14 +88,14 @@ fun Folders(storage: Storage, back: () -> Unit, choose: (File) -> Unit) {
                 }
             }
             if (lines?.isEmpty() == true) {
-                item { Text("There are no folders in here.", Modifier.padding(12.dp), style = Quiet) }
+                item { Text(say("phone.folders.empty"), Modifier.padding(12.dp), style = Quiet) }
             }
         }
         Text(
             if (storage.isOpen()) {
-                "A folder with the game in it is marked with fangs. Tap it to choose it."
+                say("phone.folders.hint")
             } else {
-                "The launcher may not see your files yet, so folders may be missing here."
+                say("phone.folders.hidden")
             },
             Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
             style = Quiet,
@@ -119,7 +120,7 @@ private fun FolderLine(line: Line, isVolume: Boolean, onClick: () -> Unit) {
         val icon = if (line.isGame) Icons.Fangs else if (isVolume) Icons.Card else Icons.Folder
         Icon(icon, null, Modifier.size(22.dp), if (line.isGame) Color.White else Dust)
         Text(line.name, Modifier.weight(1f), style = Plain, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (line.isGame) Text("The game", style = Quiet.copy(color = Bone))
+        if (line.isGame) Text(say("phone.folders.game"), style = Quiet.copy(color = Bone))
     }
 }
 
@@ -134,7 +135,7 @@ fun Licences(back: () -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize().background(Night.copy(alpha = .72f)).safeDrawingPadding()) {
-        Header("Licences", back)
+        Header(say("own.licences"), back)
         LazyColumn(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)) {
             items(lines) {
                 Text(it, style = Quiet.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp))

@@ -1,0 +1,154 @@
+# Русские надписи лаунчеров. Как всё устроено, написано в en.txt.
+
+language = Русский
+
+# Первый экран
+home.about = Открытый движок для Vampire: The Masquerade – Redemption
+home.play = ИГРАТЬ
+home.settings = Настройки
+home.close = Закрыть
+home.wrong = Что-то пошло не так
+home.where = Где находится игра?
+home.choose = Выбрать папку
+
+# Папка игры
+folder.found = Игра находится в {folder}
+folder.missing = В папке лаунчера игры нет. Укажите, где она.
+folder.wrong = В этой папке игры нет: не хватает Chronicles или Resource.nob.
+folder.title = Папка игры
+
+# Страница самого лаунчера
+own.language = Язык
+own.language.automatic = Как в системе
+own.atOnce = Сразу запускать игру
+own.atOnce.note = Лаунчер появится, когда вы выйдете из игры
+own.folder = Папка игры
+own.folder.note = Та, где лежат Chronicles и Resource.nob. Оставьте поле пустым, если лаунчер лежит в ней же.
+own.folder.browse = Обзор…
+own.licences = Лицензии
+own.licences.note = Версия {version}. Свободная программа, созданная благодаря труду многих людей
+licences.other = Другие программы
+
+# Неполадки
+problem.remember = Не удалось сохранить настройки лаунчера: {reason}
+problem.remember.folder = для них нет папки
+problem.setting = Не удалось сохранить настройку в папке игры: {reason}
+problem.self = Лаунчер не нашёл собственный файл: {reason}
+problem.start = Не удалось запустить игру: {reason}
+problem.console = Игра завершилась с ошибкой ({reason}). Причина указана в консоли.
+problem.ended = Игра завершилась с ошибкой: {reason}. Подробности в файле {file}
+
+# Страницы настроек
+page.display = Экран
+page.detail = Детализация
+page.sound = Звук
+page.controls = Управление
+page.gameplay = Игра
+page.launcher = Лаунчер
+
+# Настройки
+setting.display = Режим экрана
+setting.display.window = Окно
+setting.display.borderless = Окно без рамки
+setting.display.full = Полный экран
+setting.resolution = Разрешение
+setting.backend = Графика
+setting.backend.note = Если выбранный вариант недоступен, используется другой
+setting.backend.automatic = Автоматически
+setting.frameRate = Частота кадров
+setting.frameRate.note = Слева V-Sync, справа без ограничения
+setting.frameRate.unlimited = Без ограничения
+setting.performance = Показатели производительности
+setting.performance.note = Видны в углу во время игры
+setting.performance.off = Выключены
+setting.performance.fps = Частота кадров
+setting.performance.full = Подробно
+setting.performanceSide = Место показателей
+setting.performanceSide.right = Справа вверху
+setting.performanceSide.left = Слева вверху
+setting.smoothEdges = Сглаживание
+setting.smoothEdges.note = На телефоне заметно снижает частоту кадров
+setting.gamma = Яркость
+setting.skipVideos = Пропускать ролики
+setting.skipVideos.note = Сцены на движке игры остаются
+setting.videoScaling = Масштабирование роликов
+setting.videoScaling.linear = Линейное
+setting.videoScaling.denoise = FSR 1.0 без шума
+
+setting.detail = Уровень детализации
+setting.detail.note = После любого изменения ниже выбирается «Свой»
+setting.detail.veryLow = Очень низкий
+setting.detail.low = Низкий
+setting.detail.normal = Обычный
+setting.detail.high = Высокий
+setting.detail.custom = Свой
+setting.models = Модели
+setting.heads = Портреты
+setting.particles = Частицы
+setting.marks = Следы на стенах и полу
+setting.lights = Источники света на объект
+setting.shadows = Тени на объект
+setting.shadowDetail = Качество теней
+setting.reflections = Отражения
+setting.trilinear = Трилинейная фильтрация
+setting.mips = Уровни текстур
+setting.textures = Наибольшая текстура
+
+setting.music = Музыка
+setting.effects = Звуки и голоса
+
+setting.pitch = Наклонять камеру мышью
+setting.slew = Камера поворачивается за персонажем
+setting.repeat = Повторять атаки
+setting.look = Скорость камеры
+setting.look.note = При управлении пальцем или стиком геймпада
+setting.touchSize = Сенсорные кнопки: размер
+setting.touchOpacity = Сенсорные кнопки: заметность
+setting.touchOpacity.note = Чем меньше, тем лучше сквозь них видно игру
+setting.leftHanded = Сенсорные кнопки для левши
+setting.leftHanded.note = Стик справа, удары слева
+setting.gameBar = Панель самой игры при сенсорном управлении
+setting.gameBar.note = Вместо пояса, отряда и кнопок вверху
+
+setting.bloodless = Без крови
+setting.subtitles = Субтитры
+setting.quickDisciplines = Спутники применяют только быстрые дисциплины
+setting.quickDisciplines.note = Те, что в их быстрых ячейках
+setting.quickItems = Спутники используют только быстрые предметы
+setting.quickItems.note = Те, что в их быстрых ячейках
+setting.healing = Спутники лечат
+setting.strengthening = Спутники усиливают отряд
+setting.harm = Спутники применяют боевые дисциплины
+setting.special = Спутники применяют прочие дисциплины
+
+# Только на телефонах
+phone.back = Назад
+phone.access = Скопируйте папку игры с компьютера на телефон, в любое место, и разрешите лаунчеру видеть ваши файлы. Игру он найдёт сам.
+phone.allow = РАЗРЕШИТЬ
+phone.noPage = Здесь этого нет
+phone.noPage.note = Телефон не показывает нужную страницу. Найдите «Доступ ко всем файлам» в настройках телефона.
+phone.searching = Ищу игру…
+phone.searching.choose = Выбрать папку самому
+phone.several = Какую выбрать?
+phone.missing = Игры здесь пока нет
+phone.missing.note = Скопируйте с компьютера всю её папку, ту, где лежат Chronicles и Resource.nob, например в Games/Redemption.
+phone.missing.again = Искать снова
+phone.missing.choose = Выбрать
+phone.folders = Где находится игра?
+phone.folders.all = Этот телефон
+phone.folders.memory = Память телефона
+phone.folders.card = Карта {name}
+phone.folders.empty = Здесь нет папок.
+phone.folders.game = Игра
+phone.folders.hint = Папка с игрой отмечена клыками. Нажмите на неё, чтобы выбрать.
+phone.folders.hidden = Лаунчер пока не видит ваши файлы, поэтому здесь могут быть не все папки.
+phone.folders.none = Не выбрана
+phone.version = Версия {version}
+phone.log = Поделиться журналом
+phone.log.note = Что игра записала с момента запуска: пригодится, чтобы сообщить об ошибке
+phone.notSaved = Не сохранено
+phone.error = Игра завершилась с ошибкой
+phone.cut = Игра прервалась
+phone.cut.memory = Android закрыл игру: телефону не хватило памяти. Поможет, если закрыть другие приложения.
+phone.cut.crash = Произошёл сбой игры. Где именно, видно из журнала.
+phone.cut.stuck = Игра перестала отвечать, и Android её закрыл.

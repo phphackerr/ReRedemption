@@ -45,17 +45,18 @@ fn settle(ui: &mut Ui) {
 
 #[test]
 fn the_window_finds_the_game_and_keeps_its_settings() {
+    let english = Language::english();
     let game = tempfile::tempdir().unwrap();
     let mut ui = window::app();
     settle(&mut ui);
-    assert!(find(ui.root(), &missing("")).is_some());
+    assert!(find(ui.root(), &missing("", english)).is_some());
     assert!(find(ui.root(), "PLAY").is_none());
     take(&mut ui, "missing");
 
     std::fs::create_dir(game.path().join("Chronicles")).unwrap();
     std::fs::write(game.path().join("Resource.nob"), "").unwrap();
     let typed = game.path().to_string_lossy().into_owned();
-    remember(&typed, false).unwrap();
+    remember(&typed, false, "").unwrap();
     let mut ui = window::app();
     settle(&mut ui);
     let place = find_game(&typed);
@@ -65,11 +66,11 @@ fn the_window_finds_the_game_and_keeps_its_settings() {
 
     click(&mut ui, "Settings");
     for page in Page::ALL {
-        click(&mut ui, &page.title());
-        take(&mut ui, &page.title());
+        click(&mut ui, page.title(english));
+        take(&mut ui, page.title(english));
         let own = page == Page::Launcher;
-        assert_eq!(rows(page, &Choices::default()).is_empty(), own);
-        assert_eq!(find(ui.root(), &found(&place)).is_some(), own);
+        assert_eq!(rows(page, &Choices::default(), english).is_empty(), own);
+        assert_eq!(find(ui.root(), &found(&place, english)).is_some(), own);
     }
 
     let settings = || {
@@ -87,7 +88,7 @@ fn the_window_finds_the_game_and_keeps_its_settings() {
     // One option of a short list.
     click(&mut ui, "Display");
     click(&mut ui, "Window");
-    let display = rows(Page::Display, &Choices::read(Some(game.path())));
+    let display = rows(Page::Display, &Choices::read(Some(game.path())), english);
     let window = display.iter().find(|row| row.id == "display").unwrap();
     assert_eq!(window.options()[window.value as usize], "Window");
 
@@ -96,17 +97,29 @@ fn the_window_finds_the_game_and_keeps_its_settings() {
     assert!(starts_at_once());
     assert_eq!(typed_folder(), typed);
     click(&mut ui, "Licences");
-    for part in 0..PARTS.len() {
-        click(&mut ui, PARTS[part]);
-        take(&mut ui, PARTS[part]);
+    for (part, name) in parts(english) {
+        click(&mut ui, name);
+        take(&mut ui, name);
         let texts = paragraphs(part);
         assert!(find(ui.root(), &texts[0].1).is_some());
         assert!(find(ui.root(), &texts[texts.len() - 1].1).is_some());
     }
     // The way back.
     click(&mut ui, "Licences");
-    click(&mut ui, "Settings");
-    assert!(find(ui.root(), "PLAY").is_some());
+    // Another language is there at once, and the next time.
+    click(&mut ui, "Русский");
+    assert_eq!(chosen_language(), "ru");
+    let russian = Language::of(["ru"]);
+    for page in Page::ALL {
+        click(&mut ui, page.title(russian));
+        take(&mut ui, &format!("ru-{page:?}"));
+    }
+    click(&mut ui, "Настройки");
+    assert!(find(ui.root(), "ИГРАТЬ").is_some());
+    take(&mut ui, "ru-home");
+    let mut ui = window::app();
+    settle(&mut ui);
+    assert!(find(ui.root(), "ИГРАТЬ").is_some());
     std::fs::remove_dir_all(own_folder().unwrap()).unwrap();
 }
 

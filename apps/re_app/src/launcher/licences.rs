@@ -1,8 +1,13 @@
 //! What the program is made of, and on what terms. The texts are inside the program, so they are
 //! there wherever it is copied.
 
-/// The parts of the page with the licences.
-pub(crate) const PARTS: [&str; 2] = ["ReRedemption", "Other software"];
+use super::Language;
+
+/// The parts of the page with the licences, by their places.
+pub(crate) fn parts(language: Language) -> Vec<(usize, &'static str)> {
+    let names = ["ReRedemption", language.text("licences.other")];
+    names.into_iter().enumerate().collect()
+}
 
 /// The paragraphs of a part with their places.
 pub(crate) fn paragraphs(part: usize) -> Vec<(usize, String)> {

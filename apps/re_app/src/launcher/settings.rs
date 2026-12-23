@@ -1,6 +1,6 @@
 //! The game's settings as rows of the launcher's pages.
 
-use super::Page;
+use super::{Language, Page};
 use re_assets::AssetProvider;
 use re_config::{
     Backend, CUSTOM_DETAIL, DisplayMode, ENGINE, EngineSettings, FrameRate, GAME_OPTIONS,
@@ -107,28 +107,15 @@ enum Choice {
     TextureSize,
 }
 
-struct Setting {
+/// Its name and the note below it are in the files of the languages, under its id.
+pub(super) struct Setting {
     page: Page,
-    id: &'static str,
-    label: &'static str,
-    note: &'static str,
+    pub(super) id: &'static str,
     store: Store,
 }
 
-const fn setting(
-    page: Page,
-    id: &'static str,
-    label: &'static str,
-    note: &'static str,
-    store: Store,
-) -> Setting {
-    Setting {
-        page,
-        id,
-        label,
-        note,
-        store,
-    }
+const fn setting(page: Page, id: &'static str, store: Store) -> Setting {
+    Setting { page, id, store }
 }
 
 /// The frame limits a slider goes through between V-Sync and none.
@@ -145,51 +132,51 @@ const fn share([min, max]: [f32; 2]) -> Limits {
 }
 
 #[rustfmt::skip]
-const SETTINGS: &[Setting] = &[
-    setting(Page::Display, "display", "Screen", "", Store::Choice(Choice::Display)),
-    setting(Page::Display, "resolution", "Resolution", "", Store::Choice(Choice::Resolution)),
-    setting(Page::Display, "backend", "Graphics", "If the chosen one is missing, another is used", Store::Choice(Choice::Backend)),
-    setting(Page::Display, "frameRate", "Frame rate", "V-Sync at the left end, no limit at the right", Store::FrameRate),
-    setting(Page::Display, "performance", "Performance display", "Shown in a corner while playing", Store::Choice(Choice::Performance)),
-    setting(Page::Display, "performanceSide", "Its corner", "", Store::Choice(Choice::PerformanceSide)),
-    setting(Page::Display, "smoothEdges", "Smooth edges", "Costs a phone much of its frame rate", Store::Flag(ENGINE, "smoothEdges", EngineSettings::SMOOTH_EDGES_USUALLY)),
-    setting(Page::Display, "gamma", "Brightness", "", Store::Float(RENDER, "gamma", 1.4, limits(0.5, 2., 0.1))),
-    setting(Page::Display, "skipVideos", "Skip videos", "Cutscenes played by the game itself stay", Store::Flag(ENGINE, "skipVideos", false)),
-    setting(Page::Display, "videoScaling", "Video scaling", "", Store::Choice(Choice::VideoScaling)),
+pub(super) const SETTINGS: &[Setting] = &[
+    setting(Page::Display, "display", Store::Choice(Choice::Display)),
+    setting(Page::Display, "resolution", Store::Choice(Choice::Resolution)),
+    setting(Page::Display, "backend", Store::Choice(Choice::Backend)),
+    setting(Page::Display, "frameRate", Store::FrameRate),
+    setting(Page::Display, "performance", Store::Choice(Choice::Performance)),
+    setting(Page::Display, "performanceSide", Store::Choice(Choice::PerformanceSide)),
+    setting(Page::Display, "smoothEdges", Store::Flag(ENGINE, "smoothEdges", EngineSettings::SMOOTH_EDGES_USUALLY)),
+    setting(Page::Display, "gamma", Store::Float(RENDER, "gamma", 1.4, limits(0.5, 2., 0.1))),
+    setting(Page::Display, "skipVideos", Store::Flag(ENGINE, "skipVideos", false)),
+    setting(Page::Display, "videoScaling", Store::Choice(Choice::VideoScaling)),
 
-    setting(Page::Detail, "detail", "Level of detail", "Changing anything below makes it custom", Store::Choice(Choice::Detail)),
-    setting(Page::Detail, "models", "Models", "", Store::Number("modelLODIndex", 9, limits(0., 9., 1.))),
-    setting(Page::Detail, "heads", "Portraits", "", Store::Float(RENDER, "uiHeadLOD", 1., PART)),
-    setting(Page::Detail, "particles", "Particles", "", Store::Float(RENDER, "particleLOD", 1., PART)),
-    setting(Page::Detail, "marks", "Marks on walls and floors", "", Store::Number("maxDecals", 450, limits(0., 500., 50.))),
-    setting(Page::Detail, "lights", "Lights on each thing", "", Store::Number("maxThingLights", 8, limits(1., 8., 1.))),
-    setting(Page::Detail, "shadows", "Shadows of each thing", "", Store::Number("maxThingShadows", 4, limits(0., 4., 1.))),
-    setting(Page::Detail, "shadowDetail", "Shadow quality", "", Store::Number("shadowDetailIndex", 9, limits(0., 9., 1.))),
-    setting(Page::Detail, "reflections", "Reflections", "", Store::Bit(16, false)),
-    setting(Page::Detail, "trilinear", "Trilinear filtering", "", Store::Bit(32, true)),
-    setting(Page::Detail, "mips", "Texture levels", "", Store::Number("maxMips", 6, limits(1., 6., 1.))),
-    setting(Page::Detail, "textures", "Largest texture", "", Store::Choice(Choice::TextureSize)),
+    setting(Page::Detail, "detail", Store::Choice(Choice::Detail)),
+    setting(Page::Detail, "models", Store::Number("modelLODIndex", 9, limits(0., 9., 1.))),
+    setting(Page::Detail, "heads", Store::Float(RENDER, "uiHeadLOD", 1., PART)),
+    setting(Page::Detail, "particles", Store::Float(RENDER, "particleLOD", 1., PART)),
+    setting(Page::Detail, "marks", Store::Number("maxDecals", 450, limits(0., 500., 50.))),
+    setting(Page::Detail, "lights", Store::Number("maxThingLights", 8, limits(1., 8., 1.))),
+    setting(Page::Detail, "shadows", Store::Number("maxThingShadows", 4, limits(0., 4., 1.))),
+    setting(Page::Detail, "shadowDetail", Store::Number("shadowDetailIndex", 9, limits(0., 9., 1.))),
+    setting(Page::Detail, "reflections", Store::Bit(16, false)),
+    setting(Page::Detail, "trilinear", Store::Bit(32, true)),
+    setting(Page::Detail, "mips", Store::Number("maxMips", 6, limits(1., 6., 1.))),
+    setting(Page::Detail, "textures", Store::Choice(Choice::TextureSize)),
 
-    setting(Page::Sound, "music", "Music", "", Store::Float(MIXER, "musicVolume", 0.75, PART)),
-    setting(Page::Sound, "effects", "Sounds and voices", "", Store::Float(MIXER, "effectsVolume", 0.75, PART)),
+    setting(Page::Sound, "music", Store::Float(MIXER, "musicVolume", 0.75, PART)),
+    setting(Page::Sound, "effects", Store::Float(MIXER, "effectsVolume", 0.75, PART)),
 
-    setting(Page::Controls, "pitch", "Tilt the camera with the mouse", "", Store::Flag(GAME_OPTIONS, "MousePitch", true)),
-    setting(Page::Controls, "slew", "Camera turns after the character", "", Store::Flag(GAME_OPTIONS, "AutoSlew", false)),
-    setting(Page::Controls, "repeat", "Repeat attacks", "", Store::Flag(GAME_OPTIONS, "RepeatAttack", true)),
-    setting(Page::Controls, "look", "Camera speed", "With a finger or the stick of a gamepad", Store::Float(ENGINE, TouchSettings::LOOK, 1., share(TouchSettings::LOOKS))),
-    setting(Page::Controls, "touchSize", "Touch buttons: size", "", Store::Float(ENGINE, TouchSettings::SIZE, 1., share(TouchSettings::SIZES))),
-    setting(Page::Controls, "touchOpacity", "Touch buttons: visibility", "Less lets more of the game through", Store::Float(ENGINE, TouchSettings::OPACITY, 1., share(TouchSettings::OPACITIES))),
-    setting(Page::Controls, "leftHanded", "Touch buttons for the left hand", "The stick on the right, the strikes on the left", Store::Flag(ENGINE, TouchSettings::LEFT_HANDED, false)),
-    setting(Page::Controls, "gameBar", "The game's own bar with touch", "In place of the belt, the party and the buttons at the top", Store::Flag(ENGINE, TouchSettings::GAME_BAR, false)),
+    setting(Page::Controls, "pitch", Store::Flag(GAME_OPTIONS, "MousePitch", true)),
+    setting(Page::Controls, "slew", Store::Flag(GAME_OPTIONS, "AutoSlew", false)),
+    setting(Page::Controls, "repeat", Store::Flag(GAME_OPTIONS, "RepeatAttack", true)),
+    setting(Page::Controls, "look", Store::Float(ENGINE, TouchSettings::LOOK, 1., share(TouchSettings::LOOKS))),
+    setting(Page::Controls, "touchSize", Store::Float(ENGINE, TouchSettings::SIZE, 1., share(TouchSettings::SIZES))),
+    setting(Page::Controls, "touchOpacity", Store::Float(ENGINE, TouchSettings::OPACITY, 1., share(TouchSettings::OPACITIES))),
+    setting(Page::Controls, "leftHanded", Store::Flag(ENGINE, TouchSettings::LEFT_HANDED, false)),
+    setting(Page::Controls, "gameBar", Store::Flag(ENGINE, TouchSettings::GAME_BAR, false)),
 
-    setting(Page::Gameplay, "bloodless", "No blood", "", Store::Flag(GAME_OPTIONS, "NoBlood", false)),
-    setting(Page::Gameplay, "subtitles", "Subtitles", "", Store::Flag(GAME_OPTIONS, "ForceSubtitles", true)),
-    setting(Page::Gameplay, "quickDisciplines", "Companions use only quick disciplines", "Those in their quick slots", Store::Flag(GAME_OPTIONS, "UseQuickDisc", false)),
-    setting(Page::Gameplay, "quickItems", "Companions use only quick items", "Those in their quick slots", Store::Flag(GAME_OPTIONS, "UseQuickItems", false)),
-    setting(Page::Gameplay, "healing", "Companions heal", "", Store::Flag(GAME_OPTIONS, "CastHealing", true)),
-    setting(Page::Gameplay, "strengthening", "Companions strengthen the party", "", Store::Flag(GAME_OPTIONS, "CastBuff", true)),
-    setting(Page::Gameplay, "harm", "Companions use harmful disciplines", "", Store::Flag(GAME_OPTIONS, "CastDamage", true)),
-    setting(Page::Gameplay, "special", "Companions use other disciplines", "", Store::Flag(GAME_OPTIONS, "CastSpecial", true)),
+    setting(Page::Gameplay, "bloodless", Store::Flag(GAME_OPTIONS, "NoBlood", false)),
+    setting(Page::Gameplay, "subtitles", Store::Flag(GAME_OPTIONS, "ForceSubtitles", true)),
+    setting(Page::Gameplay, "quickDisciplines", Store::Flag(GAME_OPTIONS, "UseQuickDisc", false)),
+    setting(Page::Gameplay, "quickItems", Store::Flag(GAME_OPTIONS, "UseQuickItems", false)),
+    setting(Page::Gameplay, "healing", Store::Flag(GAME_OPTIONS, "CastHealing", true)),
+    setting(Page::Gameplay, "strengthening", Store::Flag(GAME_OPTIONS, "CastBuff", true)),
+    setting(Page::Gameplay, "harm", Store::Flag(GAME_OPTIONS, "CastDamage", true)),
+    setting(Page::Gameplay, "special", Store::Flag(GAME_OPTIONS, "CastSpecial", true)),
 ];
 
 /// The settings kept with a game: the player's own over those the game came with.
@@ -220,7 +207,7 @@ impl Choices {
         self.text(section, key)?.parse().ok()
     }
 
-    fn row(&self, setting: &Setting) -> Row {
+    fn row(&self, setting: &Setting, language: Language) -> Row {
         let (value, kind) = match setting.store {
             Store::Flag(section, key, usual) => {
                 let on = self.number(section, key).map_or(usual, |value| value != 0);
@@ -254,20 +241,25 @@ impl Choices {
                         let place = ((near - FRAME_LIMITS.min) / FRAME_LIMITS.step).round() + 1.;
                         (place, most.to_string())
                     }
-                    FrameRate::Unlimited => (NO_LIMIT, "No limit".to_owned()),
+                    FrameRate::Unlimited => {
+                        let shown = language.text("setting.frameRate.unlimited");
+                        (NO_LIMIT, shown.to_owned())
+                    }
                 };
                 (place, Kind::Slider(limits(0., NO_LIMIT, 1.), shown))
             }
             Store::Choice(choice) => {
-                let (options, chosen) = self.options(choice);
+                let (options, chosen) = self.options(choice, language);
                 (chosen as f32, Kind::Choice(options))
             }
         };
         let engine = EngineSettings::read(&self.user);
         Row {
             id: setting.id,
-            label: setting.label,
-            note: setting.note,
+            label: language.text(&format!("setting.{}", setting.id)),
+            note: language
+                .find(&format!("setting.{}.note", setting.id))
+                .unwrap_or(""),
             value,
             kind,
             idle: match setting.id {
@@ -283,7 +275,7 @@ impl Choices {
     }
 
     /// The lines of a list and the place of the chosen one.
-    fn options(&self, choice: Choice) -> (Vec<String>, usize) {
+    fn options(&self, choice: Choice, language: Language) -> (Vec<String>, usize) {
         fn named<T: Copy + PartialEq>(
             all: &[T],
             chosen: T,
@@ -293,18 +285,19 @@ impl Choices {
             (all.iter().map(|one| name(*one).to_owned()).collect(), place)
         }
         let engine = EngineSettings::read(&self.user);
+        let text = |key| language.text(key);
         match choice {
             Choice::Display => named(DisplayMode::ALL, engine.display, |mode| match mode {
-                DisplayMode::Window => "Window",
-                DisplayMode::Borderless => "Borderless window",
-                DisplayMode::FullScreen => "Full screen",
+                DisplayMode::Window => text("setting.display.window"),
+                DisplayMode::Borderless => text("setting.display.borderless"),
+                DisplayMode::FullScreen => text("setting.display.full"),
             }),
             Choice::Backend => {
                 named(
                     Backend::of_this_system(),
                     engine.backend,
                     |backend| match backend {
-                        Backend::Auto => "Automatic",
+                        Backend::Auto => text("setting.backend.automatic"),
                         Backend::Dx12 => "DirectX 12",
                         Backend::Vulkan => "Vulkan",
                         Backend::Metal => "Metal",
@@ -315,10 +308,10 @@ impl Choices {
             Choice::VideoScaling => {
                 named(VideoScaling::ALL, engine.video_scaling, |way| match way {
                     VideoScaling::Lanczos => "Lanczos",
-                    VideoScaling::Linear => "Linear",
+                    VideoScaling::Linear => text("setting.videoScaling.linear"),
                     VideoScaling::CatmullRom => "Catmull-Rom",
                     VideoScaling::Fsr => "FSR 1.0",
-                    VideoScaling::FsrDenoise => "FSR 1.0 without noise",
+                    VideoScaling::FsrDenoise => text("setting.videoScaling.denoise"),
                 })
             }
             Choice::Performance => {
@@ -326,9 +319,9 @@ impl Choices {
                     PerformanceDisplay::ALL,
                     engine.performance,
                     |shown| match shown {
-                        PerformanceDisplay::Off => "Off",
-                        PerformanceDisplay::Fps => "Frame rate",
-                        PerformanceDisplay::Full => "Detailed",
+                        PerformanceDisplay::Off => text("setting.performance.off"),
+                        PerformanceDisplay::Fps => text("setting.performance.fps"),
+                        PerformanceDisplay::Full => text("setting.performance.full"),
                     },
                 )
             }
@@ -336,14 +329,20 @@ impl Choices {
                 PerformanceSide::ALL,
                 engine.performance_side,
                 |side| match side {
-                    PerformanceSide::Right => "Upper right",
-                    PerformanceSide::Left => "Upper left",
+                    PerformanceSide::Right => text("setting.performanceSide.right"),
+                    PerformanceSide::Left => text("setting.performanceSide.left"),
                 },
             ),
             Choice::Detail => {
-                let names = ["Very low", "Low", "Normal", "High", "Custom"];
+                let names = [
+                    "setting.detail.veryLow",
+                    "setting.detail.low",
+                    "setting.detail.normal",
+                    "setting.detail.high",
+                    "setting.detail.custom",
+                ];
                 let level = re_config::detail_level(&self.user, &self.base);
-                (names.map(str::to_owned).to_vec(), level)
+                (names.map(|name| text(name).to_owned()).to_vec(), level)
             }
             Choice::Resolution => {
                 let (sizes, place) = self.resolutions();
@@ -491,12 +490,14 @@ fn screen_sizes() -> Vec<(u32, u32)> {
 /// Settings of the window, the screen and the mouse, which a phone leaves no choice about.
 const NOT_ON_PHONES: [&str; 3] = ["display", "resolution", "pitch"];
 
-pub(crate) fn rows(page: Page, choices: &Choices) -> Vec<Row> {
+pub(crate) fn rows(page: Page, choices: &Choices, language: Language) -> Vec<Row> {
     let settings = SETTINGS.iter().filter(|setting| {
         setting.page == page
             && !(cfg!(target_os = "android") && NOT_ON_PHONES.contains(&setting.id))
     });
-    settings.map(|setting| choices.row(setting)).collect()
+    settings
+        .map(|setting| choices.row(setting, language))
+        .collect()
 }
 
 /// The settings of the game in `folder` with one of them changed.
@@ -508,11 +509,16 @@ pub(super) fn choices_with(folder: &Path, id: &str, value: f32) -> Choices {
 
 /// Changes one setting of the game in `folder` and keeps it there. The game has options of its
 /// own that write the same file, so it is read anew each time.
-pub(crate) fn change(folder: &Path, id: &str, value: f32) -> Result<(), String> {
+pub(crate) fn change(
+    folder: &Path,
+    id: &str,
+    value: f32,
+    language: Language,
+) -> Result<(), String> {
     choices_with(folder, id, value)
         .user
         .save_user(folder)
-        .map_err(|error| format!("The setting could not be saved in the game's folder: {error}"))
+        .map_err(|error| language.with("problem.setting", &[("reason", &error)]))
 }
 
 #[cfg(test)]
@@ -521,7 +527,7 @@ mod tests {
 
     fn chosen(choices: &Choices, id: &str) -> Row {
         let setting = SETTINGS.iter().find(|setting| setting.id == id).unwrap();
-        choices.row(setting)
+        choices.row(setting, Language::english())
     }
 
     #[test]
@@ -533,16 +539,16 @@ mod tests {
 
         for setting in SETTINGS {
             let mut choices = Choices::default();
-            let row = choices.row(setting);
+            let row = choices.row(setting, Language::english());
             let values = match &row.kind {
                 Kind::Toggle => vec![0., 1.],
                 Kind::Slider(limits, _) => vec![limits.min, limits.max],
                 Kind::Choice(options) => (0..options.len()).map(|place| place as f32).collect(),
             };
             for value in values {
-                let options = choices.row(setting).options();
+                let options = choices.row(setting, Language::english()).options();
                 choices.set(setting.id, value);
-                let row = choices.row(setting);
+                let row = choices.row(setting, Language::english());
                 if let Kind::Choice(_) = row.kind {
                     // A size of the player's own leaves the list once another is chosen.
                     let name = &options[(value as usize).min(options.len() - 1)];
@@ -610,11 +616,19 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join(re_config::USER_SETTINGS_FILE);
         std::fs::write(&file, "[controls]\nJump=57\n[mixer]\nspeakerType=2\n").unwrap();
-        change(folder.path(), "music", 0.5).unwrap();
+        change(folder.path(), "music", 0.5, Language::english()).unwrap();
         let settings = Settings::parse(&std::fs::read_to_string(file).unwrap());
         assert_eq!(settings.u32("controls", "Jump"), Some(57));
         assert_eq!(settings.u32(MIXER, "speakerType"), Some(2));
         assert_eq!(settings.float(MIXER, "musicVolume"), Some(0.5));
-        assert!(change(&folder.path().join("nowhere"), "music", 1.).is_err());
+        assert!(
+            change(
+                &folder.path().join("nowhere"),
+                "music",
+                1.,
+                Language::english()
+            )
+            .is_err()
+        );
     }
 }

@@ -1,5 +1,6 @@
 <script>
     let tab: crate::launcher::Page = prop();
+    let title: String = prop();
     let page: crate::launcher::Page = prop();
     let open: crate::launcher::Page = event();
     let colors = derived(crate::launcher::tab_colors(tab == page));
@@ -8,7 +9,7 @@
 
 <button onclick={choose}>
     <div class="mark" style:background-color={colors.0}></div>
-    <p style:color={colors.1}>{tab.title()}</p>
+    <p style:color={colors.1}>{title}</p>
 </button>
 
 <style>

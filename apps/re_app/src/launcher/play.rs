@@ -1,7 +1,8 @@
 //! Running the game.
 
-use super::{console, own_folder};
+use super::{Language, console, own_folder};
 use std::{
+    fmt::Display,
     fs::File,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -16,18 +17,18 @@ pub(super) fn started() -> bool {
 }
 
 /// Plays the game in `folder` and returns once it is over.
-pub(crate) fn play(folder: &Path) -> Result<(), String> {
+pub(crate) fn play(folder: &Path, language: Language) -> Result<(), String> {
     STARTED.store(true, Ordering::Relaxed);
     let program = std::env::current_exe()
-        .map_err(|error| format!("The launcher does not know its own file: {error}"))?;
+        .map_err(|error| language.with("problem.self", &[("reason", &error)]))?;
     let mut command = Command::new(program);
     command.arg("--game-data").arg(folder).arg("--window");
     command.current_dir(folder);
-    wait(command, console::present())
+    wait(command, console::present(), language)
 }
 
 /// Without a console, what the game writes goes to a file.
-fn wait(mut command: Command, console: bool) -> Result<(), String> {
+fn wait(mut command: Command, console: bool, language: Language) -> Result<(), String> {
     let mut report = None;
     if !console {
         command.stdin(Stdio::null());
@@ -47,21 +48,17 @@ fn wait(mut command: Command, console: bool) -> Result<(), String> {
     }
     let status = command
         .status()
-        .map_err(|error| format!("The game could not be started: {error}"))?;
+        .map_err(|error| language.with("problem.start", &[("reason", &error)]))?;
     if status.success() {
         return Ok(());
     }
     let Some(path) = report else {
-        return Err(format!(
-            "The game ended with an error ({status}). The console says why."
-        ));
+        return Err(language.with("problem.console", &[("reason", &status)]));
     };
     let text = std::fs::read(&path).unwrap_or_default();
     let reason = reason(&String::from_utf8_lossy(&text)).unwrap_or(status.to_string());
-    Err(format!(
-        "The game ended with an error: {reason}. More about it is in {}",
-        path.display()
-    ))
+    let words: [(&str, &dyn Display); 2] = [("reason", &reason), ("file", &path.display())];
+    Err(language.with("problem.ended", &words))
 }
 
 fn create_report() -> Option<(PathBuf, File)> {
@@ -121,13 +118,17 @@ mod tests {
         let start = |arguments: &[&str]| {
             let mut command = Command::new(std::env::current_exe().unwrap());
             command.args(arguments);
-            wait(command, false)
+            wait(command, false, Language::english())
         };
         assert_eq!(start(&["--list"]), Ok(()));
         let failed = start(&["--no-such-option"]).unwrap_err();
         assert!(failed.contains("game.log"), "{failed}");
         let mut missing = Command::new("no-such-program-here");
         missing.arg("x");
-        assert!(wait(missing, false).unwrap_err().contains("not be started"));
+        assert!(
+            wait(missing, false, Language::english())
+                .unwrap_err()
+                .contains("not be started")
+        );
     }
 }

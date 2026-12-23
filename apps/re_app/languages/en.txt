@@ -1,0 +1,159 @@
+# The texts of the launchers, on computers and on phones. To add a language, copy this file under
+# the code of the language, for example de.txt or pt-BR.txt, and translate what stands after each
+# "=". The launchers find the new file by themselves. A line that is left out is shown in English,
+# and the tests tell which ones are missing.
+# Words in curly brackets, like {version}, are filled in: keep them as they are.
+
+# How the language calls itself.
+language = English
+
+# The first screen
+home.about = An open engine for Vampire: The Masquerade – Redemption
+home.play = PLAY
+home.settings = Settings
+home.close = Close
+home.wrong = Something went wrong
+home.where = Where is your game?
+home.choose = Choose the folder
+
+# The game's folder
+folder.found = The game is in {folder}
+folder.missing = The game is not in the launcher's folder. Choose where it is.
+folder.wrong = The game is not in this folder: Chronicles or Resource.nob is missing.
+folder.title = The game's folder
+
+# The launcher's own page in the settings
+own.language = Language
+own.language.automatic = Automatic
+own.atOnce = Start the game at once
+own.atOnce.note = The launcher shows when you leave the game
+own.folder = Game folder
+own.folder.note = The one with the game's Chronicles and Resource.nob. Leave it empty if the launcher is in that folder.
+own.folder.browse = Browse…
+own.licences = Licences
+own.licences.note = Version {version}. Free software, built from the work of many people
+licences.other = Other software
+
+# Problems
+problem.remember = The launcher's choices could not be saved: {reason}
+problem.remember.folder = no folder for them
+problem.setting = The setting could not be saved in the game's folder: {reason}
+problem.self = The launcher does not know its own file: {reason}
+problem.start = The game could not be started: {reason}
+problem.console = The game ended with an error ({reason}). The console says why.
+problem.ended = The game ended with an error: {reason}. More about it is in {file}
+
+# The pages of the settings
+page.display = Display
+page.detail = Picture detail
+page.sound = Sound
+page.controls = Controls
+page.gameplay = Gameplay
+page.launcher = Launcher
+
+# The settings. A line with .note is the small text below a name, the others are what to choose from.
+setting.display = Screen
+setting.display.window = Window
+setting.display.borderless = Borderless window
+setting.display.full = Full screen
+setting.resolution = Resolution
+setting.backend = Graphics
+setting.backend.note = If the chosen one is missing, another is used
+setting.backend.automatic = Automatic
+setting.frameRate = Frame rate
+setting.frameRate.note = V-Sync at the left end, no limit at the right
+setting.frameRate.unlimited = No limit
+setting.performance = Performance display
+setting.performance.note = Shown in a corner while playing
+setting.performance.off = Off
+setting.performance.fps = Frame rate
+setting.performance.full = Detailed
+setting.performanceSide = Its corner
+setting.performanceSide.right = Upper right
+setting.performanceSide.left = Upper left
+setting.smoothEdges = Smooth edges
+setting.smoothEdges.note = Costs a phone much of its frame rate
+setting.gamma = Brightness
+setting.skipVideos = Skip videos
+setting.skipVideos.note = Cutscenes played by the game itself stay
+setting.videoScaling = Video scaling
+setting.videoScaling.linear = Linear
+setting.videoScaling.denoise = FSR 1.0 without noise
+
+setting.detail = Level of detail
+setting.detail.note = Changing anything below makes it custom
+setting.detail.veryLow = Very low
+setting.detail.low = Low
+setting.detail.normal = Normal
+setting.detail.high = High
+setting.detail.custom = Custom
+setting.models = Models
+setting.heads = Portraits
+setting.particles = Particles
+setting.marks = Marks on walls and floors
+setting.lights = Lights on each thing
+setting.shadows = Shadows of each thing
+setting.shadowDetail = Shadow quality
+setting.reflections = Reflections
+setting.trilinear = Trilinear filtering
+setting.mips = Texture levels
+setting.textures = Largest texture
+
+setting.music = Music
+setting.effects = Sounds and voices
+
+setting.pitch = Tilt the camera with the mouse
+setting.slew = Camera turns after the character
+setting.repeat = Repeat attacks
+setting.look = Camera speed
+setting.look.note = With a finger or the stick of a gamepad
+setting.touchSize = Touch buttons: size
+setting.touchOpacity = Touch buttons: visibility
+setting.touchOpacity.note = Less lets more of the game through
+setting.leftHanded = Touch buttons for the left hand
+setting.leftHanded.note = The stick on the right, the strikes on the left
+setting.gameBar = The game's own bar with touch
+setting.gameBar.note = In place of the belt, the party and the buttons at the top
+
+setting.bloodless = No blood
+setting.subtitles = Subtitles
+setting.quickDisciplines = Companions use only quick disciplines
+setting.quickDisciplines.note = Those in their quick slots
+setting.quickItems = Companions use only quick items
+setting.quickItems.note = Those in their quick slots
+setting.healing = Companions heal
+setting.strengthening = Companions strengthen the party
+setting.harm = Companions use harmful disciplines
+setting.special = Companions use other disciplines
+
+# Only on phones
+phone.back = Back
+phone.access = Copy the folder of the PC game to this phone, anywhere you like, and let the launcher see your files. It finds the game by itself.
+phone.allow = ALLOW
+phone.noPage = Not here
+phone.noPage.note = This phone does not show the page for it. Look for “All files access” in the phone's settings.
+phone.searching = Looking for the game…
+phone.searching.choose = Choose the folder myself
+phone.several = Which one shall it be?
+phone.missing = The game is not here yet
+phone.missing.note = Copy its whole folder from the PC, the one with Chronicles and Resource.nob, for example to Games/Redemption.
+phone.missing.again = Search again
+phone.missing.choose = Choose
+phone.folders = Where is the game?
+phone.folders.all = This phone
+phone.folders.memory = Phone memory
+phone.folders.card = Card {name}
+phone.folders.empty = There are no folders in here.
+phone.folders.game = The game
+phone.folders.hint = A folder with the game in it is marked with fangs. Tap it to choose it.
+phone.folders.hidden = The launcher may not see your files yet, so folders may be missing here.
+phone.folders.none = Not chosen
+phone.version = Version {version}
+phone.log = Share the log
+phone.log.note = What the game wrote since it was started: for reports of errors
+phone.notSaved = Not saved
+phone.error = The game ended with an error
+phone.cut = The game was cut short
+phone.cut.memory = Android closed the game: the phone was short of memory. Closing other apps helps.
+phone.cut.crash = The game crashed. The log says where.
+phone.cut.stuck = The game stopped answering, and Android closed it.

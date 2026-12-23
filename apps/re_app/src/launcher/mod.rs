@@ -8,6 +8,7 @@
 mod console;
 #[cfg(not(target_os = "android"))]
 mod folder;
+mod language;
 #[cfg(not(target_os = "android"))]
 mod licences;
 #[cfg(not(target_os = "android"))]
@@ -20,8 +21,9 @@ mod settings;
 
 #[cfg(not(target_os = "android"))]
 pub(crate) use folder::*;
+pub(crate) use language::*;
 #[cfg(not(target_os = "android"))]
-pub(crate) use licences::{PARTS, paragraphs};
+pub(crate) use licences::{paragraphs, parts};
 #[cfg(not(target_os = "android"))]
 pub(crate) use look::{BITE, Icon, backdrop, emblem, gleam, icon, tab_colors};
 #[cfg(not(target_os = "android"))]
@@ -68,16 +70,15 @@ impl Page {
         Self::Launcher,
     ];
 
-    pub(crate) fn title(self) -> String {
-        let title = match self {
-            Self::Display => "Display",
-            Self::Detail => "Picture detail",
-            Self::Sound => "Sound",
-            Self::Controls => "Controls",
-            Self::Gameplay => "Gameplay",
-            Self::Launcher => "Launcher",
-        };
-        title.to_owned()
+    pub(crate) fn title(self, language: Language) -> &'static str {
+        language.text(match self {
+            Self::Display => "page.display",
+            Self::Detail => "page.detail",
+            Self::Sound => "page.sound",
+            Self::Controls => "page.controls",
+            Self::Gameplay => "page.gameplay",
+            Self::Launcher => "page.launcher",
+        })
     }
 }
 
@@ -108,7 +109,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     }
     eprintln!("the launcher cannot open its window: {error}");
     let folder = find_game(&typed_folder()).context("the game's folder is not known")?;
-    play(&folder).map_err(anyhow::Error::msg)
+    play(&folder, Language::english()).map_err(anyhow::Error::msg)
 }
 
 #[cfg(test)]

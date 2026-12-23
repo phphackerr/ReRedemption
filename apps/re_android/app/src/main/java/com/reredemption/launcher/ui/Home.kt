@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reredemption.launcher.LauncherModel
+import com.reredemption.launcher.say
 import java.io.File
 
 @Composable
@@ -76,7 +77,7 @@ fun Home(
 private fun Name(modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     Text("REREDEMPTION", style = Carved.copy(fontSize = 27.sp, letterSpacing = 5.sp), maxLines = 1)
     Text(
-        "An open engine for Vampire: The Masquerade – Redemption",
+        say("home.about"),
         style = Quiet.copy(textAlign = TextAlign.Center),
     )
 }
@@ -105,49 +106,47 @@ private fun Actions(
             Stage.Unknown -> {}
             Stage.NoAccess -> {
                 Plate {
-                    Text("Where is your game?", style = Heading)
+                    Text(say("home.where"), style = Heading)
                     Text(
-                        "Copy the folder of the PC game to this phone, anywhere you like, and let the launcher " +
-                            "see your files. It finds the game by itself.",
+                        say("phone.access"),
                         style = Plain.copy(color = Dust),
                     )
                 }
-                BloodButton("ALLOW", time, askForAccess, Modifier.fillMaxWidth())
+                BloodButton(say("phone.allow"), time, askForAccess, Modifier.fillMaxWidth())
             }
             Stage.Searching -> Plate {
-                Text("Looking for the game…", style = Heading)
+                Text(say("phone.searching"), style = Heading)
                 Text(short(model.searching.orEmpty()), style = Quiet, maxLines = 1, overflow = TextOverflow.StartEllipsis)
-                StoneButton("Choose the folder myself", { open(Screen.Folders) }, Modifier.fillMaxWidth(), Icons.Folder)
+                StoneButton(say("phone.searching.choose"), { open(Screen.Folders) }, Modifier.fillMaxWidth(), Icons.Folder)
             }
             Stage.Several -> Plate {
-                Text("Which one shall it be?", style = Heading)
+                Text(say("phone.several"), style = Heading)
                 for (folder in model.found.take(5)) {
                     StoneButton(short(folder), { model.choose(File(folder)) }, Modifier.fillMaxWidth(), Icons.Fangs)
                 }
             }
             Stage.Missing -> {
                 Plate {
-                    Text("The game is not here yet", style = Heading)
+                    Text(say("phone.missing"), style = Heading)
                     Text(
-                        "Copy its whole folder from the PC, the one with Chronicles and Resource.nob, for example " +
-                            "to Games/Redemption.",
+                        say("phone.missing.note"),
                         style = Plain.copy(color = Dust),
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StoneButton("Search again", model::search, Modifier.weight(1f))
-                    StoneButton("Choose", { open(Screen.Folders) }, Modifier.weight(1f), Icons.Folder)
+                    StoneButton(say("phone.missing.again"), model::search, Modifier.weight(1f))
+                    StoneButton(say("phone.missing.choose"), { open(Screen.Folders) }, Modifier.weight(1f), Icons.Folder)
                 }
             }
             Stage.Ready -> {
-                BloodButton("PLAY", time, start, Modifier.fillMaxWidth())
-                StoneButton("Settings", { open(Screen.Settings) }, Modifier.fillMaxWidth(), Icons.Settings)
+                BloodButton(say("home.play"), time, start, Modifier.fillMaxWidth())
+                StoneButton(say("home.settings"), { open(Screen.Settings) }, Modifier.fillMaxWidth(), Icons.Settings)
                 Row(
                     Modifier.fillMaxWidth().clickable { open(Screen.Folders) }.heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Folder, "The game's folder", Modifier.size(16.dp), Dust)
+                    Icon(Icons.Folder, say("folder.title"), Modifier.size(16.dp), Dust)
                     Text(short(model.game.orEmpty()), style = Quiet, maxLines = 1, overflow = TextOverflow.StartEllipsis)
                 }
             }
@@ -156,4 +155,4 @@ private fun Actions(
 }
 
 /** A folder as the player knows it. */
-fun short(path: String): String = path.removePrefix("/storage/emulated/0").trim('/').ifEmpty { "Phone memory" }
+fun short(path: String): String = path.removePrefix("/storage/emulated/0").trim('/').ifEmpty { say("phone.folders.memory") }

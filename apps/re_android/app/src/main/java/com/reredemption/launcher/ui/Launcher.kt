@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.reredemption.launcher.LauncherModel
+import com.reredemption.launcher.say
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -133,8 +134,8 @@ private fun Told(message: LauncherModel.Message, shareLog: () -> Unit, close: ()
             Modifier.align(Alignment.End),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (message.hasLog) StoneButton("Share the log", shareLog)
-            StoneButton("Close", close)
+            if (message.hasLog) StoneButton(say("phone.log"), shareLog)
+            StoneButton(say("home.close"), close)
         }
     }
 }

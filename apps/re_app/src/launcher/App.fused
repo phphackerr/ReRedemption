@@ -2,13 +2,16 @@
     let screen = state(crate::launcher::Screen::Home);
     let page = state(crate::launcher::Page::Display);
     let folder = state(crate::launcher::typed_folder());
+    // The code of the chosen language, and the language itself.
+    let code = state(crate::launcher::chosen_language());
+    let words = derived(crate::launcher::speak(&code));
     let at_once = state(crate::launcher::starts_at_once());
     let game = derived(crate::launcher::find_game(&folder));
     // Goes up when the settings in the game's folder may have changed.
     let changes = state(0_u64);
     let rows = derived({
         let _ = changes;
-        crate::launcher::rows(page, &crate::launcher::Choices::read(game.as_deref()))
+        crate::launcher::rows(page, &crate::launcher::Choices::read(game.as_deref()), words)
     });
     // Whose licence is shown.
     let part = state(0_usize);
@@ -37,7 +40,8 @@
         remember();
         playing = true;
         hide_window();
-        spawn(move || crate::launcher::play(&place)).then(move |ended| {
+        let language = words;
+        spawn(move || crate::launcher::play(&place, language)).then(move |ended| {
             message = ended.unwrap_or_else(Err).err().unwrap_or_default();
             screen = crate::launcher::Screen::Home;
             playing = false;
@@ -48,11 +52,11 @@
     }
 
     fn remember() {
-        message = crate::launcher::remember(&folder, at_once).err().unwrap_or_default();
+        message = crate::launcher::remember(&folder, at_once, &code).err().unwrap_or_default();
     }
 
     fn browse() {
-        let dialog = FolderDialog::new().title("The game's folder");
+        let dialog = FolderDialog::new().title(words.text("folder.title"));
         dialog.directory(crate::launcher::first_shown(&folder)).open().then(move |chosen| {
             if let Ok(Some(chosen)) = chosen {
                 folder = chosen.to_string_lossy().into_owned();
@@ -63,8 +67,13 @@
 
     fn change(set: (&'static str, f32)) {
         let Some(place) = game.clone() else { return };
-        message = crate::launcher::change(&place, set.0, set.1).err().unwrap_or_default();
+        message = crate::launcher::change(&place, set.0, set.1, words).err().unwrap_or_default();
         changes += 1;
+    }
+
+    fn speak(set: (&'static str, f32)) {
+        code = crate::launcher::language_code(set.1);
+        remember();
     }
 
     fn turn(chosen: crate::launcher::Page) { page = chosen; }
@@ -83,12 +92,12 @@
         <div class="half">
             <div class="side">
                 <h1>REREDEMPTION</h1>
-                <p class="about">An open engine for Vampire: The Masquerade – Redemption</p>
+                <p class="about">{words.text("home.about")}</p>
                 {#if !message.is_empty()}
                 <div class="plate">
-                    <p class="heading">Something went wrong</p>
+                    <p class="heading">{words.text("home.wrong")}</p>
                     <p class="text">{message}</p>
-                    <button class="stone" onclick={close}>Close</button>
+                    <button class="stone" onclick={close}>{words.text("home.close")}</button>
                 </div>
                 {:else}
                 <div class="actions">
@@ -96,11 +105,11 @@
                     <div class="actions">
                         <button class="play" onclick={play} disabled={playing}>
                             <canvas class="all" draw={crate::launcher::gleam} />
-                            <p class="start">PLAY</p>
+                            <p class="start">{words.text("home.play")}</p>
                         </button>
                         <button class="stone" onclick={settings} disabled={playing}>
                             <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Settings)} />
-                            <p>Settings</p>
+                            <p>{words.text("home.settings")}</p>
                         </button>
                         <button class="folder" onclick={browse} disabled={playing}>
                             <canvas class="small" draw={crate::launcher::icon(crate::launcher::Icon::Folder)} />
@@ -109,12 +118,12 @@
                     </div>
                     {:else}
                     <div class="plate">
-                        <p class="heading">Where is your game?</p>
-                        <p class="text">{crate::launcher::missing(&folder)}</p>
-                        <input class="path wide" bind:value={folder} placeholder="The launcher's own folder" onsubmit={remember} />
+                        <p class="heading">{words.text("home.where")}</p>
+                        <p class="text">{crate::launcher::missing(&folder, words)}</p>
+                        <input class="path wide" bind:value={folder} onsubmit={remember} />
                         <button class="stone" onclick={browse}>
                             <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Folder)} />
-                            <p>Choose the folder</p>
+                            <p>{words.text("home.choose")}</p>
                         </button>
                     </div>
                     {/if}
@@ -129,38 +138,39 @@
         <div class="tabs">
             <button class="back" onclick={home}>
                 <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Back)} />
-                <p class="heading">Settings</p>
+                <p class="heading">{words.text("home.settings")}</p>
             </button>
-            {#each crate::launcher::Page::ALL.to_vec() as tab (*tab)}<Tab tab={tab} page={page} open={turn} />{/each}
+            {#each crate::launcher::Page::ALL.to_vec() as tab (*tab)}<Tab tab={tab} title={tab.title(words).to_owned()} page={page} open={turn} />{/each}
         </div>
         <div class="page">
             {#if !message.is_empty()}<p class="bad">{message}</p>{/if}
             {#if page == crate::launcher::Page::Launcher}
             <div class="own">
+                <Setting row={crate::launcher::language_row(&code, words)} off={false} change={speak} />
                 <label class="line">
                     <div class="words">
-                        <p>Start the game at once</p>
-                        <p class="quiet">The launcher shows when you leave the game</p>
+                        <p>{words.text("own.atOnce")}</p>
+                        <p class="quiet">{words.text("own.atOnce.note")}</p>
                     </div>
                     <input class="switch" type="checkbox" switch bind:checked={at_once} onchange={remember} />
                 </label>
                 <div class="tall divided">
-                    <p>Game folder</p>
-                    <p class="quiet">The one with the game's Chronicles and Resource.nob. Leave it empty if the launcher is in that folder.</p>
+                    <p>{words.text("own.folder")}</p>
+                    <p class="quiet">{words.text("own.folder.note")}</p>
                     <div class="choose">
-                        <input class="path" bind:value={folder} placeholder="The launcher's own folder" onsubmit={remember} />
-                        <button class="browse" onclick={browse}>Browse…</button>
+                        <input class="path" bind:value={folder} onsubmit={remember} />
+                        <button class="browse" onclick={browse}>{words.text("own.folder.browse")}</button>
                     </div>
                     {#if game.is_some()}
-                    <p class="good">{crate::launcher::found(&game)}</p>
+                    <p class="good">{crate::launcher::found(&game, words)}</p>
                     {:else}
-                    <p class="bad">{crate::launcher::missing(&folder)}</p>
+                    <p class="bad">{crate::launcher::missing(&folder, words)}</p>
                     {/if}
                 </div>
                 <button class="way" onclick={licences}>
                     <div class="words">
-                        <p>Licences</p>
-                        <p class="quiet">{format!("Version {}. Free software, built from the work of many people", env!("CARGO_PKG_VERSION"))}</p>
+                        <p>{words.text("own.licences")}</p>
+                        <p class="quiet">{words.with("own.licences.note", &[("version", &env!("CARGO_PKG_VERSION"))])}</p>
                     </div>
                     <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Forward)} />
                 </button>
@@ -178,9 +188,9 @@
         <div class="top">
             <button class="back low" onclick={settings}>
                 <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Back)} />
-                <p class="heading">Licences</p>
+                <p class="heading">{words.text("own.licences")}</p>
             </button>
-            {#each crate::launcher::PARTS.into_iter().enumerate().collect::<Vec<_>>() as one (one.0)}<Chip place={one.0} text={one.1.to_owned()} chosen={one.0 == part} still={false} choose={read} />{/each}
+            {#each crate::launcher::parts(words) as one (one.0)}<Chip place={one.0} text={one.1.to_owned()} chosen={one.0 == part} still={false} choose={read} />{/each}
         </div>
         {#if part == 0}
         <div class="papers">{#each crate::launcher::paragraphs(0) as text (text.0)}<p class="paper">{text.1}</p>{/each}</div>

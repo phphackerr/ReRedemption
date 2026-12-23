@@ -24,6 +24,8 @@ class LauncherActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        // The language of the phone may have changed.
+        model.speak()
         val isFirst = savedInstanceState == null
         setContent {
             Launcher(model, startsAtOnce = isFirst && model.startsAtOnce, ::askForAccess, ::play, ::shareLog)
@@ -50,8 +52,8 @@ class LauncherActivity : ComponentActivity() {
             }
         }
         model.message = LauncherModel.Message(
-            "Not here",
-            "This phone does not show the page for it. Look for “All files access” in the phone's settings.",
+            say("phone.noPage"),
+            say("phone.noPage.note"),
         )
     }
 
@@ -68,7 +70,7 @@ class LauncherActivity : ComponentActivity() {
             val log = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, "ReRedemption log")
                 .putExtra(Intent.EXTRA_TEXT, model.log())
-            startActivity(Intent.createChooser(log, "Share the log"))
+            startActivity(Intent.createChooser(log, say("phone.log")))
         }
     }
 }

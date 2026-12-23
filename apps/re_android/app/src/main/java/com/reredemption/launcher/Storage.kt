@@ -50,7 +50,7 @@ class Storage(private val context: Context) {
             it.parentFile?.parentFile?.parentFile?.parentFile
         }
         return roots.mapIndexed { place, root ->
-            Volume(if (place == 0) "Phone memory" else "Card ${root.name}", root)
+            Volume(if (place == 0) say("phone.folders.memory") else say("phone.folders.card", "name" to root.name), root)
         }
     }
 

@@ -37,15 +37,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.reredemption.launcher.BuildConfig
 import com.reredemption.launcher.LauncherModel
+import com.reredemption.launcher.Setting
+import com.reredemption.launcher.Words
+import com.reredemption.launcher.say
 import kotlinx.coroutines.launch
-
-/** The page of the launcher's own settings, after those of the game. */
-private const val OWN = "Launcher"
 
 @Composable
 fun Settings(model: LauncherModel, isWide: Boolean, back: () -> Unit, open: (Screen) -> Unit, shareLog: () -> Unit) {
     val pages = model.settings.groupBy { it.page }
-    val titles = pages.keys + OWN
+    // The launcher's own settings come after those of the game.
+    val own = say("page.launcher")
+    val titles = pages.keys + own
     val pager = rememberPagerState { titles.size }
     val scope = rememberCoroutineScope()
 
@@ -61,7 +63,7 @@ fun Settings(model: LauncherModel, isWide: Boolean, back: () -> Unit, open: (Scr
     ) {
         Column(Modifier.widthIn(max = 640.dp)) {
             val title = titles.elementAt(place)
-            if (title == OWN) Own(model, open, shareLog)
+            if (title == own) Own(model, open, shareLog)
             pages[title].orEmpty().forEachIndexed { number, setting ->
                 if (number > 0) HorizontalDivider(color = Edge.copy(alpha = .5f))
                 SettingRow(setting, model::preview, model::change)
@@ -73,14 +75,14 @@ fun Settings(model: LauncherModel, isWide: Boolean, back: () -> Unit, open: (Scr
     if (isWide) {
         Row(all) {
             Column(Modifier.width(210.dp).fillMaxHeight()) {
-                Header("Settings", back)
+                Header(say("home.settings"), back)
                 Column(Modifier.verticalScroll(rememberScrollState())) { tabs() }
             }
             HorizontalPager(pager, Modifier.weight(1f)) { page(it) }
         }
     } else {
         Column(all) {
-            Header("Settings", back)
+            Header(say("home.settings"), back)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) { tabs() }
             HorizontalDivider(color = Edge)
             HorizontalPager(pager, Modifier.weight(1f)) { page(it) }
@@ -93,7 +95,7 @@ fun Header(title: String, back: () -> Unit) = Row(
     Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    IconButton(Icons.Back, "Back", back)
+    IconButton(Icons.Back, say("phone.back"), back)
     Text(title, style = Heading, maxLines = 1)
 }
 
@@ -123,18 +125,30 @@ private fun Tab(title: String, isOpen: Boolean, isWide: Boolean, onClick: () -> 
 
 @Composable
 private fun Own(model: LauncherModel, open: (Screen) -> Unit, shareLog: () -> Unit) {
+    LanguageRow(model)
+    HorizontalDivider(color = Edge.copy(alpha = .5f))
     ToggleRow(
-        "Start the game at once",
-        "The launcher shows when you leave the game",
+        say("own.atOnce"),
+        say("own.atOnce.note"),
         model.startsAtOnce,
         onChange = model::startAtOnce,
     )
     HorizontalDivider(color = Edge.copy(alpha = .5f))
-    Way("Game folder", model.game?.let(::short) ?: "Not chosen") { open(Screen.Folders) }
+    Way(say("own.folder"), model.game?.let(::short) ?: say("phone.folders.none")) { open(Screen.Folders) }
     HorizontalDivider(color = Edge.copy(alpha = .5f))
-    Way("Share the log", "What the game wrote since it was started: for reports of errors", shareLog)
+    Way(say("phone.log"), say("phone.log.note"), shareLog)
     HorizontalDivider(color = Edge.copy(alpha = .5f))
-    Way("Licences", "Version ${BuildConfig.VERSION_NAME}") { open(Screen.Licences) }
+    Way(say("own.licences"), say("phone.version", "version" to BuildConfig.VERSION_NAME)) { open(Screen.Licences) }
+}
+
+/** First comes the language of the phone, then all that the launcher knows. */
+@Composable
+private fun LanguageRow(model: LauncherModel) {
+    val codes = listOf("") + Words.languages.map { it.code }
+    val names = listOf(say("own.language.automatic")) + Words.languages.map { it.name }
+    val place = codes.indexOf(model.language).coerceAtLeast(0).toFloat()
+    val setting = Setting("", "language", say("own.language"), "", place, false, Setting.Kind.Choice(names))
+    SettingRow(setting, { _, _ -> null }) { _, chosen -> model.speak(codes[chosen.toInt()]) }
 }
 
 /** A line that leads somewhere. */
