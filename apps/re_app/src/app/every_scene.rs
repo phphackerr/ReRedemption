@@ -1361,6 +1361,75 @@ fn blasts_and_thrown_pieces_leave_marks() -> Result<()> {
     Ok(())
 }
 
+/// Heads and pieces of a body fly off, come down and lie there until their time is over.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn thrown_pieces_are_seen_flying() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines(&mut clock)?;
+    shell.run_game_command("god", &["on".into()])?;
+    let since = |shell: &mut WindowShell| {
+        let things = &runtime_of(shell).world_state.things;
+        things.keys().next_back().map_or(0, |guid| guid + 1)
+    };
+    let drawn_at = |shell: &WindowShell, guid: i32| {
+        let instances = &shell.scene_plan.as_ref()?.instances;
+        let instance = instances.iter().find(|it| it.thing_guid == guid as u32)?;
+        let renderer = shell.scene_renderer.as_ref()?;
+        let hidden = renderer.hidden_model_thing_indices();
+        let place = renderer.model_thing_placement(instance.thing_index)?.0;
+        (!hidden.contains(&instance.thing_index)).then(|| glam::Vec3::from_array(place))
+    };
+    let first = since(&mut shell);
+    shell.run_game_command("addthing", &["zombu".into()])?;
+    live(&mut shell, &mut clock, 1);
+    let runtime = runtime_of(&mut shell);
+    let body = runtime.world_state.actors.range(first..).next();
+    let body = *body.context("Nobody came")?.0;
+
+    for (name, pieces) in [("zombu_head", 10), ("gib_2_1", 10)] {
+        let first = since(&mut shell);
+        let owner = if name == "gib_2_1" { body } else { 0 };
+        let tag = if name == "gib_2_1" { 0 } else { 0x13 };
+        shell.throw_pieces(body, &vec![(name.into(), tag); pieces], owner);
+        let made = runtime_of(&mut shell).world_state.things.range(first..);
+        let made = made.map(|(&guid, _)| guid).collect::<Vec<_>>();
+        let started = made
+            .iter()
+            .filter_map(|&guid| Some((guid, drawn_at(&shell, guid)?)))
+            .collect::<Vec<_>>();
+        assert_eq!(started.len(), pieces);
+        let mut farthest = vec![0.0_f32; pieces];
+        let mut last = started.iter().map(|it| it.1).collect::<Vec<_>>();
+        clock = clock.max(Instant::now());
+        for _ in 0..200 {
+            clock += Duration::from_millis(20);
+            re_core::clock::tick(clock);
+            shell.advance_active_projectiles(0.02);
+            for (index, &(guid, start)) in started.iter().enumerate() {
+                if let Some(place) = drawn_at(&shell, guid) {
+                    farthest[index] = farthest[index].max(place.distance(start));
+                    last[index] = place;
+                }
+            }
+        }
+        let still = started.iter().filter(|it| drawn_at(&shell, it.0).is_some());
+        println!(
+            "{name}: {} of {pieces} lie there, went {farthest:?}",
+            still.count()
+        );
+        let went = farthest.iter().filter(|&&far| far > 20.0).count();
+        assert!(went * 10 >= pieces * 7, "{went} of {pieces} flew");
+        let fell = started
+            .iter()
+            .zip(&last)
+            .filter(|(it, last)| last.z < it.1.z);
+        assert!(fell.count() * 2 >= pieces);
+    }
+    Ok(())
+}
+
 /// Scorches darken the wall they are on and blood reddens it.
 #[cfg(target_os = "windows")]
 #[test]

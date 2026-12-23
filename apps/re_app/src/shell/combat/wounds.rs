@@ -323,37 +323,46 @@ impl WindowShell {
             let bone = self.tagged_bone(guid, *tag).or_else(|| {
                 (bones > 0).then(|| ((self.chance() * bones as f32) as usize).min(bones - 1))
             });
-            let place = bone
-                .and_then(|bone| self.bone_matrix(guid, bone))
-                .map(window_mat34_translation);
+            let bone = bone.and_then(|bone| self.bone_matrix(guid, bone));
             let Some(runtime) = self.script_runtime.as_mut() else {
                 return;
             };
-            let Some(place) = place.or_else(|| runtime.thing_position(guid)) else {
+            // It starts out turned the way the bone is.
+            let start = match bone {
+                Some(bone) => Some((
+                    window_mat34_translation(bone),
+                    re_scene::thing_orientation_degrees_from_mat34(bone),
+                )),
+                None => runtime
+                    .thing_position(guid)
+                    .map(|place| (place, runtime.thing_orientation(guid).unwrap_or_default())),
+            };
+            let Some((place, turn)) = start else {
                 continue;
             };
-            let report = runtime.spawn_unowned_nex_thing(guid, template_name, place, [0.0; 3]);
+            let report = runtime.spawn_unowned_nex_thing(guid, template_name, place, turn);
             let Some(piece_guid) = report.projectile_guid else {
                 continue;
             };
             updates.extend(report.render_updates);
-            thrown.push((piece_guid, template_name, metadata, place));
+            thrown.push((piece_guid, template_name, metadata, place, turn));
         }
         // All at once: each would take the scene to the graphics card again.
         self.apply_script_render_updates(&updates);
-        for (piece_guid, template_name, metadata, place) in thrown {
+        for (piece_guid, template_name, metadata, place, turn) in thrown {
             let Some(runtime) = self.script_runtime.as_mut() else {
                 return;
             };
             if metadata.move_type != 3 {
                 continue;
             }
-            let mut push = glam::Vec3::from_array(std::array::from_fn(|_| {
-                runtime.next_game_random_unit() * 2.0 - 1.0
-            }))
-            .normalize_or_zero();
+            let mut push = random_way(|| runtime.next_game_random_unit());
             push.z = push.z.abs();
-            let own = glam::Vec3::from_array(metadata.linear_velocity_bits.map(f32::from_bits));
+            // The template tells the way as the piece is turned.
+            let own = metadata.linear_velocity_bits.map(f32::from_bits);
+            let own = glam::Vec3::from_array(
+                re_scene::thing_transform_vector_for_orientation(turn, own).unwrap_or(own),
+            );
             let velocity = (own + push * PIECE_SPEED).to_array();
             runtime.seed_thing_velocity(piece_guid, velocity);
             let Ok(Some(stats)) = self
@@ -473,6 +482,16 @@ impl WindowShell {
         if body.flags & NO_BLOOD == 0 {
             let neck = self.tagged_bone(actor_guid, NECK_TAG);
             self.fasten_new_thing(actor_guid, BLOOD, neck, None);
+        }
+    }
+}
+
+/// Any way in space, each as likely.
+fn random_way(mut random: impl FnMut() -> f32) -> glam::Vec3 {
+    loop {
+        let way = glam::Vec3::from_array(std::array::from_fn(|_| random() * 2.0 - 1.0));
+        if way.length_squared() <= 1.0 {
+            return way.normalize_or_zero();
         }
     }
 }

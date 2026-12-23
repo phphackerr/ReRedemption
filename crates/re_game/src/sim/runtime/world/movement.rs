@@ -4,6 +4,36 @@ use super::paths::path_duration_ms;
 use super::*;
 
 impl GameRuntime {
+    /// How far along its way something flying meets a thing.
+    pub(crate) fn flight_distance_to_thing(
+        &self,
+        flight: ScreenRay,
+        target_guid: i32,
+        position: [f32; 3],
+    ) -> Option<f32> {
+        let thing = self.world_state.thing(target_guid)?;
+        if thing.flags & THING_FLAG_DISABLECOLLIDE != 0 {
+            return None;
+        }
+        let place = glam::Vec3::from_array(position);
+        let radius = f32::from_bits(thing.collide_radius_bits);
+        let height = f32::from_bits(thing.collide_height_bits);
+        let ScreenRay {
+            origin,
+            direction,
+            max_distance,
+        } = flight;
+        match thing.collide_type {
+            THING_COLLIDE_SPHERE => {
+                flight_meets_sphere(origin, direction, max_distance, place, radius)
+            }
+            THING_COLLIDE_CYL => {
+                flight_meets_cylinder(origin, direction, max_distance, place, radius, height)
+            }
+            _ => self.ray_distance_to_runtime_thing(flight, target_guid, position),
+        }
+    }
+
     pub fn ray_distance_to_runtime_thing(
         &self,
         screen_ray: ScreenRay,

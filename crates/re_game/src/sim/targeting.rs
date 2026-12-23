@@ -139,6 +139,65 @@ pub(crate) fn ray_hits_sphere(
     (distance.is_finite() && distance >= 0.0 && distance <= max_distance).then_some(distance)
 }
 
+/// How far along its way something flying meets a ball. What starts inside and flies outwards
+/// has nothing to meet.
+pub(crate) fn flight_meets_sphere(
+    origin: glam::Vec3,
+    direction: glam::Vec3,
+    length: f32,
+    center: glam::Vec3,
+    radius: f32,
+) -> Option<f32> {
+    let nearest = (center - origin).dot(direction);
+    if !(0.0..=length + radius).contains(&nearest) {
+        return None;
+    }
+    let aside = (origin + direction * nearest).distance(center);
+    if aside >= radius {
+        return None;
+    }
+    let distance = nearest - (radius * radius - aside * aside).sqrt();
+    Some(if (0.0..=length).contains(&distance) {
+        distance
+    } else {
+        0.0
+    })
+}
+
+/// How far along its way something flying meets an upright cylinder. What starts inside and
+/// flies away from the middle, or straight up, has nothing to meet.
+pub(crate) fn flight_meets_cylinder(
+    origin: glam::Vec3,
+    direction: glam::Vec3,
+    length: f32,
+    base: glam::Vec3,
+    radius: f32,
+    height: f32,
+) -> Option<f32> {
+    let (near, far) = if direction.z == 0.0 {
+        if origin.z < base.z || origin.z > base.z + height {
+            return None;
+        }
+        (0.0, length)
+    } else {
+        let floor = (base.z - origin.z) / direction.z;
+        let top = (base.z + height - origin.z) / direction.z;
+        let (first, last) = (floor.min(top), floor.max(top));
+        if last < 0.0 || first > length {
+            return None;
+        }
+        (first.max(0.0), last.min(length))
+    };
+    let middle = (base - origin).truncate();
+    let nearest = middle.length() / middle.normalize_or_zero().dot(direction.truncate());
+    if !(0.0..=length + radius).contains(&nearest) {
+        return None;
+    }
+    let nearest = nearest.clamp(near, far);
+    let aside = (middle - direction.truncate() * nearest).length();
+    (aside < radius).then(|| (nearest - (radius - aside)).clamp(0.0, length))
+}
+
 pub(crate) fn ray_hits_vertical_cylinder(
     origin: glam::Vec3,
     direction: glam::Vec3,

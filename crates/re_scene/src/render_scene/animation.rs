@@ -660,7 +660,7 @@ fn normalize_signed_degrees(value: f32) -> f32 {
     if wrapped == -180.0 { 180.0 } else { wrapped }
 }
 
-pub(crate) fn thing_orientation_degrees_from_mat34(matrix: [f32; 12]) -> [f32; 3] {
+pub fn thing_orientation_degrees_from_mat34(matrix: [f32; 12]) -> [f32; 3] {
     let cx = matrix[3].hypot(matrix[4]);
     let singular_threshold = f32::from_bits(0x3a83_126f);
     if cx < singular_threshold {

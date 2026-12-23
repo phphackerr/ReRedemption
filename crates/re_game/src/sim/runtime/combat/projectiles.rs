@@ -195,13 +195,13 @@ impl GameRuntime {
                     self.actor_position(actor.guid)?
                 };
                 let distance = if self.world_state.thing(actor.guid).is_some() {
-                    self.ray_distance_to_runtime_thing(ray, actor.guid, position)?
+                    self.flight_distance_to_thing(ray, actor.guid, position)?
                 } else {
                     let shape = actor_pick_shape_from_render_bounds(
                         position,
                         self.actor_render_bounds.get(&actor.guid).copied(),
                     );
-                    ray_hits_vertical_cylinder(
+                    flight_meets_cylinder(
                         origin,
                         direction,
                         max_distance,
@@ -254,7 +254,7 @@ impl GameRuntime {
                     return None;
                 }
                 let position = self.thing_position(guid)?;
-                self.ray_distance_to_runtime_thing(ray, guid, position)
+                self.flight_distance_to_thing(ray, guid, position)
                     .map(|distance| (guid, distance))
             })
             .min_by(|left, right| left.1.total_cmp(&right.1))
@@ -282,7 +282,7 @@ impl GameRuntime {
                     return None;
                 }
                 let position = self.thing_position(guid)?;
-                self.ray_distance_to_runtime_thing(ray, guid, position)
+                self.flight_distance_to_thing(ray, guid, position)
                     .map(|distance| (guid, distance))
             })
             .min_by(|left, right| left.1.total_cmp(&right.1))

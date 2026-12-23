@@ -2909,3 +2909,26 @@ pub(crate) fn an_unarmed_weapon_is_a_weapon_its_actor_owns() {
     assert_eq!(world.actor(7).and_then(|a| a.unarmed_guid), Some(6));
     assert!(world.actor(7).is_some_and(|a| a.inventory.is_empty()));
 }
+
+#[test]
+pub(crate) fn what_flies_out_of_a_body_does_not_hit_it() {
+    let meets = |x: f32, way: glam::Vec3| {
+        let from = glam::Vec3::new(x, 0.0, 60.0);
+        flight_meets_cylinder(from, way, 5.0, glam::Vec3::ZERO, 20.0, 64.0)
+    };
+    // Away from the middle and upwards there is nothing to meet.
+    assert_eq!(meets(5.0, glam::Vec3::X), None);
+    assert_eq!(meets(5.0, glam::Vec3::Z), None);
+    // Through the middle, and in from outside.
+    assert_eq!(meets(5.0, glam::Vec3::NEG_X), Some(0.0));
+    assert_eq!(meets(22.0, glam::Vec3::NEG_X), Some(2.0));
+    assert_eq!(meets(40.0, glam::Vec3::NEG_X), None);
+
+    let ball = |x: f32, way: glam::Vec3| {
+        let from = glam::Vec3::new(x, 0.0, 0.0);
+        flight_meets_sphere(from, way, 5.0, glam::Vec3::ZERO, 20.0)
+    };
+    assert_eq!(ball(5.0, glam::Vec3::X), None);
+    assert_eq!(ball(5.0, glam::Vec3::NEG_X), Some(0.0));
+    assert_eq!(ball(22.0, glam::Vec3::NEG_X), Some(2.0));
+}

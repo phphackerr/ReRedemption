@@ -560,10 +560,25 @@ impl WindowShell {
                 tick_velocity_delta,
                 now,
             ) {
+                self.show_flying_thing(projectile.projectile_guid);
                 active.push(projectile);
             }
         }
         self.combat.active_projectiles = active;
+    }
+
+    /// Puts the model of a thing in flight where the thing has got to.
+    fn show_flying_thing(&mut self, thing_guid: i32) {
+        let Some(runtime) = self.script_runtime.as_ref() else {
+            return;
+        };
+        let place = runtime.thing_position(thing_guid);
+        let turn = runtime.thing_orientation(thing_guid);
+        let moved = place.map(|to| ScriptRenderUpdate::DynamicModelSetPosition { thing_guid, to });
+        let turned =
+            turn.map(|to| ScriptRenderUpdate::DynamicModelSetOrientation { thing_guid, to });
+        let updates = moved.into_iter().chain(turned).collect::<Vec<_>>();
+        self.apply_script_render_updates(&updates);
     }
 
     /// Where a shot leaves an actor's weapon as the actor stands now.

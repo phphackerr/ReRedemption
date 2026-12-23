@@ -95,9 +95,9 @@ pub use render_scene::{
     set_actor_weapon_drawable_in_render_scene_plan_with_cache, status_bar_head_lighting,
     status_bar_head_offset, status_bar_heads_view_projection,
     thing_inverse_transform_vector_for_orientation, thing_light_of_template,
-    thing_orientation_after_rotation, thing_orientation_for_forward,
-    thing_orientation_rotation_between, thing_sector_index, thing_transform_vector_for_orientation,
-    weapon_template_combat_stats_from_templates,
+    thing_orientation_after_rotation, thing_orientation_degrees_from_mat34,
+    thing_orientation_for_forward, thing_orientation_rotation_between, thing_sector_index,
+    thing_transform_vector_for_orientation, weapon_template_combat_stats_from_templates,
 };
 pub use scene_particles::{
     SceneParticleInstance, SceneParticlePlan, build_scene_particle_billboards,
