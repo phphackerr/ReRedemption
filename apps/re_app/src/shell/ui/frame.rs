@@ -357,7 +357,12 @@ impl WindowShell {
     }
 
     fn performance_overlay(&mut self, height: u32) -> re_ui::PerformanceOverlayFrame {
-        let shown = self.console.performance;
+        // A list that is open hangs where it is told.
+        let shown = if self.hands.list.is_some() {
+            re_config::PerformanceDisplay::Off
+        } else {
+            self.console.performance
+        };
         let left = self.console.performance_side == re_config::PerformanceSide::Left;
         let below = self.touch_row_foot(left);
         let (Some(renderer), Some(overlay)) = (&mut self.renderer, &mut self.console_overlay)

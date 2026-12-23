@@ -72,13 +72,23 @@ impl WindowShell {
                 shown.extend([TouchButton::Items, TouchButton::Map]);
             }
         }
-        shown
+        let mut shown: Vec<_> = shown
             .into_iter()
             .filter_map(|button| Some((button, self.button_area(layout, button)?)))
             .filter(|(button, area)| {
                 *button == TouchButton::Menu || !self.point_over_side_pane(area.middle())
             })
-            .collect()
+            .collect();
+        // Those around the large button go with it.
+        if !shown.iter().any(|(button, _)| *button == TouchButton::Act) {
+            shown.retain(|(button, _)| {
+                !matches!(
+                    button,
+                    TouchButton::SecondStrike | TouchButton::Discipline | TouchButton::Feed
+                )
+            });
+        }
+        shown
     }
 
     /// How many cells the strip at the foot of the screen shows: those of the belt, or the
