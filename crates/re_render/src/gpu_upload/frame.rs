@@ -12,6 +12,7 @@ pub struct GpuSceneStaticResources {
     pub default_model_ambient_rgb: [f32; 3],
     pub sector_model_ambient: Vec<SectorModelAmbientUpload>,
     pub world_vertices: Vec<WorldUploadVertex>,
+    pub world_indices: Vec<u32>,
     pub model_vertices: Vec<ModelUploadVertex>,
     pub model_indices: Vec<u32>,
     pub silhouette_shadows: Vec<SilhouetteShadowUpload>,

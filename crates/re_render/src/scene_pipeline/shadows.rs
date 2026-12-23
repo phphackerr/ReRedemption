@@ -208,6 +208,70 @@ pub(crate) fn silhouette_shadow_params_uniform(
     }
 }
 
+/// The triangles the full shadows of a frame fall on, one shadow after another. A shadow falls
+/// on up to a hundred surfaces, and a draw for each of them kept a phone's graphics card busy for
+/// half the frame.
+#[derive(Debug, Default)]
+pub(crate) struct FullShadowTriangles {
+    /// The shadows that are drawn, and which of the indices are theirs.
+    draws: Vec<(usize, std::ops::Range<u32>)>,
+    indices: Vec<u32>,
+    /// What the buffer holds.
+    written: Vec<u32>,
+    buffer: Option<wgpu::Buffer>,
+}
+
+impl FullShadowTriangles {
+    fn write(&mut self, queue: &crate::FrameQueue) {
+        if self.indices.is_empty() || self.indices == self.written {
+            return;
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(&self.indices);
+        let size = bytes.len() as u64;
+        if self
+            .buffer
+            .as_ref()
+            .is_none_or(|buffer| buffer.size() < size)
+        {
+            self.buffer = Some(queue.device().create_buffer(&wgpu::BufferDescriptor {
+                label: Some("ReRedemption full shadow index buffer"),
+                size: size.next_power_of_two(),
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+        }
+        if let Some(buffer) = &self.buffer {
+            queue.write_buffer(buffer, 0, bytes);
+        }
+        self.written.clone_from(&self.indices);
+    }
+}
+
+/// Whether some of a full shadow may lie on the triangle, going by the very values the shader
+/// throws its pixels away by.
+fn full_shadow_touches(shadow: &MaterialParamsUniform, triangle: [glam::Vec3; 3]) -> bool {
+    const MARGIN: f32 = 0.01;
+    let vector = |[x, y, z, _]: [f32; 4]| glam::Vec3::new(x, y, z);
+    let center = vector(shadow.lightblob_center_radius);
+    let (u_axis, v_axis) = (
+        vector(shadow.lightblob_u_axis),
+        vector(shadow.lightblob_v_axis),
+    );
+    let direction = u_axis.normalize().cross(v_axis.normalize()).normalize();
+    let max_distance = shadow.lightblob_v_axis[3];
+    let corners = triangle.map(|corner| {
+        let delta = corner - center;
+        [delta.dot(u_axis), delta.dot(v_axis), delta.dot(direction)]
+    });
+    let all = |outside: &dyn Fn(&[f32; 3]) -> bool| corners.iter().all(outside);
+    // A comparison with what is not a number keeps the triangle.
+    !(all(&|corner| corner[0] < -1.0 - MARGIN)
+        || all(&|corner| corner[0] > 1.0 + MARGIN)
+        || all(&|corner| corner[1] < -1.0 - MARGIN)
+        || all(&|corner| corner[1] > 1.0 + MARGIN)
+        || all(&|corner| corner[2] > max_distance * (1.0 + MARGIN) + MARGIN))
+}
+
 /// What draws the scene's full shadows from the `first` on.
 pub(crate) fn create_silhouette_shadow_receiver_bind_groups(
     device: &wgpu::Device,
@@ -372,6 +436,51 @@ impl SceneRenderPipeline {
         if self.resources.renew_shadows(queue) {
             self.update_world_shadowblob_bind_groups(queue);
         }
+        self.gather_full_shadow_triangles(queue);
+    }
+
+    /// Finds the triangles in view that this frame's full shadows fall on.
+    fn gather_full_shadow_triangles(&mut self, queue: &crate::FrameQueue) {
+        let mut shadows = std::mem::take(&mut self.full_shadow_triangles);
+        shadows.draws.clear();
+        shadows.indices.clear();
+        let resources = &self.resources;
+        let frustum = self.current_frustum.as_ref();
+        for &index in &resources.active_silhouette_shadow_indices {
+            let (Some(shadow), Some(ranges)) = (
+                resources.silhouette_shadows.get(index),
+                resources.silhouette_shadow_receiver_ranges.get(index),
+            ) else {
+                continue;
+            };
+            let uniform = silhouette_shadow_params_uniform(shadow);
+            let first = shadows.indices.len() as u32;
+            for &(first_index, index_count) in ranges {
+                let range = first_index as usize..(first_index + index_count) as usize;
+                let surface = resources.world_indices.get(range).unwrap_or_default();
+                for triangle in surface.as_chunks::<3>().0 {
+                    let corners = triangle.map(|vertex| {
+                        let vertex = resources.world_vertices.get(vertex as usize);
+                        vertex.map_or(glam::Vec3::NAN, |vertex| vertex.position.into())
+                    });
+                    let bounds = crate::DrawBounds {
+                        min: corners[0].min(corners[1]).min(corners[2]).to_array(),
+                        max: corners[0].max(corners[1]).max(corners[2]).to_array(),
+                    };
+                    if full_shadow_touches(&uniform, corners)
+                        && frustum.is_none_or(|frustum| frustum.bounds_visible(bounds))
+                    {
+                        shadows.indices.extend(triangle);
+                    }
+                }
+            }
+            let end = shadows.indices.len() as u32;
+            if first != end {
+                shadows.draws.push((index, first..end));
+            }
+        }
+        shadows.write(queue);
+        self.full_shadow_triangles = shadows;
     }
 
     pub(crate) fn encode_projected_shadow_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
@@ -470,21 +579,20 @@ impl SceneRenderPipeline {
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
     ) {
-        if self.resources.active_silhouette_shadow_indices.is_empty()
-            || !self.layer_visible(SceneLayer::SilhouetteShadows)
-        {
+        let shadows = &self.full_shadow_triangles;
+        if shadows.draws.is_empty() || !self.layer_visible(SceneLayer::SilhouetteShadows) {
             return;
         }
         let (Some(vertex), Some(index)) = (
             self.resources.buffers.world_vertex.as_ref(),
-            self.resources.buffers.world_index.as_ref(),
+            shadows.buffer.as_ref(),
         ) else {
             return;
         };
         pass.set_pipeline(&self.silhouette_shadow_receiver_pipeline);
         pass.set_vertex_buffer(0, vertex.slice(..));
         pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
-        for shadow_index in &self.resources.active_silhouette_shadow_indices {
+        for (shadow_index, indices) in &shadows.draws {
             let Some(shadow) = self.resources.silhouette_shadows.get(*shadow_index) else {
                 continue;
             };
@@ -502,23 +610,7 @@ impl SceneRenderPipeline {
                 continue;
             };
             pass.set_bind_group(1, &bind_group.bind_group, &[]);
-            let Some(receiver_ranges) = self
-                .resources
-                .silhouette_shadow_receiver_ranges
-                .get(*shadow_index)
-            else {
-                continue;
-            };
-            for &(first_index, index_count) in receiver_ranges {
-                if index_count == 0 {
-                    continue;
-                }
-                pass.draw_indexed(
-                    first_index..first_index.saturating_add(index_count),
-                    0,
-                    0..1,
-                );
-            }
+            pass.draw_indexed(indices.clone(), 0, 0..1);
         }
     }
 
@@ -581,4 +673,33 @@ fn rough_shadow_distance_fallback() {
     }
     assert!(visible(2, true, 20.));
     assert!(!visible(0, false, 20.));
+}
+
+#[test]
+fn a_full_shadow_lies_on_triangles_that_cross_its_frame_only() {
+    // A frame 20 wide and 10 high looking down, which reaches 50 far.
+    let shadow = MaterialParamsUniform {
+        lightblob_center_radius: [100.0, 0.0, 40.0, 1.0],
+        lightblob_u_axis: [0.1, 0.0, 0.0, 0.0],
+        lightblob_v_axis: [0.0, -0.2, 0.0, 50.0],
+        ..default_material_params_uniform()
+    };
+    let at = |x: f32, y: f32, z: f32, size: f32| {
+        let corner = glam::Vec3::new(x, y, z);
+        full_shadow_touches(
+            &shadow,
+            [
+                corner,
+                corner + glam::Vec3::X * size,
+                corner + glam::Vec3::Y * size,
+            ],
+        )
+    };
+    assert!(at(100.0, 0.0, 0.0, 1.0));
+    // Larger than the frame, with every corner outside it.
+    assert!(at(50.0, -50.0, 0.0, 200.0));
+    assert!(!at(111.0, 0.0, 0.0, 1.0));
+    assert!(!at(100.0, 6.0, 0.0, 1.0));
+    assert!(!at(100.0, 0.0, -11.0, 1.0));
+    assert!(at(f32::NAN, 0.0, 0.0, 1.0));
 }

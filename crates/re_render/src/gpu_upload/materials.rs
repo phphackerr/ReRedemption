@@ -275,6 +275,10 @@ pub fn upload_changed_scene_static_resources(
         default_model_ambient_rgb: upload.default_model_ambient_rgb,
         sector_model_ambient: upload.sector_model_ambient.clone(),
         world_vertices,
+        world_indices: upload
+            .world
+            .as_ref()
+            .map_or_else(Vec::new, |world| world.indices.clone()),
         model_vertices,
         model_indices,
         silhouette_shadows,

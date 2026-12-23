@@ -93,6 +93,7 @@ pub struct SceneRenderPipeline {
     pub(crate) world_shadowblob_bind_groups: Vec<WorldLightblobBindGroupSet>,
     pub(crate) world_shadowblob_uniform_cache: Vec<Option<MaterialParamsUniform>>,
     pub(crate) silhouette_shadow_receiver_bind_groups: Vec<WorldLightblobBindGroupSet>,
+    pub(crate) full_shadow_triangles: FullShadowTriangles,
     /// The surfaces lit by the light of things: the receiver and the light's place in the list.
     pub(crate) world_lightblobs: Vec<(usize, u32)>,
     /// The marks left on surfaces.

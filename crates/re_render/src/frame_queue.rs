@@ -61,6 +61,10 @@ impl FrameQueue {
         }))
     }
 
+    pub(crate) fn device(&self) -> &wgpu::Device {
+        &self.0.device
+    }
+
     /// Writes `data` into `buffer`, before anything submitted from now on.
     pub fn write_buffer(&self, buffer: &wgpu::Buffer, offset: wgpu::BufferAddress, data: &[u8]) {
         if data.is_empty() {

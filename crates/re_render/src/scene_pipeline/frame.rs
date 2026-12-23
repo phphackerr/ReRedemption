@@ -1308,6 +1308,7 @@ impl SceneRenderPipeline {
             world_shadowblob_bind_groups,
             world_shadowblob_uniform_cache,
             silhouette_shadow_receiver_bind_groups,
+            full_shadow_triangles: Default::default(),
             marks: SceneMarks::default(),
             world_lightblobs: Vec::new(),
             world_lightblob_bind_groups: BTreeMap::new(),
