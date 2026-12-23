@@ -19,9 +19,18 @@ fn find<'a>(element: &'a Element, text: &str) -> Option<&'a Element> {
 
 fn click(ui: &mut Ui, text: &str) {
     settle(ui);
-    let bounds = find(ui.root(), text)
-        .unwrap_or_else(|| panic!("no {text}"))
-        .bounds();
+    let place = |ui: &Ui| {
+        find(ui.root(), text)
+            .unwrap_or_else(|| panic!("no {text}"))
+            .bounds()
+    };
+    let below = place(ui).y - SIZE.1 as f32 * 0.8;
+    if below > 0. {
+        ui.pointer(PointerEvent::Move(SIZE.0 as f32 / 2., SIZE.1 as f32 / 2.));
+        ui.scroll(0., below);
+        settle(ui);
+    }
+    let bounds = place(ui);
     let (x, y) = (bounds.x + bounds.width / 2., bounds.y + bounds.height / 2.);
     ui.pointer(PointerEvent::Move(x, y));
     ui.pointer(PointerEvent::Press);
@@ -40,7 +49,8 @@ fn the_window_finds_the_game_and_keeps_its_settings() {
     let mut ui = window::app();
     settle(&mut ui);
     assert!(find(ui.root(), &missing("")).is_some());
-    click(&mut ui, "Display");
+    assert!(find(ui.root(), "PLAY").is_none());
+    take(&mut ui, "missing");
 
     std::fs::create_dir(game.path().join("Chronicles")).unwrap();
     std::fs::write(game.path().join("Resource.nob"), "").unwrap();
@@ -48,13 +58,18 @@ fn the_window_finds_the_game_and_keeps_its_settings() {
     remember(&typed, false).unwrap();
     let mut ui = window::app();
     settle(&mut ui);
-    assert!(find(ui.root(), &found(&find_game(&typed))).is_some());
+    let place = find_game(&typed);
+    assert!(find(ui.root(), "PLAY").is_some());
+    assert!(find(ui.root(), &short(&place)).is_some());
+    take(&mut ui, "home");
+
+    click(&mut ui, "Settings");
     for page in Page::ALL {
         click(&mut ui, &page.title());
-        assert_eq!(
-            rows(page, &Choices::default()).is_empty(),
-            page == Page::Game
-        );
+        take(&mut ui, &page.title());
+        let own = page == Page::Launcher;
+        assert_eq!(rows(page, &Choices::default()).is_empty(), own);
+        assert_eq!(find(ui.root(), &found(&place)).is_some(), own);
     }
 
     let settings = || {
@@ -69,10 +84,31 @@ fn the_window_finds_the_game_and_keeps_its_settings() {
     click(&mut ui, "Picture detail");
     click(&mut ui, "Reflections");
     assert_eq!(settings().u32(RENDER, "curDetailLevel"), Some(4));
+    // One option of a short list.
+    click(&mut ui, "Display");
+    click(&mut ui, "Window");
+    let display = rows(Page::Display, &Choices::read(Some(game.path())));
+    let window = display.iter().find(|row| row.id == "display").unwrap();
+    assert_eq!(window.options()[window.value as usize], "Window");
 
-    click(&mut ui, "Game");
+    click(&mut ui, "Launcher");
     click(&mut ui, "Start the game at once");
     assert!(starts_at_once());
     assert_eq!(typed_folder(), typed);
+    // The way back.
+    click(&mut ui, "Settings");
+    assert!(find(ui.root(), "PLAY").is_some());
     std::fs::remove_dir_all(own_folder().unwrap()).unwrap();
+}
+
+/// Writes the pixels of the window to the folder in `LAUNCHER_PICTURES`, for a look at it.
+fn take(ui: &mut Ui, name: &str) {
+    let Some(folder) = std::env::var_os("LAUNCHER_PICTURES") else {
+        return;
+    };
+    look::load();
+    let picture = fused::prelude::snapshot(ui, SIZE, 1.).unwrap();
+    let Some(picture) = picture else { return };
+    let path = std::path::Path::new(&folder).join(format!("{name}.rgba"));
+    std::fs::write(path, picture.pixels).unwrap();
 }

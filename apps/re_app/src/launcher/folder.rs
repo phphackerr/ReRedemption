@@ -72,6 +72,21 @@ pub(crate) fn found(folder: &Option<PathBuf>) -> String {
     format!("The game is in {}", folder.display())
 }
 
+/// The end of the game's path, which says the most.
+pub(crate) fn short(folder: &Option<PathBuf>) -> String {
+    const LONGEST: usize = 52;
+    let path = folder.as_deref().unwrap_or(Path::new("")).display();
+    let path = path.to_string();
+    let extra = path.chars().count().saturating_sub(LONGEST);
+    if extra == 0 {
+        return path;
+    }
+    let end: String = path.chars().skip(extra).collect();
+    // The name of a folder is not cut in two.
+    let start = end.find(['/', '\\']).unwrap_or(0);
+    format!("…{}", &end[start..])
+}
+
 pub(crate) fn missing(typed: &str) -> String {
     if typed.trim().is_empty() {
         "The game is not in the launcher's folder. Choose where it is.".to_owned()

@@ -53,6 +53,20 @@ impl Row {
         }
     }
 
+    /// A choice with so many options that they would not fit side by side.
+    pub(crate) fn is_long_list(&self) -> bool {
+        matches!(&self.kind, Kind::Choice(options) if options.len() > 6)
+    }
+
+    pub(crate) fn is_short_list(&self) -> bool {
+        matches!(self.kind, Kind::Choice(_)) && !self.is_long_list()
+    }
+
+    /// The options of a choice with their places.
+    pub(crate) fn chips(&self) -> Vec<(usize, String)> {
+        self.options().into_iter().enumerate().collect()
+    }
+
     /// The value of a slider in words.
     pub(crate) fn shown(&self) -> String {
         match &self.kind {

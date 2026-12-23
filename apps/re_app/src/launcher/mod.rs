@@ -8,6 +8,8 @@
 mod console;
 #[cfg(not(target_os = "android"))]
 mod folder;
+#[cfg(not(target_os = "android"))]
+mod look;
 #[cfg(any(test, target_os = "android"))]
 mod phone;
 #[cfg(not(target_os = "android"))]
@@ -17,6 +19,8 @@ mod settings;
 #[cfg(not(target_os = "android"))]
 pub(crate) use folder::*;
 #[cfg(not(target_os = "android"))]
+pub(crate) use look::{BITE, Icon, backdrop, emblem, gleam, icon, tab_colors};
+#[cfg(not(target_os = "android"))]
 pub(crate) use play::play;
 pub(crate) use settings::*;
 
@@ -25,35 +29,48 @@ mod window {
     include!(concat!(env!("OUT_DIR"), "/fused.rs"));
 }
 
-/// The pages of the window, in the order of their buttons.
+/// What fills the window.
+#[cfg(not(target_os = "android"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Screen {
+    Home,
+    Settings,
+}
+
+/// The time in which it gets dark before the game, as in `App.fused`.
+#[cfg(not(target_os = "android"))]
+pub(crate) const FADE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The pages of the settings, in the order of their buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Page {
-    Game,
     Display,
     Detail,
     Sound,
     Controls,
     Gameplay,
+    /// The launcher's own choices, which are not settings of the game.
+    Launcher,
 }
 
 impl Page {
     pub(crate) const ALL: [Self; 6] = [
-        Self::Game,
         Self::Display,
         Self::Detail,
         Self::Sound,
         Self::Controls,
         Self::Gameplay,
+        Self::Launcher,
     ];
 
     pub(crate) fn title(self) -> String {
         let title = match self {
-            Self::Game => "Game",
             Self::Display => "Display",
             Self::Detail => "Picture detail",
             Self::Sound => "Sound",
             Self::Controls => "Controls",
             Self::Gameplay => "Gameplay",
+            Self::Launcher => "Launcher",
         };
         title.to_owned()
     }
@@ -70,6 +87,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     use fused::prelude::{Image, WindowOptions, run_with};
 
     console::leave_own();
+    std::thread::spawn(look::load);
     let options = WindowOptions {
         min_size: Some((720, 480)),
         icon: Image::decode(include_bytes!("../../../../icons/linux/128x128/icon.png")).ok(),

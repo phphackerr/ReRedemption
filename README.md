@@ -17,10 +17,10 @@ Network play and the Storyteller mode are not implemented. Android is at an earl
 ## Playing
 
 Start `ReRedemption`: its launcher opens. If the program is not in the game's own folder, choose that
-folder on the first page. The other pages hold the settings: window, borderless window or full
-screen, resolution, DirectX 12, Vulkan or OpenGL, detail, sound, controls and gameplay. **Play**
-starts the game, and leaving the game brings the launcher back. With *Start the game at once* the
-launcher stays out of sight until then.
+folder there. *Settings* has a page each for the screen (window, borderless window or full screen,
+resolution, DirectX 12, Vulkan or OpenGL), detail, sound, controls, gameplay and the launcher
+itself, where the folder can be changed later. **Play** starts the game, and leaving the game brings
+the launcher back. With *Start the game at once* the launcher stays out of sight until then.
 
 Settings are kept in `reredemption.ini` in the game's folder and saves go to its `SaveGames` folder,
 so keep a copy of saves you care about. The launcher remembers the game's folder in `launcher.ini`

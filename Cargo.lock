@@ -780,7 +780,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 [[package]]
 name = "fused"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
+source = "git+https://github.com/phphackerr/fused?rev=95dc7a593dabaa64f5afa40e89efc12699300f78#95dc7a593dabaa64f5afa40e89efc12699300f78"
 dependencies = [
  "fused-core",
  "fused-reactive",
@@ -790,7 +790,7 @@ dependencies = [
 [[package]]
 name = "fused-compiler"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
+source = "git+https://github.com/phphackerr/fused?rev=95dc7a593dabaa64f5afa40e89efc12699300f78#95dc7a593dabaa64f5afa40e89efc12699300f78"
 dependencies = [
  "fused-style",
  "image",
@@ -804,7 +804,7 @@ dependencies = [
 [[package]]
 name = "fused-core"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
+source = "git+https://github.com/phphackerr/fused?rev=95dc7a593dabaa64f5afa40e89efc12699300f78#95dc7a593dabaa64f5afa40e89efc12699300f78"
 dependencies = [
  "arboard",
  "fused-reactive",
@@ -820,14 +820,15 @@ dependencies = [
 [[package]]
 name = "fused-reactive"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
+source = "git+https://github.com/phphackerr/fused?rev=95dc7a593dabaa64f5afa40e89efc12699300f78#95dc7a593dabaa64f5afa40e89efc12699300f78"
 
 [[package]]
 name = "fused-renderer"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
+source = "git+https://github.com/phphackerr/fused?rev=95dc7a593dabaa64f5afa40e89efc12699300f78#95dc7a593dabaa64f5afa40e89efc12699300f78"
 dependencies = [
  "bytemuck",
+ "fused-style",
  "image",
  "parley",
  "pollster",
@@ -841,7 +842,7 @@ dependencies = [
 [[package]]
 name = "fused-style"
 version = "0.0.1"
-source = "git+https://github.com/phphackerr/fused?rev=ec6847e3340fb0cebfd1fd4f5fa7e66281405752#ec6847e3340fb0cebfd1fd4f5fa7e66281405752"
+source = "git+https://github.com/phphackerr/fused?rev=95dc7a593dabaa64f5afa40e89efc12699300f78#95dc7a593dabaa64f5afa40e89efc12699300f78"
 
 [[package]]
 name = "futures-core"
@@ -1203,11 +1204,22 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
+dependencies = [
+ "byteorder-lite",
+ "quick-error",
 ]
 
 [[package]]
@@ -2542,6 +2554,12 @@ name = "pxfm"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea015e6c901a4b227b5ac92585b059d1720fe90df351638af4557da4823a5aca"
+
+[[package]]
+name = "quick-error"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
 
 [[package]]
 name = "quick-xml"

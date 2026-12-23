@@ -1,5 +1,6 @@
 <script>
-    let page = state(crate::launcher::Page::Game);
+    let screen = state(crate::launcher::Screen::Home);
+    let page = state(crate::launcher::Page::Display);
     let folder = state(crate::launcher::typed_folder());
     let at_once = state(crate::launcher::starts_at_once());
     let game = derived(crate::launcher::find_game(&folder));
@@ -10,20 +11,35 @@
         crate::launcher::rows(page, &crate::launcher::Choices::read(game.as_deref()))
     });
     let playing = state(false);
+    // How dark the window is on its way to the game.
+    let dark = state(0_f32);
     let message = state(String::new());
 
     fn init() {
-        if at_once && game.is_some() { play(); }
+        if at_once && game.is_some() { start(); }
     }
 
+    // The fangs close, it gets dark, and there is the game.
     fn play() {
+        if playing || game.is_none() { return; }
+        message = String::new();
+        playing = true;
+        spawn(|| std::thread::sleep(crate::launcher::BITE)).then(move |_| {
+            dark = 1.;
+            spawn(|| std::thread::sleep(crate::launcher::FADE)).then(move |_| start());
+        });
+    }
+
+    fn start() {
         let Some(place) = game.clone() else { return };
         remember();
         playing = true;
         hide_window();
         spawn(move || crate::launcher::play(&place)).then(move |ended| {
             message = ended.unwrap_or_else(Err).err().unwrap_or_default();
+            screen = crate::launcher::Screen::Home;
             playing = false;
+            dark = 0.;
             changes += 1;
             show_window();
         });
@@ -49,75 +65,165 @@
         changes += 1;
     }
 
-    fn open(chosen: crate::launcher::Page) { page = chosen; }
+    fn turn(chosen: crate::launcher::Page) { page = chosen; }
+    fn settings() { screen = crate::launcher::Screen::Settings; }
+    fn home() { screen = crate::launcher::Screen::Home; }
+    fn close() { message = String::new(); }
 </script>
 
 <div class="window">
-    <div class="side">
-        <img class="icon" src="../../../../icons/linux/128x128/icon.png" alt="ReRedemption" />
-        <h1>ReRedemption</h1>
-        <div class="tabs">
-            {#each crate::launcher::Page::ALL.to_vec() as tab (*tab)}<Tab tab={tab} page={page} open={open} />{/each}
-        </div>
-        <p class="version">{format!("Version {}", env!("CARGO_PKG_VERSION"))}</p>
-    </div>
-    <div class="main">
-        {#if page == crate::launcher::Page::Game}
-        <div class="page">
-            <p class="title">Game folder</p>
-            <p class="note">The folder with the game's Chronicles and .nob files. Leave it empty if the launcher is in that folder.</p>
-            <div class="folder">
-                <input class="path" bind:value={folder} placeholder="The launcher's own folder" onsubmit={remember} />
-                <button class="plain" onclick={browse}>Browse…</button>
+    <canvas class="all" draw={crate::launcher::backdrop} />
+    {#if screen == crate::launcher::Screen::Home}
+    <div class="home">
+        <canvas class="emblem" draw={crate::launcher::emblem(move || playing)} />
+        <div class="half">
+            <div class="side">
+                <h1>REREDEMPTION</h1>
+                <p class="about">An open engine for Vampire: The Masquerade – Redemption</p>
+                {#if !message.is_empty()}
+                <div class="plate">
+                    <p class="heading">Something went wrong</p>
+                    <p class="text">{message}</p>
+                    <button class="stone" onclick={close}>Close</button>
+                </div>
+                {:else}
+                <div class="actions">
+                    {#if game.is_some()}
+                    <div class="actions">
+                        <button class="play" onclick={play} disabled={playing}>
+                            <canvas class="all" draw={crate::launcher::gleam} />
+                            <p class="start">PLAY</p>
+                        </button>
+                        <button class="stone" onclick={settings} disabled={playing}>
+                            <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Settings)} />
+                            <p>Settings</p>
+                        </button>
+                        <button class="folder" onclick={browse} disabled={playing}>
+                            <canvas class="small" draw={crate::launcher::icon(crate::launcher::Icon::Folder)} />
+                            <p class="quiet">{crate::launcher::short(&game)}</p>
+                        </button>
+                    </div>
+                    {:else}
+                    <div class="plate">
+                        <p class="heading">Where is your game?</p>
+                        <p class="text">{crate::launcher::missing(&folder)}</p>
+                        <input class="path wide" bind:value={folder} placeholder="The launcher's own folder" onsubmit={remember} />
+                        <button class="stone" onclick={browse}>
+                            <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Folder)} />
+                            <p>Choose the folder</p>
+                        </button>
+                    </div>
+                    {/if}
+                </div>
+                {/if}
             </div>
-            {#if game.is_some()}
-            <p class="good">{crate::launcher::found(&game)}</p>
-            {:else}
-            <p class="bad">{crate::launcher::missing(&folder)}</p>
-            {/if}
-            <label class="once"><input class="box" type="checkbox" bind:checked={at_once} onchange={remember} /><p>Start the game at once</p></label>
-            <p class="note">The launcher opens when you leave the game.</p>
         </div>
-        {:else}
+    </div>
+    {:else}
+    <div class="settings">
+        <div class="tabs">
+            <button class="back" onclick={home}>
+                <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Back)} />
+                <p class="heading">Settings</p>
+            </button>
+            {#each crate::launcher::Page::ALL.to_vec() as tab (*tab)}<Tab tab={tab} page={page} open={turn} />{/each}
+        </div>
         <div class="page">
-            <p class="title">{page.title()}</p>
-            {#if game.is_none()}<p class="bad">Choose the game's folder first: the settings are kept there.</p>{/if}
-            <div class="rows">
+            {#if !message.is_empty()}<p class="bad">{message}</p>{/if}
+            {#if page == crate::launcher::Page::Launcher}
+            <div class="own">
+                <label class="line">
+                    <div class="words">
+                        <p>Start the game at once</p>
+                        <p class="quiet">The launcher shows when you leave the game</p>
+                    </div>
+                    <input class="switch" type="checkbox" switch bind:checked={at_once} onchange={remember} />
+                </label>
+                <div class="tall">
+                    <p>Game folder</p>
+                    <p class="quiet">The one with the game's Chronicles and Resource.nob. Leave it empty if the launcher is in that folder.</p>
+                    <div class="choose">
+                        <input class="path" bind:value={folder} placeholder="The launcher's own folder" onsubmit={remember} />
+                        <button class="browse" onclick={browse}>Browse…</button>
+                    </div>
+                    {#if game.is_some()}
+                    <p class="good">{crate::launcher::found(&game)}</p>
+                    {:else}
+                    <p class="bad">{crate::launcher::missing(&folder)}</p>
+                    {/if}
+                </div>
+                <p class="version">{format!("Version {}", env!("CARGO_PKG_VERSION"))}</p>
+            </div>
+            {:else}
+            <div class="own">
                 {#each rows as row (row.id)}<Setting row={row} off={game.is_none()} change={change} />{/each}
             </div>
-        </div>
-        {/if}
-        <div class="bottom">
-            <p class="message">{message}</p>
-            <button class="play" onclick={play} disabled={playing || game.is_none()}>Play</button>
+            {/if}
         </div>
     </div>
+    {/if}
+    <div class="dark" style:opacity={dark}></div>
 </div>
 
 <style>
-    .window { width: 100%; height: 100%; flex-direction: row; align-items: stretch; background: #14110f; color: #e8e0d6; font-size: 15px; }
-    .side { width: 210px; padding: 24px 14px 16px 14px; gap: 10px; background: #1c1816; justify-content: flex-start; }
-    .icon { width: 88px; height: 88px; }
-    h1 { font-size: 21px; font-weight: 600; }
-    .tabs { width: 100%; margin: 14px 0 0 0; align-items: stretch; flex: 1; justify-content: flex-start; }
-    .version { font-size: 12px; color: #81766e; }
-    .main { flex: 1; align-items: stretch; justify-content: flex-start; }
-    .page { flex: 1; padding: 28px 32px; gap: 14px; align-items: stretch; justify-content: flex-start; overflow-y: auto; }
-    .rows { align-items: stretch; }
-    .title { font-size: 22px; font-weight: 600; }
-    .note { font-size: 13px; color: #9b9088; }
-    .folder { flex-direction: row; gap: 10px; align-items: stretch; }
-    .path { flex: 1; height: 38px; background: #241f1c; border: 1px solid #453c36; color: #e8e0d6; }
-    .path:focus { background: #241f1c; outline-color: #c2323c; }
-    .plain { width: 100px; height: 38px; background: #332c28; color: #e8e0d6; border-radius: 4px; }
-    .plain:hover { background: #443a35; }
-    .good { color: #8fbf83; font-size: 13px; }
-    .bad { color: #e2907f; font-size: 13px; }
-    .once { margin: 12px 0 0 0; justify-content: flex-start; }
-    .box { background: #241f1c; border: 1px solid #5a4f47; accent-color: #a8242f; }
-    .bottom { flex-direction: row; justify-content: space-between; align-items: center; gap: 20px; padding: 16px 32px; background: #1c1816; }
-    .message { flex: 1; color: #e2907f; font-size: 13px; }
-    .play { width: 170px; height: 46px; background: #a8242f; color: white; font-size: 18px; font-weight: 600; border-radius: 5px; }
-    .play:hover { background: #c2323c; }
-    .play:active { background: #8a1c26; }
+    .window { width: 100%; height: 100%; background: #070505; color: #efe6da; font-size: 15px; }
+    .all { position: absolute; inset: 0; }
+    .dark { position: absolute; inset: 0; background: #000000; transition: opacity 0.28s ease-in-out; }
+
+    .home { width: 100%; height: 100%; flex-direction: row; padding: 24px 48px 24px 32px; gap: 32px; animation: from-left 0.3s ease-out; }
+    .emblem { flex: 1; height: 94%; }
+    .half { flex: 1.1; }
+    .side { width: 100%; max-width: 460px; align-items: stretch; }
+    h1 { font-family: Georgia, "DejaVu Serif", serif; font-size: 32px; letter-spacing: 5px; text-align: center; white-space: nowrap; }
+    .about { font-size: 13px; color: #a0938a; text-align: center; margin: 6px 0 26px 0; }
+    .actions { width: 100%; gap: 14px; align-items: stretch; }
+
+    .play { height: 64px; border-radius: 12px; corner-shape: bevel; background: linear-gradient(#c81c28, #b3121d, #6e0b13); transition: 0.12s; }
+    .play:hover { background: linear-gradient(#df2b38, #c71723, #82101a); }
+    .play:active { background: linear-gradient(#a81822, #8f0f18, #5a0910); transform: scale(0.97); }
+    .play:disabled { opacity: 1; }
+    .play:focus, .stone:focus, .back:focus, .folder:focus, .browse:focus { outline-color: #e5404a; }
+    .start { font-family: Georgia, "DejaVu Serif", serif; font-size: 23px; letter-spacing: 8px; color: #ffffff; }
+
+    .stone { height: 50px; gap: 10px; border-radius: 12px; corner-shape: bevel; background: rgba(19, 14, 13, 0.9); border: 1px solid #3a2c28; transition: 0.12s; }
+    .stone:hover { background: rgba(42, 28, 26, 0.95); border-color: #7a2a2c; }
+    .stone:active { background: rgba(14, 10, 9, 0.95); transform: scale(0.97); }
+    .stone:disabled { opacity: 1; }
+    .icon { width: 20px; height: 20px; }
+    .small { width: 16px; height: 16px; }
+    .folder { height: 34px; gap: 8px; border-radius: 8px; corner-shape: bevel; background: transparent; transition: 0.12s; }
+    .folder:hover { background: rgba(60, 40, 36, 0.4); }
+    .folder:disabled { opacity: 1; }
+
+    .plate { width: 100%; padding: 20px; gap: 12px; align-items: stretch; border-radius: 12px; corner-shape: bevel; background: rgba(19, 14, 13, 0.9); border: 1px solid #3a2c28; animation: appear 0.25s ease-out; }
+    .heading { font-family: Georgia, "DejaVu Serif", serif; font-size: 19px; }
+    .text { color: #a0938a; }
+    .quiet { font-size: 13px; color: #a0938a; }
+    .good { font-size: 13px; color: #8fbf83; }
+    .bad { font-size: 13px; color: #e2907f; }
+
+    .path { height: 40px; flex: 1; border-radius: 7px; corner-shape: bevel; background: #0e0a09; border: 1px solid #3a2c28; color: #efe6da; }
+    .wide { width: 100%; flex: none; }
+    .path:focus { background: #0e0a09; outline-color: #b3121d; }
+
+    .settings { width: 100%; height: 100%; flex-direction: row; align-items: stretch; background: rgba(7, 5, 5, 0.72); animation: from-right 0.3s ease-out; }
+    .tabs { width: 220px; padding: 18px 0; gap: 2px; align-items: stretch; justify-content: flex-start; }
+    .back { height: 48px; margin: 0 12px 8px 12px; padding: 0 10px; gap: 8px; justify-content: flex-start; border-radius: 8px; corner-shape: bevel; background: transparent; transition: 0.12s; }
+    .back:hover { background: rgba(60, 40, 36, 0.4); }
+    .page { flex: 1; padding: 22px 36px 28px 28px; gap: 10px; align-items: center; justify-content: flex-start; overflow-y: auto; scrollbar-color: #5c3a36 transparent; }
+    .own { width: 100%; max-width: 640px; align-items: stretch; }
+    .line { min-height: 60px; padding: 10px 0; gap: 20px; border-bottom: 1px solid rgba(58, 44, 40, 0.5); }
+    .words { flex: 1; align-items: stretch; gap: 2px; }
+    .switch { width: 50px; height: 26px; border-radius: 7px; corner-shape: bevel; background: #1b1514; border: 1px solid #3a2c28; transition: 0.16s; }
+    .switch::checkmark { color: #a0938a; }
+    .switch:checked { background: #5c0a10; border-color: #b3121d; color: #efe6da; }
+    .tall { padding: 14px 0; gap: 6px; align-items: stretch; }
+    .choose { flex-direction: row; gap: 10px; margin: 6px 0; align-items: stretch; }
+    .browse { width: 104px; height: 40px; border-radius: 7px; corner-shape: bevel; background: #1b1514; border: 1px solid #3a2c28; transition: 0.12s; }
+    .browse:hover { background: #2a1c1a; border-color: #7a2a2c; }
+    .version { margin: 14px 0 0 0; font-size: 13px; color: #6f645d; }
+
+    @keyframes from-left { from { opacity: 0; transform: translateX(-60px); } }
+    @keyframes from-right { from { opacity: 0; transform: translateX(60px); } }
+    @keyframes appear { from { opacity: 0; } }
 </style>
