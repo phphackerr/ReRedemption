@@ -650,7 +650,8 @@ fn save_window_roundtrip() -> Result<()> {
     containers_give_up_what_they_hold(&mut shell)?;
     blood_is_drunk_from_the_neck(&mut shell)?;
     death_ends_the_game_unless_someone_is_left(&mut shell)?;
-    quitting_a_game_leads_to_the_main_menu(&mut shell)
+    quitting_a_game_leads_to_the_main_menu(&mut shell)?;
+    an_autosave_opens_its_scene_again(&mut shell)
 }
 
 /// Control passes to the next of the party when its leader dies; once no one is left the game
@@ -1510,6 +1511,38 @@ fn who_joins_remembers_their_scene(shell: &mut WindowShell) -> Result<()> {
     let off = std::iter::zip(&place, &turned).map(|(a, b)| (a - b).abs());
     assert!(off.fold(0.0, f32::max) < 1e-6, "{place:?}");
     assert_eq!(place[9..], [568.0, 128.0, 96.0]);
+    Ok(())
+}
+
+/// The game saved as a scene was entered opens that scene as it was opened then: the first
+/// morning in the convent begins with the talk by the bed, also when it is loaded.
+#[cfg(all(test, target_os = "windows"))]
+fn an_autosave_opens_its_scene_again(shell: &mut WindowShell) -> Result<()> {
+    let opening = |shell: &WindowShell| -> Result<_> {
+        let runtime = shell.script_runtime.as_ref().context("No game")?;
+        let events = runtime.initial_events.iter();
+        let kinds = events.map(|event| format!("{event:?}"));
+        let kinds = kinds.map(|event| event.split([' ', '(']).next().unwrap_or("").to_owned());
+        let leader = runtime.current_player_guid();
+        Ok((
+            kinds.collect::<Vec<_>>(),
+            runtime.thing_position(leader),
+            shell.script_camera_owned,
+        ))
+    };
+    free_replaced_gpu_resources(shell)?;
+    shell.sequence_exit_state = SequenceExitState::default();
+    shell.saves.loaded = None;
+    shell.autosaves = true;
+    let entered = shell.try_scene_request(crate::video::new_game_request(), None, None);
+    shell.autosaves = false;
+    entered?;
+    let first = opening(shell)?;
+    assert!(first.2, "no scene by the bed");
+
+    free_replaced_gpu_resources(shell)?;
+    shell.load_slot(0)?;
+    assert_eq!(opening(shell)?, first);
     Ok(())
 }
 

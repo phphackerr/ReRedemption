@@ -2187,7 +2187,26 @@ impl WindowShell {
             .unwrap_or_default();
         self.apply_script_render_updates(&updates);
         self.show_saved_poses();
+        self.hide_disabled_weapons();
+    }
 
+    /// Lets the scripts begin the scene on show, and shows what they do.
+    pub(crate) fn begin_shown_scene(&mut self) {
+        let Some(runtime) = self.script_runtime.as_mut() else {
+            return;
+        };
+        let shown = runtime.initial_render_updates.len();
+        runtime.begin_scene();
+        let updates = runtime.initial_render_updates[shown..].to_vec();
+        self.apply_script_render_updates(&updates);
+        self.hide_disabled_weapons();
+        self.sync_player_controller_to_initial_script_transform();
+        if let Some(runtime) = &self.script_runtime {
+            self.sequence_exit_state.apply_script_runtime(runtime);
+        }
+    }
+
+    fn hide_disabled_weapons(&mut self) {
         // Startup callbacks can rebuild an actor model/weapon before a later
         // ActorEnableWeapon(false) is replayed. Re-apply the authoritative
         // runtime visibility after all initial render updates so an attached

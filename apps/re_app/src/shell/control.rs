@@ -594,9 +594,6 @@ impl WindowShell {
                         .runtime
                         .print_error(format!("Restoring {location} failed: {error:#}"));
                 }
-                if let Some(runtime) = loaded.script_runtime.as_mut() {
-                    runtime.begin_scene();
-                }
                 let resolved_request = loaded.resolved_request.clone();
                 let teleporter_arrival_target = loaded.teleporter_arrival_target;
                 self.camera = loaded
@@ -714,6 +711,20 @@ impl WindowShell {
                         target.position[2],
                     ));
                 }
+                self.current_request = Some(resolved_request);
+                self.scene_path = Some(loaded.scene_path.clone());
+                // Where the party has been stays on the map.
+                if let Some((_, location)) = self.current_chronicle_context() {
+                    let visible = re_scene::CHRONICLE_LOCATION_FLAG_MAP_VISIBLE;
+                    let known = &self.sequence_exit_state.location_flags;
+                    known.change(&location, visible, 0);
+                }
+                // The scripts remember what they open a scene with, and do not open it so again.
+                // It is saved before that, to be opened in the same way when it is loaded.
+                if !restored {
+                    self.autosave();
+                }
+                self.begin_shown_scene();
                 if let Some(camera) = &mut self.camera {
                     place_camera_behind_player(
                         camera,
@@ -723,17 +734,6 @@ impl WindowShell {
                 }
                 self.sync_and_apply_player_visual_to_controller();
                 self.seed_default_player_motion_if_unscripted();
-                self.current_request = Some(resolved_request);
-                self.scene_path = Some(loaded.scene_path.clone());
-                // Where the party has been stays on the map.
-                if let Some((_, location)) = self.current_chronicle_context() {
-                    let visible = re_scene::CHRONICLE_LOCATION_FLAG_MAP_VISIBLE;
-                    let known = &self.sequence_exit_state.location_flags;
-                    known.change(&location, visible, 0);
-                }
-                if !restored {
-                    self.autosave();
-                }
                 self.run_initial_script_events();
                 self.start_scene_title();
                 self.scene_just_loaded = true;
