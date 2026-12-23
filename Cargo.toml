@@ -33,6 +33,7 @@ fused = { git = "https://github.com/phphackerr/fused", rev = "ec6847e3340fb0cebf
 fused-compiler = { git = "https://github.com/phphackerr/fused", rev = "ec6847e3340fb0cebfd1fd4f5fa7e66281405752" }
 glam = "0.34.3"
 pollster = "1.0.3"
+rayon = "1.11"
 rodio = { version = "0.23.0", default-features = false, features = [
     "playback",
     "wav",

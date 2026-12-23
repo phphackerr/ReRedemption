@@ -171,12 +171,12 @@ pub fn upload_changed_scene_static_resources(
             {
                 return mask.clone();
             }
-            let rgba = rasterize_silhouette_shadow_mask_from_model(
+            let mask = rasterize_silhouette_shadow_mask_from_model(
                 shadow,
                 &model_vertices,
                 &model_indices,
             );
-            upload_silhouette_shadow_mask_texture(device, queue, &upload.scene_name, index, &rgba)
+            upload_silhouette_shadow_mask_texture(device, queue, &upload.scene_name, index, &mask)
         })
         .collect::<Vec<_>>();
 
@@ -289,20 +289,9 @@ pub fn upload_changed_scene_static_resources(
         max_thing_shadows: upload.visual.max_thing_shadows as usize,
         silhouette_shadow_receiver_ranges,
         shadow_receivers_by_sector,
-        silhouette_shadow_last_update_ms: vec![None; upload.silhouette_shadows.len()],
+        silhouette_shadows_outdated: vec![true; upload.silhouette_shadows.len()],
         parts_without_shadow: BTreeSet::new(),
-        silhouette_shadow_mask_scratch: vec![
-            0;
-            SILHOUETTE_SHADOW_MASK_SIZE
-                * SILHOUETTE_SHADOW_MASK_SIZE
-        ],
-        silhouette_shadow_rgba_scratch: vec![
-            0;
-            SILHOUETTE_SHADOW_MASK_SIZE
-                * SILHOUETTE_SHADOW_MASK_SIZE
-                * 4
-        ],
-        silhouette_shadow_projected_scratch: Vec::new(),
+        silhouette_shadow_drawings: Vec::new(),
         model_animation_scratch: AnimationScratch::default(),
         model_light_style_vertices: models.light_style_vertices,
         thing_lit_drawables: BTreeSet::new(),
@@ -652,11 +641,11 @@ impl GpuSceneStaticResources {
             if index < self.silhouette_shadows.len() {
                 // Its mask is drawn anew before it is next seen.
                 self.silhouette_shadow_receiver_ranges[index] = receivers;
-                self.silhouette_shadow_last_update_ms[index] = None;
+                self.silhouette_shadows_outdated[index] = true;
                 self.silhouette_shadows[index] = shadow;
                 continue;
             }
-            let rgba = rasterize_silhouette_shadow_mask_from_model(
+            let mask = rasterize_silhouette_shadow_mask_from_model(
                 &shadow,
                 &self.model_vertices,
                 &self.model_indices,
@@ -667,10 +656,10 @@ impl GpuSceneStaticResources {
                     queue,
                     &upload.scene_name,
                     index,
-                    &rgba,
+                    &mask,
                 ));
             self.silhouette_shadow_receiver_ranges.push(receivers);
-            self.silhouette_shadow_last_update_ms.push(None);
+            self.silhouette_shadows_outdated.push(true);
             self.silhouette_shadows.push(shadow);
         }
     }

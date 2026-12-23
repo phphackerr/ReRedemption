@@ -512,7 +512,7 @@ impl GpuSceneStaticResources {
             &self.model_vertices,
             &mut ranges,
         );
-        self.update_active_silhouette_shadows(queue, animation_time_ms, false, Some(&ranges));
+        self.outdate_silhouette_shadows_of_vertices(&ranges);
         true
     }
 
@@ -803,7 +803,7 @@ impl GpuSceneStaticResources {
             &self.model_vertices,
             &mut ranges,
         );
-        self.update_active_silhouette_shadows(queue, animation_time_ms, false, Some(&ranges));
+        self.outdate_silhouette_shadows_of_vertices(&ranges);
         true
     }
 

@@ -628,19 +628,11 @@ fn a_part_put_away_is_missing_from_the_shadow() {
     };
     let size = SILHOUETTE_SHADOW_MASK_SIZE;
     let dark = |hidden: &BTreeSet<(usize, u32)>| {
-        let mut rgba = vec![0; size * size * 4];
-        rasterize_silhouette_shadow_mask_from_model_into(
-            &shadow,
-            hidden,
-            &vertices,
-            &[0, 1, 2, 0, 1, 2],
-            &mut rgba,
-            &mut vec![0; size * size],
-            &mut Vec::new(),
-        );
+        let mut drawing = SilhouetteShadowDrawing::default();
+        drawing.draw(&shadow, hidden, &vertices, &[0, 1, 2, 0, 1, 2]);
         let on_side = |right: bool| {
-            let mut pixels = rgba.chunks_exact(4).enumerate();
-            pixels.any(|(index, pixel)| pixel[3] != 0 && (index % size >= size / 2) == right)
+            let mut texels = drawing.mask.iter().enumerate();
+            texels.any(|(index, &dark)| dark != 0 && (index % size >= size / 2) == right)
         };
         [on_side(false), on_side(true)]
     };

@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 bytemuck.workspace = true
 glam.workspace = true
+rayon.workspace = true
 re_assets = { path = "../re_assets" }
 re_config = { path = "../re_config" }
 re_core = { path = "../re_core" }

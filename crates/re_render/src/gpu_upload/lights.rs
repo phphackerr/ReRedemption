@@ -225,7 +225,7 @@ impl GpuSceneStaticResources {
             &self.blueprint.sector_topology,
         );
         let (changed_rough_casters, changed_silhouette_slots) = if migrated_casters != 0 {
-            self.reselect_rough_shadow_sources_for_current_active_sectors(queue, light_styles)
+            self.reselect_rough_shadow_sources_for_current_active_sectors(light_styles)
         } else {
             (0, Vec::new())
         };

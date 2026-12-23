@@ -353,34 +353,23 @@ impl SceneRenderPipeline {
         camera_position: [f32; 3],
         camera_focus: [f32; 3],
         camera_forward: [f32; 3],
-        animation_time_ms: u64,
     ) {
         let hidden = self.hidden_shadow_parts();
         if hidden != self.resources.parts_without_shadow {
             self.resources.parts_without_shadow = hidden;
-            self.resources.silhouette_shadow_last_update_ms.fill(None);
+            self.resources.silhouette_shadows_outdated.fill(true);
         }
-        self.resources.update_silhouette_shadows_for_camera(
-            queue,
+        let mut active = self.resources.select_active_silhouette_shadows(
             camera_position,
             camera_focus,
             camera_forward,
-            animation_time_ms,
         );
-        if self.hidden_model_thing_indices.is_empty() {
-            return;
-        }
-        let active = std::mem::take(&mut self.resources.active_silhouette_shadow_indices);
-        let hidden = &self.hidden_model_thing_indices;
-        self.resources.active_silhouette_shadow_indices = active
-            .into_iter()
-            .filter(|shadow_index| {
-                self.resources
-                    .silhouette_shadows
-                    .get(*shadow_index)
-                    .is_none_or(|shadow| !hidden.contains(&shadow.thing_index))
-            })
-            .collect();
+        active.retain(|&index| {
+            let thing_index = self.resources.silhouette_shadows[index].thing_index;
+            !self.hidden_model_thing_indices.contains(&thing_index)
+        });
+        self.resources.active_silhouette_shadow_indices = active;
+        self.resources.redraw_silhouette_shadows(queue);
     }
 
     pub(crate) fn encode_projected_shadow_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {

@@ -1,6 +1,7 @@
 //! Shadow passes.
 
 use super::*;
+use rayon::prelude::*;
 
 #[derive(Debug, Clone)]
 pub struct GpuSilhouetteShadowMask {
@@ -369,19 +370,9 @@ pub(crate) fn rasterize_silhouette_shadow_mask_from_model(
     model_vertices: &[ModelUploadVertex],
     model_indices: &[u32],
 ) -> Vec<u8> {
-    let mut rgba = vec![0u8; SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE * 4];
-    let mut mask = vec![0u8; SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE];
-    let mut projected = Vec::new();
-    rasterize_silhouette_shadow_mask_from_model_into(
-        shadow,
-        &BTreeSet::new(),
-        model_vertices,
-        model_indices,
-        &mut rgba,
-        &mut mask,
-        &mut projected,
-    );
-    rgba
+    let mut drawing = SilhouetteShadowDrawing::default();
+    drawing.draw(shadow, &BTreeSet::new(), model_vertices, model_indices);
+    drawing.mask
 }
 
 pub(crate) fn silhouette_shadow_source_intersects_ranges(
@@ -397,26 +388,46 @@ pub(crate) fn silhouette_shadow_source_intersects_ranges(
     })
 }
 
-/// Draws the picture of `shadow`, of all its model but the `hidden` parts, each the index of a
-/// drawable and of a batch of it.
-pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
+/// The picture of a full shadow and what it takes to draw it, kept for the next one.
+#[derive(Debug, Default)]
+pub(crate) struct SilhouetteShadowDrawing {
+    /// How dark each texel is.
+    pub(crate) mask: Vec<u8>,
+    projected: Vec<glam::Vec2>,
+}
+
+impl SilhouetteShadowDrawing {
+    /// Draws the picture of `shadow`, of all its model but the `hidden` parts, each the index of
+    /// a drawable and of a batch of it.
+    pub(crate) fn draw(
+        &mut self,
+        shadow: &SilhouetteShadowUpload,
+        hidden: &BTreeSet<(usize, u32)>,
+        model_vertices: &[ModelUploadVertex],
+        model_indices: &[u32],
+    ) {
+        self.mask.clear();
+        self.mask
+            .resize(SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE, 0);
+        rasterize_silhouette_shadow_mask(
+            shadow,
+            hidden,
+            model_vertices,
+            model_indices,
+            &mut self.mask,
+            &mut self.projected,
+        );
+    }
+}
+
+fn rasterize_silhouette_shadow_mask(
     shadow: &SilhouetteShadowUpload,
     hidden: &BTreeSet<(usize, u32)>,
     model_vertices: &[ModelUploadVertex],
     model_indices: &[u32],
-    rgba: &mut [u8],
     mask: &mut [u8],
     projected: &mut Vec<glam::Vec2>,
 ) {
-    rgba.fill(0);
-    mask.fill(0);
-    projected.clear();
-    if rgba.len() != SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE * 4
-        || mask.len() != SILHOUETTE_SHADOW_MASK_SIZE * SILHOUETTE_SHADOW_MASK_SIZE
-    {
-        return;
-    }
-
     let projection_center = glam::Vec3::from_array(shadow.projection_center);
     let projection_radius = shadow.projection_radius;
     let projection_half_extents = glam::Vec2::from_array(shadow.projection_half_extents);
@@ -500,20 +511,6 @@ pub(crate) fn rasterize_silhouette_shadow_mask_from_model_into(
             }
         }
     }
-
-    for y in 0..SILHOUETTE_SHADOW_MASK_SIZE {
-        for x in 0..SILHOUETTE_SHADOW_MASK_SIZE {
-            let alpha = mask[y * SILHOUETTE_SHADOW_MASK_SIZE + x];
-            if alpha == 0 {
-                continue;
-            }
-            let offset = (y * SILHOUETTE_SHADOW_MASK_SIZE + x) * 4;
-            rgba[offset] = 255;
-            rgba[offset + 1] = 255;
-            rgba[offset + 2] = 255;
-            rgba[offset + 3] = alpha;
-        }
-    }
 }
 
 pub(crate) fn rasterize_silhouette_triangle(
@@ -532,12 +529,24 @@ pub(crate) fn rasterize_silhouette_triangle(
         step_fixed: i64,
     }
 
+    // Every edge is rounded four times. The rounding of the standard library is a call to a
+    // function where the processor need not have an instruction for it.
+    fn ceil(value: f32) -> i32 {
+        let whole = value as i32;
+        whole.saturating_add(i32::from((whole as f32) < value))
+    }
+
+    fn floor(value: f32) -> i64 {
+        let whole = value as i64;
+        whole.saturating_sub(i64::from((whole as f32) > value))
+    }
+
     fn game_edge(mut a: glam::Vec2, mut b: glam::Vec2) -> Option<Edge> {
         if b.y < a.y {
             std::mem::swap(&mut a, &mut b);
         }
-        let first_y = a.y.ceil() as i32;
-        let end_y = b.y.ceil() as i32;
+        let first_y = ceil(a.y);
+        let end_y = ceil(b.y);
         let rows = end_y.saturating_sub(first_y);
         if rows <= 0 {
             return None;
@@ -548,7 +557,7 @@ pub(crate) fn rasterize_silhouette_triangle(
             return Some(Edge {
                 first_y,
                 end_y,
-                x_fixed: (a.x * FIXED_SCALE).floor() as i64,
+                x_fixed: floor(a.x * FIXED_SCALE),
                 step_fixed: 0,
             });
         }
@@ -561,8 +570,8 @@ pub(crate) fn rasterize_silhouette_triangle(
         Some(Edge {
             first_y,
             end_y,
-            x_fixed: (x_at_first_y * FIXED_SCALE).floor() as i64,
-            step_fixed: (slope * FIXED_SCALE).floor() as i64,
+            x_fixed: floor(x_at_first_y * FIXED_SCALE),
+            step_fixed: floor(slope * FIXED_SCALE),
         })
     }
 
@@ -627,9 +636,7 @@ pub(crate) fn rasterize_silhouette_triangle(
             continue;
         }
         let row = y as usize * SILHOUETTE_SHADOW_MASK_SIZE;
-        for x in start_x..end_x {
-            mask[row + x as usize] = 255;
-        }
+        mask[row + start_x as usize..row + end_x as usize].fill(255);
     }
 }
 
@@ -779,7 +786,7 @@ pub(crate) fn upload_silhouette_shadow_mask_texture(
     queue: &wgpu::Queue,
     scene_name: &str,
     index: usize,
-    rgba: &[u8],
+    mask: &[u8],
 ) -> GpuSilhouetteShadowMask {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(&format!("{scene_name} full shadow mask {index}")),
@@ -791,31 +798,26 @@ pub(crate) fn upload_silhouette_shadow_mask_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
+        format: wgpu::TextureFormat::R8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some((SILHOUETTE_SHADOW_MASK_SIZE * 4) as u32),
-            rows_per_image: Some(SILHOUETTE_SHADOW_MASK_SIZE as u32),
-        },
-        wgpu::Extent3d {
-            width: SILHOUETTE_SHADOW_MASK_SIZE as u32,
-            height: SILHOUETTE_SHADOW_MASK_SIZE as u32,
-            depth_or_array_layers: 1,
-        },
-    );
+    write_silhouette_shadow_mask(queue, &texture, mask);
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     GpuSilhouetteShadowMask { texture, view }
+}
+
+fn write_silhouette_shadow_mask(queue: &wgpu::Queue, texture: &wgpu::Texture, mask: &[u8]) {
+    queue.write_texture(
+        texture.as_image_copy(),
+        mask,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(SILHOUETTE_SHADOW_MASK_SIZE as u32),
+            rows_per_image: Some(SILHOUETTE_SHADOW_MASK_SIZE as u32),
+        },
+        texture.size(),
+    );
 }
 
 impl GpuSceneStaticResources {
@@ -923,15 +925,13 @@ impl GpuSceneStaticResources {
 
     pub fn update_rough_shadow_light_styles(
         &mut self,
-        queue: &wgpu::Queue,
         light_styles: &re_scene::LightStyleRuntime,
     ) -> (usize, Vec<usize>) {
-        self.reselect_rough_shadow_sources_for_current_active_sectors(queue, light_styles)
+        self.reselect_rough_shadow_sources_for_current_active_sectors(light_styles)
     }
 
     pub fn update_rough_shadow_active_sectors(
         &mut self,
-        queue: &wgpu::Queue,
         active_sectors: &BTreeSet<u32>,
         light_styles: &re_scene::LightStyleRuntime,
     ) -> (usize, Vec<usize>) {
@@ -939,7 +939,7 @@ impl GpuSceneStaticResources {
             return (0, Vec::new());
         }
         self.active_shadow_sectors = active_sectors.clone();
-        self.reselect_rough_shadow_sources_for_current_active_sectors(queue, light_styles)
+        self.reselect_rough_shadow_sources_for_current_active_sectors(light_styles)
     }
 
     pub(crate) fn current_active_shadow_lights(&self) -> Vec<WorldDynamicLightUpload> {
@@ -951,7 +951,6 @@ impl GpuSceneStaticResources {
 
     pub(crate) fn reselect_rough_shadow_sources_for_current_active_sectors(
         &mut self,
-        queue: &wgpu::Queue,
         light_styles: &re_scene::LightStyleRuntime,
     ) -> (usize, Vec<usize>) {
         if self.blueprint.visual.shadow_mode <= 1 {
@@ -975,7 +974,7 @@ impl GpuSceneStaticResources {
         }
         let (changed_silhouette_slots, mask_changed_slots) =
             self.sync_silhouette_shadow_sources_from_rough_for_things(&changed);
-        self.rerasterize_silhouette_shadow_masks_for_indices(queue, &mask_changed_slots);
+        self.outdate_silhouette_shadows(&mask_changed_slots);
         (changed_count, changed_silhouette_slots)
     }
 
@@ -1046,58 +1045,24 @@ impl GpuSceneStaticResources {
         (changed_shadow_indices, mask_changed_shadow_indices)
     }
 
-    pub(crate) fn rerasterize_silhouette_shadow_masks_for_indices(
-        &mut self,
-        queue: &wgpu::Queue,
-        shadow_indices: &[usize],
-    ) -> bool {
-        if shadow_indices.is_empty() {
-            return false;
-        }
-        let model_vertices = &self.model_vertices;
-        let model_indices = &self.model_indices;
-        let mut updated = false;
-        for &shadow_index in shadow_indices {
-            let Some(shadow) = self.silhouette_shadows.get(shadow_index) else {
-                continue;
-            };
-            if shadow.alpha <= 0.0 {
-                continue;
+    /// The pictures of these shadows are out of date.
+    pub(crate) fn outdate_silhouette_shadows(&mut self, shadow_indices: &[usize]) {
+        for &index in shadow_indices {
+            if let Some(outdated) = self.silhouette_shadows_outdated.get_mut(index) {
+                *outdated = true;
             }
-            let Some(mask) = self.silhouette_shadow_masks.get(shadow_index) else {
-                continue;
-            };
-            rasterize_silhouette_shadow_mask_from_model_into(
-                shadow,
-                &self.parts_without_shadow,
-                model_vertices,
-                model_indices,
-                &mut self.silhouette_shadow_rgba_scratch,
-                &mut self.silhouette_shadow_mask_scratch,
-                &mut self.silhouette_shadow_projected_scratch,
-            );
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &mask.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &self.silhouette_shadow_rgba_scratch,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some((SILHOUETTE_SHADOW_MASK_SIZE * 4) as u32),
-                    rows_per_image: Some(SILHOUETTE_SHADOW_MASK_SIZE as u32),
-                },
-                wgpu::Extent3d {
-                    width: SILHOUETTE_SHADOW_MASK_SIZE as u32,
-                    height: SILHOUETTE_SHADOW_MASK_SIZE as u32,
-                    depth_or_array_layers: 1,
-                },
-            );
-            updated = true;
         }
-        updated
+    }
+
+    /// The pictures of the shadows of what has these vertices are out of date.
+    pub(crate) fn outdate_silhouette_shadows_of_vertices(&mut self, ranges: &[(usize, usize)]) {
+        for (shadow, outdated) in self
+            .silhouette_shadows
+            .iter()
+            .zip(&mut self.silhouette_shadows_outdated)
+        {
+            *outdated = *outdated || silhouette_shadow_source_intersects_ranges(shadow, ranges);
+        }
     }
 
     pub(crate) fn recompute_silhouette_shadow_receivers_for_thing(&mut self, thing_index: usize) {
@@ -1119,21 +1084,33 @@ impl GpuSceneStaticResources {
         }
     }
 
-    pub fn update_silhouette_shadows_for_camera(
-        &mut self,
-        queue: &wgpu::Queue,
-        camera_position: [f32; 3],
-        camera_focus: [f32; 3],
-        camera_forward: [f32; 3],
-        animation_time_ms: u64,
-    ) -> bool {
-        if self.silhouette_shadows.is_empty() {
-            return false;
+    /// Draws anew the pictures that are out of date of the shadows about to be seen. However
+    /// often a model has moved since the last frame, its shadows are drawn once.
+    pub(crate) fn redraw_silhouette_shadows(&mut self, queue: &wgpu::Queue) {
+        let due = self
+            .active_silhouette_shadow_indices
+            .iter()
+            .copied()
+            .filter(|&index| self.silhouette_shadows_outdated.get(index) == Some(&true))
+            .collect::<Vec<_>>();
+        if self.silhouette_shadow_drawings.len() < due.len() {
+            self.silhouette_shadow_drawings
+                .resize_with(due.len(), Default::default);
         }
-        let active =
-            self.select_active_silhouette_shadows(camera_position, camera_focus, camera_forward);
-        self.active_silhouette_shadow_indices = active;
-        self.update_active_silhouette_shadows(queue, animation_time_ms, false, None)
+        let shadows = &self.silhouette_shadows;
+        let hidden = &self.parts_without_shadow;
+        let (vertices, indices) = (&self.model_vertices, &self.model_indices);
+        due.par_iter()
+            .zip(&mut self.silhouette_shadow_drawings)
+            .for_each(|(&index, drawing)| {
+                drawing.draw(&shadows[index], hidden, vertices, indices);
+            });
+        for (&index, drawing) in due.iter().zip(&self.silhouette_shadow_drawings) {
+            if let Some(mask) = self.silhouette_shadow_masks.get(index) {
+                write_silhouette_shadow_mask(queue, &mask.texture, &drawing.mask);
+            }
+            self.silhouette_shadows_outdated[index] = false;
+        }
     }
 
     pub(crate) fn select_active_silhouette_shadows(
@@ -1224,84 +1201,6 @@ impl GpuSceneStaticResources {
             if same_thing_count >= self.max_thing_shadows {
                 return false;
             }
-        }
-        true
-    }
-
-    pub(crate) fn update_active_silhouette_shadows(
-        &mut self,
-        queue: &wgpu::Queue,
-        animation_time_ms: u64,
-        force: bool,
-        changed_model_vertex_ranges: Option<&[(usize, usize)]>,
-    ) -> bool {
-        if self.active_silhouette_shadow_indices.is_empty() {
-            return false;
-        }
-
-        let model_vertices = &self.model_vertices;
-        let model_indices = &self.model_indices;
-        let mut updated = false;
-        for shadow_index in &self.active_silhouette_shadow_indices {
-            let last_update_ms = self
-                .silhouette_shadow_last_update_ms
-                .get(*shadow_index)
-                .copied()
-                .flatten();
-            if !force && last_update_ms == Some(animation_time_ms) {
-                continue;
-            }
-            if let Some(shadow) = self.silhouette_shadows.get(*shadow_index) {
-                // A mask never drawn yet may hold another shadow's picture.
-                if !force
-                    && last_update_ms.is_some()
-                    && let Some(ranges) = changed_model_vertex_ranges
-                    && !silhouette_shadow_source_intersects_ranges(shadow, ranges)
-                {
-                    if let Some(last) = self.silhouette_shadow_last_update_ms.get_mut(*shadow_index)
-                    {
-                        *last = Some(animation_time_ms);
-                    }
-                    continue;
-                }
-                if let Some(mask) = self.silhouette_shadow_masks.get(*shadow_index) {
-                    rasterize_silhouette_shadow_mask_from_model_into(
-                        shadow,
-                        &self.parts_without_shadow,
-                        model_vertices,
-                        model_indices,
-                        &mut self.silhouette_shadow_rgba_scratch,
-                        &mut self.silhouette_shadow_mask_scratch,
-                        &mut self.silhouette_shadow_projected_scratch,
-                    );
-                    queue.write_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &mask.texture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d::ZERO,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        &self.silhouette_shadow_rgba_scratch,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some((SILHOUETTE_SHADOW_MASK_SIZE * 4) as u32),
-                            rows_per_image: Some(SILHOUETTE_SHADOW_MASK_SIZE as u32),
-                        },
-                        wgpu::Extent3d {
-                            width: SILHOUETTE_SHADOW_MASK_SIZE as u32,
-                            height: SILHOUETTE_SHADOW_MASK_SIZE as u32,
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                }
-                updated = true;
-                if let Some(last) = self.silhouette_shadow_last_update_ms.get_mut(*shadow_index) {
-                    *last = Some(animation_time_ms);
-                }
-            }
-        }
-        if !updated {
-            return false;
         }
         true
     }

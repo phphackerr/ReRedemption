@@ -1770,7 +1770,7 @@ impl SceneRenderPipeline {
         if !active_sectors.is_empty() && active_sectors != self.current_active_sectors {
             let (changed_rough_casters, changed_silhouette_slots) = self
                 .resources
-                .update_rough_shadow_active_sectors(queue, &active_sectors, &self.light_styles);
+                .update_rough_shadow_active_sectors(&active_sectors, &self.light_styles);
             self.current_active_sectors = active_sectors;
             if changed_rough_casters != 0 {
                 self.update_world_shadowblob_bind_groups(queue);
@@ -1787,7 +1787,6 @@ impl SceneRenderPipeline {
             camera.eye_position(),
             camera.target,
             camera.forward_direction(),
-            self.animation_time_ms,
         );
     }
 
@@ -1861,7 +1860,6 @@ impl SceneRenderPipeline {
             camera.eye_position(),
             camera.target,
             camera.forward_direction(),
-            self.animation_time_ms,
         );
     }
 

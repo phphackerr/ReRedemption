@@ -211,12 +211,9 @@ impl GpuSceneStaticResources {
             .iter()
             .map(|(thing_index, _)| *thing_index)
             .collect::<BTreeSet<_>>();
-        let (changed_silhouette_slots, silhouette_masks_to_rerasterize) =
+        let (changed_silhouette_slots, outdated_silhouettes) =
             self.sync_silhouette_shadow_sources_from_rough_for_things(&silhouette_sync_things);
-        self.rerasterize_silhouette_shadow_masks_for_indices(
-            queue,
-            &silhouette_masks_to_rerasterize,
-        );
+        self.outdate_silhouette_shadows(&outdated_silhouettes);
         let Some(model_vertex_buffer) = self.buffers.model_vertex.as_ref() else {
             return (0, Vec::new());
         };
@@ -299,23 +296,17 @@ impl GpuSceneStaticResources {
             .iter()
             .map(|(thing_index, _, _)| *thing_index)
             .collect::<BTreeSet<_>>();
-        let (changed_silhouette_slots, mut silhouette_masks_to_rerasterize) =
+        let (changed_silhouette_slots, mut outdated_silhouettes) =
             self.sync_silhouette_shadow_sources_from_rough_for_things(&rotated_things);
-        silhouette_masks_to_rerasterize.extend(
-            self.silhouette_shadows
-                .iter()
-                .enumerate()
-                .filter_map(|(index, shadow)| {
-                    (shadow.alpha > 0.0 && rotated_things.contains(&shadow.thing_index))
-                        .then_some(index)
-                }),
-        );
-        silhouette_masks_to_rerasterize.sort_unstable();
-        silhouette_masks_to_rerasterize.dedup();
-        self.rerasterize_silhouette_shadow_masks_for_indices(
-            queue,
-            &silhouette_masks_to_rerasterize,
-        );
+        outdated_silhouettes.extend(self.silhouette_shadows.iter().enumerate().filter_map(
+            |(index, shadow)| {
+                (shadow.alpha > 0.0 && rotated_things.contains(&shadow.thing_index))
+                    .then_some(index)
+            },
+        ));
+        outdated_silhouettes.sort_unstable();
+        outdated_silhouettes.dedup();
+        self.outdate_silhouette_shadows(&outdated_silhouettes);
         let Some(model_vertex_buffer) = self.buffers.model_vertex.as_ref() else {
             return (0, Vec::new());
         };

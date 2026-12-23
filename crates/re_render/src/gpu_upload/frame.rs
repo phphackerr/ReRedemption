@@ -21,12 +21,11 @@ pub struct GpuSceneStaticResources {
     pub silhouette_shadow_receiver_ranges: Vec<Vec<(u32, u32)>>,
     /// The shadow receivers of each sector, by index.
     pub(crate) shadow_receivers_by_sector: Vec<Vec<u32>>,
-    pub silhouette_shadow_last_update_ms: Vec<Option<u64>>,
+    /// Whether the picture of each full shadow shows its model as it was before.
+    pub(crate) silhouette_shadows_outdated: Vec<bool>,
     /// The parts of models, by drawable and batch, that are put away and cast no shadow.
     pub parts_without_shadow: BTreeSet<(usize, u32)>,
-    pub(crate) silhouette_shadow_mask_scratch: Vec<u8>,
-    pub(crate) silhouette_shadow_rgba_scratch: Vec<u8>,
-    pub(crate) silhouette_shadow_projected_scratch: Vec<glam::Vec2>,
+    pub(crate) silhouette_shadow_drawings: Vec<SilhouetteShadowDrawing>,
     pub(crate) model_animation_scratch: AnimationScratch,
     pub model_light_style_vertices: Vec<GpuModelLightStyleVertex>,
     /// The models lit by the light of things last time, by their place in `model_drawables`.
@@ -314,6 +313,16 @@ impl GpuSceneStaticResources {
                 collapsed.len() as u32,
             ));
         }
+        if !changed.is_empty() {
+            for (shadow, outdated) in self
+                .silhouette_shadows
+                .iter()
+                .zip(&mut self.silhouette_shadows_outdated)
+            {
+                let mut sources = shadow.source_ranges.iter();
+                *outdated |= sources.any(|source| source.drawable_index == drawable_index);
+            }
+        }
         changed
     }
 
@@ -467,7 +476,7 @@ impl GpuSceneStaticResources {
                     .then_some(index)
             })
             .collect::<Vec<_>>();
-        self.rerasterize_silhouette_shadow_masks_for_indices(queue, &shadow_indices);
+        self.outdate_silhouette_shadows(&shadow_indices);
         changed
     }
 

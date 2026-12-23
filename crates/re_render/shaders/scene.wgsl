@@ -430,7 +430,7 @@ fn fs_world_full_shadow(input: VertexOut) -> @location(0) vec4<f32> {
     }
 
     // The silhouette mask is white with coverage in alpha.
-    let profile = textureSample(base_texture, linear_sampler, uv).a;
+    let profile = textureSample(base_texture, linear_sampler, uv).r;
     // The shadow frame runs from the caster's feet (v = 0) to past its head (v = 1). The full
     // light strength darkens the feet end and a third of it the far end, interpolated across
     // the frame; the uniform carries that far-end third.

@@ -114,6 +114,12 @@ cpal 0.18.2 (Apache-2.0)
     https://github.com/RustAudio/cpal
 crc32fast 1.5.0 (MIT)
     https://github.com/srijs/rust-crc32fast
+crossbeam-deque 0.8.8 (MIT)
+    https://github.com/crossbeam-rs/crossbeam
+crossbeam-epoch 0.9.21 (MIT)
+    https://github.com/crossbeam-rs/crossbeam
+crossbeam-utils 0.8.21 (MIT)
+    https://github.com/crossbeam-rs/crossbeam
 cssparser 0.37.0 (MPL-2.0)
     https://github.com/servo/rust-cssparser
 cssparser-color 0.5.0 (MPL-2.0)
@@ -418,6 +424,10 @@ range-alloc 0.1.5 (MIT)
     https://github.com/gfx-rs/range-alloc
 raw-window-handle 0.6.2 (MIT)
     https://github.com/rust-windowing/raw-window-handle
+rayon 1.12.0 (MIT)
+    https://github.com/rayon-rs/rayon
+rayon-core 1.13.0 (MIT)
+    https://github.com/rayon-rs/rayon
 read-fonts 0.47.0 (MIT)
     https://github.com/googlefonts/fontations
 regex-automata 0.4.14 (MIT)
@@ -1654,6 +1664,40 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+crossbeam-deque 0.8.8
+crossbeam-epoch 0.9.21
+crossbeam-utils 0.8.21
+================================================================================
+
+The MIT License (MIT)
+
+Copyright (c) 2019 The Crossbeam Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 cssparser 0.37.0
@@ -3129,6 +3173,8 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 lazy_static 1.5.0
+rayon 1.12.0
+rayon-core 1.13.0
 ================================================================================
 
 Copyright (c) 2010 The Rust Project Developers
