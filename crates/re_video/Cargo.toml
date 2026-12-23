@@ -1,8 +1,10 @@
 [package]
 name = "re_video"
+description = "Movie playback of ReRedemption"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 fast_image_resize = { version = "6.2.0", features = ["only_u8x4"] }

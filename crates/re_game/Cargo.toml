@@ -1,8 +1,10 @@
 [package]
 name = "re_game"
+description = "Game rules, world state and AI of ReRedemption"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true

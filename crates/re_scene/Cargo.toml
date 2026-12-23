@@ -1,8 +1,10 @@
 [package]
 name = "re_scene"
+description = "Scene model of ReRedemption"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 bytemuck.workspace = true

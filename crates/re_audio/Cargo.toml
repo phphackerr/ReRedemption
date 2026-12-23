@@ -1,8 +1,10 @@
 [package]
 name = "re_audio"
+description = "Sound, music and voice playback of ReRedemption"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true

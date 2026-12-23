@@ -9,13 +9,21 @@ game's folder (the one containing `Chronicles`, `scenes` and the `.nob` archives
 
 ## Status
 
-Early development, not playable yet. Scenes render with lighting, particles and the in-game UI, and
-the game's scripts run, but the campaign cannot be played through. Current work is bringing up the
-opening sequence.
+In testing. The single-player game runs from its opening on: exploring, conversations, combat,
+disciplines, companions, shops, the haven, cutscenes, saving and loading, with saves the game itself
+reads and writes. It has not yet been confirmed from beginning to end in one go, so expect bugs.
+Network play and the Storyteller mode are not implemented. Android is at an early stage.
+
+## Playing
+
+Unpack a release into the game's folder and start `ReRedemption` there, or start it from anywhere
+with `--game-data <game folder>`. Options are kept in `reredemption.ini` in the game's folder and
+saves go to its `SaveGames` folder, so keep a copy of saves you care about.
 
 ## Requirements
 
-- Rust (stable, edition 2024).
+- Rust (stable, edition 2024) to build it. On Linux also the ALSA development files
+  (`libasound2-dev`) and `pkg-config`.
 - A GPU with DirectX 12, Vulkan, Metal or OpenGL support. On Windows the order is DirectX 12
   (which also runs on DirectX 11 class GPUs), then Vulkan, then OpenGL; elsewhere Vulkan, then
   Metal, then OpenGL. Set `WGPU_BACKEND` (`dx12`, `vulkan`, `metal`, `gl`) to force one.
@@ -154,7 +162,9 @@ crates/
   re_game       the game: script host, world state, AI, combat, items, party, conversations
   re_ui         UI model: pane contents, layout and hit-testing
   re_render     wgpu renderer for scenes, particles, shadows and the UI
+  re_save       the game's save files
   re_audio      sound, music and voice playback
+  re_video      Bink movie playback
   re_input      keyboard, mouse and touch state
 ```
 
@@ -169,6 +179,9 @@ re_app ─┬─ re_render ─┬─ re_ui ─┐
         ├─ re_config
         └─ re_input
 ```
+
+`re_save` rests on `re_formats` and serves `re_game` and `re_app`; `re_video` stands on its own below
+`re_app`.
 
 ## Development
 
@@ -188,8 +201,29 @@ cargo run --release -p re_app -- --game-data <game folder> --render-scene-gpu-sm
 
 GPU smoke frames differ slightly between backends; compare hashes on the same backend.
 
+### Making a release
+
+```powershell
+python tools/licenses.py   # after changing dependencies: renews THIRD_PARTY_LICENSES.txt
+python tools/package.py    # builds the program and packs it with its papers into dist/
+```
+
+## Licence
+
+Copyright (C) 2026 phphackerr and contributors.
+
+ReRedemption is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE.
+
+It stands on the work of many others: see the [credits](CREDITS.md) and the
+[licences of the software it uses](THIRD_PARTY_LICENSES.txt).
+
 ## Legal
 
-ReRedemption is an independent project and is not affiliated with or endorsed by the rights holders
-of *Vampire: The Masquerade – Redemption*. All trademarks belong to their respective owners. This
-repository contains no game assets.
+ReRedemption is an independent project. It is not affiliated with or endorsed by
+Nihilistic Software, Activision, Paradox Interactive or any other holder of rights in *Vampire: The
+Masquerade – Redemption*. All trademarks belong to their respective owners. This repository and its
+releases contain no files of the game; a legally acquired copy is needed to play.

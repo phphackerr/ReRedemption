@@ -1,8 +1,10 @@
 [package]
 name = "re_input"
+description = "Keyboard, mouse and touch state of ReRedemption"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 winit.workspace = true

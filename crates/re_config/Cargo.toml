@@ -1,8 +1,10 @@
 [package]
 name = "re_config"
+description = "Settings files of ReRedemption"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 re_assets = { path = "../re_assets" }

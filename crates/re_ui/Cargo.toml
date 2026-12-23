@@ -1,8 +1,10 @@
 [package]
 name = "re_ui"
+description = "UI model of ReRedemption"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 re_formats = { path = "../re_formats" }

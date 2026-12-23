@@ -1,12 +1,8 @@
 /target
-/target-codex
-/target-codex-check
-/target-smoke
-/target-android-apk
-/target-android-check
-/target-android-direct
-/target-android-launcher
-/assets/GameData
+/target-*
+/dist
+/SaveGames
+*.log
 /.vscode
 
 

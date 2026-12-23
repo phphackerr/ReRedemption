@@ -21,6 +21,8 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
+# The crates are parts of one program and are not meant for crates.io.
+publish = false
 
 [workspace.dependencies]
 anyhow = "1.0.105"
@@ -53,3 +55,8 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# What tools/package.py builds.
+[profile.dist]
+inherits = "release"
+strip = "symbols"

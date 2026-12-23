@@ -61,8 +61,6 @@ $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
 $env:PATH="$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:ANDROID_HOME\emulator;$env:PATH"
 ```
 
-For this machine right now, `java` and `cargo-apk` are visible, but `adb`, `gradle`, `sdkmanager`, `ANDROID_HOME`, and `ANDROID_SDK_ROOT` are not visible on PATH.
-
 ## Game files
 
 The launcher currently expects:
