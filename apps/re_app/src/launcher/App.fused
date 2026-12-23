@@ -10,6 +10,8 @@
         let _ = changes;
         crate::launcher::rows(page, &crate::launcher::Choices::read(game.as_deref()))
     });
+    // Whose licence is shown.
+    let part = state(0_usize);
     let playing = state(false);
     // How dark the window is on its way to the game.
     let dark = state(0_f32);
@@ -67,6 +69,8 @@
 
     fn turn(chosen: crate::launcher::Page) { page = chosen; }
     fn settings() { screen = crate::launcher::Screen::Settings; }
+    fn licences() { screen = crate::launcher::Screen::Licences; }
+    fn read(chosen: usize) { part = chosen; }
     fn home() { screen = crate::launcher::Screen::Home; }
     fn close() { message = String::new(); }
 </script>
@@ -119,7 +123,8 @@
             </div>
         </div>
     </div>
-    {:else}
+    {/if}
+    {#if screen == crate::launcher::Screen::Settings}
     <div class="settings">
         <div class="tabs">
             <button class="back" onclick={home}>
@@ -139,7 +144,7 @@
                     </div>
                     <input class="switch" type="checkbox" switch bind:checked={at_once} onchange={remember} />
                 </label>
-                <div class="tall">
+                <div class="tall divided">
                     <p>Game folder</p>
                     <p class="quiet">The one with the game's Chronicles and Resource.nob. Leave it empty if the launcher is in that folder.</p>
                     <div class="choose">
@@ -152,7 +157,13 @@
                     <p class="bad">{crate::launcher::missing(&folder)}</p>
                     {/if}
                 </div>
-                <p class="version">{format!("Version {}", env!("CARGO_PKG_VERSION"))}</p>
+                <button class="way" onclick={licences}>
+                    <div class="words">
+                        <p>Licences</p>
+                        <p class="quiet">{format!("Version {}. Free software, built from the work of many people", env!("CARGO_PKG_VERSION"))}</p>
+                    </div>
+                    <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Forward)} />
+                </button>
             </div>
             {:else}
             <div class="own">
@@ -160,6 +171,22 @@
             </div>
             {/if}
         </div>
+    </div>
+    {/if}
+    {#if screen == crate::launcher::Screen::Licences}
+    <div class="licences">
+        <div class="top">
+            <button class="back low" onclick={settings}>
+                <canvas class="icon" draw={crate::launcher::icon(crate::launcher::Icon::Back)} />
+                <p class="heading">Licences</p>
+            </button>
+            {#each crate::launcher::PARTS.into_iter().enumerate().collect::<Vec<_>>() as one (one.0)}<Chip place={one.0} text={one.1.to_owned()} chosen={one.0 == part} still={false} choose={read} />{/each}
+        </div>
+        {#if part == 0}
+        <div class="papers">{#each crate::launcher::paragraphs(0) as text (text.0)}<p class="paper">{text.1}</p>{/each}</div>
+        {:else}
+        <div class="papers">{#each crate::launcher::paragraphs(1) as text (text.0)}<p class="paper">{text.1}</p>{/each}</div>
+        {/if}
     </div>
     {/if}
     <div class="dark" style:opacity={dark}></div>
@@ -213,6 +240,7 @@
     .page { flex: 1; padding: 22px 36px 28px 28px; gap: 10px; align-items: center; justify-content: flex-start; overflow-y: auto; scrollbar-color: #5c3a36 transparent; }
     .own { width: 100%; max-width: 640px; align-items: stretch; }
     .line { min-height: 60px; padding: 10px 0; gap: 20px; border-bottom: 1px solid rgba(58, 44, 40, 0.5); }
+    .divided { border-bottom: 1px solid rgba(58, 44, 40, 0.5); }
     .words { flex: 1; align-items: stretch; gap: 2px; }
     .switch { width: 50px; height: 26px; border-radius: 7px; corner-shape: bevel; background: #1b1514; border: 1px solid #3a2c28; transition: 0.16s; }
     .switch::checkmark { color: #a0938a; }
@@ -221,7 +249,15 @@
     .choose { flex-direction: row; gap: 10px; margin: 6px 0; align-items: stretch; }
     .browse { width: 104px; height: 40px; border-radius: 7px; corner-shape: bevel; background: #1b1514; border: 1px solid #3a2c28; transition: 0.12s; }
     .browse:hover { background: #2a1c1a; border-color: #7a2a2c; }
-    .version { margin: 14px 0 0 0; font-size: 13px; color: #6f645d; }
+    .way { min-height: 60px; padding: 10px 0; gap: 20px; background: transparent; transition: 0.12s; }
+    .way:hover { background: linear-gradient(to right, rgba(107, 10, 18, 0), rgba(107, 10, 18, 0.45)); }
+    .way:focus { outline-color: #e5404a; }
+
+    .licences { width: 100%; height: 100%; align-items: stretch; justify-content: flex-start; background: rgba(7, 5, 5, 0.72); animation: from-right 0.3s ease-out; }
+    .top { flex-direction: row; gap: 8px; padding: 18px 28px 12px 0; justify-content: flex-start; }
+    .low { margin: 0 12px; }
+    .papers { flex: 1; min-height: 0; padding: 8px 28px 28px 28px; gap: 12px; align-items: stretch; justify-content: flex-start; overflow-y: auto; scrollbar-color: #5c3a36 transparent; }
+    .paper { font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 12px; color: #a0938a; }
 
     @keyframes from-left { from { opacity: 0; transform: translateX(-60px); } }
     @keyframes from-right { from { opacity: 0; transform: translateX(60px); } }

@@ -9,6 +9,8 @@ mod console;
 #[cfg(not(target_os = "android"))]
 mod folder;
 #[cfg(not(target_os = "android"))]
+mod licences;
+#[cfg(not(target_os = "android"))]
 mod look;
 #[cfg(any(test, target_os = "android"))]
 mod phone;
@@ -18,6 +20,8 @@ mod settings;
 
 #[cfg(not(target_os = "android"))]
 pub(crate) use folder::*;
+#[cfg(not(target_os = "android"))]
+pub(crate) use licences::{PARTS, paragraphs};
 #[cfg(not(target_os = "android"))]
 pub(crate) use look::{BITE, Icon, backdrop, emblem, gleam, icon, tab_colors};
 #[cfg(not(target_os = "android"))]
@@ -35,6 +39,7 @@ mod window {
 pub(crate) enum Screen {
     Home,
     Settings,
+    Licences,
 }
 
 /// The time in which it gets dark before the game, as in `App.fused`.

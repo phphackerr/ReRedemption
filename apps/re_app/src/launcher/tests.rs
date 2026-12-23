@@ -95,7 +95,16 @@ fn the_window_finds_the_game_and_keeps_its_settings() {
     click(&mut ui, "Start the game at once");
     assert!(starts_at_once());
     assert_eq!(typed_folder(), typed);
+    click(&mut ui, "Licences");
+    for part in 0..PARTS.len() {
+        click(&mut ui, PARTS[part]);
+        take(&mut ui, PARTS[part]);
+        let texts = paragraphs(part);
+        assert!(find(ui.root(), &texts[0].1).is_some());
+        assert!(find(ui.root(), &texts[texts.len() - 1].1).is_some());
+    }
     // The way back.
+    click(&mut ui, "Licences");
     click(&mut ui, "Settings");
     assert!(find(ui.root(), "PLAY").is_some());
     std::fs::remove_dir_all(own_folder().unwrap()).unwrap();

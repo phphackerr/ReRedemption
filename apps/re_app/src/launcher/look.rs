@@ -221,6 +221,7 @@ pub(crate) fn gleam(canvas: &mut Canvas, area: Rect) {
 pub(crate) enum Icon {
     Back,
     Folder,
+    Forward,
     Settings,
 }
 
@@ -228,6 +229,7 @@ impl Icon {
     fn path(self) -> &'static str {
         match self {
             Self::Back => "M14.5 5 L7.5 12 L14.5 19",
+            Self::Forward => "M9.5 5 L16.5 12 L9.5 19",
             Self::Folder => "M3 6.5 L5 5 L9.5 5 L11.5 7.5 L21 7.5 L21 17.5 L19 19.5 L3 19.5 Z",
             Self::Settings => {
                 "M4 7 L13 7 M19 7 L20 7 M16 4.5 L18.5 7 L16 9.5 L13.5 7 Z \
