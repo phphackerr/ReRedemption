@@ -125,3 +125,43 @@ fn decode_srgb(c: vec3f) -> vec3f {
 @fragment fn enhanced_srgb(v: Vertex) -> @location(0) vec4f {
     return vec4f(decode_srgb(upscale(v)), 1);
 }
+
+fn lanczos_weight(x: f32) -> f32 {
+    let a = abs(x) * 3.14159265;
+    if (a < 0.0001) { return 1.0; }
+    if (abs(x) >= 3.0) { return 0.0; }
+    return sin(a) * sin(a / 3.0) * 3.0 / (a * a);
+}
+
+// The pixels along `axis` that make up the one at `v`. A picture made smaller takes in more of
+// them. Those past the edge do not count.
+fn lanczos(v: Vertex, axis: vec2i) -> vec3f {
+    let along = vec2f(axis);
+    let size = textureDimensions(frame);
+    let len = dot(vec2f(size), along);
+    let center = dot(v.uv, along) * len;
+    let wide = max(center / dot(v.position.xy, along), 1.0);
+    let first = max(i32(floor(center - 3.0 * wide)), 0);
+    let last = min(i32(ceil(center + 3.0 * wide)), i32(len) - 1);
+    let still = vec2i(v.position.xy) * (vec2i(1) - axis);
+    var sum = vec3f(0);
+    var all = 0.0;
+    for (var i = first; i <= last; i++) {
+        let weight = lanczos_weight((f32(i) + 0.5 - center) / wide);
+        sum += textureLoad(frame, still + axis * i, 0).rgb * weight;
+        all += weight;
+    }
+    return clamp(sum / all, vec3f(0), vec3f(1));
+}
+
+@fragment fn lanczos_across(v: Vertex) -> @location(0) vec4f {
+    return vec4f(lanczos(v, vec2i(1, 0)), 1);
+}
+
+@fragment fn lanczos_down(v: Vertex) -> @location(0) vec4f {
+    return vec4f(lanczos(v, vec2i(0, 1)), 1);
+}
+
+@fragment fn lanczos_down_srgb(v: Vertex) -> @location(0) vec4f {
+    return vec4f(decode_srgb(lanczos(v, vec2i(0, 1))), 1);
+}

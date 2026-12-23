@@ -49,7 +49,7 @@ several switches are specified, the last one wins.
 | `--video-catmull-rom` | GPU cleanup, luma sharpening and Catmull-Rom scaling |
 | `--video-fsr` | GPU FSR 1.0 with EASU and RCAS |
 | `--video-fsr-denoise` | Source-resolution denoising and deblocking before EASU and RCAS |
-| Default or `--video-cpu` | Lanczos3 scaling on the decoder thread using `fast_image_resize`. The GPU presents the result. |
+| Default or `--video-lanczos` | GPU Lanczos scaling over three pixels to each side |
 | `--video-linear` | Bilinear scaling for lower GPU load |
 
 The WGSL implementation of FSR 1.0 is based on [AMD's reference](https://github.com/GPUOpen-Effects/FidelityFX-FSR).

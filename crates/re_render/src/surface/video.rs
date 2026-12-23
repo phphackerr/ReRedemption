@@ -6,14 +6,16 @@ pub enum VideoFilter {
     Enhanced,
     Fsr,
     FsrDenoise,
-    /// Lanczos3 has already run on the decoder thread.
+    /// Lanczos over three pixels to each side.
     #[default]
-    CpuLanczos,
+    Lanczos,
 }
 
 pub struct VideoTexture {
     denoise: Option<(VideoPass, wgpu::TextureView)>,
-    fsr_size: Option<[u32; 2]>,
+    /// The output's size, for filters that prepare a picture made to it.
+    fitted: Option<[u32; 2]>,
+    filter: VideoFilter,
     image: wgpu::Texture,
     intermediate: Option<(VideoPass, wgpu::TextureView)>,
     present: VideoPass,
@@ -49,9 +51,9 @@ impl VideoTexture {
         filter: VideoFilter,
         output: [u32; 2],
     ) -> Self {
-        let fsr_size =
-            matches!(filter, VideoFilter::Fsr | VideoFilter::FsrDenoise).then_some(output);
-        let passthrough = matches!(filter, VideoFilter::Linear | VideoFilter::CpuLanczos);
+        let is_fsr = matches!(filter, VideoFilter::Fsr | VideoFilter::FsrDenoise);
+        let fitted = (is_fsr || filter == VideoFilter::Lanczos).then_some(output);
+        let passthrough = filter == VideoFilter::Linear;
         let image = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Bink RGBA"),
             size: wgpu::Extent3d {
@@ -72,7 +74,7 @@ impl VideoTexture {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Bink presentation"),
-            source: wgpu::ShaderSource::Wgsl(if fsr_size.is_some() {
+            source: wgpu::ShaderSource::Wgsl(if is_fsr {
                 concat!(include_str!("video.wgsl"), "\n", include_str!("fsr1.wgsl")).into()
             } else {
                 include_str!("video.wgsl").into()
@@ -135,21 +137,24 @@ impl VideoTexture {
         });
         let input = denoise.as_ref().map_or(&source, |(_, view)| view);
         let intermediate = (!passthrough).then(|| {
-            let (entry, size, format) = match fsr_size {
-                Some(size) => ("easu", size, wgpu::TextureFormat::Rgba16Float),
-                None => ("restore", [width, height], wgpu::TextureFormat::Rgba8Unorm),
+            let entry = match filter {
+                _ if is_fsr => "easu",
+                VideoFilter::Lanczos => "lanczos_across",
+                _ => "restore",
             };
+            let (size, format) = Self::prepared(filter, [width, height], output);
             (
                 make_pass(entry, format, input, false),
                 Self::intermediate(device, size, format),
             )
         });
         let present = match &intermediate {
-            Some((_, view)) if fsr_size.is_some() => make_pass(
-                if target.is_srgb() {
-                    "rcas_srgb"
-                } else {
-                    "rcas"
+            Some((_, view)) if fitted.is_some() => make_pass(
+                match (is_fsr, target.is_srgb()) {
+                    (true, true) => "rcas_srgb",
+                    (true, false) => "rcas",
+                    (false, true) => "lanczos_down_srgb",
+                    (false, false) => "lanczos_down",
                 },
                 target,
                 view,
@@ -169,10 +174,29 @@ impl VideoTexture {
         };
         Self {
             image,
-            fsr_size,
+            fitted,
+            filter,
             denoise,
             intermediate,
             present,
+        }
+    }
+
+    /// The size and format of the picture prepared from a video of size `source`.
+    fn prepared(
+        filter: VideoFilter,
+        source: [u32; 2],
+        output: [u32; 2],
+    ) -> ([u32; 2], wgpu::TextureFormat) {
+        match filter {
+            VideoFilter::Fsr | VideoFilter::FsrDenoise => {
+                (output, wgpu::TextureFormat::Rgba16Float)
+            }
+            // As wide as the output, but still as high as the video.
+            VideoFilter::Lanczos => ([output[0], source[1]], wgpu::TextureFormat::Rgba8Unorm),
+            VideoFilter::Linear | VideoFilter::Enhanced => {
+                (source, wgpu::TextureFormat::Rgba8Unorm)
+            }
         }
     }
 
@@ -200,15 +224,17 @@ impl VideoTexture {
             .create_view(&Default::default())
     }
 
-    // RCAS reads individual output pixels. Rebind only the EASU target on resize.
+    // The last pass reads individual pixels, so the picture it reads must fit the output.
     fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
-        if let Some(old) = &mut self.fsr_size
+        let source = self.source_size();
+        if let Some(old) = &mut self.fitted
             && *old != size
             && let Some((_, view)) = &mut self.intermediate
         {
-            *view = Self::intermediate(device, size, wgpu::TextureFormat::Rgba16Float);
+            let (fitted, format) = Self::prepared(self.filter, source, size);
+            *view = Self::intermediate(device, fitted, format);
             self.present.bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Bink RCAS input"),
+                label: Some("Bink fitted input"),
                 layout: &self.present.pipeline.get_bind_group_layout(0),
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
@@ -395,13 +421,74 @@ mod tests {
             for filter in [
                 VideoFilter::Fsr,
                 VideoFilter::FsrDenoise,
-                VideoFilter::CpuLanczos,
+                VideoFilter::Lanczos,
             ] {
                 let out = render(&renderer, &src, [32, 12], 3, srgb, filter);
                 for row in out.chunks_exact(96 * 4) {
                     for (x, expected) in [(0, 0), (36, 32), (60, 128), (95, 255)] {
                         assert!(row[4 * x].abs_diff(expected) <= 1);
                     }
+                }
+            }
+        }
+    }
+
+    /// One line of samples made longer, as the filter is defined.
+    fn longer(line: &[u8], len: usize) -> Vec<u8> {
+        let weight = |x: f64| {
+            let sinc = |x: f64| {
+                let x = x * std::f64::consts::PI;
+                if x == 0. { 1. } else { x.sin() / x }
+            };
+            if x.abs() < 3. {
+                sinc(x) * sinc(x / 3.)
+            } else {
+                0.
+            }
+        };
+        (0..len)
+            .map(|to| {
+                let center = (to as f64 + 0.5) * line.len() as f64 / len as f64;
+                let (mut sum, mut all) = (0., 0.);
+                for (from, sample) in line.iter().enumerate() {
+                    let weight = weight(from as f64 + 0.5 - center);
+                    sum += f64::from(*sample) * weight;
+                    all += weight;
+                }
+                (sum / all).round() as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn lanczos_is_the_filter_it_is_named_after() {
+        let renderer =
+            pollster::block_on(HeadlessRenderer::new(OffscreenRenderConfig::default())).unwrap();
+        let [width, height] = [24_usize, 16];
+        let gray: Vec<u8> = (0..width * height)
+            .map(|i| (i * i * 37 % 251) as u8)
+            .collect();
+        let src: Vec<u8> = gray.iter().flat_map(|c| [*c, *c, *c, 255]).collect();
+        for scale in [2_usize, 3] {
+            let across: Vec<Vec<u8>> = gray
+                .chunks_exact(width)
+                .map(|row| longer(row, width * scale))
+                .collect();
+            let size = [width as u32, height as u32];
+            let out = render(
+                &renderer,
+                &src,
+                size,
+                scale as u32,
+                false,
+                VideoFilter::Lanczos,
+            );
+            for x in 0..width * scale {
+                let column: Vec<u8> = across.iter().map(|row| row[x]).collect();
+                for (y, expected) in longer(&column, height * scale).into_iter().enumerate() {
+                    let drawn = out[(y * width * scale + x) * 4];
+                    // Each pass rounds.
+                    assert!(drawn.abs_diff(expected) <= 2, "{x} {y}: {drawn} {expected}");
                 }
             }
         }

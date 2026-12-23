@@ -7,6 +7,5 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-fast_image_resize = { version = "6.2.0", features = ["only_u8x4"] }
 infinitier_bik_decoder = "0.1.0"
 anyhow.workspace = true

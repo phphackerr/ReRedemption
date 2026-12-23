@@ -126,7 +126,7 @@ pub(crate) fn parse_args() -> Result<Args> {
             "--video-catmull-rom" => video_filter = Some(re_render::VideoFilter::Enhanced),
             "--video-linear" => video_filter = Some(re_render::VideoFilter::Linear),
             "--video-fsr-denoise" => video_filter = Some(re_render::VideoFilter::FsrDenoise),
-            "--video-cpu" => video_filter = Some(re_render::VideoFilter::CpuLanczos),
+            "--video-lanczos" => video_filter = Some(re_render::VideoFilter::Lanczos),
             "--video-fsr" => video_filter = Some(re_render::VideoFilter::Fsr),
             flag if ["--no-video", "-novideo", "/novideo"]
                 .iter()

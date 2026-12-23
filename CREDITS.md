@@ -27,7 +27,6 @@ Paradox Interactive AB.
 - **[rodio](https://github.com/RustAudio/rodio)** and **[cpal](https://github.com/RustAudio/cpal)**:
   sound output.
 - **[glam](https://github.com/bitshifter/glam-rs)**: vectors and matrices.
-- **[fast_image_resize](https://github.com/Cykooz/fast_image_resize)**: movie scaling.
 - **[zip](https://github.com/zip-rs/zip2)**: the game's archives.
 - **[anyhow](https://github.com/dtolnay/anyhow)**, **[thiserror](https://github.com/dtolnay/thiserror)**,
   **[bytemuck](https://github.com/Lokathor/bytemuck)**, **[tracing](https://github.com/tokio-rs/tracing)**,

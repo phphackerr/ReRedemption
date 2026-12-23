@@ -150,7 +150,7 @@ fn video_filter(scaling: re_config::VideoScaling) -> re_render::VideoFilter {
     use re_config::VideoScaling as Scaling;
     use re_render::VideoFilter as Filter;
     match scaling {
-        Scaling::Lanczos => Filter::CpuLanczos,
+        Scaling::Lanczos => Filter::Lanczos,
         Scaling::Linear => Filter::Linear,
         Scaling::CatmullRom => Filter::Enhanced,
         Scaling::Fsr => Filter::Fsr,

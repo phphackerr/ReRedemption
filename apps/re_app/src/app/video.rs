@@ -37,7 +37,6 @@ impl Playback {
             renderer.config().width.max(1),
             renderer.config().height.max(1),
         ];
-        self.movie.set_output_size(output);
         let now = Instant::now();
         while self.next <= now {
             let frame = match self.movie.try_frame() {
@@ -210,13 +209,7 @@ impl WindowShell {
                 .provider
                 .open(&name, re_assets::AssetClass::Video)
                 .map_err(anyhow::Error::from)
-                .and_then(|asset| {
-                    let cpu_size = self
-                        .surface_size()
-                        .filter(|_| self.video.filter == re_render::VideoFilter::CpuLanczos)
-                        .map(|(w, h)| [w.max(1), h.max(1)]);
-                    re_video::Movie::open_with_cpu_size(name.clone(), asset.bytes, cpu_size)
-                });
+                .and_then(|asset| re_video::Movie::open(name.clone(), asset.bytes));
             match result {
                 Ok(movie) => {
                     self.video.current = Some(Playback {
