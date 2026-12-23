@@ -92,16 +92,19 @@ impl GameRuntime {
                 interaction_distance(player_position, *a)
                     .total_cmp(&interaction_distance(player_position, *b))
             });
-        let (thing_index, position) =
-            if let Some((_session_index, session, position)) = session_target {
-                (
-                    render_thing_index_for_session(session, thing_handle)
-                        .or_else(|| self.came_into_scene(actor.guid).then_some(MADE_THING_INDEX))?,
-                    position,
-                )
-            } else {
-                (0, self.thing_position(actor.guid)?)
-            };
+        let (thing_index, position) = if let Some((_session_index, session, position)) =
+            session_target
+        {
+            (
+                render_thing_index_for_session(session, thing_handle).or_else(|| {
+                    (self.came_into_scene(actor.guid) || actor.guid == self.current_player_guid())
+                        .then_some(MADE_THING_INDEX)
+                })?,
+                position,
+            )
+        } else {
+            (0, self.thing_position(actor.guid)?)
+        };
         let position = self
             .actor_render_bounds
             .get(&actor.guid)
