@@ -18,7 +18,7 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
         advancement_skinned,
     );
     let (width, height) = (width as f32, height as f32);
-    if !frame.active {
+    if !frame.active || !frame.finger_console.is_empty() {
         return vertices;
     }
     if let (Some(skin), Some(font)) = (&frame.skin, console_font) {

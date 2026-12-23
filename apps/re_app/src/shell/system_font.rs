@@ -25,7 +25,18 @@ fn places() -> Vec<PathBuf> {
     }
 }
 
-/// The plain Latin letters, digits and signs of the system's font, `size` pixels large.
+/// The letter that the game's fonts have under a number.
+fn letter(code: u8) -> Option<char> {
+    match code {
+        b' '..=b'~' => Some(code.into()),
+        0xa8 => Some('Ё'),
+        0xb8 => Some('ё'),
+        0xc0.. => char::from_u32(0x410 + u32::from(code - 0xc0)),
+        _ => None,
+    }
+}
+
+/// The Latin and Russian letters, digits and signs of the system's font, `size` pixels large.
 pub(crate) fn system_font(size: u32) -> Option<RolloverBitmapFont> {
     places().into_iter().find_map(|place| {
         let font = FontVec::try_from_vec(std::fs::read(place).ok()?).ok()?;
@@ -42,9 +53,10 @@ fn rasterize(font: &FontVec, size: u32) -> Option<RolloverBitmapFont> {
         ..Default::default()
     }; 256];
     // The letters stand one above another in a bitmap as wide as the widest.
-    let drawn: Vec<_> = (b' '..=b'~')
-        .map(|code| {
-            let id = font.glyph_id(code.into());
+    let drawn: Vec<_> = (0..=u8::MAX)
+        .filter_map(|code| Some((code, letter(code)?)))
+        .map(|(code, letter)| {
+            let id = font.glyph_id(letter);
             glyphs[usize::from(code)].advance = font.h_advance(id).round() as i32;
             (code, font.outline_glyph(id.with_scale(height)))
         })
@@ -93,6 +105,7 @@ mod tests {
         assert_eq!(glyph(b'H').bearing_y, 0);
         assert!(glyph(b'g').bearing_y < 0);
         assert!(glyph(b' ').advance > 0 && glyph(b' ').bitmap_offset < 0);
+        assert!(glyph(0xdf).height > 0 && glyph(b'\n').height == 0);
         // Numbers do not move as they change.
         assert_eq!(glyph(b'1').advance, glyph(b'8').advance);
         let i = glyph(b'I');

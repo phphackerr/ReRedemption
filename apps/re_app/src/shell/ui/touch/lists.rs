@@ -15,6 +15,7 @@ const THROWN_WITHIN: Duration = Duration::from_millis(60);
 /// Something longer than the place it is shown in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FingerList {
+    Console,
     Dialog,
     Book,
     /// The goods of a shop.
@@ -106,7 +107,8 @@ impl WindowShell {
         let (width, height) = self.surface_size()?;
         let canvas = re_ui::ui_canvas_point(width as f32, height as f32, at);
         if self.console.active {
-            return None;
+            let places = self.console_places()?;
+            return point_in_rect(at, places.lines).then_some(FingerList::Console);
         }
         if self.dialog.is_some() {
             return self.dialog_slides_at(canvas).then_some(FingerList::Dialog);
@@ -171,6 +173,7 @@ impl WindowShell {
             Some((first[axis] - second[axis]).abs())
         };
         let step = match list {
+            FingerList::Console => self.console_row_height(),
             FingerList::Dialog | FingerList::Book | FingerList::Messages => {
                 Some(height as f32 / 480.0)
             }
@@ -197,6 +200,7 @@ impl WindowShell {
     /// Shows what comes `lines` further down `list`, or up it.
     fn slide_list(&mut self, list: FingerList, lines: i32) {
         match list {
+            FingerList::Console => self.scroll_finger_console(-lines),
             FingerList::Dialog => self.scroll_dialog(lines),
             FingerList::Book => self.scroll_read_text(lines),
             FingerList::Goods => self.scroll_buy_sell(lines),

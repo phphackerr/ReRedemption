@@ -92,6 +92,8 @@ pub struct UiOverlayPipeline {
     pub(crate) status_bar_font: Option<UiFont>,
     /// The system's font, for how the game runs.
     pub(crate) performance_font: Option<UiFont>,
+    /// The system's font for the console of the fingers.
+    pub(crate) console_letters: Option<UiFont>,
     /// The glyph atlas the plain overlay reads text from.
     pub(crate) glyph_atlas: RolloverGpuTexture,
     /// A glyph atlas packed since the last frame, still to be uploaded.
@@ -369,6 +371,7 @@ impl UiOverlayPipeline {
             glyph_atlas,
             pending_glyph_atlas: None,
             performance_font: None,
+            console_letters: None,
         }
     }
 
@@ -421,6 +424,13 @@ impl UiOverlayPipeline {
             height.max(1) as f32,
             &frame.performance,
             self.performance_font.as_ref(),
+        );
+        touch::push_touch_shapes(
+            &mut vertices,
+            width.max(1) as f32,
+            height.max(1) as f32,
+            &frame.finger_console,
+            [self.console_letters.as_ref(), None],
         );
         let conversation_pane_vertices =
             match (frame.conversation.as_ref(), &self.conversation_skin) {

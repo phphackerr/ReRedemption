@@ -3077,6 +3077,8 @@ fn fingers_use_every_window() -> Result<()> {
         finger(shell, 7, TouchPhase::Ended, [x, y - up]);
     };
 
+    let middle_of = |[x, y, w, h]: [f32; 4]| [x + w * 0.5, y + h * 0.5];
+
     // The arrows of a gamepad go from thing to thing in every window as well.
     let pad = |shell: &mut WindowShell, name: &str| {
         use re_input::{PadButton, PadChange};
@@ -3131,6 +3133,39 @@ fn fingers_use_every_window() -> Result<()> {
         }
     }
     shell.frontend_menu = None;
+    // The console over a phone's keyboard, and without it.
+    shell.toggle_window_console();
+    for number in 0..60 {
+        let line = format!("echo {number}: something is told, in Russian too: Прага");
+        shell.console.runtime.print(line);
+    }
+    shell
+        .console
+        .runtime
+        .record_input_line("chronicle prague.nsc");
+    let keyboard_from = (height as f32 * 0.54) as i32;
+    let free = [0, 0, width as i32 - 100, keyboard_from];
+    *shell.console.fingers.free.lock().unwrap() = Some(free);
+    picture(&mut shell, &mut clock, "w_console")?;
+    let places = shell.console_places().context("no console")?;
+    let from = middle_of(places.lines);
+    swipe(&mut shell, from, -120.0);
+    let read = shell.console.scroll;
+    assert!(read > 0);
+    shell.console.runtime.print("one more");
+    picture(&mut shell, &mut clock, "w_console_up")?;
+    assert_eq!(shell.console.scroll, read + 1);
+    swipe(&mut shell, from, 900.0);
+    assert_eq!(shell.console.scroll, 0);
+    tap(&mut shell, middle_of(places.older));
+    assert_eq!(shell.console.input, "chronicle prague.nsc");
+    tap(&mut shell, middle_of(places.newer));
+    assert_eq!(shell.console.input, "");
+    *shell.console.fingers.free.lock().unwrap() = None;
+    picture(&mut shell, &mut clock, "w_console_alone")?;
+    let places = shell.console_places().context("no console")?;
+    tap(&mut shell, middle_of(places.close));
+    assert!(!shell.console.active);
     shell.toggle_escape_menu();
     picture(&mut shell, &mut clock, "w_escape")?;
     pad(&mut shell, "w_escape");

@@ -197,6 +197,89 @@ impl WindowShell {
         picture.frame
     }
 
+    /// The console, when it is there for the fingers.
+    pub(crate) fn finger_console_shapes(&self) -> Vec<TouchShape> {
+        let (Some(layout), Some(places)) = (self.touch_layout(), self.console_places()) else {
+            return Vec::new();
+        };
+        let Some(row_height) = self.console_row_height() else {
+            return Vec::new();
+        };
+        let unit = layout.unit;
+        let mut picture = Picture {
+            frame: TouchOverlayFrame::default(),
+            opacity: 1.0,
+            unit,
+        };
+        let plate = |rect, color| TouchShape::Plate {
+            rect,
+            corner: 0.0,
+            color,
+        };
+        let [x, y, width, height] = places.ground;
+        picture.frame.under.extend([
+            plate(places.ground, [0.02, 0.014, 0.014, 0.88]),
+            plate([x, y + height - unit * 1.2, width, unit * 1.2], RIM),
+        ]);
+        let [x, y, width, height] = places.lines;
+        for (row, (kind, text)) in self.shown_console_rows(&places).into_iter().enumerate() {
+            let top = y + height - (row + 1) as f32 * row_height;
+            let color = re_ui::console_line_color(kind);
+            picture.text([x, top, width, row_height], text, color, false);
+        }
+        picture.ground(
+            TouchArea::Square(places.input),
+            [0.09, 0.06, 0.05, 1.0],
+            RIM,
+            1.0,
+        );
+        let [x, y, width, height] = places.input;
+        let inset = unit * 9.0;
+        let line = [
+            x + inset,
+            y + (height - row_height) * 0.5,
+            width - inset * 2.0,
+            row_height,
+        ];
+        let (text, color) = if self.console.input.is_empty() && !places.typing {
+            let color = [LETTERS[0], LETTERS[1], LETTERS[2], 0.5];
+            ("Tap here to type a command".to_owned(), color)
+        } else {
+            (self.shown_console_input(&places, inset), LETTERS)
+        };
+        picture.text(line, text, color, false);
+        // A cross, and arrows up and down.
+        let signs: [([f32; 4], [[[f32; 2]; 2]; 2]); 3] = [
+            (
+                places.close,
+                [[[-9.0, -9.0], [9.0, 9.0]], [[-9.0, 9.0], [9.0, -9.0]]],
+            ),
+            (
+                places.older,
+                [[[-9.0, 4.5], [0.6, -5.1]], [[-0.6, -5.1], [9.0, 4.5]]],
+            ),
+            (
+                places.newer,
+                [[[-9.0, -4.5], [0.6, 5.1]], [[-0.6, 5.1], [9.0, -4.5]]],
+            ),
+        ];
+        for (rect, strokes) in signs {
+            let area = TouchArea::Square(rect);
+            picture.ground(area, GROUND_PRESSED, RIM, 1.0);
+            let [x, y] = area.middle();
+            for ends in strokes {
+                picture.frame.over.push(TouchShape::Stroke {
+                    ends: ends.map(|[right, down]| [x + right * unit, y + down * unit]),
+                    width: unit * 2.6,
+                    color: LETTERS,
+                });
+            }
+        }
+        let mut shapes = picture.frame.under;
+        shapes.append(&mut picture.frame.over);
+        shapes
+    }
+
     /// What a gamepad needs on the screen: the chosen cell of the belt, the open wheel and the
     /// pointer.
     fn picture_pad(&self, layout: &TouchLayout, picture: &mut Picture) {

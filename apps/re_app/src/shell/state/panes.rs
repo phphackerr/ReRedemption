@@ -78,6 +78,7 @@ pub(crate) struct WindowConsoleState {
     pub(crate) input: String,
     pub(crate) emitted_output_lines: usize,
     pub(crate) history_cursor: Option<usize>,
+    pub(crate) fingers: FingerConsole,
 }
 
 #[derive(Default)]

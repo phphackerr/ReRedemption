@@ -53,6 +53,9 @@ pub struct ConsoleOverlayFrame {
     pub active: bool,
     pub input: String,
     pub output: Vec<ConsoleOverlayLine>,
+    /// The console as it is for the fingers, in the letters of the phone. It takes the place
+    /// of the usual one.
+    pub finger_console: Vec<TouchShape>,
     pub touch: TouchOverlayFrame,
     pub rollover: Option<RolloverOverlayFrame>,
     pub rollover_large: Option<RolloverLargeOverlayFrame>,
@@ -134,6 +137,15 @@ pub struct ConsoleOverlayLayout {
     pub panel_height: f32,
     pub visible_lines: usize,
     pub max_chars: usize,
+}
+
+pub fn console_line_color(kind: ConsoleOverlayLineKind) -> [f32; 4] {
+    match kind {
+        ConsoleOverlayLineKind::Normal => [0.92, 0.94, 0.92, 1.0],
+        ConsoleOverlayLineKind::Debug => [0.58, 0.78, 1.0, 1.0],
+        ConsoleOverlayLineKind::Error => [1.0, 0.45, 0.33, 1.0],
+        ConsoleOverlayLineKind::Exception => [1.0, 0.36, 0.82, 1.0],
+    }
 }
 
 pub fn wrap_overlay_line(line: &str, max_chars: usize) -> Vec<String> {

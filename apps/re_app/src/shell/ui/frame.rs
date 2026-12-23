@@ -358,7 +358,7 @@ impl WindowShell {
 
     fn performance_overlay(&mut self, height: u32) -> re_ui::PerformanceOverlayFrame {
         // A list that is open hangs where it is told.
-        let shown = if self.hands.list.is_some() {
+        let shown = if self.hands.list.is_some() || self.console_led_by_fingers() {
             re_config::PerformanceDisplay::Off
         } else {
             self.console.performance
@@ -400,6 +400,7 @@ impl WindowShell {
         height: u32,
     ) -> re_ui::ConsoleOverlayFrame {
         let performance = self.performance_overlay(height);
+        self.prepare_finger_console();
         self.sync_buy_sell_shopper();
         let buy_sell = self
             .frontend_menu
@@ -1055,6 +1056,7 @@ impl WindowShell {
                     text: line.text.clone(),
                 })
                 .collect(),
+            finger_console: self.finger_console_shapes(),
             touch: self.touch_overlay_frame(),
             rollover,
             rollover_large,
@@ -1073,7 +1075,9 @@ impl WindowShell {
             map,
             status_bar,
             frontend_menu,
-            scene_title: self.scene_title_overlay_frame(),
+            scene_title: self
+                .scene_title_overlay_frame()
+                .filter(|_| !self.console_led_by_fingers()),
             game_over: self.game_over_overlay_frame(),
             escape_menu: self
                 .escape_menu

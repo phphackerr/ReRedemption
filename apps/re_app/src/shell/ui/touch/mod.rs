@@ -6,6 +6,8 @@ use re_input::{TouchAct, TouchButton, TouchLayout, TouchRole};
 
 mod buttons;
 pub(crate) use buttons::WHEEL_PLACES;
+mod console;
+pub(crate) use console::FingerConsole;
 mod lists;
 pub(crate) use lists::Swipe;
 mod picture;
@@ -444,6 +446,10 @@ impl WindowShell {
     }
 
     pub(crate) fn press_pointer(&mut self, at: PhysicalPosition<f64>) {
+        if let Some(places) = self.console_places() {
+            self.press_finger_console(&places, [at.x as f32, at.y as f32]);
+            return;
+        }
         if self.console.active {
             if let Some((width, height)) = self.surface_size()
                 && point_in_rect(

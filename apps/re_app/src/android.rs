@@ -211,3 +211,75 @@ pub(crate) fn apply_android_immersive_flags(
         Ok(())
     })
 }
+
+/// Finds what of the screen neither the keyboard nor the system's bars cover. It is told a
+/// little later, by the thread that knows.
+#[cfg(target_os = "android")]
+pub(crate) fn find_free_screen(
+    app: &winit::platform::android::activity::AndroidApp,
+    found: std::sync::Arc<std::sync::Mutex<Option<[i32; 4]>>>,
+) {
+    let runner = app.clone();
+    let app = app.clone();
+    runner.run_on_java_main_thread(Box::new(move || match free_screen(&app) {
+        Ok(free) => {
+            if let Ok(mut found) = found.lock() {
+                *found = Some(free);
+            }
+        }
+        Err(error) => eprintln!("android free screen: {error}"),
+    }));
+}
+
+#[cfg(target_os = "android")]
+fn free_screen(
+    app: &winit::platform::android::activity::AndroidApp,
+) -> jni::errors::Result<[i32; 4]> {
+    use jni::{
+        JValue,
+        objects::{Global, JObject},
+    };
+
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<[i32; 4]> {
+        let raw_activity = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw_activity)? };
+        let window = env
+            .call_method(
+                activity.as_ref(),
+                jni::jni_str!("getWindow"),
+                jni::jni_sig!("()Landroid/view/Window;"),
+                &[],
+            )?
+            .l()?;
+        let decor_view = env
+            .call_method(
+                &window,
+                jni::jni_str!("getDecorView"),
+                jni::jni_sig!("()Landroid/view/View;"),
+                &[],
+            )?
+            .l()?;
+        let free = env.new_object(
+            jni::jni_str!("android/graphics/Rect"),
+            jni::jni_sig!("()V"),
+            &[],
+        )?;
+        env.call_method(
+            &decor_view,
+            jni::jni_str!("getWindowVisibleDisplayFrame"),
+            jni::jni_sig!("(Landroid/graphics/Rect;)V"),
+            &[JValue::Object(&free)],
+        )?;
+        let mut sides = [0; 4];
+        for (side, name) in sides.iter_mut().zip([
+            jni::jni_str!("left"),
+            jni::jni_str!("top"),
+            jni::jni_str!("right"),
+            jni::jni_str!("bottom"),
+        ]) {
+            *side = env.get_field(&free, name, jni::jni_sig!("I"))?.i()?;
+        }
+        Ok(sides)
+    })
+}

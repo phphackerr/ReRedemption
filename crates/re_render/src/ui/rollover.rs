@@ -700,6 +700,12 @@ impl UiOverlayPipeline {
         self.rebuild_glyph_atlas();
     }
 
+    /// The font of the console for the fingers, drawn in the size it has.
+    pub fn set_console_letters(&mut self, font: Option<RolloverBitmapFont>) {
+        self.console_letters = font.map(UiFont::new);
+        self.rebuild_glyph_atlas();
+    }
+
     /// Packs the fonts' glyphs anew; the atlas goes to the GPU with the next frame.
     fn rebuild_glyph_atlas(&mut self) {
         let mut fonts = [
@@ -709,6 +715,7 @@ impl UiOverlayPipeline {
             self.game_over_font.as_mut(),
             self.status_bar_font.as_mut(),
             self.performance_font.as_mut(),
+            self.console_letters.as_mut(),
         ]
         .into_iter()
         .flatten()
