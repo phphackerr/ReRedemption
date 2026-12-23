@@ -115,11 +115,11 @@ impl WindowShell {
             renderer.queue(),
             self.status_bar_skin.as_ref(),
         );
-        let [strike, take, talk] = load_window_touch_art(&self.provider);
+        let art = load_window_touch_art(&self.provider);
         console_overlay.set_touch_art(
             renderer.device(),
             renderer.queue(),
-            [strike.as_ref(), take.as_ref(), talk.as_ref()],
+            art.each_ref().map(Option::as_ref),
         );
         console_overlay.set_conversation_skin(
             renderer.device(),
@@ -192,6 +192,7 @@ impl ApplicationHandler for WindowShell {
             placement::place(&window, self.options.window_size());
         }
         window.set_ime_allowed(false);
+        self.pads.source.start();
         self.make_cursors(event_loop, window.inner_size().height);
         self.autosaves = true;
         let window = Arc::new(window);
@@ -534,6 +535,7 @@ impl ApplicationHandler for WindowShell {
                     self.desktop_input.pointer.middle_button = false;
                     self.desktop_input.pointer.free_look_button = false;
                     self.desktop_input.pointer.first_person_button = false;
+                    self.forget_pad();
                 }
                 self.sync_cursor_confinement();
             }
@@ -565,13 +567,22 @@ impl ApplicationHandler for WindowShell {
             event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
             return;
         }
+        self.poll_pads(&|| event_loop.exit());
         if self.poll_video() {
             event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
                 self.video.wake_at(),
             ));
             return;
         }
-        event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
+        event_loop.set_control_flow(match self.pads.source.news_in() {
+            Some(soon) => winit::event_loop::ControlFlow::WaitUntil(Instant::now() + soon),
+            None => winit::event_loop::ControlFlow::Wait,
+        });
+        if self.pad_used()
+            && let Some(window) = &self.window
+        {
+            window.request_redraw();
+        }
         if self.poll_stdin_console_commands(event_loop) {
             return;
         }

@@ -11,6 +11,7 @@ pub(crate) struct TouchPass {
     pub(crate) strike: Option<RolloverGpuTexture>,
     pub(crate) take: Option<RolloverGpuTexture>,
     pub(crate) talk: Option<RolloverGpuTexture>,
+    pub(crate) pointer: Option<RolloverGpuTexture>,
     shapes: GrownBuffer,
     pictures: GrownBuffer,
     /// How many of the shapes' vertices go under the pictures.
@@ -240,12 +241,13 @@ fn head_cell(place: usize, count: usize, size: [u32; 2]) -> [u32; 4] {
 }
 
 impl UiOverlayPipeline {
-    /// Gives the buttons over the world their pictures: to strike, to take and to talk.
+    /// Gives the buttons over the world their pictures: to strike, to take and to talk. The
+    /// last one is the pointer.
     pub fn set_touch_art(
         &mut self,
         device: &wgpu::Device,
         queue: &crate::FrameQueue,
-        [strike, take, talk]: [Option<&RolloverTextureAsset>; 3],
+        art: [Option<&RolloverTextureAsset>; 4],
     ) {
         let upload = |asset: Option<&RolloverTextureAsset>| {
             upload_rollover_texture(
@@ -257,11 +259,11 @@ impl UiOverlayPipeline {
                 asset?,
             )
         };
-        let art = [strike, take, talk].map(upload);
-        let [strike, take, talk] = art;
+        let [strike, take, talk, pointer] = art.map(upload);
         self.touch.strike = strike;
         self.touch.take = take;
         self.touch.talk = talk;
+        self.touch.pointer = pointer;
     }
 
     pub(crate) fn update_touch(
@@ -350,6 +352,7 @@ impl UiOverlayPipeline {
                 TouchArt::Strike => self.touch.strike.as_ref(),
                 TouchArt::Take => self.touch.take.as_ref(),
                 TouchArt::Talk => self.touch.talk.as_ref(),
+                TouchArt::Pointer => self.touch.pointer.as_ref(),
                 TouchArt::Items => bar?.inventory_checked.as_ref(),
                 TouchArt::Character => bar?.character_checked.as_ref(),
                 TouchArt::Disciplines => bar?.discipline_checked.as_ref(),

@@ -5,7 +5,7 @@ use crate::app::hotkeys::StatusBarPane;
 use re_input::TouchArea;
 
 /// Places of the wheel, one for each of the disciplines at hand.
-pub(super) const WHEEL_PLACES: usize = 6;
+pub(crate) const WHEEL_PLACES: usize = 6;
 /// Whom the player was told to strike stays aimed at up to this far away.
 const LOCK_REACH: f32 = 900.0;
 /// How far ahead a discipline that works on a spot is cast with nobody to cast it at.
@@ -181,12 +181,13 @@ impl WindowShell {
 
     /// The choices of the open wheel or list and where they are.
     pub(super) fn open_choices(&self, layout: &TouchLayout) -> Vec<(TouchButton, TouchArea)> {
-        if !self.buttons_shown() {
+        let by_pad = self.hands.led_by == LedBy::Pad && self.play_shown();
+        if !self.buttons_shown() && !by_pad {
             return Vec::new();
         }
         if self.hands.wheel.is_some() {
             return (0..WHEEL_PLACES)
-                .map(|place| (TouchButton::Wheel(place), layout.wheel(place, WHEEL_PLACES)))
+                .map(|place| (TouchButton::Wheel(place), self.wheel_area(layout, place)))
                 .collect();
         }
         let Some(list) = self.hands.list else {
@@ -199,6 +200,17 @@ impl WindowShell {
         (0..self.list_rows(list).len())
             .map(|row| (TouchButton::Row(row), layout.list_row(button, row)))
             .collect()
+    }
+
+    /// Place `place` of the wheel: round its button, or in the middle of the screen for one
+    /// opened with a gamepad.
+    pub(super) fn wheel_area(&self, layout: &TouchLayout, place: usize) -> TouchArea {
+        if self.hands.led_by == LedBy::Pad {
+            let middle = [layout.width * 0.5, layout.height * 0.45];
+            layout.wheel_round(middle, place, WHEEL_PLACES)
+        } else {
+            layout.wheel(place, WHEEL_PLACES)
+        }
     }
 
     pub(super) fn list_rows(&self, list: TouchList) -> Vec<TouchRow> {
@@ -374,7 +386,7 @@ impl WindowShell {
         }
     }
 
-    fn choose_wheel_place(&mut self, place: usize) {
+    pub(crate) fn choose_wheel_place(&mut self, place: usize) {
         self.consume_ui_foley_rng("disciplineselect");
         if self.select_current_player_discipline_slot(place as i32) {
             self.hands.before_feeding = None;
@@ -419,6 +431,7 @@ impl WindowShell {
     pub(crate) fn strike_button_held(&self) -> bool {
         self.touch_input.button_down(TouchButton::Act)
             || self.touch_input.button_down(TouchButton::SecondStrike)
+            || self.pad_strikes()
     }
 
     /// Goes on striking at whoever is aimed at while the button is held.
@@ -437,7 +450,7 @@ impl WindowShell {
     }
 
     /// Whether what is aimed at is somebody to strike.
-    fn aim_is_struck(&self) -> bool {
+    pub(crate) fn aim_is_struck(&self) -> bool {
         self.hands
             .aim
             .zip(self.player_position_for_interaction())
@@ -525,11 +538,21 @@ impl WindowShell {
         find: impl Fn(&GameRuntime, &AimQuery) -> Option<i32>,
         current: Option<i32>,
     ) -> Option<i32> {
+        self.find_aim_towards(self.aim_heading()?, find, current)
+    }
+
+    /// Finds with `find` what to aim at for a player who looks along `heading`.
+    fn find_aim_towards(
+        &self,
+        heading: [f32; 2],
+        find: impl Fn(&GameRuntime, &AimQuery) -> Option<i32>,
+        current: Option<i32>,
+    ) -> Option<i32> {
         find(
             self.script_runtime.as_ref()?,
             &AimQuery {
                 position: self.player_position_for_interaction()?,
-                heading: self.aim_heading()?,
+                heading,
                 collision: &self.player.as_ref()?.collision,
                 swinging_actors: &self.combat.pending_attacks.keys().copied().collect(),
                 discipline_casting_actors: &self.active_discipline_casts.keys().copied().collect(),
@@ -566,12 +589,34 @@ impl WindowShell {
                     planar_distance(position, spot) <= LOCK_REACH
                         && self.struck_thing(guid, position)
                 })
+                || self
+                    .find_aim(
+                        |runtime, query| runtime.can_be_aimed_at(query, guid).then_some(guid),
+                        None,
+                    )
+                    .is_some()
         });
         self.hands.aim = self
             .hands
             .locked
             .or_else(|| self.find_aim(GameRuntime::aimed_thing, self.hands.aim));
         self.hands.aim
+    }
+
+    /// Aims at the next thing to the right or to the left on the screen, and stays with it.
+    pub(crate) fn aim_beside(&mut self, to_right: bool) {
+        let Some(yaw) = self.camera.as_ref().map(|camera| camera.yaw_radians) else {
+            return;
+        };
+        let next = self.find_aim_towards(
+            stick_heading([0.0, 1.0], yaw),
+            |runtime, query| runtime.next_aimed_thing(query, to_right),
+            self.hands.aim,
+        );
+        if next.is_some() {
+            self.hands.aim = next;
+            self.hands.locked = next;
+        }
     }
 
     /// Keeps aiming at `guid` if it is somebody to strike.

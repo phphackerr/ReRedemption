@@ -1,6 +1,6 @@
 //! How the things for the fingers look.
 
-use super::buttons::{TouchRow, WHEEL_PLACES};
+use super::buttons::TouchRow;
 use super::*;
 use re_input::TouchArea;
 use re_ui::{TouchArt, TouchOverlayFrame, TouchPicture, TouchPictureSource, TouchShape};
@@ -146,6 +146,9 @@ impl WindowShell {
         if self.buttons_replace_bar() && self.play_shown() && !self.window_takes_touches() {
             self.picture_messages(&layout, &mut picture);
         }
+        if self.hands.led_by == LedBy::Pad {
+            self.picture_pad(&layout, &mut picture);
+        }
         if buttons.is_empty() {
             return picture.frame;
         }
@@ -171,6 +174,43 @@ impl WindowShell {
         }
         self.picture_choices(&layout, &mut picture);
         picture.frame
+    }
+
+    /// What a gamepad needs on the screen: the chosen cell of the belt, the open wheel and the
+    /// pointer.
+    fn picture_pad(&self, layout: &TouchLayout, picture: &mut Picture) {
+        let size = [layout.width as u32, layout.height as u32];
+        if self.status_bar_shown()
+            && let Some(cell) = self.chosen_belt_cell()
+            && let Some([x, y, width, height]) = self
+                .status_bar_layout()
+                .quick_use_slot_rect(size[0], size[1], cell)
+        {
+            let line = (layout.height / 480.0 * 1.4).max(1.0);
+            let edge = |rect: [f32; 4]| TouchShape::Plate {
+                rect,
+                corner: 0.0,
+                color: RIM_BRIGHT,
+            };
+            picture.frame.under.extend([
+                edge([x, y, width, line]),
+                edge([x, y + height - line, width, line]),
+                edge([x, y, line, height]),
+                edge([x + width - line, y, line, height]),
+            ]);
+        }
+        self.picture_choices(layout, picture);
+        // What is held or pulled goes about by itself.
+        let pulls =
+            self.current_player_holds_item() || self.discipline_pane.drag_discipline_name.is_some();
+        if let Some([x, y]) = self.pad_pointer().filter(|_| !pulls) {
+            let side = 32.0 * layout.height / 480.0;
+            picture.frame.pictures.push(TouchPicture {
+                rect: [x, y, side, side],
+                source: TouchPictureSource::Art(TouchArt::Pointer),
+                opacity: 1.0,
+            });
+        }
     }
 
     fn picture_stick(&self, layout: &TouchLayout, picture: &mut Picture) {
@@ -468,7 +508,7 @@ impl WindowShell {
     }
 
     fn picture_wheel_name(&self, layout: &TouchLayout, name: &str, picture: &mut Picture) {
-        let TouchArea::Round([x, y], radius) = layout.wheel(0, WHEEL_PLACES) else {
+        let TouchArea::Round([x, y], radius) = self.wheel_area(layout, 0) else {
             return;
         };
         let unit = picture.unit;

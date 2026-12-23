@@ -198,6 +198,11 @@ impl TouchLayout {
         let middle = self
             .button(TouchButton::Discipline)
             .map_or([0.0; 2], TouchArea::middle);
+        self.wheel_round(middle, place, places)
+    }
+
+    /// A place of a wheel with its middle at `middle`.
+    pub fn wheel_round(&self, middle: [f32; 2], place: usize, places: usize) -> TouchArea {
         let turn = place as f32 / places.max(1) as f32 * std::f32::consts::TAU;
         let away = self.unit * 84.0;
         TouchArea::Round(

@@ -105,6 +105,9 @@ impl WindowShell {
     /// The belt or inventory item under the pointer, which the description box describes
     /// instead of anything in the world.
     pub(crate) fn hovered_ui_item_guid(&self) -> Option<i32> {
+        if let Some(item_guid) = self.belt_item_just_chosen() {
+            return Some(item_guid);
+        }
         let cursor = self.desktop_input.pointer.last_cursor?;
         if self.read_text.is_some() || self.conversation_choices.is_some() {
             return None;

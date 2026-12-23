@@ -334,8 +334,12 @@ fn slider_value(e: &Element, t: &Element, [px, py]: [f32; 2]) -> f32 {
     } else {
         (px - x - tw / 2.) / (w - tw).max(1.)
     };
-    let count = e
-        .attributes
+    let count = quanta(e);
+    (f.clamp(0., 1.) * count).round() / count
+}
+/// How many steps a slider has.
+fn quanta(e: &Element) -> f32 {
+    e.attributes
         .get("quanta")
         .and_then(|s| s.parse::<u32>().ok())
         .unwrap_or(if e.name.eq_ignore_ascii_case("opdisGammaScroll") {
@@ -343,8 +347,7 @@ fn slider_value(e: &Element, t: &Element, [px, py]: [f32; 2]) -> f32 {
         } else {
             100
         })
-        .max(1) as f32;
-    (f.clamp(0., 1.) * count).round() / count
+        .max(1) as f32
 }
 
 impl WindowShell {
@@ -510,6 +513,79 @@ impl WindowShell {
             _ => {}
         }
     }
+    /// What can be pressed on a page of the menus, on the screen.
+    pub(crate) fn frontend_places(&self, page: Page, width: u32, height: u32) -> Vec<[f32; 4]> {
+        let Some(skin) = &self.frontend_menu_skin else {
+            return Vec::new();
+        };
+        let layout = skin.layout(page);
+        let mut places: Vec<_> = (0..layout.buttons.len())
+            .filter(|&button| self.frontend_button_works(page, &layout.buttons[button]))
+            .filter_map(|button| layout.button_screen_rect(width, height, button))
+            .collect();
+        for element in &layout.elements {
+            let [x, y, w, h] = element.rect;
+            let rows = |count: usize, tall: f32| {
+                (0..count).map(move |row| [x, y + h - (row + 1) as f32 * tall, w, tall])
+            };
+            let mut on_canvas = Vec::new();
+            match element.kind.as_str() {
+                "checkbox" => on_canvas.push(element.rect),
+                "scrollbar" if !vertical(element) => on_canvas.push(element.rect),
+                "textlistbox" if matches!(page, Page::Load | Page::Save) => {
+                    let left = self.saves.rows.len().saturating_sub(self.saves.first);
+                    on_canvas.extend(rows(left.min(self.saves.visible), self.saves.height));
+                }
+                "textlistbox" if element.name.eq_ignore_ascii_case("opdisVideoModeList") => {
+                    let left = self.options.modes.len() - self.options.first_mode;
+                    on_canvas.extend(rows(left.min((h / ROW) as usize), ROW));
+                }
+                _ => {}
+            }
+            places.extend(
+                on_canvas
+                    .into_iter()
+                    .map(|rect| re_ui::ui_screen_rect(width as f32, height as f32, rect)),
+            );
+        }
+        places
+    }
+
+    /// Moves the slider under the cursor a step to the right or to the left. Returns whether
+    /// there is one.
+    pub(crate) fn nudge_option(&mut self, page: Page, way: f32) -> bool {
+        const STEP: f32 = 0.1;
+        let Some(slider) = self
+            .option_under_cursor(page)
+            .filter(|e| e.kind == "scrollbar" && !vertical(e))
+            .cloned()
+        else {
+            return false;
+        };
+        let Some(skin) = &self.frontend_menu_skin else {
+            return false;
+        };
+        let layout = skin.layout(page);
+        let Some(thumb) = thumb(layout, &slider) else {
+            return false;
+        };
+        let name = slider.name.to_ascii_lowercase();
+        let step = STEP.max(1. / quanta(&slider)) * way.signum();
+        let part = (self.options.fraction(&name, layout) + step).clamp(0., 1.);
+        let [x, y, w, h] = thumb_rect(&slider, thumb, part);
+        let value = slider_value(&slider, thumb, [x + w / 2., y + h / 2.]);
+        self.options.set_fraction(&name, value, layout);
+        if page == Sound
+            && let Some(audio) = &mut self.audio
+        {
+            self.options.apply_audio(audio);
+        }
+        if name == "opsosoundscroll" {
+            self.consume_ui_foley_rng("volumetest");
+        }
+        true
+    }
+
     pub(super) fn release_option(&mut self, page: Page) {
         if let Some(name) = self.options.drag.take()
             && name.eq_ignore_ascii_case("opsoSoundScroll")

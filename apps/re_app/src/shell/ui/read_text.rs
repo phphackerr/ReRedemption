@@ -69,12 +69,16 @@ impl WindowShell {
         )
     }
 
+    pub(crate) fn read_text_ok_at(&self, point: [f32; 2]) -> bool {
+        self.read_text_control_at(point) == Some(re_ui::ReadTextControl::Ok)
+    }
+
     fn read_text_control_under_cursor(&self) -> Option<re_ui::ReadTextControl> {
         self.read_text_control_at(self.cursor_on_canvas()?)
     }
 
     /// Pushes the text up by `by` more, as far as it goes.
-    fn scroll_read_text(&mut self, by: i32) {
+    pub(crate) fn scroll_read_text(&mut self, by: i32) {
         let max_scroll = self.read_text_page().map_or(0, |page| page.max_scroll);
         self.read_text_scroll = (self.read_text_scroll + by).clamp(0, max_scroll);
     }

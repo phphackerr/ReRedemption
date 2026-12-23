@@ -227,7 +227,7 @@ impl BuySellLayout {
 }
 
 /// A part of the shop's pane the player can press or point at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BuySellControl {
     Buy,
     Sell,

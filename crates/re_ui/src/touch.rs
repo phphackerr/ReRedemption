@@ -93,4 +93,6 @@ pub enum TouchArt {
     Neutral,
     Defense,
     Regroup,
+    /// What a gamepad points with.
+    Pointer,
 }

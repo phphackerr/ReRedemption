@@ -62,6 +62,8 @@ use app::*;
 mod android;
 #[cfg(target_os = "android")]
 use android::*;
+#[cfg(target_os = "android")]
+mod android_pad;
 mod args;
 mod launcher;
 use args::*;

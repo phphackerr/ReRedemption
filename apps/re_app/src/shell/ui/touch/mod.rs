@@ -4,6 +4,7 @@ use super::*;
 use re_input::{TouchAct, TouchButton, TouchLayout, TouchRole};
 
 mod buttons;
+pub(crate) use buttons::WHEEL_PLACES;
 mod picture;
 
 /// How far a finger's width of the camera's turn goes, in radians for a unit of the layout.
@@ -20,6 +21,7 @@ const ITEM_LIFT: f32 = 30.0;
 pub(crate) enum LedBy {
     Mouse,
     Fingers,
+    Pad,
 }
 
 impl Default for LedBy {
@@ -178,6 +180,7 @@ impl WindowShell {
     /// Lets go of whatever the fingers have hold of.
     pub(crate) fn release_touches(&mut self) {
         self.touch_input.release_all();
+        self.release_pad_controls();
         self.hands.list = None;
         self.hands.wheel = None;
         self.hands.stick_yields = None;
@@ -188,6 +191,10 @@ impl WindowShell {
     }
 
     pub(crate) fn on_touch(&mut self, event_loop: &ActiveEventLoop, touch: Touch) {
+        if self.hands.led_by == LedBy::Pad {
+            self.release_touches();
+            self.desktop_input.pointer.last_cursor = None;
+        }
         self.hands.led_by = LedBy::Fingers;
         let released = self.handle_touch(touch);
         if let Some(at) = released {
@@ -235,7 +242,7 @@ impl WindowShell {
     }
 
     /// Whether something is open that takes the whole screen, or all of the input.
-    fn window_takes_touches(&self) -> bool {
+    pub(crate) fn window_takes_touches(&self) -> bool {
         self.console.active
             || self.dialog.is_some()
             || self.frontend_menu.is_some()
@@ -397,7 +404,7 @@ impl WindowShell {
         }
     }
 
-    fn press_pointer(&mut self, at: PhysicalPosition<f64>) {
+    pub(crate) fn press_pointer(&mut self, at: PhysicalPosition<f64>) {
         if self.console.active {
             if let Some((width, height)) = self.surface_size()
                 && point_in_rect(
@@ -421,7 +428,7 @@ impl WindowShell {
         self.on_left_mouse_pressed();
     }
 
-    fn move_pointer(&mut self, at: PhysicalPosition<f64>) {
+    pub(crate) fn move_pointer(&mut self, at: PhysicalPosition<f64>) {
         if self.dialog.is_some() {
             self.desktop_input.pointer.last_cursor = Some(at);
             self.drag_dialog_slider();
@@ -479,7 +486,7 @@ impl WindowShell {
     }
 
     /// Clicks on the world where a finger tapped it.
-    fn tap_world(&mut self, layout: &TouchLayout, at: [f32; 2]) {
+    pub(crate) fn tap_world(&mut self, layout: &TouchLayout, at: [f32; 2]) {
         if !self.player_camera_steerable() {
             return;
         }

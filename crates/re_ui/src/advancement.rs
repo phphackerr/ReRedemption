@@ -40,7 +40,7 @@ pub struct AdvancementOverlayFrame {
     pub pressed: Option<AdvancementPressedControl>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AdvancementPressedControl {
     Stat(usize),
     Discipline(usize),

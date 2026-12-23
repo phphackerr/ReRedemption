@@ -7,6 +7,7 @@
 mod camera;
 mod geometry;
 mod keyboard;
+mod pad;
 mod pointer;
 mod touch;
 mod touch_layout;
@@ -20,6 +21,7 @@ pub use camera::{
 };
 pub use geometry::{point_in_circle, point_in_rect};
 pub use keyboard::{KeyboardState, MovementAxes, MovementBindings};
+pub use pad::{PadAct, PadButton, PadChange, PadInputState, next_place};
 pub use pointer::PointerState;
 pub use touch::{TouchAct, TouchButton, TouchInputState, TouchRole, stick_axis};
 pub use touch_layout::{TouchArea, TouchLayout};

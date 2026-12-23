@@ -268,6 +268,7 @@ impl WindowShell {
         self.advance_camera_path(simulation_dt);
         self.advance_cutscene_camera(simulation_dt);
         self.advance_touches();
+        self.advance_pad();
         self.apply_keyboard_camera_motion();
         self.advance_player_camera();
         self.sync_camera_view_area();
@@ -557,7 +558,8 @@ impl WindowShell {
             window.set_cursor_visible(
                 !(custom_cursor_visible && !blank)
                     && !(self.script_camera_owned && self.conversation_choices.is_none())
-                    && !self.first_person_view,
+                    && !self.first_person_view
+                    && self.hands.led_by != LedBy::Pad,
             );
         }
         if let (Some(renderer), Some(console_overlay)) = (&self.renderer, &mut self.console_overlay)

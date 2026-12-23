@@ -43,33 +43,97 @@ fn seeming_distance(position: [f32; 3], heading: [f32; 2], spot: [f32; 3]) -> Op
 impl GameRuntime {
     /// The thing to act on.
     pub fn aimed_thing(&self, query: &AimQuery) -> Option<i32> {
-        let player_guid = self.current_player_guid();
         let around = self.things_around(query, |guid, game_type, distance, rise| {
-            let action = self.rollover_default_action(player_guid, guid, game_type)?;
-            let strikes = action == RolloverAction::Attack
-                && matches!(game_type, THING_TYPE_ACTOR | THING_TYPE_PLAYER);
-            let near = if strikes {
-                distance <= STRIKE_REACH
-            } else {
-                distance <= USE_REACH && rise.abs() <= USE_RISE
-            };
-            if !near
-                || !self.rollover_candidate_allowed(
-                    player_guid,
-                    guid,
-                    game_type,
-                    0,
-                    0.0,
-                    query.swinging_actors,
-                    query.discipline_casting_actors,
-                )
-            {
-                return None;
-            }
-            self.click_target_for_thing(guid, query.position)?;
-            Some(if strikes { STRIKE_LEAD } else { 0.0 })
+            self.worth_aiming_at(query, guid, game_type, distance, rise)
         });
         self.first_in_view(query, around)
+    }
+
+    /// Whether `guid` is near enough to be aimed at, wherever the player looks.
+    pub fn can_be_aimed_at(&self, query: &AimQuery, guid: i32) -> bool {
+        self.thing_game_types
+            .get(&guid)
+            .zip(self.thing_position(guid))
+            .is_some_and(|(&game_type, spot)| {
+                let distance = (spot[0] - query.position[0]).hypot(spot[1] - query.position[1]);
+                let rise = spot[2] - query.position[2];
+                self.worth_aiming_at(query, guid, game_type, distance, rise)
+                    .is_some()
+            })
+    }
+
+    /// The next thing to aim at to the right or to the left of the one aimed at now, as seen
+    /// by one who looks along the heading. After the last comes the first.
+    pub fn next_aimed_thing(&self, query: &AimQuery, to_right: bool) -> Option<i32> {
+        let [ahead_x, ahead_y] = query.heading;
+        let mut across: Vec<(f32, i32)> = self
+            .thing_game_types
+            .keys()
+            .copied()
+            .filter(|&guid| guid != 0 && guid != self.current_player_guid())
+            .filter(|&guid| self.can_be_aimed_at(query, guid) && self.in_view(query, guid))
+            .filter_map(|guid| {
+                let spot = self.thing_position(guid)?;
+                let way = [spot[0] - query.position[0], spot[1] - query.position[1]];
+                let ahead = way[0] * ahead_x + way[1] * ahead_y;
+                let right = way[0] * ahead_y - way[1] * ahead_x;
+                Some((right.atan2(ahead), guid))
+            })
+            .collect();
+        across.sort_by(|(a, first), (b, second)| a.total_cmp(b).then(first.cmp(second)));
+        let count = across.len();
+        let now = across
+            .iter()
+            .position(|(_, guid)| query.current == Some(*guid));
+        let next = match now {
+            Some(place) if to_right => (place + 1) % count,
+            Some(place) => (place + count - 1) % count,
+            // The nearest to the way the player looks.
+            None => {
+                across
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, (a, _)), (_, (b, _))| a.abs().total_cmp(&b.abs()))?
+                    .0
+            }
+        };
+        Some(across[next].1)
+    }
+
+    /// How much nearer than it is a thing counts, if it is one to act on from where the
+    /// player stands.
+    fn worth_aiming_at(
+        &self,
+        query: &AimQuery,
+        guid: i32,
+        game_type: u32,
+        distance: f32,
+        rise: f32,
+    ) -> Option<f32> {
+        let player_guid = self.current_player_guid();
+        let action = self.rollover_default_action(player_guid, guid, game_type)?;
+        let strikes = action == RolloverAction::Attack
+            && matches!(game_type, THING_TYPE_ACTOR | THING_TYPE_PLAYER);
+        let near = if strikes {
+            distance <= STRIKE_REACH
+        } else {
+            distance <= USE_REACH && rise.abs() <= USE_RISE
+        };
+        if !near
+            || !self.rollover_candidate_allowed(
+                player_guid,
+                guid,
+                game_type,
+                0,
+                0.0,
+                query.swinging_actors,
+                query.discipline_casting_actors,
+            )
+        {
+            return None;
+        }
+        self.click_target_for_thing(guid, query.position)?;
+        Some(if strikes { STRIKE_LEAD } else { 0.0 })
     }
 
     /// The one to use the chosen discipline on, among those it works on.
@@ -127,39 +191,39 @@ impl GameRuntime {
     }
 
     fn first_in_view(&self, query: &AimQuery, around: Vec<(f32, i32)>) -> Option<i32> {
+        around
+            .into_iter()
+            .map(|(_, guid)| guid)
+            .find(|&guid| self.in_view(query, guid))
+    }
+
+    /// Whether no wall hides `guid` from the player.
+    fn in_view(&self, query: &AimQuery, guid: i32) -> bool {
         let player_guid = self.current_player_guid();
-        around.into_iter().map(|(_, guid)| guid).find(|&guid| {
-            let Some(spot) = self.thing_position(guid) else {
-                return false;
-            };
-            if self.world_state.actor(guid).is_some() {
-                return self.actor_in_sight(
-                    player_guid,
-                    query.position,
-                    guid,
-                    spot,
-                    query.collision,
-                );
-            }
-            // A thing set into a wall is in view up to its front.
-            let eyes = glam::Vec3::from_array(query.position)
-                + glam::Vec3::Z * self.thing_top_height(player_guid) * 0.7;
-            let middle =
-                glam::Vec3::from_array(spot) + glam::Vec3::Z * self.thing_top_height(guid) * 0.5;
-            let way = middle - eyes;
-            let Some(direction) = way.try_normalize() else {
-                return true;
-            };
-            let ray = ScreenRay {
-                origin: eyes,
-                direction,
-                max_distance: way.length(),
-            };
-            let front = self
-                .ray_distance_to_runtime_thing(ray, guid, spot)
-                .unwrap_or(ray.max_distance);
-            rollover_world_occlusion_clear(query.collision, eyes, direction, front)
-        })
+        let Some(spot) = self.thing_position(guid) else {
+            return false;
+        };
+        if self.world_state.actor(guid).is_some() {
+            return self.actor_in_sight(player_guid, query.position, guid, spot, query.collision);
+        }
+        // A thing set into a wall is in view up to its front.
+        let eyes = glam::Vec3::from_array(query.position)
+            + glam::Vec3::Z * self.thing_top_height(player_guid) * 0.7;
+        let middle =
+            glam::Vec3::from_array(spot) + glam::Vec3::Z * self.thing_top_height(guid) * 0.5;
+        let way = middle - eyes;
+        let Some(direction) = way.try_normalize() else {
+            return true;
+        };
+        let ray = ScreenRay {
+            origin: eyes,
+            direction,
+            max_distance: way.length(),
+        };
+        let front = self
+            .ray_distance_to_runtime_thing(ray, guid, spot)
+            .unwrap_or(ray.max_distance);
+        rollover_world_occlusion_clear(query.collision, eyes, direction, front)
     }
 }
 

@@ -115,7 +115,7 @@ impl VideoPlayer {
         }
     }
 
-    pub(super) fn active(&self) -> bool {
+    pub(crate) fn active(&self) -> bool {
         self.current.is_some()
     }
     pub(super) fn wake_at(&self) -> Instant {
@@ -132,7 +132,7 @@ impl VideoPlayer {
             playback.next = Instant::now();
         }
     }
-    pub(super) fn skip(&mut self) {
+    pub(crate) fn skip(&mut self) {
         if let Some(playback) = &mut self.current {
             playback.skip = true;
         }

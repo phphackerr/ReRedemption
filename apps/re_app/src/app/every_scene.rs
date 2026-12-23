@@ -2478,15 +2478,10 @@ fn finger(shell: &mut WindowShell, id: u64, phase: TouchPhase, [x, y]: [f32; 2])
     }
 }
 
-/// The fingers lead a player through the mines: the stick walks, the button strikes, the
-/// wheel chooses and the lists open.
+/// The mines on a phone's screen, with a companion, a bar and disciplines on it.
 #[cfg(target_os = "windows")]
-#[test]
-#[ignore = "GAME_DATA and a Windows GPU"]
-fn fingers_lead_the_player() -> Result<()> {
-    use re_input::TouchButton;
-    let mut clock = Instant::now();
-    let mut shell = in_the_mines_with_a_companion(&mut clock)?;
+fn in_the_mines_with_a_bar(clock: &mut Instant) -> Result<WindowShell> {
+    let mut shell = in_the_mines_with_a_companion(clock)?;
     let provider = shell.provider.clone();
     shell.status_bar_skin = load_window_status_bar_skin(&provider);
     shell.inventory_skin = load_window_inventory_skin(&provider);
@@ -2513,7 +2508,6 @@ fn fingers_lead_the_player() -> Result<()> {
     renderer.resize(PhysicalSize::new(2400, 1080));
     let renderer = shell.renderer.as_ref().context("no renderer")?;
     shell.console_overlay = Some(shell.overlay_for(renderer));
-    shell.hands.led_by = LedBy::Fingers;
     if let Some(camera) = &mut shell.camera {
         place_camera_behind_player(
             camera,
@@ -2522,6 +2516,218 @@ fn fingers_lead_the_player() -> Result<()> {
         );
     }
     shell.sync_and_apply_player_visual_to_controller();
+    Ok(shell)
+}
+
+/// Puts a foe who bears any number of strikes in front of the player.
+#[cfg(target_os = "windows")]
+fn foe_ahead(shell: &mut WindowShell, aside: f32) -> Result<i32> {
+    let runtime = runtime_of(shell);
+    let leader = runtime.current_player_guid();
+    let at = runtime.actor_position(leader).context("Nowhere")?;
+    let made = runtime.spawn_unowned_nex_thing(
+        leader,
+        "tremereneo_da",
+        [at[0] - 90.0, at[1] + aside, at[2]],
+        [0.0; 3],
+    );
+    let foe = made.projectile_guid.context("no foe")?;
+    let actor = runtime.world_state.actors.get_mut(&foe).context("no foe")?;
+    actor.flags |= 4;
+    actor.health_bits = 1.0e6_f32.to_bits();
+    shell.apply_script_render_updates(&made.render_updates);
+    Ok(foe)
+}
+
+/// How many times the player has struck.
+#[cfg(target_os = "windows")]
+fn strikes(shell: &WindowShell) -> usize {
+    let begun = format!("combat_attack_start actor={} ", shell.current_player_guid());
+    let lines = shell.console.runtime.output().iter();
+    lines.filter(|line| line.text.starts_with(&begun)).count()
+}
+
+/// Lets frames pass with the controls at work.
+#[cfg(target_os = "windows")]
+fn lead(shell: &mut WindowShell, clock: &mut Instant, frames: usize) {
+    for _ in 0..frames {
+        live_for(shell, clock, 16);
+        shell.game_frame_dt = 0.016;
+        shell.sync_runtime_model_rollover(0.016);
+        shell.advance_touches();
+        shell.advance_pad();
+        shell.apply_keyboard_camera_motion();
+    }
+}
+
+/// A gamepad walks, turns the camera, strikes, casts, and leads a pointer through the panes
+/// and the menus.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn a_gamepad_leads_the_player() -> Result<()> {
+    use re_input::{PadButton, PadChange};
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_bar(&mut clock)?;
+    let provider = shell.provider.clone();
+    shell.escape_menu_skin = load_window_escape_menu_skin(&provider);
+    let renderer = shell.renderer.as_ref().context("no renderer")?;
+    shell.console_overlay = Some(shell.overlay_for(renderer));
+    let button = |shell: &mut WindowShell, button: PadButton, down: bool| {
+        shell.on_pad(PadChange::Button(button, down), &|| ());
+    };
+    let tap = |shell: &mut WindowShell, which: PadButton| {
+        button(shell, which, true);
+        button(shell, which, false);
+        shell.advance_pad();
+    };
+    let pause = || thread::sleep(Duration::from_millis(17));
+
+    // The stick leads the player, and the other one turns the camera.
+    let from = shell.player_position_for_interaction().context("Nowhere")?;
+    shell.on_pad(PadChange::LeftStick([0.0, -1.0]), &|| ());
+    assert_eq!(shell.hands.led_by, LedBy::Pad);
+    lead(&mut shell, &mut clock, 30);
+    let to = shell.player_position_for_interaction().context("Nowhere")?;
+    assert!(planar_distance(from, to) > 40.0, "{from:?} to {to:?}");
+    shell.on_pad(PadChange::LeftStick([0.0; 2]), &|| ());
+    let yaw = |shell: &WindowShell| shell.camera.as_ref().map(|camera| camera.yaw_radians);
+    let before = yaw(&shell);
+    shell.on_pad(PadChange::RightStick([1.0, 0.0]), &|| ());
+    pause();
+    shell.advance_pad();
+    assert!(yaw(&shell) < before);
+    shell.on_pad(PadChange::RightStick([0.0; 2]), &|| ());
+
+    // Of two foes the shoulders choose one, who is struck until the button is let go.
+    let foes = [foe_ahead(&mut shell, 60.0)?, foe_ahead(&mut shell, -60.0)?];
+    lead(&mut shell, &mut clock, 1);
+    let first = shell.hands.aim.context("no aim")?;
+    assert!(foes.contains(&first));
+    tap(&mut shell, PadButton::RightShoulder);
+    let second = shell.hands.aim.context("no aim")?;
+    assert!(second != first);
+    lead(&mut shell, &mut clock, 5);
+    assert_eq!(shell.hands.aim, Some(second), "the choice is lost");
+    button(&mut shell, PadButton::RightTrigger, true);
+    lead(&mut shell, &mut clock, 300);
+    let struck = strikes(&shell);
+    assert!(struck >= 2, "{struck} strikes");
+    picture(&mut shell, &mut clock, "pad_strike")?;
+    button(&mut shell, PadButton::RightTrigger, false);
+    assert!(!shell.strike_button_held());
+    tap(&mut shell, PadButton::East);
+    assert!(!shell.game_control.has_pending_action());
+
+    // Held, the button of the disciplines opens the wheel, and the stick chooses from it.
+    button(&mut shell, PadButton::North, true);
+    thread::sleep(Duration::from_millis(330));
+    shell.advance_pad();
+    assert_eq!(shell.hands.wheel, Some(None));
+    let turn = std::f32::consts::TAU / 3.0;
+    shell.on_pad(PadChange::LeftStick([turn.sin(), turn.cos()]), &|| ());
+    shell.advance_pad();
+    assert_eq!(shell.hands.wheel, Some(Some(2)));
+    assert!(!shell.stick_walks());
+    picture(&mut shell, &mut clock, "pad_wheel")?;
+    shell.on_pad(PadChange::LeftStick([0.0; 2]), &|| ());
+    button(&mut shell, PadButton::North, false);
+    let runtime = shell.script_runtime.as_ref().context("no scripts")?;
+    let chosen = status_bar_discipline_slots(runtime).1.context("none")?;
+    assert_eq!(chosen.name, "Awe");
+
+    // The pointer takes the scroll from the belt into the bag, arrow by arrow.
+    tap(&mut shell, PadButton::Select);
+    assert!(shell.inventory_open);
+    let items = |shell: &WindowShell| {
+        let runtime = shell.script_runtime.as_ref();
+        runtime.map(inventory_overlay_items).unwrap_or_default()
+    };
+    let belt = |shell: &WindowShell| items(shell).into_iter().find(|it| it.slot_code == 0x200);
+    let scroll = belt(&shell).context("nothing on the belt")?;
+    let over = |shell: &WindowShell| shell.hovered_ui_item_guid() == Some(scroll.item_guid);
+    let bar = shell.status_bar_layout();
+    let cell = bar.quick_use_slot_rect(2400, 1080, scroll.grid_x);
+    let cell = cell.context("no belt")?;
+    for _ in 0..12 {
+        if over(&shell) {
+            break;
+        }
+        let [x, y] = shell.pad_pointer().context("no pointer")?;
+        let [left, top, w, h] = cell;
+        let way = [left + w * 0.5 - x, top + h * 0.5 - y];
+        let way = match way {
+            [right, down] if right.abs() > down.abs() && right > 0.0 => PadButton::Right,
+            [right, down] if right.abs() > down.abs() => PadButton::Left,
+            [_, down] if down > 0.0 => PadButton::Down,
+            _ => PadButton::Up,
+        };
+        tap(&mut shell, way);
+    }
+    picture(&mut shell, &mut clock, "pad_items")?;
+    assert!(over(&shell), "the belt is out of reach");
+    tap(&mut shell, PadButton::South);
+    assert!(shell.current_player_holds_item());
+    for _ in 0..3 {
+        tap(&mut shell, PadButton::Up);
+    }
+    picture(&mut shell, &mut clock, "pad_held")?;
+    tap(&mut shell, PadButton::South);
+    assert!(!shell.current_player_holds_item());
+    let put = items(&shell)
+        .into_iter()
+        .find(|it| it.item_guid == scroll.item_guid);
+    assert_eq!(put.map(|item| item.slot_code & 0x1ff), Some(0));
+    assert!(belt(&shell).is_none());
+
+    // The shoulders turn the panes, and what is open is left with the button on the right.
+    tap(&mut shell, PadButton::RightShoulder);
+    assert!(shell.character_open && !shell.inventory_open);
+    tap(&mut shell, PadButton::LeftShoulder);
+    tap(&mut shell, PadButton::LeftShoulder);
+    assert!(shell.discipline_open);
+    let [x, y] = shell.pad_pointer().context("no pointer")?;
+    assert!(shell.point_over_side_pane([x, y]));
+    picture(&mut shell, &mut clock, "pad_disciplines")?;
+    tap(&mut shell, PadButton::East);
+    assert!(!shell.side_pane_open());
+    assert_eq!(shell.pad_pointer(), None);
+
+    // The menu opens with the pointer on its first button; the arrows go down its buttons.
+    tap(&mut shell, PadButton::Start);
+    assert!(shell.escape_menu.is_some());
+    shell.advance_pad();
+    let top = shell.pad_pointer().context("no pointer")?;
+    tap(&mut shell, PadButton::Down);
+    let next = shell.pad_pointer().context("no pointer")?;
+    picture(&mut shell, &mut clock, "pad_menu")?;
+    assert!(
+        next[1] > top[1] && (next[0] - top[0]).abs() < 3.0,
+        "{top:?} {next:?}"
+    );
+    tap(&mut shell, PadButton::Up);
+    let back = shell.pad_pointer().context("no pointer")?;
+    assert!((back[1] - top[1]).abs() < 1.0);
+    tap(&mut shell, PadButton::Start);
+    assert!(shell.escape_menu.is_none());
+
+    // A finger brings its buttons back.
+    finger(&mut shell, 1, TouchPhase::Started, [1500.0, 400.0]);
+    finger(&mut shell, 1, TouchPhase::Ended, [1500.0, 400.0]);
+    assert!(shell.buttons_replace_bar() && shell.pad_pointer().is_none());
+    Ok(())
+}
+
+/// The fingers lead a player through the mines: the stick walks, the button strikes, the
+/// wheel chooses and the lists open.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn fingers_lead_the_player() -> Result<()> {
+    use re_input::TouchButton;
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_bar(&mut clock)?;
+    shell.hands.led_by = LedBy::Fingers;
     let layout = shell.touch_layout().context("no layout")?;
     let middle = |button| layout.button(button).map(|area| area.middle());
     picture(&mut shell, &mut clock, "play")?;
@@ -2533,12 +2739,7 @@ fn fingers_lead_the_player() -> Result<()> {
     finger(&mut shell, 1, TouchPhase::Started, rest);
     let back = [rest[0], rest[1] + layout.stick_reach()];
     finger(&mut shell, 1, TouchPhase::Moved, back);
-    for _ in 0..30 {
-        live_for(&mut shell, &mut clock, 16);
-        shell.game_frame_dt = 0.016;
-        shell.advance_touches();
-        shell.apply_keyboard_camera_motion();
-    }
+    lead(&mut shell, &mut clock, 30);
     let to = shell.player_position_for_interaction().context("Nowhere")?;
     assert!(planar_distance(from, to) > 40.0, "{from:?} to {to:?}");
     picture(&mut shell, &mut clock, "walk")?;
@@ -2554,36 +2755,12 @@ fn fingers_lead_the_player() -> Result<()> {
     assert!(yaw(&shell) != before);
 
     // A foe in front is aimed at and struck with the big button until it is let go.
-    let runtime = runtime_of(&mut shell);
-    let leader = runtime.current_player_guid();
-    let at = runtime.actor_position(leader).context("Nowhere")?;
-    let made = runtime.spawn_unowned_nex_thing(
-        leader,
-        "tremereneo_da",
-        [at[0] - 90.0, at[1], at[2]],
-        [0.0; 3],
-    );
-    let foe = made.projectile_guid.context("no foe")?;
-    let actor = runtime.world_state.actors.get_mut(&foe).context("no foe")?;
-    actor.flags |= 4;
-    actor.health_bits = 1.0e6_f32.to_bits();
-    shell.apply_script_render_updates(&made.render_updates);
+    let foe = foe_ahead(&mut shell, 0.0)?;
     shell.sync_runtime_model_rollover(0.1);
     assert_eq!(shell.hands.aim, Some(foe));
     let act = middle(TouchButton::Act).context("no button")?;
     finger(&mut shell, 3, TouchPhase::Started, act);
-    for _ in 0..300 {
-        live_for(&mut shell, &mut clock, 16);
-        shell.game_frame_dt = 0.016;
-        shell.sync_runtime_model_rollover(0.016);
-        shell.advance_touches();
-        shell.apply_keyboard_camera_motion();
-    }
-    let begun = format!("combat_attack_start actor={leader} ");
-    let strikes = |shell: &WindowShell| {
-        let lines = shell.console.runtime.output().iter();
-        lines.filter(|line| line.text.starts_with(&begun)).count()
-    };
+    lead(&mut shell, &mut clock, 300);
     let struck = strikes(&shell);
     assert!(struck >= 2, "{struck} strikes");
     picture(&mut shell, &mut clock, "strike")?;

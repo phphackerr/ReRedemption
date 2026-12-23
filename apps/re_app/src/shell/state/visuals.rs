@@ -358,6 +358,7 @@ pub(crate) struct WindowShell {
     pub(crate) desktop_input: DesktopInput,
     pub(crate) touch_input: TouchInputState,
     pub(crate) hands: HandControls,
+    pub(crate) pads: PadControls,
     /// The stick that leads the player is out far enough for a run.
     pub(crate) stick_runs: bool,
     pub(crate) console: WindowConsoleState,

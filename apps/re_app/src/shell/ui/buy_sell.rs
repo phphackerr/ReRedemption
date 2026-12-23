@@ -270,6 +270,19 @@ impl WindowShell {
         self.buy_sell_layout().control_at(&page, scroll, point)
     }
 
+    /// The button or the row of goods at canvas point `point`.
+    pub(crate) fn shop_place_at(&self, point: [f32; 2]) -> Option<BuySellControl> {
+        self.buy_sell_control_at(point).filter(|control| {
+            matches!(
+                control,
+                BuySellControl::Buy
+                    | BuySellControl::Sell
+                    | BuySellControl::Done
+                    | BuySellControl::Row(_)
+            )
+        })
+    }
+
     fn buy_sell_control_under_cursor(&self) -> Option<BuySellControl> {
         self.buy_sell_control_at(self.cursor_on_pane_canvas()?)
     }

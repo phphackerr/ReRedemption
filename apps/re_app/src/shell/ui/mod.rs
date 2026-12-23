@@ -10,6 +10,7 @@ mod disciplines;
 mod frame;
 mod message_box;
 mod message_log;
+mod pad;
 mod player_camera;
 mod read_text;
 mod rollover;
@@ -31,6 +32,7 @@ pub(crate) use dialogs::*;
 pub(crate) use disciplines::*;
 pub(crate) use frame::*;
 pub(crate) use message_box::*;
+pub(crate) use pad::*;
 #[allow(unused_imports)]
 pub(crate) use player_camera::*;
 #[allow(unused_imports)]

@@ -10,14 +10,18 @@ impl WindowShell {
         let layout = self.frontend_menu_skin.as_ref()?.layout(page);
         layout
             .button_at(width, height, [cursor.x as f32, cursor.y as f32])
-            .filter(|&index| page.button_enabled(&layout.buttons[index]))
-            .filter(|&index| {
-                page != WindowFrontendMenu::Load
-                    || !self.saves.rows.is_empty()
-                    || !layout.buttons[index]
-                        .name
-                        .eq_ignore_ascii_case("spLoadLoadButton")
-            })
+            .filter(|&index| self.frontend_button_works(page, &layout.buttons[index]))
+    }
+
+    pub(crate) fn frontend_button_works(
+        &self,
+        page: WindowFrontendMenu,
+        button: &re_ui::UiLayoutButton,
+    ) -> bool {
+        page.button_enabled(button)
+            && (page != WindowFrontendMenu::Load
+                || !self.saves.rows.is_empty()
+                || !button.name.eq_ignore_ascii_case("spLoadLoadButton"))
     }
 
     /// Main menu buttons. Returns `true` when the click was consumed.

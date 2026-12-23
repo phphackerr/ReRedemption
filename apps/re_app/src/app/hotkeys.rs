@@ -184,7 +184,7 @@ impl WindowShell {
 
     /// Hands control to the member after the current one, the first after the last; now and
     /// then the one chosen says so.
-    fn choose_next_party_member(&mut self) {
+    pub(crate) fn choose_next_party_member(&mut self) {
         /// One choice in five is spoken to.
         const SPOKEN_BELOW: u32 = 0x8000 / 5;
         let current = self.current_player_guid();

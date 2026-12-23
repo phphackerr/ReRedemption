@@ -5,7 +5,7 @@ use super::*;
 use re_ui::{DialogBox, DialogBoxControl as Control, DialogBoxLayout, DialogBoxText};
 
 /// The button on the inventory pane that throws money away.
-const GOLD_BUTTON: [f32; 4] = [560.0, 442.0, 26.0, 32.0];
+pub(crate) const GOLD_BUTTON: [f32; 4] = [560.0, 442.0, 26.0, 32.0];
 pub(crate) const GOLD_BUTTON_PRESSED: &str = "invGoldButtonDep";
 
 /// What the answer to a box decides.
@@ -183,6 +183,15 @@ impl WindowShell {
             self.dialog_max_scroll(),
             point,
         )
+    }
+
+    /// The button of the open box at canvas point `point`; whether it is the one that agrees.
+    pub(crate) fn dialog_button_at(&self, point: [f32; 2]) -> Option<bool> {
+        match self.dialog_control_at(point)? {
+            Control::Ok => Some(true),
+            Control::Cancel => Some(false),
+            _ => None,
+        }
     }
 
     /// The open box as drawn.

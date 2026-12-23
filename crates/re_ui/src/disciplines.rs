@@ -31,7 +31,7 @@ pub struct DisciplineDragCursor {
     pub position: [i32; 2],
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DisciplinePaneControl {
     Tab(usize),
     TabScrollLeft,

@@ -87,7 +87,7 @@ impl WindowShell {
     pub(crate) fn quest_pane_rollover(&self) -> Option<WindowRolloverDescription> {
         const COMPLETE: u32 = 0xff31_7ff4;
         let cursor = self.desktop_input.pointer.last_cursor?;
-        let (width, height) = self.surface_size()?;
+        let (width, height) = self.pane_surface_size()?;
         let row = re_ui::quest_row_at(
             width as f32,
             height as f32,

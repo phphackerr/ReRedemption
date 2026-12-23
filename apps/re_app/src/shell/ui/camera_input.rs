@@ -108,7 +108,7 @@ impl WindowShell {
             return;
         }
 
-        let [touch_right, touch_forward] = self.touch_stick();
+        let [touch_right, touch_forward] = self.walk_stick();
         let Some(camera) = &mut self.camera else {
             return;
         };
@@ -701,6 +701,7 @@ impl WindowShell {
     pub(crate) fn has_active_camera_input(&self) -> bool {
         self.has_active_camera_keys()
             || !self.touch_input.is_empty()
+            || self.stick_walks()
             || self.game_control.has_pending_action()
     }
 }
