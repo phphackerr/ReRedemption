@@ -17,6 +17,7 @@ mod audio;
 mod aura;
 mod camera;
 mod catalog;
+pub(crate) mod catalogs;
 mod combat;
 mod conversation;
 mod disciplines;
@@ -245,6 +246,7 @@ pub struct RuntimeCodexHost {
     /// The teams of those who no longer have their template's.
     actor_teams: BTreeMap<i32, ActorTeams>,
     clans: std::sync::Arc<Vec<Clan>>,
+    catalogs: GameCatalogs,
     /// The sectors of the scene and the searches scripts have going there.
     sectors: std::sync::Arc<Vec<re_scene::RenderLevelSectorTopologyPlan>>,
     searches: Vec<Option<search::Search>>,
@@ -563,6 +565,7 @@ pub(crate) use actors::*;
 pub(crate) use audio::*;
 #[allow(unused_imports)]
 pub(crate) use camera::*;
+pub use catalogs::GameCatalogs;
 #[allow(unused_imports)]
 pub(crate) use combat::*;
 #[allow(unused_imports)]
@@ -588,8 +591,6 @@ pub(crate) use things::*;
 #[allow(unused_imports)]
 pub(crate) use timers::*;
 
-/// Loads the game's scripts with a fully seeded game host: effect, discipline,
-/// treasure and quest definitions.
 fn load_clans(provider: &AssetProvider) -> Vec<Clan> {
     let Ok(clans) = provider.open("game.ncd", AssetClass::Misc) else {
         return Vec::new();
@@ -612,9 +613,12 @@ fn load_clans(provider: &AssetProvider) -> Vec<Clan> {
         .collect()
 }
 
+/// Loads the game's scripts with a fully seeded game host: effect, discipline,
+/// treasure and quest definitions, and what there is to read, say and buy.
 pub fn load_game_script_runtime(
     provider: &AssetProvider,
 ) -> Result<crate::CodexScriptRuntime, DataError> {
+    let catalogs = GameCatalogs::load(provider)?;
     crate::CodexScriptRuntime::load_with_host(provider, |catalog| {
         let mut host = RuntimeCodexHost::new(catalog);
         if let Ok(table) = provider.open("system.nls", AssetClass::StringTable) {
@@ -626,6 +630,7 @@ pub fn load_game_script_runtime(
                 .collect();
         }
         host.clans = load_clans(provider).into();
+        host.catalogs = catalogs;
         if let Ok(effect_definitions) = provider.open("effects.ned", AssetClass::Misc) {
             host.seed_effect_definitions(re_formats::parse_ned(&effect_definitions.bytes));
         }
@@ -677,6 +682,11 @@ pub(crate) fn test_script_runtime(
 }
 
 impl RuntimeCodexHost {
+    /// The texts, conversations and shops of the game.
+    pub fn catalogs(&self) -> &GameCatalogs {
+        &self.catalogs
+    }
+
     /// Writes every call scripts make from now on into `log`, with the texts they pass and what
     /// they are told. Copies of this host write to the same log.
     pub fn listen(&mut self, log: ScriptCallLog) {

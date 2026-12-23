@@ -99,92 +99,6 @@ pub fn build_weapon_combat_stats(
     Ok(stats)
 }
 
-pub(crate) fn load_read_text_catalog(
-    provider: &re_assets::AssetProvider,
-) -> Result<BTreeMap<String, re_formats::ChronicleText>> {
-    let mut catalog = BTreeMap::new();
-    let mut stack = vec![String::new()];
-    while let Some(directory) = stack.pop() {
-        for entry in provider.enumerate(&directory) {
-            if entry.directory {
-                stack.push(entry.relative_path);
-                continue;
-            }
-            if !entry.relative_path.to_ascii_lowercase().ends_with(".ntx") {
-                continue;
-            }
-            let blob = provider.open(&entry.relative_path, re_assets::AssetClass::StringTable)?;
-            let Ok(table) = re_formats::parse_ntx(&entry.relative_path, &blob.bytes) else {
-                continue;
-            };
-            for text in table.texts {
-                catalog.insert(text.key.to_ascii_lowercase(), text);
-            }
-        }
-    }
-    Ok(catalog)
-}
-
-pub(crate) fn script_conversation_file_key(value: &str) -> String {
-    value
-        .trim()
-        .replace('/', "\\")
-        .rsplit('\\')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-}
-
-pub(crate) fn load_conversation_catalog(
-    provider: &re_assets::AssetProvider,
-) -> Result<BTreeMap<String, re_formats::ConversationFile>> {
-    let mut catalog = BTreeMap::new();
-    let mut stack = vec!["Conversations".to_owned()];
-    while let Some(directory) = stack.pop() {
-        for entry in provider.enumerate(&directory) {
-            if entry.directory {
-                stack.push(entry.relative_path);
-                continue;
-            }
-            if !entry.relative_path.to_ascii_lowercase().ends_with(".nco") {
-                continue;
-            }
-            let blob = provider.open(&entry.relative_path, re_assets::AssetClass::Conversation)?;
-            let Ok(file) = re_formats::parse_nco(&entry.relative_path, &blob.bytes) else {
-                continue;
-            };
-            catalog.insert(script_conversation_file_key(&entry.relative_path), file);
-        }
-    }
-    Ok(catalog)
-}
-
-pub(crate) fn load_buy_sell_catalogs(
-    provider: &re_assets::AssetProvider,
-) -> Result<Vec<(String, re_formats::BuyCatalog)>> {
-    let mut catalogs = Vec::new();
-    let mut stack = vec![String::new()];
-    while let Some(directory) = stack.pop() {
-        for entry in provider.enumerate(&directory) {
-            if entry.directory {
-                stack.push(entry.relative_path);
-                continue;
-            }
-            if !entry.relative_path.to_ascii_lowercase().ends_with(".nbs") {
-                continue;
-            }
-            let blob = provider.open(&entry.relative_path, re_assets::AssetClass::Store)?;
-            catalogs.push((entry.relative_path, re_formats::parse_buy(&blob.bytes)));
-        }
-    }
-    catalogs.sort_by(|left, right| {
-        left.0
-            .to_ascii_lowercase()
-            .cmp(&right.0.to_ascii_lowercase())
-    });
-    Ok(catalogs)
-}
-
 pub(crate) fn load_player_profiles(
     provider: &re_assets::AssetProvider,
     instances: &[re_scene::RenderSceneInstance],
@@ -421,9 +335,6 @@ pub fn load_script_runtime(
     let effective_actor_health_bits =
         actor_health_profiles_with_player(actor_health_bits, synthetic_player_plan);
     let mut effective_starting_items = starting_items.to_vec();
-    let read_text_catalog = load_read_text_catalog(provider)?;
-    let conversation_catalog = load_conversation_catalog(provider)?;
-    let buy_sell_catalogs = load_buy_sell_catalogs(provider)?;
     let mut player_profiles = load_player_profiles(provider, instances);
     let synthetic_player_guid =
         synthetic_player_plan.and_then(|plan| i32::try_from(plan.actor_guid).ok());
@@ -474,6 +385,7 @@ pub fn load_script_runtime(
     let Some(template_runtime) = codex_runtime_template.as_ref() else {
         return Ok(None);
     };
+    let catalogs = template_runtime.host().catalogs().clone();
     // Things made from here on take guids past every thing of the scene.
     let guid_counter = template_runtime.host().thing_guids().clone();
     let scene_guid_end = instances
@@ -569,14 +481,14 @@ pub fn load_script_runtime(
                     .or_insert(template_handle);
             }
         }
-        for (filename, file) in &conversation_catalog {
+        for (filename, file) in catalogs.conversations.iter() {
             for conversation in &file.conversations {
                 script_runtime
                     .host_mut()
                     .seed_conversation(filename, &conversation.name);
             }
         }
-        for (filename, catalog) in &buy_sell_catalogs {
+        for (filename, catalog) in catalogs.shops.iter() {
             script_runtime
                 .host_mut()
                 .seed_buy_catalog(filename, catalog.clone());
@@ -1371,8 +1283,8 @@ pub fn load_script_runtime(
     let mut runtime = GameRuntime {
         sessions,
         world_state,
-        read_text_catalog,
-        conversation_catalog,
+        read_text_catalog: catalogs.texts,
+        conversation_catalog: catalogs.conversations,
         voice_timing,
         conversation_actor_cast_names,
         live_conversations: Vec::new(),

@@ -121,7 +121,7 @@ impl GameRuntime {
         conversation_file: &str,
         conversation_name: &str,
     ) -> Option<crate::ConversationPlayback> {
-        let key = script_conversation_file_key(conversation_file);
+        let key = crate::codex::host::catalogs::conversation_file_key(conversation_file);
         let file = self.conversation_catalog.get(&key)?;
         let conversation = re_formats::find_conversation(file, conversation_name)?.clone();
         crate::ConversationPlayback::new(conversation)

@@ -535,8 +535,8 @@ pub struct PendingInteract {
 pub struct GameRuntime {
     pub sessions: Vec<ScriptSession>,
     pub world_state: crate::RuntimeWorldState,
-    pub read_text_catalog: BTreeMap<String, re_formats::ChronicleText>,
-    pub(crate) conversation_catalog: BTreeMap<String, re_formats::ConversationFile>,
+    pub read_text_catalog: std::sync::Arc<BTreeMap<String, re_formats::ChronicleText>>,
+    pub(crate) conversation_catalog: std::sync::Arc<BTreeMap<String, re_formats::ConversationFile>>,
     pub voice_timing: crate::VoiceTimingCatalog,
     pub(crate) conversation_actor_cast_names: BTreeMap<String, String>,
     pub(crate) live_conversations: Vec<LiveConversation>,
@@ -2170,8 +2170,8 @@ impl GameRuntime {
         GameRuntime {
             sessions: Vec::new(),
             world_state,
-            read_text_catalog: BTreeMap::new(),
-            conversation_catalog: BTreeMap::new(),
+            read_text_catalog: Default::default(),
+            conversation_catalog: Default::default(),
             voice_timing: Default::default(),
             conversation_actor_cast_names: BTreeMap::new(),
             live_conversations: Vec::new(),

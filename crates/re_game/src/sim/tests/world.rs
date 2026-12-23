@@ -1202,8 +1202,8 @@ pub(crate) fn actor_send_to_pos_animation_updates_position_and_arrives() {
     let mut runtime = GameRuntime {
         sessions: Vec::new(),
         world_state,
-        read_text_catalog: BTreeMap::new(),
-        conversation_catalog: BTreeMap::new(),
+        read_text_catalog: Default::default(),
+        conversation_catalog: Default::default(),
         voice_timing: Default::default(),
         conversation_actor_cast_names: BTreeMap::new(),
         live_conversations: Vec::new(),

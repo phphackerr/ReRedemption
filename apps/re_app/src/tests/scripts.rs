@@ -87,8 +87,7 @@ pub(crate) fn scripted_text_event_resolves_ntx_and_tracks_textended_origin() {
     .expect("ntx");
     let text = table.texts.into_iter().next().expect("text");
     let mut runtime = GameRuntime::from_world_state(re_game::RuntimeWorldState::default());
-    runtime
-        .read_text_catalog
+    std::sync::Arc::make_mut(&mut runtime.read_text_catalog)
         .insert(text.key.to_ascii_lowercase(), text.clone());
     let mut shell = WindowShell {
         script_runtime: Some(runtime),
