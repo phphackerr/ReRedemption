@@ -2070,6 +2070,10 @@ impl GameRuntime {
             if !self.item_equipment_compatible(wearer_guid, item_guid) {
                 return effects;
             }
+            // What comes from the hand belongs to nobody until it is put on.
+            if let Some(item) = self.world_state.things.get_mut(&item_guid) {
+                item.owner_guid.get_or_insert(wearer_guid);
+            }
             self.apply_item_flag_change(item_guid, ITEM_FLAG_BEINGWORN, true, &mut effects);
             self.sync_actor_equipment_slot(wearer_guid, item_guid, true);
             self.push_actor_armor_variant_update_if_changed(
