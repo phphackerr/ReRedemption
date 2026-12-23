@@ -214,6 +214,8 @@ pub struct SceneResourceBlueprint {
     pub textures: Vec<TextureResourceDesc>,
     pub draws: Vec<DrawResourceDesc>,
     pub draw_bounds: Vec<Option<DrawBounds>>,
+    /// The sector of each batch of the world, by the batch's number.
+    pub world_batch_sectors: Vec<u32>,
     pub reflective_surfaces: Vec<ReflectiveSurface>,
     /// The world draws that show what is behind them and so wait for it to be drawn.
     pub see_through_draws: BTreeSet<usize>,
@@ -540,6 +542,12 @@ pub fn build_scene_resource_blueprint(upload: &RenderSceneUpload) -> SceneResour
                 let draw_index = blueprint.draws.len();
                 blueprint.see_through_draws.insert(draw_index);
             }
+            let sectors = &mut blueprint.world_batch_sectors;
+            let batch_index = batch.batch_index as usize;
+            if sectors.len() <= batch_index {
+                sectors.resize(batch_index + 1, u32::MAX);
+            }
+            sectors[batch_index] = batch.sector_index;
             push_draw_desc(
                 &mut blueprint,
                 DrawResourceDesc {

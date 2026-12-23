@@ -168,6 +168,36 @@ fn portal_visibility_recurses_into_visible_linked_sector() {
 }
 
 #[test]
+fn an_eye_sees_through_a_doorway_too_near_to_be_drawn() {
+    let room_behind_a_doorway_at = |z: f32| {
+        let corners = [[-9.0, -9.0], [9.0, -9.0], [9.0, 9.0], [-9.0, 9.0]];
+        let doorway = re_scene::RenderLevelPortalPlan {
+            linked_sector_index: Some(1),
+            vertices: corners.map(|[x, y]| [x, y, z]),
+            plane_point: [0.0, 0.0, z],
+            plane_normal: [0.0, 0.0, 1.0],
+        };
+        [vec![doorway], Vec::new()].map(|portals| re_scene::RenderLevelSectorTopologyPlan {
+            flags: 0,
+            containment_planes: Vec::new(),
+            portals,
+        })
+    };
+    // Looking along -z, with nothing nearer than 10 drawn.
+    let mut projection = glam::Mat4::from_diagonal(glam::Vec4::new(1.0, 1.0, -1.0, 0.0));
+    projection.z_axis.w = -1.0;
+    projection.w_axis.z = -10.0;
+    let sees_into = |z: f32| {
+        let level = room_behind_a_doorway_at(z);
+        portal_visible_sector_set(&level, [0.0; 3], projection.to_cols_array_2d()).contains(&1)
+    };
+    assert!(sees_into(-50.0));
+    assert!(sees_into(-5.0));
+    assert!(sees_into(-0.5));
+    assert!(!sees_into(50.0));
+}
+
+#[test]
 fn portal_visibility_rejects_portal_outside_parent_screen_rect() {
     let topology = vec![
         re_scene::RenderLevelSectorTopologyPlan {

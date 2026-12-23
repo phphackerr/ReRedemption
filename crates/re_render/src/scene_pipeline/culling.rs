@@ -97,11 +97,19 @@ pub(crate) fn portal_visible_sector_recursive(
         }
         let normal = glam::Vec3::from_array(portal.plane_normal);
         let origin = glam::Vec3::from_array(portal.plane_point);
-        if (camera_position - origin).dot(normal) < 0.0 {
+        let distance = (camera_position - origin).dot(normal);
+        if distance < 0.0 {
             continue;
         }
-        let Some(portal_rect) = portal_screen_rect(portal.vertices, view_projection, clip_rect)
-        else {
+        // An eye in the doorway sees through it all around.
+        let portal_rect = if distance < 0.1 {
+            Some(clip_rect)
+        } else {
+            // What is too near to be drawn is still looked through.
+            let matrix = view_projection;
+            clipped_screen_rect(portal.vertices, matrix, clip_rect, &[ClipPlane::WPositive])
+        };
+        let Some(portal_rect) = portal_rect else {
             continue;
         };
         portal_visible_sector_recursive(
@@ -121,19 +129,27 @@ pub(crate) fn portal_screen_rect(
     view_projection: glam::Mat4,
     parent: PortalScreenRect,
 ) -> Option<PortalScreenRect> {
+    let depth = [ClipPlane::WPositive, ClipPlane::Near, ClipPlane::Far];
+    clipped_screen_rect(vertices, view_projection, parent, &depth)
+}
+
+fn clipped_screen_rect(
+    vertices: [[f32; 3]; 4],
+    view_projection: glam::Mat4,
+    parent: PortalScreenRect,
+    depth: &[ClipPlane],
+) -> Option<PortalScreenRect> {
     let mut polygon = vertices
         .into_iter()
         .map(|position| view_projection * glam::Vec3::from_array(position).extend(1.0))
         .collect::<Vec<_>>();
-    for plane in [
-        ClipPlane::WPositive,
-        ClipPlane::Near,
-        ClipPlane::Far,
+    let sides = [
         ClipPlane::Left(parent.min.x),
         ClipPlane::Right(parent.max.x),
         ClipPlane::Bottom(parent.min.y),
         ClipPlane::Top(parent.max.y),
-    ] {
+    ];
+    for plane in depth.iter().copied().chain(sides) {
         polygon = clip_homogeneous_polygon(&polygon, plane);
         if polygon.is_empty() {
             return None;
@@ -167,6 +183,15 @@ impl SceneRenderPipeline {
     pub(crate) fn draw_item_is_visible(&self, item: &SceneDrawItem) -> bool {
         if item.pipeline.is_reflective() {
             return self.mirror.surfaces_in_sight.contains(&item.draw_index);
+        }
+        if !self.sectors_in_sight.is_empty()
+            && let Some(draw) = self.resources.blueprint.draws.get(item.draw_index)
+            && draw.kind == crate::DrawResourceKind::World
+            && let sectors = &self.resources.blueprint.world_batch_sectors
+            && let Some(&sector) = sectors.get(draw.batch_index as usize)
+            && !self.sector_is_in_sight(sector)
+        {
+            return false;
         }
         self.draw_item_is_in_frustum(item, self.current_frustum.as_ref())
     }
@@ -220,6 +245,36 @@ impl SceneRenderPipeline {
         // The layers of one surface are as far as each other and so keep their order.
         order[first..first + count].sort_by(|a, b| depth(*b).total_cmp(&depth(*a)));
         order
+    }
+
+    /// Finds the sectors that can be seen into from where the camera is, through one doorway after
+    /// another. All of them count when it is in none.
+    pub(crate) fn find_sectors_in_sight(&mut self, eye: [f32; 3], view_proj: [[f32; 4]; 4]) {
+        let topology = &self.resources.blueprint.sector_topology;
+        self.sectors_in_sight.clear();
+        let mut best_rects = vec![None; topology.len()];
+        for (index, sector) in topology.iter().enumerate() {
+            // Sectors may overlap.
+            if sector.contains(eye) {
+                portal_visible_sector_recursive(
+                    topology,
+                    index,
+                    eye.into(),
+                    glam::Mat4::from_cols_array_2d(&view_proj),
+                    PortalScreenRect::FULL,
+                    &mut best_rects,
+                    &mut self.sectors_in_sight,
+                );
+            }
+        }
+    }
+
+    /// Whether the surfaces of the sector may be seen. The number of a surface in no sector is
+    /// past the last one.
+    pub(crate) fn sector_is_in_sight(&self, sector: u32) -> bool {
+        self.sectors_in_sight.is_empty()
+            || sector as usize >= self.resources.blueprint.sector_topology.len()
+            || self.sectors_in_sight.contains(&sector)
     }
 
     pub(crate) fn sphere_is_visible(&self, center: [f32; 3], radius: f32) -> bool {

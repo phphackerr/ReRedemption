@@ -1323,6 +1323,7 @@ impl SceneRenderPipeline {
             disable_dynamic_lights: false,
             light_styles,
             current_frustum: None,
+            sectors_in_sight: BTreeSet::new(),
             current_projection: None,
             current_camera_position: None,
             view_rect: None,
@@ -1746,6 +1747,7 @@ impl SceneRenderPipeline {
             [width, height],
         ));
         self.current_camera_position = Some(camera.eye_position());
+        self.find_sectors_in_sight(camera.eye_position(), globals.view_proj);
         self.view_rect = camera
             .view_rect(width, height)
             .map(|rect| (rect, width, height));
@@ -1809,6 +1811,7 @@ impl SceneRenderPipeline {
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
         self.current_frustum = SceneFrustum::from_view_projection(view_proj);
         self.current_projection = None;
+        self.sectors_in_sight.clear();
         self.current_camera_position = None;
         self.view_rect = None;
         self.mirror.view = None;
@@ -1841,6 +1844,7 @@ impl SceneRenderPipeline {
             [width, height],
         ));
         self.current_camera_position = Some(camera.eye_position());
+        self.find_sectors_in_sight(camera.eye_position(), globals.view_proj);
         self.view_rect = camera
             .view_rect(width, height)
             .map(|rect| (rect, width, height));
