@@ -1,6 +1,7 @@
 //! Fingers on the screen: which part of the game each of them has hold of.
 
 use super::*;
+use re_config::TouchSettings;
 use re_input::{TouchAct, TouchButton, TouchLayout, TouchRole};
 
 mod buttons;
@@ -31,31 +32,6 @@ impl Default for LedBy {
             Self::Fingers
         } else {
             Self::Mouse
-        }
-    }
-}
-
-/// How the player likes the things on the screen.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct TouchSettings {
-    /// Their size and how opaque they are, as parts of the usual.
-    pub(crate) size: f32,
-    pub(crate) opacity: f32,
-    /// How fast the camera turns, as a part of the usual.
-    pub(crate) look: f32,
-    pub(crate) left_handed: bool,
-    /// The game's own bar in place of the belt, the party and the buttons at the top.
-    pub(crate) game_bar: bool,
-}
-
-impl Default for TouchSettings {
-    fn default() -> Self {
-        Self {
-            size: 1.0,
-            opacity: 1.0,
-            look: 1.0,
-            left_handed: false,
-            game_bar: false,
         }
     }
 }
@@ -545,8 +521,7 @@ impl WindowShell {
     }
 
     fn look_by_touch(&mut self, layout: &TouchLayout, by: [f32; 2]) {
-        let scale =
-            LOOK_PER_UNIT / layout.unit / LOOK_PER_PIXEL * self.hands.settings.look.clamp(0.1, 5.0);
+        let scale = LOOK_PER_UNIT / layout.unit / LOOK_PER_PIXEL * self.hands.settings.look;
         self.turn_camera(by.map(|way| way * scale));
     }
 

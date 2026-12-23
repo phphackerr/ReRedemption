@@ -351,7 +351,7 @@ impl WindowShell {
             // Gently near the middle of the stick.
             let out = right.hypot(up);
             let turn = |way: f32, speed: f32| {
-                way * out * speed * step / LOOK_PER_PIXEL * self.hands.settings.look.clamp(0.1, 5.0)
+                way * out * speed * step / LOOK_PER_PIXEL * self.hands.settings.look
             };
             self.turn_camera([turn(right, TURNS), -turn(up, TILTS)]);
         }

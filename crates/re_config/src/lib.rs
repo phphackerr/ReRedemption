@@ -26,7 +26,7 @@ pub use detail::{CUSTOM_DETAIL, DETAIL_KEYS, change_detail_level, detail_level};
 mod engine;
 pub use engine::{
     Backend, DisplayMode, ENGINE, EngineSettings, FrameRate, PerformanceDisplay, PerformanceSide,
-    VideoScaling,
+    TouchSettings, VideoScaling,
 };
 
 static START_SETTINGS: RwLock<Settings> = RwLock::new(Settings {

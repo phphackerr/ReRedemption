@@ -179,6 +179,55 @@ impl EngineSettings {
     }
 }
 
+/// How the player likes to lead the game with fingers and with a gamepad.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchSettings {
+    /// The size of what stands on the screen for the fingers and how opaque it is, as parts of
+    /// the usual.
+    pub size: f32,
+    pub opacity: f32,
+    /// How fast a finger and a stick turn the camera, as a part of the usual.
+    pub look: f32,
+    /// The stick on the right and the strikes on the left.
+    pub left_handed: bool,
+    /// The game's own bar in place of the belt, the party and the buttons at the top.
+    pub game_bar: bool,
+}
+
+impl Default for TouchSettings {
+    fn default() -> Self {
+        Self::read(&Settings::default())
+    }
+}
+
+impl TouchSettings {
+    pub const SIZE: &str = "touchSize";
+    pub const OPACITY: &str = "touchOpacity";
+    pub const LOOK: &str = "lookSpeed";
+    pub const LEFT_HANDED: &str = "touchLeftHanded";
+    pub const GAME_BAR: &str = "touchGameBar";
+
+    /// The smallest and the largest that can be chosen.
+    pub const SIZES: [f32; 2] = [0.7, 1.4];
+    pub const OPACITIES: [f32; 2] = [0.2, 2.0];
+    pub const LOOKS: [f32; 2] = [0.3, 3.0];
+
+    pub fn read(settings: &Settings) -> Self {
+        let part = |key, [least, most]: [f32; 2]| {
+            let own = settings.float(ENGINE, key).filter(|own| own.is_finite());
+            own.unwrap_or(1.0).clamp(least, most)
+        };
+        let flag = |key| settings.flag(ENGINE, key).unwrap_or(false);
+        Self {
+            size: part(Self::SIZE, Self::SIZES),
+            opacity: part(Self::OPACITY, Self::OPACITIES),
+            look: part(Self::LOOK, Self::LOOKS),
+            left_handed: flag(Self::LEFT_HANDED),
+            game_bar: flag(Self::GAME_BAR),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,5 +265,17 @@ mod tests {
         assert_eq!(read.display, DisplayMode::Window);
         assert_eq!(read.backend, Backend::Vulkan);
         assert_eq!(read.frame_rate, FrameRate::VSync);
+    }
+
+    #[test]
+    fn what_stands_on_the_screen_keeps_within_its_limits() {
+        assert_eq!(TouchSettings::default().size, 1.0);
+        let mut settings = Settings::parse("[engine]\ntouchGameBar=1\n");
+        settings.set_float(ENGINE, TouchSettings::SIZE, 9.0);
+        settings.set_float(ENGINE, TouchSettings::LOOK, 2.0);
+        let read = TouchSettings::read(&settings);
+        assert_eq!(read.size, TouchSettings::SIZES[1]);
+        assert_eq!((read.look, read.opacity), (2.0, 1.0));
+        assert!(read.game_bar && !read.left_handed);
     }
 }

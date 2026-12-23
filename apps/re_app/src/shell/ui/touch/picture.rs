@@ -140,7 +140,7 @@ impl WindowShell {
         let buttons = self.shown_buttons(&layout);
         let mut picture = Picture {
             frame: TouchOverlayFrame::default(),
-            opacity: self.hands.settings.opacity.clamp(0.0, 2.0),
+            opacity: self.hands.settings.opacity,
             unit: layout.unit,
         };
         if self.buttons_replace_bar() && self.play_shown() && !self.window_takes_touches() {
@@ -396,20 +396,16 @@ impl WindowShell {
             });
         }
         let part = |value: i32, of: i32| value as f32 / of.max(1) as f32;
+        // The colours of the game's own bar.
+        let (resource, secondary) = if row.uses_mana_and_faith {
+            ([0.56, 0.1, 0.74, 0.95], [0.81, 0.81, 0.81, 0.95])
+        } else {
+            ([0.7, 0.07, 0.07, 0.95], [0.96, 0.4, 0.0, 0.95])
+        };
         let bars = [
-            (part(row.health, row.max_health), [0.78, 0.1, 0.07, 0.95]),
-            if row.uses_mana_and_faith {
-                (
-                    part(row.resource, row.max_resource),
-                    [0.2, 0.36, 0.85, 0.95],
-                )
-            } else {
-                (part(row.resource, row.max_resource), [0.5, 0.02, 0.1, 0.95])
-            },
-            (
-                part(row.secondary, row.max_secondary),
-                [0.75, 0.68, 0.5, 0.95],
-            ),
+            (part(row.health, row.max_health), [0.1, 0.32, 0.72, 0.95]),
+            (part(row.resource, row.max_resource), resource),
+            (part(row.secondary, row.max_secondary), secondary),
         ];
         let inset = unit * 4.0;
         let thick = unit * 3.0;

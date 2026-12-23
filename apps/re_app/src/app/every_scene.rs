@@ -2827,5 +2827,15 @@ fn fingers_lead_the_player() -> Result<()> {
     shell.close_side_panes();
     shell.hands.settings.game_bar = true;
     picture(&mut shell, &mut clock, "bar")?;
+    // The largest and the smallest that the launcher lets the player choose.
+    for (name, size, left_handed) in [("largest", 1, true), ("smallest", 0, false)] {
+        shell.hands.settings = re_config::TouchSettings {
+            size: re_config::TouchSettings::SIZES[size],
+            opacity: re_config::TouchSettings::OPACITIES[size],
+            left_handed,
+            ..Default::default()
+        };
+        picture(&mut shell, &mut clock, name)?;
+    }
     Ok(())
 }

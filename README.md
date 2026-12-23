@@ -118,7 +118,36 @@ edges; switching to another window frees it. Without a character (a level opened
 camera flies free: `W` `A` `S` `D` / `Q` `E` move it, `Shift` moves faster, right drag looks around
 and the mouse wheel zooms.
 
-On touch screens an on-screen joystick and buttons replace the keyboard.
+On a touch screen:
+
+| Touch | Action |
+| --- | --- |
+| Put a finger down on the lower left and pull | Walk that way |
+| Drag on the right | Turn and tilt the camera |
+| Pinch | Zoom |
+| Tap / hold on something | Left click / right click |
+| The large round button | Act on the nearest thing ahead: strike, take, open, talk; hold it to go on striking |
+| The round buttons beside it | Second attack mode, discipline (hold it to choose another), feeding |
+| A portrait | Lead that character; hold it for the party's orders |
+| Items, map and menu at the top right | The windows; Android's Back works as `Esc` |
+| In a window | Drag items, tap one to read about it, double-tap to use it |
+
+A gamepad works on the computer and on Android. The names are those of an Xbox gamepad:
+
+| Gamepad | Action |
+| --- | --- |
+| Left / right stick | Walk / camera; press the right one to zoom |
+| `A` / `X` | Act on what is ahead / second attack mode |
+| `Y` | Cast the discipline; hold it and lean a stick to choose another |
+| `LB` `RB` | Previous / next target |
+| `LT` / `RT` | Feed / strike |
+| Left, right / up on the D-pad | Choose something on the belt / use it |
+| Down on the D-pad | Lead the next character |
+| `Start` / `Back` | Menu / items; hold `Back` for the map |
+| In a window | The stick or the D-pad moves the pointer, `A` and `X` are left and right click, `LB` `RB` change the window, `B` closes it |
+
+The launcher's *Controls* page sets the speed of the camera, the size and visibility of the touch
+buttons, a layout for the left hand, and whether the game's own bar stays on a touch screen.
 
 ### Game console
 

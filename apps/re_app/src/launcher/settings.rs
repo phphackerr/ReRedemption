@@ -4,7 +4,7 @@ use super::Page;
 use re_assets::AssetProvider;
 use re_config::{
     Backend, CUSTOM_DETAIL, DisplayMode, ENGINE, EngineSettings, FrameRate, GAME_OPTIONS,
-    PerformanceDisplay, PerformanceSide, RENDER, Settings, VideoScaling,
+    PerformanceDisplay, PerformanceSide, RENDER, Settings, TouchSettings, VideoScaling,
 };
 use std::path::Path;
 
@@ -122,7 +122,13 @@ const FRAME_LIMITS: Limits = limits(30., 300., 5.);
 /// The last place of that slider.
 const NO_LIMIT: f32 = (FRAME_LIMITS.max - FRAME_LIMITS.min) / FRAME_LIMITS.step + 2.;
 
-const PART: Limits = limits(0., 1., 0.05);
+/// The step of what is shown in percents.
+const SHARE_STEP: f32 = 0.05;
+const PART: Limits = share([0., 1.]);
+
+const fn share([min, max]: [f32; 2]) -> Limits {
+    limits(min, max, SHARE_STEP)
+}
 
 #[rustfmt::skip]
 const SETTINGS: &[Setting] = &[
@@ -156,6 +162,11 @@ const SETTINGS: &[Setting] = &[
     setting(Page::Controls, "pitch", "Tilt the camera with the mouse", "", Store::Flag(GAME_OPTIONS, "MousePitch", true)),
     setting(Page::Controls, "slew", "Camera turns after the character", "", Store::Flag(GAME_OPTIONS, "AutoSlew", false)),
     setting(Page::Controls, "repeat", "Repeat attacks", "", Store::Flag(GAME_OPTIONS, "RepeatAttack", true)),
+    setting(Page::Controls, "look", "Camera speed", "With a finger or the stick of a gamepad", Store::Float(ENGINE, TouchSettings::LOOK, 1., share(TouchSettings::LOOKS))),
+    setting(Page::Controls, "touchSize", "Touch buttons: size", "", Store::Float(ENGINE, TouchSettings::SIZE, 1., share(TouchSettings::SIZES))),
+    setting(Page::Controls, "touchOpacity", "Touch buttons: visibility", "Less lets more of the game through", Store::Float(ENGINE, TouchSettings::OPACITY, 1., share(TouchSettings::OPACITIES))),
+    setting(Page::Controls, "leftHanded", "Touch buttons for the left hand", "The stick on the right, the strikes on the left", Store::Flag(ENGINE, TouchSettings::LEFT_HANDED, false)),
+    setting(Page::Controls, "gameBar", "The game's own bar with touch", "In place of the belt, the party and the buttons at the top", Store::Flag(ENGINE, TouchSettings::GAME_BAR, false)),
 
     setting(Page::Gameplay, "bloodless", "No blood", "", Store::Flag(GAME_OPTIONS, "NoBlood", false)),
     setting(Page::Gameplay, "subtitles", "Subtitles", "", Store::Flag(GAME_OPTIONS, "ForceSubtitles", true)),
@@ -214,7 +225,7 @@ impl Choices {
                 let value = self.text(section, key).and_then(re_config::parse_float);
                 let value = value.filter(|value| value.is_finite()).unwrap_or(usual);
                 let value = value.clamp(limits.min, limits.max);
-                let shown = if limits == PART {
+                let shown = if limits.step == SHARE_STEP {
                     format!("{:.0}%", value * 100.)
                 } else {
                     format!("{value:.1}")

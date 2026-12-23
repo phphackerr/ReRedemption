@@ -152,6 +152,7 @@ pub(crate) fn run_window_shell_with_event_loop(
     }
     app.console.performance = engine.performance;
     app.console.performance_side = engine.performance_side;
+    app.hands.settings = re_config::TouchSettings::read(&game_settings);
     event_loop.run_app(&mut app)?;
     app.failure.take().map_or(Ok(()), Err)
 }
