@@ -1,7 +1,7 @@
 //! The options the game itself is started with. Each may begin with `-` or `/`, in any case.
 
 use crate::*;
-use re_config::{RENDER, Settings};
+use re_config::{DisplayMode, RENDER, Settings};
 use std::iter::Peekable;
 
 /// The picture is drawn without the level's light maps.
@@ -14,7 +14,8 @@ const DEFAULT_DETAIL: u32 = 32;
 pub(crate) struct StartOptions {
     settings: Settings,
     detail_flags: u32,
-    pub(crate) full_screen: bool,
+    /// `None` leaves it to the settings.
+    pub(crate) display: Option<DisplayMode>,
     pub(crate) no_vsync: bool,
     pub(crate) no_sound: bool,
     pub(crate) no_cutscenes: bool,
@@ -42,8 +43,8 @@ impl StartOptions {
             return false;
         };
         match name.to_ascii_lowercase().as_str() {
-            "window" => self.full_screen = false,
-            "full" => self.full_screen = true,
+            "window" => self.display = Some(DisplayMode::Window),
+            "full" => self.display = Some(DisplayMode::Borderless),
             "novsync" => self.no_vsync = true,
             "nofog" => self.detail_flags |= DETAIL_NO_FOG,
             "vertexlight" => self.detail_flags |= DETAIL_VERTEX_LIGHT,
@@ -176,7 +177,7 @@ mod tests {
             "-Window /size 800 -gamma 9 -shadowDetail 2 0.5 -what -vertexlight /NOFOG -user mods",
         );
         assert_eq!(unknown, ["-what"]);
-        assert!(!options.full_screen);
+        assert_eq!(options.display, Some(DisplayMode::Window));
         assert_eq!(options.user_folder, Some("mods".into()));
         let mut files = Settings::default();
         files.set(RENDER, "detailFlags", 16);

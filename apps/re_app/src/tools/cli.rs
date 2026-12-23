@@ -109,7 +109,7 @@ pub(crate) fn parse_args() -> Result<Args> {
     let mut scene_smoke_strict = false;
     let mut console_commands = Vec::new();
     let mut no_video = false;
-    let mut video_filter = re_render::VideoFilter::default();
+    let mut video_filter = None;
     let mut window = false;
     let mut window_request = None;
     let mut window_location = None;
@@ -121,11 +121,11 @@ pub(crate) fn parse_args() -> Result<Args> {
     window |= args.peek().is_none();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--video-catmull-rom" => video_filter = re_render::VideoFilter::Enhanced,
-            "--video-linear" => video_filter = re_render::VideoFilter::Linear,
-            "--video-fsr-denoise" => video_filter = re_render::VideoFilter::FsrDenoise,
-            "--video-cpu" => video_filter = re_render::VideoFilter::CpuLanczos,
-            "--video-fsr" => video_filter = re_render::VideoFilter::Fsr,
+            "--video-catmull-rom" => video_filter = Some(re_render::VideoFilter::Enhanced),
+            "--video-linear" => video_filter = Some(re_render::VideoFilter::Linear),
+            "--video-fsr-denoise" => video_filter = Some(re_render::VideoFilter::FsrDenoise),
+            "--video-cpu" => video_filter = Some(re_render::VideoFilter::CpuLanczos),
+            "--video-fsr" => video_filter = Some(re_render::VideoFilter::Fsr),
             flag if ["--no-video", "-novideo", "/novideo"]
                 .iter()
                 .any(|name| flag.eq_ignore_ascii_case(name)) =>

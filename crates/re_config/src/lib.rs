@@ -21,6 +21,9 @@ pub const RENDER: &str = "render";
 /// Section holding the gameplay options (camera behaviour and the like).
 pub const GAME_OPTIONS: &str = "gameOptions";
 
+mod engine;
+pub use engine::{Backend, DisplayMode, ENGINE, EngineSettings, VideoScaling};
+
 static START_SETTINGS: RwLock<Settings> = RwLock::new(Settings {
     sections: Vec::new(),
 });
@@ -166,9 +169,16 @@ impl Settings {
         );
     }
 
+    /// Writes the player's settings into the game's folder.
     pub fn save_user(&self, root: &std::path::Path) -> std::io::Result<()> {
+        self.save(&root.join(USER_SETTINGS_FILE))
+    }
+
+    /// Writes a settings file whole, so that a failure leaves the old one.
+    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
         use std::io::Write;
-        let tmp = root.join("reredemption.ini.tmp");
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
         let mut out = std::fs::File::create(&tmp)?;
         for section in &self.sections {
             if section.entries.is_empty() {
@@ -183,7 +193,7 @@ impl Settings {
         }
         out.sync_all()?;
         drop(out);
-        std::fs::rename(tmp, root.join(USER_SETTINGS_FILE))
+        std::fs::rename(tmp, path)
     }
 
     /// Reads the settings file at `path` among the game's files, or no settings without one.

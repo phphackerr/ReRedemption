@@ -156,7 +156,7 @@ pub struct HeadlessRenderer {
 
 impl HeadlessRenderer {
     pub async fn new(config: OffscreenRenderConfig) -> Result<Self, RenderBackendError> {
-        let instance = new_instance();
+        let instance = new_instance(None);
         let adapter = request_preferred_adapter(&instance, None).await?;
         let (device, queue) = request_default_device(&adapter).await?;
 
@@ -565,11 +565,14 @@ impl SurfaceRenderer {
         window: Arc<Window>,
         config: RenderSurfaceConfig,
     ) -> Result<Self, RenderBackendError> {
-        let instance = new_instance();
-        let surface = instance
-            .create_surface(window)
-            .map_err(RenderBackendError::CreateSurface)?;
-        let adapter = request_preferred_adapter(&instance, Some(&surface)).await?;
+        let (instance, surface, adapter) = match open_surface(&window, config.backend).await {
+            Err(error) if config.backend.is_some() => {
+                let backend = config.backend;
+                tracing::error!(?backend, %error, "cannot draw through this backend, trying the others");
+                open_surface(&window, None).await?
+            }
+            opened => opened?,
+        };
         let (device, queue) = request_default_device(&adapter).await?;
 
         let surface_config = choose_surface_config(&surface, &adapter, config)?;
@@ -1402,10 +1405,28 @@ fn summarize_offscreen_rgba(
     }
 }
 
-/// An instance with every compiled backend, or only the ones named in
-/// `WGPU_BACKEND` (for example `dx12`, `vulkan` or `gl`).
-fn new_instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+/// An instance with `backend`, or with every compiled one. The backends named in
+/// `WGPU_BACKEND` (for example `dx12`, `vulkan` or `gl`) count for more than either.
+fn new_instance(backend: Option<wgpu::Backend>) -> wgpu::Instance {
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    if let Some(backend) = backend
+        && std::env::var_os("WGPU_BACKEND").is_none()
+    {
+        descriptor.backends = backend.into();
+    }
+    wgpu::Instance::new(descriptor)
+}
+
+async fn open_surface(
+    window: &Arc<Window>,
+    backend: Option<wgpu::Backend>,
+) -> Result<(wgpu::Instance, wgpu::Surface<'static>, wgpu::Adapter), RenderBackendError> {
+    let instance = new_instance(backend);
+    let surface = instance
+        .create_surface(window.clone())
+        .map_err(RenderBackendError::CreateSurface)?;
+    let adapter = request_preferred_adapter(&instance, Some(&surface)).await?;
+    Ok((instance, surface, adapter))
 }
 
 /// Backends in the order they are tried. DirectX 12 also covers DirectX 11

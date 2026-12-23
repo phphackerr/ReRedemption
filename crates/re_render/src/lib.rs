@@ -54,6 +54,8 @@ pub struct RenderSurfaceConfig {
     pub height: u32,
     pub present_mode: wgpu::PresentMode,
     pub format: Option<wgpu::TextureFormat>,
+    /// What to draw through; `None` for the best there is.
+    pub backend: Option<wgpu::Backend>,
 }
 
 impl RenderSurfaceConfig {
@@ -63,6 +65,7 @@ impl RenderSurfaceConfig {
             height: size.height.max(1),
             present_mode: wgpu::PresentMode::Fifo,
             format: None,
+            backend: None,
         }
     }
 }

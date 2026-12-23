@@ -7,7 +7,8 @@ use crate::*;
 pub(crate) struct Args {
     pub(crate) no_video: bool,
     pub(crate) start: StartOptions,
-    pub(crate) video_filter: re_render::VideoFilter,
+    /// `None` leaves it to the settings.
+    pub(crate) video_filter: Option<re_render::VideoFilter>,
     pub(crate) game_data: PathBuf,
     pub(crate) check_assets: bool,
     pub(crate) particle_fx_plan: bool,

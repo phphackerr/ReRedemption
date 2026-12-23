@@ -664,7 +664,7 @@ impl WindowShell {
                 }
             }
             Err(error) => {
-                eprintln!("render frame failed: {error}");
+                self.failure = Some(anyhow::anyhow!("render frame failed: {error}"));
                 event_loop.exit();
             }
         }

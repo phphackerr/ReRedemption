@@ -39,6 +39,7 @@ pub(crate) fn run_window_shell_with_event_loop(
         .flag(re_config::GAME_OPTIONS, "AutoSlew")
         .unwrap_or(false)
         .then(re_input::AutoSlew::default);
+    let engine = re_config::EngineSettings::read(&game_settings);
     let repeat_attack = game_settings
         .flag(re_config::GAME_OPTIONS, "RepeatAttack")
         .unwrap_or(true);
@@ -112,11 +113,18 @@ pub(crate) fn run_window_shell_with_event_loop(
         game_fast_random: re_core::rng::SharedFastRandom::from_seed(fast_random_seed_ms()),
         game_data: args.game_data.clone(),
         user_folder: start.user_folder.clone(),
-        full_screen: start.full_screen,
-        no_vsync: start.no_vsync,
+        engine: re_config::EngineSettings {
+            display: start.display.unwrap_or(engine.display),
+            vsync: engine.vsync && !start.no_vsync,
+            ..engine
+        },
         new_game,
         current_request: args.window_request.clone(),
-        video: crate::app::video::VideoPlayer::new(args.no_video, args.video_filter),
+        video: crate::app::video::VideoPlayer::new(
+            args.no_video || engine.skip_videos,
+            args.video_filter
+                .unwrap_or_else(|| video_filter(engine.video_scaling)),
+        ),
         frontend_menu: args
             .window_request
             .is_none()
@@ -126,16 +134,30 @@ pub(crate) fn run_window_shell_with_event_loop(
         android_app: _options.android_app,
         ..WindowShell::default()
     };
+    app.console.max_fps = engine.max_fps as f32;
     event_loop.run_app(&mut app)?;
-    Ok(())
+    app.failure.take().map_or(Ok(()), Err)
+}
+
+fn video_filter(scaling: re_config::VideoScaling) -> re_render::VideoFilter {
+    use re_config::VideoScaling as Scaling;
+    use re_render::VideoFilter as Filter;
+    match scaling {
+        Scaling::Lanczos => Filter::CpuLanczos,
+        Scaling::Linear => Filter::Linear,
+        Scaling::CatmullRom => Filter::Enhanced,
+        Scaling::Fsr => Filter::Fsr,
+        Scaling::FsrDenoise => Filter::FsrDenoise,
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct WindowShell {
     pub(crate) game_data: PathBuf,
     pub(crate) user_folder: Option<PathBuf>,
-    pub(crate) full_screen: bool,
-    pub(crate) no_vsync: bool,
+    pub(crate) engine: re_config::EngineSettings,
+    /// Why the game had to end by itself.
+    pub(crate) failure: Option<anyhow::Error>,
     /// Where a new game begins, when it was asked to begin elsewhere than it does.
     pub(crate) new_game: Option<WindowLoadRequest>,
     pub(crate) provider: Arc<re_assets::AssetProvider>,

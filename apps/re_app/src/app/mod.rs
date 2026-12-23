@@ -25,6 +25,37 @@ pub(crate) fn status_party_regroup_active(keys: &re_input::KeyboardState) -> boo
     !keys.shift()
 }
 
+fn backend(chosen: re_config::Backend) -> Option<wgpu::Backend> {
+    use re_config::Backend;
+    Some(match chosen {
+        Backend::Auto => return None,
+        Backend::Dx12 => wgpu::Backend::Dx12,
+        Backend::Vulkan => wgpu::Backend::Vulkan,
+        Backend::Metal => wgpu::Backend::Metal,
+        Backend::OpenGl => wgpu::Backend::Gl,
+    })
+}
+
+/// How the window covers the screen, or `None` for a window like any other. A screen that has
+/// no such resolution keeps its own.
+fn full_screen(
+    display: re_config::DisplayMode,
+    size: PhysicalSize<u32>,
+    monitor: Option<winit::monitor::MonitorHandle>,
+) -> Option<winit::window::Fullscreen> {
+    use re_config::DisplayMode;
+    use winit::window::Fullscreen;
+    let mode = match display {
+        DisplayMode::Window => return None,
+        DisplayMode::Borderless => None,
+        DisplayMode::FullScreen => monitor.and_then(|monitor| {
+            let modes = monitor.video_modes().filter(|mode| mode.size() == size);
+            modes.max_by_key(|mode| (mode.bit_depth(), mode.refresh_rate_millihertz()))
+        }),
+    };
+    Some(mode.map_or(Fullscreen::Borderless(None), Fullscreen::Exclusive))
+}
+
 impl ApplicationHandler for WindowShell {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -34,10 +65,13 @@ impl ApplicationHandler for WindowShell {
         let attrs = Window::default_attributes()
             .with_title("ReRedemption")
             .with_inner_size(self.options.window_size())
-            .with_fullscreen(
-                self.full_screen
-                    .then_some(winit::window::Fullscreen::Borderless(None)),
-            );
+            .with_fullscreen(full_screen(
+                self.engine.display,
+                self.options.window_size(),
+                event_loop
+                    .primary_monitor()
+                    .or_else(|| event_loop.available_monitors().next()),
+            ));
         #[cfg(target_os = "windows")]
         let attrs = {
             use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
@@ -58,14 +92,15 @@ impl ApplicationHandler for WindowShell {
         self.autosaves = true;
         let window = Arc::new(window);
         let mut config = re_render::RenderSurfaceConfig::from_window_size(window.inner_size());
-        if self.no_vsync {
+        if !self.engine.vsync {
             config.present_mode = wgpu::PresentMode::Immediate;
         }
+        config.backend = backend(self.engine.backend);
         let renderer =
             match pollster::block_on(re_render::SurfaceRenderer::new(window.clone(), config)) {
                 Ok(renderer) => renderer,
                 Err(error) => {
-                    eprintln!("failed to create renderer: {error}");
+                    self.failure = Some(anyhow::anyhow!("failed to create renderer: {error}"));
                     event_loop.exit();
                     return;
                 }
@@ -145,10 +180,9 @@ impl ApplicationHandler for WindowShell {
                         )
                     }
                     Err(error) => {
-                        eprintln!(
-                            "failed to load window request {}: {error:#}",
-                            request.label()
-                        );
+                        let request = request.label();
+                        self.failure =
+                            Some(error.context(format!("failed to load window request {request}")));
                         event_loop.exit();
                         return;
                     }

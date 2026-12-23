@@ -700,8 +700,16 @@ impl WindowShell {
                 if page == Display
                     && let Some(window) = &self.window
                 {
-                    let (w, h) = self.options.mode();
-                    if self.options.user.u32(RENDER, "screenWidth").is_some()
+                    let size = self.options.window_size();
+                    let (w, h) = (size.width, size.height);
+                    if self.engine.display == re_config::DisplayMode::FullScreen {
+                        window.set_fullscreen(super::full_screen(
+                            self.engine.display,
+                            size,
+                            window.current_monitor(),
+                        ));
+                    } else if self.engine.display == re_config::DisplayMode::Window
+                        && self.options.user.u32(RENDER, "screenWidth").is_some()
                         && self.options.modes.contains(&(w, h))
                     {
                         let _ = window.request_inner_size(PhysicalSize::new(w, h));
