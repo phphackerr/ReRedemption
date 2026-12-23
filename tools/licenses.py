@@ -98,15 +98,25 @@ def run(*command):
 
 
 def built_in():
-    """Names and versions of the crates built in on any of the targets."""
+    """The crates built in on any of the targets, by their ids, wherever this is run."""
     found = set()
     for target in TARGETS:
-        tree = run("cargo", "tree", "--locked", "-p", "re_app", "-e", "normal,build",
-                   "--target", target, "--prefix", "none", "-f", "{p}")
-        for line in tree.splitlines():
-            words = line.split()
-            if len(words) > 1:
-                found.add((words[0], words[1].removeprefix("v")))
+        metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1",
+                                  "--filter-platform", target))
+        needs = {
+            node["id"]: [
+                dep["pkg"] for dep in node["deps"]
+                if any(kind["kind"] != "dev" for kind in dep["dep_kinds"])
+            ]
+            for node in metadata["resolve"]["nodes"]
+        }
+        waiting = [p["id"] for p in metadata["packages"] if p["name"] == "re_app"]
+        seen = set(waiting)
+        while waiting:
+            new = set(needs[waiting.pop()]) - seen
+            seen |= new
+            waiting += new
+        found |= seen
     return found
 
 
@@ -132,7 +142,7 @@ def licence_files(folder):
     names = ("LICEN", "COPYING", "NOTICE", "COPYRIGHT", "UNLICENSE")
     return [
         (path, tidy(path.read_text(encoding="utf-8", errors="replace")))
-        for path in sorted(folder.iterdir())
+        for path in sorted(folder.iterdir(), key=lambda path: path.name)
         if path.is_file() and path.name.upper().startswith(names)
     ]
 
@@ -141,7 +151,7 @@ def main():
     packages = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1"))["packages"]
     wanted = built_in()
     packages = sorted(
-        (p for p in packages if p["source"] and (p["name"], p["version"]) in wanted),
+        (p for p in packages if p["source"] and p["id"] in wanted),
         key=lambda p: (p["name"], p["version"]),
     )
 
