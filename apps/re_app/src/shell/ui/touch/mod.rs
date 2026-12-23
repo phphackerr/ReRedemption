@@ -6,6 +6,8 @@ use re_input::{TouchAct, TouchButton, TouchLayout, TouchRole};
 
 mod buttons;
 pub(crate) use buttons::WHEEL_PLACES;
+mod lists;
+pub(crate) use lists::Swipe;
 mod picture;
 
 /// How far a finger's width of the camera's turn goes, in radians for a unit of the layout.
@@ -63,6 +65,11 @@ pub(crate) struct HandControls {
     pub(crate) passes_speech: bool,
     /// The answer a finger rests on. It is given as the finger lifts off it.
     pub(crate) answer: Option<usize>,
+    /// How far from the finger it presses, for the finger did not hit what it meant.
+    pub(crate) aside: [f32; 2],
+    pub(crate) swipe: Option<Swipe>,
+    /// What was tapped to be raised on the screen of the advancement. A second tap raises it.
+    pub(crate) considered: Option<re_ui::AdvancementPressedControl>,
     /// Where the stick stood when an order was given that it leaves alone.
     pub(crate) stick_yields: Option<[f32; 2]>,
     /// The discipline chosen before a feeding took its place.
@@ -104,6 +111,8 @@ impl WindowShell {
         const TO_TOP: f32 = 341.0;
         /// From the middle of the screen to that of its free half.
         const TO_SIDE: f32 = 160.0;
+        /// Under the left pane, beside the belt, when neither half is free.
+        const TO_FOOT: [f32; 2] = [-317.0, -51.0];
         if !self.buttons_replace_bar() {
             return None;
         }
@@ -112,7 +121,7 @@ impl WindowShell {
                 self.left_pane_open(),
                 self.inventory_open || self.discipline_open,
             ) {
-                (true, true) => [0.0; 2],
+                (true, true) => TO_FOOT,
                 (true, false) => [TO_SIDE, TO_TOP],
                 (false, true) => [-TO_SIDE, TO_TOP],
                 (false, false) => [0.0, TO_TOP],
@@ -183,6 +192,8 @@ impl WindowShell {
         self.hands.wheel = None;
         self.hands.stick_yields = None;
         self.hands.answer = None;
+        self.hands.swipe = None;
+        self.hands.considered = None;
         if self.led_without_cursor() {
             self.desktop_input.pointer.left_button = false;
             self.desktop_input.pointer.middle_button = false;
@@ -228,12 +239,13 @@ impl WindowShell {
 
     /// Acts on the fingers that rest for a while.
     pub(crate) fn advance_touches(&mut self) {
-        if self.touch_input.is_empty() {
+        if self.touch_input.is_empty() && self.hands.swipe.is_none() {
             return;
         }
         let Some(layout) = self.touch_layout() else {
             return;
         };
+        self.advance_swipe(layout.unit);
         for act in self.touch_input.holds(Instant::now()) {
             self.act_on_touch(&layout, act);
         }
@@ -258,7 +270,13 @@ impl WindowShell {
     fn touch_role(&mut self, layout: &TouchLayout, at: [f32; 2]) -> TouchRole {
         let cursor = PhysicalPosition::new(f64::from(at[0]), f64::from(at[1]));
         if self.window_takes_touches() {
-            return TouchRole::Pointer;
+            return match self.list_under(at) {
+                Some(list) => {
+                    self.touch_list(list);
+                    TouchRole::List
+                }
+                None => TouchRole::Pointer,
+            };
         }
         if self.script_camera_holds_input() {
             return TouchRole::Spent;
@@ -305,6 +323,10 @@ impl WindowShell {
         {
             return TouchRole::Button(button);
         }
+        if !on_belt && let Some(list) = self.list_under(at) {
+            self.touch_list(list);
+            return TouchRole::List;
+        }
         if on_belt || self.point_over_side_pane(at) || self.point_over_status_bar(at) {
             self.desktop_input.pointer.last_cursor = Some(cursor);
             let item = self.buy_sell.is_none() && !holds && self.hovered_ui_item_guid().is_some();
@@ -347,9 +369,22 @@ impl WindowShell {
             }
             TouchAct::Look(by) => self.look_by_touch(layout, by),
             TouchAct::Pinch(apart) => self.zoom_by_touch(apart),
-            TouchAct::PointerDown(at) => self.press_pointer(spot(at)),
-            TouchAct::PointerMove(at) => self.move_pointer(spot(at)),
-            TouchAct::PointerUp(at) => return Some(spot(at)),
+            TouchAct::PointerDown(at) => {
+                let meant = self.meant_by_finger(layout, at);
+                self.hands.aside = [meant[0] - at[0], meant[1] - at[1]];
+                self.press_pointer(spot(meant));
+            }
+            TouchAct::PointerMove(at) => self.move_pointer(spot(self.beside_finger(at))),
+            TouchAct::PointerUp(at) => return Some(spot(self.beside_finger(at))),
+            TouchAct::ListTapped(at) => {
+                if self.tap_chooses() {
+                    let meant = spot(self.meant_by_finger(layout, at));
+                    self.press_pointer(meant);
+                    return Some(meant);
+                }
+            }
+            TouchAct::Swiped(by) => self.swipe_list(by),
+            TouchAct::SwipeEnds => self.throw_list(),
             TouchAct::ItemTouched(at) => self.desktop_input.pointer.last_cursor = Some(spot(at)),
             TouchAct::ItemPulled(from, at) => {
                 self.press_pointer(spot(from));
@@ -368,6 +403,11 @@ impl WindowShell {
             TouchAct::Lost(button) => self.lose_button(button),
         }
         None
+    }
+
+    fn beside_finger(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        let [right, down] = self.hands.aside;
+        [x + right, y + down]
     }
 
     /// Leaves whatever is open, the last opened first, or opens the game's menu.
@@ -487,6 +527,7 @@ impl WindowShell {
             return;
         }
         self.on_cursor_moved(at);
+        self.consider_advancement();
         self.on_left_mouse_released(leave);
         // What was pointed at in a pane goes on being told of.
         let point = [at.x as f32, at.y as f32];
@@ -498,6 +539,23 @@ impl WindowShell {
         if !stays {
             self.desktop_input.pointer.last_cursor = None;
         }
+    }
+
+    /// The first tap on something to raise only tells of it: points spent on the wrong thing
+    /// are hard to get back.
+    fn consider_advancement(&mut self) {
+        use re_ui::AdvancementPressedControl as Control;
+        let Some(state) = self.advancement.as_mut() else {
+            return;
+        };
+        let pressed = state.pressed_control;
+        if self.hands.led_by == LedBy::Fingers
+            && matches!(pressed, Some(Control::Stat(_) | Control::Discipline(_)))
+            && pressed != self.hands.considered
+        {
+            state.pressed_control = None;
+        }
+        self.hands.considered = pressed;
     }
 
     /// Uses the item under the cursor, on the belt or among the player's things.

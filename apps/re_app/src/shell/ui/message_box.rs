@@ -194,6 +194,12 @@ impl WindowShell {
         }
     }
 
+    /// Whether the message of the open box can be pushed along by a finger at canvas point
+    /// `point`.
+    pub(crate) fn dialog_slides_at(&self, point: [f32; 2]) -> bool {
+        self.dialog_max_scroll() > 0 && self.dialog_control_at(point).is_none()
+    }
+
     /// The open box as drawn.
     pub(crate) fn dialog_frame(&self) -> Option<re_ui::UiPanelFrame> {
         let mut shown = self.dialog.as_ref()?.shown.clone();

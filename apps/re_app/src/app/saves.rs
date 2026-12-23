@@ -79,6 +79,15 @@ impl SaveMenu {
             });
         }
     }
+    /// Makes the rows tall enough for a finger.
+    pub(super) fn widen_rows(&mut self, layout: &UiLayout) {
+        const ROW: f32 = 26.0;
+        let list = layout.elements.iter().find(|e| e.kind == "textlistbox");
+        self.height = self.height.max(ROW);
+        self.visible = list
+            .map_or(1, |e| (e.rect[3] / self.height) as usize)
+            .max(1);
+    }
     pub(super) fn limit(&self) -> usize {
         self.rows.len().saturating_sub(self.visible)
     }

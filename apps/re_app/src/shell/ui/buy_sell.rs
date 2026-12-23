@@ -3,6 +3,9 @@
 use super::*;
 use re_ui::{BuySellButtonLook, BuySellControl};
 
+/// The gap between two goods in the list when they are picked with a finger.
+const FINGER_SPACING: i32 = 10;
+
 /// A shop while its pane is open.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct WindowBuySellState {
@@ -203,11 +206,20 @@ impl WindowShell {
             .iter()
             .map(|row| (row.label.clone(), row.affordable))
             .collect::<Vec<_>>();
+        let mut layout = self.buy_sell_layout().clone();
+        if self.hands.led_by == LedBy::Fingers {
+            layout.list_spacing = layout.list_spacing.max(FINGER_SPACING);
+        }
         Some(re_ui::BuySellPage::new(
             &goods,
-            self.buy_sell_layout(),
+            &layout,
             self.status_bar_font.as_ref()?,
         ))
+    }
+
+    /// Whether canvas point `point` is over the list of the goods.
+    pub(crate) fn goods_at(&self, point: [f32; 2]) -> bool {
+        point_in_rect(point, self.buy_sell_layout().list)
     }
 
     /// What the shop's pane shows this frame.

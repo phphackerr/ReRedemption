@@ -47,7 +47,7 @@ impl WindowShell {
         self.pads.placed_at = Some(now);
     }
 
-    fn places_to_press(&self) -> Vec<[f32; 4]> {
+    pub(in crate::shell::ui) fn places_to_press(&self) -> Vec<[f32; 4]> {
         let Some((width, height)) = self.surface_size() else {
             return Vec::new();
         };

@@ -551,6 +551,58 @@ impl WindowShell {
         places
     }
 
+    /// Whether a finger at canvas point `point` pushes the list on a page of the menus along.
+    pub(crate) fn frontend_list_at(&self, page: Page, point: [f32; 2]) -> bool {
+        self.frontend_menu_skin.as_ref().is_some_and(|skin| {
+            skin.layout(page).elements.iter().any(|element| {
+                element.kind == "textlistbox"
+                    && (matches!(page, Page::Load | Page::Save)
+                        || element.name.eq_ignore_ascii_case("opdisVideoModeList"))
+                    && point_in_rect(point, element.rect)
+            })
+        })
+    }
+
+    /// How tall a row of the list on a page of the menus is on the canvas.
+    pub(crate) fn frontend_list_row_height(&self, page: Page) -> f32 {
+        match page {
+            Page::Load | Page::Save => self.saves.height,
+            _ => ROW,
+        }
+    }
+
+    /// The boxes to check on a page of the menus, on the screen, each after the area that it
+    /// takes with the words before it.
+    pub(crate) fn frontend_check_boxes(&self, page: Page) -> Vec<([f32; 4], [f32; 4])> {
+        /// The most that the words take.
+        const WORDS: f32 = 230.0;
+        let (Some(skin), Some((width, height))) = (&self.frontend_menu_skin, self.surface_size())
+        else {
+            return Vec::new();
+        };
+        let elements = skin.layout(page).elements.iter();
+        let boxes = elements
+            .filter(|element| element.kind == "checkbox")
+            .map(|element| element.rect)
+            .collect::<Vec<_>>();
+        let on_screen = |rect| re_ui::ui_screen_rect(width as f32, height as f32, rect);
+        boxes
+            .iter()
+            .map(|&[x, y, w, h]| {
+                // The words of the box before it end there.
+                let left = boxes
+                    .iter()
+                    .filter(|other| other[0] < x && (other[1] - y).abs() < h)
+                    .map(|other| other[0] + other[2])
+                    .fold(x - WORDS, f32::max);
+                (
+                    on_screen([left, y, x + w - left, h]),
+                    on_screen([x, y, w, h]),
+                )
+            })
+            .collect()
+    }
+
     /// Moves the slider under the cursor a step to the right or to the left. Returns whether
     /// there is one.
     pub(crate) fn nudge_option(&mut self, page: Page, way: f32) -> bool {
@@ -627,7 +679,7 @@ impl WindowShell {
             }
         }
     }
-    pub(super) fn scroll_options(&mut self, page: Page, lines: f32) {
+    pub(crate) fn scroll_options(&mut self, page: Page, lines: f32) {
         if matches!(page, Page::Load | Page::Save) {
             self.saves.first = self
                 .saves
@@ -663,6 +715,9 @@ impl WindowShell {
         if matches!(page, Page::Load | Page::Save) {
             self.saves
                 .refresh(&self.game_data, page, layout, &self.localized_strings);
+            if self.hands.led_by == LedBy::Fingers {
+                self.saves.widen_rows(layout);
+            }
         }
         if matches!(page, Gameplay | Controls | Display | Advanced | Sound) {
             self.options.snapshots.push(self.options.user.clone());

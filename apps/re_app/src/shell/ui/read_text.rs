@@ -73,6 +73,11 @@ impl WindowShell {
         self.read_text_control_at(point) == Some(re_ui::ReadTextControl::Ok)
     }
 
+    /// Whether a finger at canvas point `point` pushes the text along.
+    pub(crate) fn read_text_slides_at(&self, point: [f32; 2]) -> bool {
+        self.read_text_control_at(point).is_none()
+    }
+
     fn read_text_control_under_cursor(&self) -> Option<re_ui::ReadTextControl> {
         self.read_text_control_at(self.cursor_on_canvas()?)
     }

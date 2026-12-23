@@ -59,6 +59,18 @@ impl WindowShell {
         self.scroll_message_log_to(scroll);
     }
 
+    /// Whether the messages can be pushed along by a finger at canvas point `point`.
+    pub(crate) fn message_log_slides_at(&self, point: [f32; 2]) -> bool {
+        self.status_bar_shown()
+            && self.message_log_max_scroll() > 0
+            && point_in_rect(point, self.status_bar_layout().message_box)
+    }
+
+    /// Shows the messages `by` further down.
+    pub(crate) fn slide_message_log(&mut self, by: i32) {
+        self.scroll_message_log_to(self.message_log.scroll() + by);
+    }
+
     /// Turns the messages by `lines` of the mouse wheel. Returns `false` when the cursor is not
     /// over them.
     pub(crate) fn wheel_message_log(&mut self, lines: f32) -> bool {

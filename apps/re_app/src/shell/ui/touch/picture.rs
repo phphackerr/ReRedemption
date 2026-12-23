@@ -99,6 +99,21 @@ impl Picture {
         self.picture(area, size, TouchPictureSource::Discipline(icon), 1.0);
     }
 
+    /// Four lines along the edges of a rectangle.
+    fn edges(&mut self, [x, y, width, height]: [f32; 4], line: f32) {
+        let edge = |rect: [f32; 4]| TouchShape::Plate {
+            rect,
+            corner: 0.0,
+            color: RIM_BRIGHT,
+        };
+        self.frame.under.extend([
+            edge([x, y, width, line]),
+            edge([x, y + height - line, width, line]),
+            edge([x, y, line, height]),
+            edge([x + width - line, y, line, height]),
+        ]);
+    }
+
     fn text(&mut self, rect: [f32; 4], text: String, color: [f32; 4], centered: bool) {
         self.frame.over.push(TouchShape::Text {
             rect,
@@ -152,6 +167,9 @@ impl WindowShell {
         if self.answers_wait_for_finger() {
             self.picture_answers(&mut picture);
         }
+        if let Some(area) = self.considered_area() {
+            picture.edges(area, (layout.unit * RIM_WIDTH * 0.6).max(1.0));
+        }
         if buttons.is_empty() {
             return picture.frame;
         }
@@ -185,22 +203,12 @@ impl WindowShell {
         let size = [layout.width as u32, layout.height as u32];
         if self.status_bar_shown()
             && let Some(cell) = self.chosen_belt_cell()
-            && let Some([x, y, width, height]) = self
+            && let Some(rect) = self
                 .status_bar_layout()
                 .quick_use_slot_rect(size[0], size[1], cell)
         {
             let line = (layout.height / 480.0 * 1.4).max(1.0);
-            let edge = |rect: [f32; 4]| TouchShape::Plate {
-                rect,
-                corner: 0.0,
-                color: RIM_BRIGHT,
-            };
-            picture.frame.under.extend([
-                edge([x, y, width, line]),
-                edge([x, y + height - line, width, line]),
-                edge([x, y, line, height]),
-                edge([x + width - line, y, line, height]),
-            ]);
+            picture.edges(rect, line);
         }
         self.picture_choices(layout, picture);
         // What is held or pulled goes about by itself.

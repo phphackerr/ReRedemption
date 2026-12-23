@@ -130,7 +130,8 @@ On a touch screen:
 | The round buttons beside it | Second attack mode, discipline (hold it to choose another), feeding |
 | A portrait | Lead that character; hold it for the party's orders |
 | Items, map and menu at the top right | The windows; Android's Back works as `Esc` |
-| In a window | Drag items, tap one to read about it, double-tap to use it |
+| In a window | Drag items, tap one to read about it, double-tap to use it; slide a list along; tap next to a small button and it is still pressed |
+| When raising a character | The first tap tells the price, the second one pays it |
 | In a conversation | Tap to pass over what is said, lift the finger off an answer to give it |
 
 A gamepad works on the computer and on Android. The names are those of an Xbox gamepad:

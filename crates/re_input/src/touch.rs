@@ -46,6 +46,8 @@ pub enum TouchRole {
     Pointer,
     /// Rests on something that can be pulled along.
     Item,
+    /// Pushes a list along once it moves; until then it may be a tap on something in it.
+    List,
     Button(TouchButton),
     /// Nobody, until it is lifted.
     Spent,
@@ -65,6 +67,12 @@ pub enum TouchAct {
     PointerDown([f32; 2]),
     PointerMove([f32; 2]),
     PointerUp([f32; 2]),
+    /// A tap on something in a list.
+    ListTapped([f32; 2]),
+    /// A list is pushed by this many pixels.
+    Swiped([f32; 2]),
+    /// The finger that has pushed a list is lifted.
+    SwipeEnds,
     /// A finger came down on an item.
     ItemTouched([f32; 2]),
     /// An item is pulled from the first spot to the second.
@@ -119,7 +127,9 @@ impl TouchInputState {
             // One stick is enough.
             TouchRole::Stick if self.stick_finger().is_some() => TouchRole::World,
             // One mouse is, too.
-            TouchRole::Pointer | TouchRole::Item if self.points() => TouchRole::Spent,
+            TouchRole::Pointer | TouchRole::Item | TouchRole::List if self.points() => {
+                TouchRole::Spent
+            }
             role => role,
         };
         self.fingers.push(Finger {
@@ -143,7 +153,7 @@ impl TouchInputState {
             TouchRole::Pointer => Some(TouchAct::PointerDown(at)),
             TouchRole::Item => Some(TouchAct::ItemTouched(at)),
             TouchRole::Button(button) => Some(TouchAct::Pressed(button)),
-            TouchRole::Stick | TouchRole::Spent => None,
+            TouchRole::Stick | TouchRole::List | TouchRole::Spent => None,
         }
     }
 
@@ -185,7 +195,10 @@ impl TouchInputState {
                 Some((before, after)) => Some(TouchAct::Pinch(after / before)),
                 None => Some(TouchAct::Look([at[0] - last[0], at[1] - last[1]])),
             },
+            TouchRole::Pointer if resting => None,
             TouchRole::Pointer => Some(TouchAct::PointerMove(at)),
+            TouchRole::List if resting => None,
+            TouchRole::List => Some(TouchAct::Swiped([at[0] - last[0], at[1] - last[1]])),
             TouchRole::Item if resting => None,
             TouchRole::Item if starts => Some(TouchAct::ItemPulled(finger.from, at)),
             TouchRole::Item => Some(TouchAct::ItemMoved(at)),
@@ -205,8 +218,11 @@ impl TouchInputState {
         let tapped = !finger.moved && !finger.held && !lost;
         match finger.role {
             TouchRole::Stick | TouchRole::World => tapped.then_some(TouchAct::Tap(finger.at)),
-            // Whatever the mouse did has to end.
-            TouchRole::Pointer => Some(TouchAct::PointerUp(finger.at)),
+            // Whatever the mouse did has to end. A thick finger rolls a little as it is lifted.
+            TouchRole::Pointer if finger.moved => Some(TouchAct::PointerUp(finger.at)),
+            TouchRole::Pointer => Some(TouchAct::PointerUp(finger.from)),
+            TouchRole::List if finger.moved => Some(TouchAct::SwipeEnds),
+            TouchRole::List => (!lost).then_some(TouchAct::ListTapped(finger.from)),
             TouchRole::Item if finger.moved => Some(TouchAct::ItemDropped(finger.at)),
             TouchRole::Item => {
                 let again = self.last_item_tap.take().is_some_and(|(at, spot)| {
@@ -255,9 +271,12 @@ impl TouchInputState {
 
     /// Whether a finger stands for the mouse.
     fn points(&self) -> bool {
-        self.fingers
-            .iter()
-            .any(|finger| matches!(finger.role, TouchRole::Pointer | TouchRole::Item))
+        self.fingers.iter().any(|finger| {
+            matches!(
+                finger.role,
+                TouchRole::Pointer | TouchRole::Item | TouchRole::List
+            )
+        })
     }
 
     pub fn button_down(&self, button: TouchButton) -> bool {
@@ -312,6 +331,24 @@ mod tests {
 
     fn after(start: Instant, millis: u64) -> Instant {
         start + Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn a_finger_pushes_a_list_or_taps_something_in_it() {
+        let now = Instant::now();
+        let mut touch = TouchInputState::default();
+        assert_eq!(touch.press(1, [50.0, 50.0], TouchRole::List, now), None);
+        assert_eq!(touch.drag(1, [52.0, 53.0], SLOP, REACH), None);
+        let tap = touch.lift(1, false, SLOP, after(now, 100));
+        assert_eq!(tap, Some(TouchAct::ListTapped([50.0, 50.0])));
+
+        touch.press(1, [50.0, 50.0], TouchRole::List, now);
+        let swiped = touch.drag(1, [50.0, 80.0], SLOP, REACH);
+        assert_eq!(swiped, Some(TouchAct::Swiped([0.0, 30.0])));
+        // Brought back, it still has swiped.
+        touch.drag(1, [50.0, 50.0], SLOP, REACH);
+        let end = touch.lift(1, false, SLOP, after(now, 300));
+        assert_eq!(end, Some(TouchAct::SwipeEnds));
     }
 
     #[test]

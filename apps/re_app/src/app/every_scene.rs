@@ -3015,6 +3015,205 @@ fn fingers_lead_the_player() -> Result<()> {
     Ok(())
 }
 
+/// Brings the player to the smith's store.
+#[cfg(target_os = "windows")]
+fn at_the_smith(shell: &mut WindowShell) -> Result<()> {
+    shell.try_scene_request(new_place("prague.nsc", "SmithyDay"), None, None)?;
+    let runtime = runtime_of(shell);
+    let mut things = runtime.world_state.things.keys().copied();
+    let smith = things
+        .find(|&guid| runtime.thing_template_name(guid).as_deref() == Some("praguesmithy"))
+        .context("no smith")?;
+    let place = runtime.thing_position(smith).context("no smith")?;
+    let Some(ClickTarget::Interactable(hit)) = runtime.click_target_for_thing(smith, place) else {
+        anyhow::bail!("the smith does not listen");
+    };
+    let report = runtime.activate_interactable(&hit.interactable);
+    shell.apply_interaction_report(hit, report);
+    let effects = runtime_of(shell).abort_live_conversation(true);
+    shell.apply_window_script_effects("conversation_abort", effects.context("no talk")?);
+    assert!(shell.buy_sell.is_some());
+    Ok(())
+}
+
+/// Every window is shown to the fingers, and its lists are pushed along by them.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn fingers_use_every_window() -> Result<()> {
+    use WindowFrontendMenu as Page;
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_bar(&mut clock)?;
+    let provider = shell.provider.clone();
+    shell.game_data = PathBuf::from(std::env::var("GAME_DATA")?);
+    shell.escape_menu_skin = load_window_escape_menu_skin(&provider);
+    shell.frontend_menu_skin = load_window_frontend_menu_skin(&provider);
+    shell.quest_skin = load_window_quest_skin(&provider);
+    shell.buy_sell_skin = load_window_buy_sell_skin(&provider);
+    shell.read_text_skin = load_window_read_text_skin(&provider);
+    shell.panel_skin = load_window_panel_skin(&provider);
+    shell.conversation_skin = load_window_conversation_skin(&provider);
+    shell.options = super::options::Options::new(&provider);
+    let renderer = shell.renderer.as_ref().context("no renderer")?;
+    shell.console_overlay = Some(shell.overlay_for(renderer));
+    shell.hands.led_by = LedBy::Fingers;
+    let (width, height) = shell.surface_size().context("no surface")?;
+    // The middle of a part of the canvas.
+    let spot = |rect: [f32; 4]| {
+        let [x, y, w, h] = re_ui::ui_screen_rect(width as f32, height as f32, rect);
+        [x + w * 0.5, y + h * 0.5]
+    };
+    let tap = |shell: &mut WindowShell, at: [f32; 2]| {
+        finger(shell, 7, TouchPhase::Started, at);
+        finger(shell, 7, TouchPhase::Ended, at);
+    };
+    let swipe = |shell: &mut WindowShell, [x, y]: [f32; 2], up: f32| {
+        finger(shell, 7, TouchPhase::Started, [x, y]);
+        for step in 1..=10 {
+            let at = [x, y - up * step as f32 / 10.0];
+            finger(shell, 7, TouchPhase::Moved, at);
+        }
+        thread::sleep(Duration::from_millis(70));
+        finger(shell, 7, TouchPhase::Ended, [x, y - up]);
+    };
+
+    // The arrows of a gamepad go from thing to thing in every window as well.
+    let pad = |shell: &mut WindowShell, name: &str| {
+        use re_input::{PadButton, PadChange};
+        let mut found = BTreeSet::new();
+        for way in [PadButton::Down, PadButton::Right, PadButton::Up] {
+            for _ in 0..2 {
+                shell.on_pad(PadChange::Button(way, true), &|| ());
+                shell.on_pad(PadChange::Button(way, false), &|| ());
+                shell.advance_pad();
+                let [x, y] = shell.pad_pointer().unwrap_or_default();
+                found.insert([x as i32, y as i32]);
+            }
+        }
+        assert!(found.len() > 1, "{name}: {found:?}");
+        shell.release_touches();
+        shell.hands.led_by = LedBy::Fingers;
+        shell.desktop_input.pointer.last_cursor = None;
+    };
+
+    for (page, name) in [
+        (Page::Main, "w_main"),
+        (Page::SinglePlayer, "w_single"),
+        (Page::Load, "w_load"),
+        (Page::Save, "w_save"),
+        (Page::Options, "w_options"),
+        (Page::Gameplay, "w_gameplay"),
+        (Page::Controls, "w_controls"),
+        (Page::Display, "w_display"),
+        (Page::Advanced, "w_advanced"),
+        (Page::Sound, "w_sound"),
+    ] {
+        shell.open_frontend(page);
+        picture(&mut shell, &mut clock, name)?;
+        pad(&mut shell, name);
+        // The words before a box check it, and a list goes along with the finger.
+        if let Some((words, check_box)) = shell.frontend_check_boxes(page).pop() {
+            let looks = |shell: &WindowShell| shell.frontend_controls(page);
+            let before = looks(&shell);
+            tap(&mut shell, [words[0] + 20.0, words[1] + words[3] * 0.5]);
+            assert_ne!(looks(&shell), before, "{name}");
+            if matches!(page, Page::Gameplay | Page::Controls) {
+                tap(&mut shell, [check_box[0] + 5.0, check_box[1] + 5.0]);
+                assert_eq!(looks(&shell), before, "{name}");
+            }
+        }
+        if page == Page::Save {
+            let before = shell.frontend_controls(page);
+            swipe(&mut shell, spot([310.0, 250.0, 20.0, 20.0]), 300.0);
+            assert_ne!(shell.frontend_controls(page), before);
+            swipe(&mut shell, spot([310.0, 250.0, 20.0, 20.0]), -400.0);
+            assert_eq!(shell.frontend_controls(page), before);
+        }
+    }
+    shell.frontend_menu = None;
+    shell.toggle_escape_menu();
+    picture(&mut shell, &mut clock, "w_escape")?;
+    pad(&mut shell, "w_escape");
+    shell.toggle_escape_menu();
+
+    let guid = shell.current_player_guid();
+    let award = re_game::RuntimeWorldCommand::PlayerAwardExperience {
+        player_guid: guid,
+        xp: 5_000,
+    };
+    runtime_of(&mut shell).world_state.apply_command(&award);
+    shell.apply_script_sequence_events(&[ScriptSequenceEvent::Advance { player_guid: guid }]);
+    pad(&mut shell, "w_advancement");
+    // Strength is told of first, and then raised.
+    let strength = |shell: &WindowShell| {
+        let runtime = shell.script_runtime.as_ref();
+        runtime.map(|runtime| runtime.advancement_stat_rows(guid)[0].2)
+    };
+    let before = strength(&shell);
+    let word = spot([20.0, 307.0, 40.0, 15.0]);
+    tap(&mut shell, word);
+    picture(&mut shell, &mut clock, "w_advancement")?;
+    assert_eq!(strength(&shell), before);
+    tap(&mut shell, word);
+    assert_ne!(strength(&shell), before);
+    tap(&mut shell, spot([450.0, 296.0, 40.0, 32.0]));
+    picture(&mut shell, &mut clock, "w_advancement_two")?;
+    shell.advancement = None;
+    assert!(shell.open_chronicle_map());
+    picture(&mut shell, &mut clock, "w_map")?;
+    pad(&mut shell, "w_map");
+    shell.map = None;
+    for (pane, name) in [
+        (super::hotkeys::StatusBarPane::Quests, "w_quests"),
+        (super::hotkeys::StatusBarPane::Character, "w_character"),
+    ] {
+        shell.press_pane_button(pane);
+        picture(&mut shell, &mut clock, name)?;
+        shell.close_side_panes();
+    }
+    shell.open_vault();
+    picture(&mut shell, &mut clock, "w_vault")?;
+    pad(&mut shell, "w_vault");
+    shell.close_vault();
+    at_the_smith(&mut shell)?;
+    picture(&mut shell, &mut clock, "w_shop")?;
+    pad(&mut shell, "w_shop");
+    let picked = |shell: &WindowShell| shell.buy_sell.as_ref().and_then(|shop| shop.selected);
+    let slider = |shell: &WindowShell| shell.buy_sell_overlay_frame().map(|frame| frame.slider);
+    let (top, from) = (slider(&shell), [600.0, 600.0]);
+    assert_eq!(picked(&shell), Some(0));
+    swipe(&mut shell, from, 400.0);
+    assert_ne!(slider(&shell), top);
+    assert_eq!(picked(&shell), Some(0));
+    tap(&mut shell, from);
+    assert!(picked(&shell) > Some(0));
+    picture(&mut shell, &mut clock, "w_shop_down")?;
+    swipe(&mut shell, from, -500.0);
+    assert_eq!(slider(&shell), top);
+    shell.close_buy_sell(true);
+    let book = runtime_of(&mut shell)
+        .read_text_catalog
+        .values()
+        .max_by_key(|text| {
+            text.paragraphs
+                .iter()
+                .map(|part| part.lines.len())
+                .sum::<usize>()
+        });
+    shell.read_text = book.cloned();
+    picture(&mut shell, &mut clock, "w_book")?;
+    swipe(&mut shell, [1200.0, 500.0], 200.0);
+    assert!(shell.read_text_scroll > 0);
+    shell.read_text = None;
+    shell.ask_gold_to_drop();
+    picture(&mut shell, &mut clock, "w_gold")?;
+    pad(&mut shell, "w_gold");
+    shell.dialog = None;
+    shell.toggle_window_console();
+    picture(&mut shell, &mut clock, "w_console")?;
+    Ok(())
+}
+
 /// Whatever a click does something to is aimed at from wherever it is in reach: gates that hang
 /// by a point far over the head, and those who stand behind a counter.
 #[cfg(target_os = "windows")]
