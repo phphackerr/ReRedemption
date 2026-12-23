@@ -406,7 +406,29 @@ impl WindowControlState {
     pub(crate) fn aim_walk_at(&mut self, spot: [f32; 3]) {
         match &mut self.move_detour {
             Some(detour) if self.move_target == Some(detour.aside) => detour.goal = spot,
-            _ => self.move_target = Some(spot),
+            _ => {
+                // It keeps the pace it was set out at.
+                if let Some((target, _)) = &mut self.move_pace
+                    && self.move_target == Some(*target)
+                {
+                    *target = spot;
+                }
+                self.move_target = Some(spot);
+            }
+        }
+    }
+
+    /// Whether the walk now set out on, `distance` long, is a run. The player always runs to
+    /// attack and to use a discipline, and otherwise to what is far; being `hurried` counts
+    /// only for a spot on the ground.
+    pub(crate) fn walk_runs(&self, distance: f32, hurried: bool) -> bool {
+        const FAR: f32 = 300.0;
+        if self.pending_attack_target.is_some() || self.pending_discipline_approach.is_some() {
+            true
+        } else if self.approached_thing_guid().is_some() {
+            distance > FAR
+        } else {
+            hurried || distance >= FAR
         }
     }
 

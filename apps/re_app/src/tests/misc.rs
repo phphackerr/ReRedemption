@@ -1785,3 +1785,25 @@ fn spoken_lines_go_into_the_subtitle_box_under_their_speaker() {
     shell.apply_local_script_sequence_event_effects(&[ScriptSequenceEvent::ConversationUiOpen]);
     assert!(shell.conversation_subtitles.is_empty());
 }
+
+#[test]
+fn only_a_walk_over_the_ground_can_be_hurried() {
+    let mut control = WindowControlState::default();
+    assert!(control.walk_runs(50.0, true));
+    assert!(!control.walk_runs(299.0, false));
+    assert!(control.walk_runs(300.0, false));
+
+    control.pending_pickup_item = Some(7);
+    assert!(!control.walk_runs(300.0, true));
+    assert!(control.walk_runs(301.0, false));
+
+    control.pending_pickup_item = None;
+    control.pending_attack_target = Some(7);
+    assert!(control.walk_runs(50.0, false));
+
+    // What it walks up to moving off does not change its pace.
+    control.move_target = Some([1.0, 0.0, 0.0]);
+    control.move_pace = Some(([1.0, 0.0, 0.0], true));
+    control.aim_walk_at([2.0, 0.0, 0.0]);
+    assert_eq!(control.move_pace, Some(([2.0, 0.0, 0.0], true)));
+}

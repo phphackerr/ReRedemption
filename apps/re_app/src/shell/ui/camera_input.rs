@@ -2,8 +2,6 @@
 
 use super::*;
 
-/// How far a spot must be for the player to run there without being told to.
-const MOVE_RUN_DISTANCE: f32 = 300.0;
 /// How close a plain walk gets to its spot before it ends.
 const MOVE_ARRIVE_DISTANCE: f32 = 0.1;
 /// How long the player sent to a thing there is no way to waits before looking again.
@@ -353,16 +351,20 @@ impl WindowShell {
                             target[1] - player.controller.position[1],
                         ];
                         let distance = (delta[0] * delta[0] + delta[1] * delta[1]).sqrt();
-                        // The pace is set when the walk starts: running with Shift (or the
-                        // middle button) or when the spot is far, walking otherwise.
+                        // The pace is set when the walk starts.
                         let run = match self.game_control.move_pace {
                             Some((pace_target, run)) if pace_target == target => run,
                             _ => {
-                                let height = target[2] - player.controller.position[2];
-                                let run = self.desktop_input.keys.shift()
-                                    || self.middle_click
-                                    || (distance * distance + height * height).sqrt()
-                                        >= MOVE_RUN_DISTANCE;
+                                let thing_at = self
+                                    .game_control
+                                    .approached_thing_guid()
+                                    .zip(self.script_runtime.as_ref())
+                                    .and_then(|(guid, runtime)| runtime.thing_position(guid));
+                                let from = glam::Vec3::from_array(player.controller.position);
+                                let run = self.game_control.walk_runs(
+                                    from.distance(thing_at.unwrap_or(target).into()),
+                                    self.desktop_input.keys.shift() || self.middle_click,
+                                );
                                 self.game_control.move_pace = Some((target, run));
                                 run
                             }
