@@ -91,6 +91,7 @@ impl Performance {
             vec![
                 format!("GPU {}", percent(gpu)),
                 format!("VRAM {}", megabytes(video_memory)),
+                backend_name(renderer.adapter_info().backend).to_owned(),
             ],
         ]
     }
@@ -171,6 +172,18 @@ fn percent(part: Option<f64>) -> String {
 
 fn megabytes(bytes: Option<u64>) -> String {
     bytes.map_or_else(|| "-".to_owned(), |bytes| format!("{} MB", bytes >> 20))
+}
+
+/// What the game speaks to the graphics card through.
+fn backend_name(backend: wgpu::Backend) -> &'static str {
+    match backend {
+        wgpu::Backend::Dx12 => "DX12",
+        wgpu::Backend::Vulkan => "Vulkan",
+        wgpu::Backend::Metal => "Metal",
+        wgpu::Backend::Gl if cfg!(target_os = "android") => "GLES",
+        wgpu::Backend::Gl => "OpenGL",
+        wgpu::Backend::Noop | wgpu::Backend::BrowserWebGpu => "-",
+    }
 }
 
 /// The size of the letters in pixels: that of small print on the system's own screens.

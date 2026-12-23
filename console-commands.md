@@ -710,6 +710,7 @@ as `performanceSide`: `right` or `left`. The command changes both until the game
 | `RAM` | The memory the game takes. |
 | `GPU` | The part of the time the graphics card spends on the frames of the game. |
 | `VRAM` | The memory of the graphics card the game takes. On Android, where the memory is shared, what it takes for graphics. |
+| `DX12`, `Vulkan`, `Metal`, `OpenGL` or `GLES` | The graphics backend in use: with `Automatic` in the launcher, the one the game has picked. |
 
 A `-` stands for what the device does not tell.
 
