@@ -51,6 +51,8 @@ pub struct JavaClassField {
     pub descriptor: String,
     pub attribute_count: u32,
     pub static_field: bool,
+    /// The number the class gives an integer constant.
+    pub constant_int: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,13 +227,26 @@ fn read_field(
     let name_index = reader.read_u2()?;
     let descriptor_index = reader.read_u2()?;
     let attribute_count = reader.read_u2()?;
-    skip_attributes(reader, attribute_count)?;
+    let mut constant_int = None;
+    for _ in 0..attribute_count {
+        let name_index = reader.read_u2()?;
+        let length = reader.read_u4()?;
+        if length == 2 && utf8_at(pool, name_index) == "ConstantValue" {
+            constant_int = pool
+                .get(reader.read_u2()? as usize)
+                .filter(|entry| entry.tag == JavaConstantPoolTag::Integer as u8)
+                .map(|entry| entry.data as u32 as i32);
+        } else {
+            reader.skip(length as usize)?;
+        }
+    }
     Ok(JavaClassField {
         access_flags,
         name: utf8_at(pool, name_index),
         descriptor: utf8_at(pool, descriptor_index),
         attribute_count: u32::from(attribute_count),
         static_field: access_flags & JAVA_ACC_STATIC != 0,
+        constant_int,
     })
 }
 

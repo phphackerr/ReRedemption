@@ -16,7 +16,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "target" / "package"
-PAPERS = ["README.md", "LICENSE", "CREDITS.md", "THIRD_PARTY_LICENSES.txt", "console-commands.md"]
+PAPERS = [
+    "README.md",
+    "LICENSE",
+    "CREDITS.md",
+    "THIRD_PARTY_LICENSES.txt",
+    "console-commands.md",
+    "console-values.md",
+]
 
 
 def output(*command):

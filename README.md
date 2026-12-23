@@ -113,7 +113,9 @@ On touch screens an on-screen joystick and buttons replace the keyboard.
 
 ### Game console
 
-See the [console command reference in Russian](console-commands.md) for syntax, examples and current limitations.
+The [console command reference](console-commands.md) describes every command with the values it takes,
+among them every location for `jump`. The longest lists (templates, scenes, camera paths, texts,
+chronicle flags) are in [console-values.md](console-values.md).
 
 Press the physical backquote key to open or close the console. Use Up and Down to recall
 commands, Tab to complete a name and Page Up or Page Down to scroll. Command names ignore

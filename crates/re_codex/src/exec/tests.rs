@@ -100,6 +100,7 @@ fn class_with_field_roundtrip_method() -> JavaClassFile {
             descriptor: "I".to_owned(),
             attribute_count: 0,
             static_field: false,
+            constant_int: None,
         }],
         methods: vec![JavaClassMethod {
             access_flags: 0x0001,
@@ -347,6 +348,7 @@ fn class_with_field_getter_call() -> JavaClassFile {
             descriptor: "I".to_owned(),
             attribute_count: 0,
             static_field: false,
+            constant_int: None,
         }],
         methods: vec![
             JavaClassMethod {
@@ -559,6 +561,7 @@ fn class_with_static_field_calls() -> JavaClassFile {
             descriptor: "I".to_owned(),
             attribute_count: 0,
             static_field: true,
+            constant_int: None,
         }],
         methods: vec![
             JavaClassMethod {
@@ -671,6 +674,7 @@ fn class_with_default_array_field_read() -> JavaClassFile {
             descriptor: "[F".to_owned(),
             attribute_count: 0,
             static_field: false,
+            constant_int: None,
         }],
         methods: vec![JavaClassMethod {
             access_flags: 0x0001,
