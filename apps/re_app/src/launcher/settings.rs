@@ -3,8 +3,8 @@
 use super::Page;
 use re_assets::AssetProvider;
 use re_config::{
-    Backend, CUSTOM_DETAIL, DisplayMode, ENGINE, EngineSettings, FrameRate, GAME_OPTIONS, RENDER,
-    Settings, VideoScaling,
+    Backend, CUSTOM_DETAIL, DisplayMode, ENGINE, EngineSettings, FrameRate, GAME_OPTIONS,
+    PerformanceDisplay, PerformanceSide, RENDER, Settings, VideoScaling,
 };
 use std::path::Path;
 
@@ -87,6 +87,8 @@ enum Choice {
     Resolution,
     Backend,
     VideoScaling,
+    Performance,
+    PerformanceSide,
     Detail,
     TextureSize,
 }
@@ -128,6 +130,8 @@ const SETTINGS: &[Setting] = &[
     setting(Page::Display, "resolution", "Resolution", "", Store::Choice(Choice::Resolution)),
     setting(Page::Display, "backend", "Graphics", "If the computer lacks the chosen one, another is used", Store::Choice(Choice::Backend)),
     setting(Page::Display, "frameRate", "Frame rate", "V-Sync at the left end, no limit at the right", Store::FrameRate),
+    setting(Page::Display, "performance", "Performance display", "Shown in a corner while playing", Store::Choice(Choice::Performance)),
+    setting(Page::Display, "performanceSide", "Its corner", "", Store::Choice(Choice::PerformanceSide)),
     setting(Page::Display, "gamma", "Brightness", "", Store::Float(RENDER, "gamma", 1.4, limits(0.5, 2., 0.1))),
     setting(Page::Display, "skipVideos", "Skip videos", "Cutscenes played by the game itself stay", Store::Flag(ENGINE, "skipVideos", false)),
     setting(Page::Display, "videoScaling", "Video scaling", "", Store::Choice(Choice::VideoScaling)),
@@ -233,14 +237,18 @@ impl Choices {
                 (chosen as f32, Kind::Choice(options))
             }
         };
-        let display = EngineSettings::read(&self.user).display;
+        let engine = EngineSettings::read(&self.user);
         Row {
             id: setting.id,
             label: setting.label,
             note: setting.note,
             value,
             kind,
-            idle: setting.id == "resolution" && display == DisplayMode::Borderless,
+            idle: match setting.id {
+                "resolution" => engine.display == DisplayMode::Borderless,
+                "performanceSide" => engine.performance == PerformanceDisplay::Off,
+                _ => false,
+            },
         }
     }
 
@@ -287,6 +295,25 @@ impl Choices {
                     VideoScaling::FsrDenoise => "FSR 1.0 without noise",
                 })
             }
+            Choice::Performance => {
+                named(
+                    PerformanceDisplay::ALL,
+                    engine.performance,
+                    |shown| match shown {
+                        PerformanceDisplay::Off => "Off",
+                        PerformanceDisplay::Fps => "Frame rate",
+                        PerformanceDisplay::Full => "Detailed",
+                    },
+                )
+            }
+            Choice::PerformanceSide => named(
+                PerformanceSide::ALL,
+                engine.performance_side,
+                |side| match side {
+                    PerformanceSide::Right => "Upper right",
+                    PerformanceSide::Left => "Upper left",
+                },
+            ),
             Choice::Detail => {
                 let names = ["Very low", "Low", "Normal", "High", "Custom"];
                 let level = re_config::detail_level(&self.user, &self.base);
@@ -360,6 +387,10 @@ impl Choices {
             Choice::Display => pick(DisplayMode::ALL, place, &mut engine.display),
             Choice::Backend => pick(Backend::of_this_system(), place, &mut engine.backend),
             Choice::VideoScaling => pick(VideoScaling::ALL, place, &mut engine.video_scaling),
+            Choice::Performance => pick(PerformanceDisplay::ALL, place, &mut engine.performance),
+            Choice::PerformanceSide => {
+                pick(PerformanceSide::ALL, place, &mut engine.performance_side)
+            }
             Choice::Detail => {
                 return re_config::change_detail_level(&mut self.user, &self.base, place);
             }

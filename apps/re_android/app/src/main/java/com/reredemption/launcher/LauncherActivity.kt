@@ -133,6 +133,9 @@ private fun LauncherScreen() {
 
             StatusPanel(gameData = gameData, ready = ready, copied = copied)
 
+            SettingChoice(gameData, PERFORMANCE_DISPLAY, enabled = ready)
+            SettingChoice(gameData, PERFORMANCE_SIDE, enabled = ready)
+
             Button(
                 onClick = { activity.launchGame(gameData) },
                 modifier = Modifier
@@ -179,6 +182,56 @@ private fun LauncherScreen() {
                 ) {
                     Text("Refresh")
                 }
+            }
+        }
+    }
+}
+
+/** A setting of the engine, by its name in the settings file. The first of its values is the usual one. */
+private class EngineSetting(val key: String, val label: String, val values: List<Pair<String, String>>)
+
+private val PERFORMANCE_DISPLAY = EngineSetting(
+    "performance",
+    "Performance display",
+    listOf("off" to "Off", "fps" to "Frame rate", "full" to "Detailed"),
+)
+
+private val PERFORMANCE_SIDE = EngineSetting(
+    "performanceSide",
+    "Its corner",
+    listOf("right" to "Upper right", "left" to "Upper left"),
+)
+
+@Composable
+private fun SettingChoice(gameData: File, setting: EngineSetting, enabled: Boolean) {
+    var chosen by remember(gameData, enabled) { mutableStateOf(readSetting(gameData, setting)) }
+
+    Text(
+        text = setting.label,
+        color = MaterialTheme.colorScheme.onBackground,
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        for ((value, label) in setting.values) {
+            val isChosen = value == chosen
+            OutlinedButton(
+                onClick = {
+                    if (writeSetting(gameData, setting, value)) chosen = value
+                },
+                enabled = enabled,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (isChosen) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                    contentColor = if (isChosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -248,6 +301,49 @@ private fun defaultGameDataDir(context: Context): File =
 
 private fun hasPragueChronicle(gameData: File): Boolean =
     File(File(gameData, "Chronicles"), "Prague.nsc").isFile
+
+private const val ENGINE_SECTION = "engine"
+
+private fun settingsFile(gameData: File): File = File(gameData, "reredemption.ini")
+
+/** One byte is one character, so what the game wrote stays as it was whatever its encoding. */
+private fun readSettings(gameData: File): List<String> =
+    runCatching { settingsFile(gameData).readLines(Charsets.ISO_8859_1) }.getOrDefault(emptyList())
+
+private fun isSection(line: String): Boolean = line.trim().startsWith("[")
+
+private fun isEngineSection(line: String): Boolean =
+    line.trim().equals("[$ENGINE_SECTION]", ignoreCase = true)
+
+private fun EngineSetting.isOn(line: String): Boolean =
+    line.substringBefore('=').trim().equals(key, ignoreCase = true)
+
+private fun readSetting(gameData: File, setting: EngineSetting): String {
+    val name = readSettings(gameData)
+        .dropWhile { !isEngineSection(it) }
+        .drop(1)
+        .takeWhile { !isSection(it) }
+        .find { setting.isOn(it) }
+        ?.substringAfter('=', "")
+        ?.trim()
+    val values = setting.values.map { it.first }
+    return values.find { it.equals(name, ignoreCase = true) } ?: values.first()
+}
+
+private fun writeSetting(gameData: File, setting: EngineSetting, value: String): Boolean {
+    val lines = readSettings(gameData).toMutableList()
+    var section = lines.indexOfFirst(::isEngineSection)
+    if (section < 0) {
+        section = lines.size
+        lines.add("[$ENGINE_SECTION]")
+    }
+    val end = (section + 1 until lines.size).find { isSection(lines[it]) } ?: lines.size
+    val line = "${setting.key}=$value"
+    val present = (section + 1 until end).find { setting.isOn(lines[it]) }
+    if (present != null) lines[present] = line else lines.add(section + 1, line)
+    val text = lines.joinToString("\n", postfix = "\n")
+    return runCatching { settingsFile(gameData).writeText(text, Charsets.ISO_8859_1) }.isSuccess
+}
 
 private fun copyPath(context: Context, path: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
