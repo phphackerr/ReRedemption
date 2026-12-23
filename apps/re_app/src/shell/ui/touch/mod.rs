@@ -14,6 +14,9 @@ const LOOK_PER_UNIT: f32 = 0.0066;
 const LOOK_PER_PIXEL: f32 = 0.006;
 /// How far round a tap something to act on is looked for, in units.
 const TAP_FORGIVES: [f32; 3] = [8.0, 16.0, 24.0];
+/// Answers just offered are not chosen yet: the finger may have come down to pass over what
+/// was being said.
+const ANSWERS_SETTLE: Duration = Duration::from_millis(350);
 /// How far above the finger a pulled item goes, so that it is not hidden under it, in units.
 const ITEM_LIFT: f32 = 30.0;
 
@@ -58,6 +61,8 @@ pub(crate) struct HandControls {
     pub(crate) locked: Option<i32>,
     /// A finger came down while something was said that needs no answer.
     pub(crate) passes_speech: bool,
+    /// The answer a finger rests on. It is given as the finger lifts off it.
+    pub(crate) answer: Option<usize>,
     /// Where the stick stood when an order was given that it leaves alone.
     pub(crate) stick_yields: Option<[f32; 2]>,
     /// The discipline chosen before a feeding took its place.
@@ -177,6 +182,7 @@ impl WindowShell {
         self.hands.list = None;
         self.hands.wheel = None;
         self.hands.stick_yields = None;
+        self.hands.answer = None;
         if self.led_without_cursor() {
             self.desktop_input.pointer.left_button = false;
             self.desktop_input.pointer.middle_button = false;
@@ -418,7 +424,26 @@ impl WindowShell {
         }
         self.hands.passes_speech = self.conversation_ui_open && self.conversation_choices.is_none();
         self.on_cursor_moved(at);
+        if self.answers_wait_for_finger() {
+            let settled = self
+                .conversation_choices
+                .as_ref()
+                .is_some_and(|choices| choices.offered_at.elapsed() >= ANSWERS_SETTLE);
+            self.hands.answer = self
+                .conversation_choice_at([at.x as f32, at.y as f32])
+                .filter(|_| settled);
+            return;
+        }
         self.on_left_mouse_pressed();
+    }
+
+    /// Whether the answers of a conversation are laid out for a finger, with nothing over them.
+    fn answers_wait_for_finger(&self) -> bool {
+        self.hands.led_by == LedBy::Fingers
+            && self.conversation_choices.is_some()
+            && self.escape_menu.is_none()
+            && self.frontend_menu.is_none()
+            && self.read_text.is_none()
     }
 
     pub(crate) fn move_pointer(&mut self, at: PhysicalPosition<f64>) {
@@ -445,6 +470,16 @@ impl WindowShell {
         // What is said without a choice of answers is heard to its end or passed over.
         if std::mem::take(&mut self.hands.passes_speech) {
             self.skip_current_conversation();
+            return;
+        }
+        if self.answers_wait_for_finger() {
+            let answer = self.hands.answer.take();
+            self.desktop_input.pointer.last_cursor = None;
+            if let Some(answer) = answer
+                && self.conversation_choice_at([at.x as f32, at.y as f32]) == Some(answer)
+            {
+                self.activate_conversation_choice(answer);
+            }
             return;
         }
         if self.hand_item_to_portrait([at.x as f32, at.y as f32]) {

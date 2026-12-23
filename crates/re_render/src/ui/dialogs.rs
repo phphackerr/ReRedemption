@@ -90,12 +90,13 @@ pub(crate) fn push_conversation_overlay_vertices(
     pane_art_drawn: bool,
 ) {
     let [box_x, box_y, box_w, box_h] = layout.subtitle_box;
+    let box_y = box_y + frame.subtitle_rise;
     if !frame.choices_shown {
         push_status_bar_message_vertices(
             vertices,
             width,
             height,
-            layout.subtitle_box,
+            [box_x, box_y, box_w, box_h],
             &frame.subtitle_lines,
             font,
             1.0,

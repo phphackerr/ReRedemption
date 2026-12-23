@@ -58,6 +58,12 @@ pub enum TouchShape {
         color: [f32; 4],
         centered: bool,
     },
+    /// A line of what can be said, in the letters of a conversation.
+    Speech {
+        rect: [f32; 4],
+        text: String,
+        color: [f32; 4],
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

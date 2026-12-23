@@ -1309,6 +1309,7 @@ impl WindowShell {
                     script_guid: *script_guid,
                     starter_guid: *starter_guid,
                     voice_keys: voice_keys.clone(),
+                    offered_at: Instant::now(),
                 });
                 self.desktop_input.keys.clear();
                 self.desktop_input.pointer.looking = false;

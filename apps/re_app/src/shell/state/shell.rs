@@ -182,6 +182,7 @@ pub(crate) struct WindowConversationChoiceState {
     pub(crate) script_guid: i32,
     pub(crate) starter_guid: i32,
     pub(crate) voice_keys: Vec<String>,
+    pub(crate) offered_at: Instant,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

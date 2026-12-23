@@ -151,8 +151,27 @@ impl WindowShell {
         }
     }
 
+    /// The answers laid out for fingers; `None` when they stand in the game's own box.
+    pub(crate) fn conversation_answer_cards(&self) -> Option<Vec<re_ui::ConversationAnswerCard>> {
+        if self.hands.led_by != LedBy::Fingers || self.conversation_choices.is_none() {
+            return None;
+        }
+        let layout = self.touch_layout()?;
+        Some(re_ui::conversation_answer_cards(
+            &self.conversation_choice_texts(),
+            self.rollover_large_font.as_ref()?,
+            [layout.width, layout.height],
+            layout.unit,
+        ))
+    }
+
     /// The answer at window pixel `point`.
     pub(crate) fn conversation_choice_at(&self, point: [f32; 2]) -> Option<usize> {
+        if let Some(cards) = self.conversation_answer_cards() {
+            return cards
+                .iter()
+                .position(|card| point_in_rect(point, card.rect));
+        }
         let (width, height) = self.surface_size()?;
         re_ui::conversation_choice_at(
             width,
@@ -175,6 +194,22 @@ impl WindowShell {
             });
         };
         let layout = self.conversation_layout();
+        if let Some(cards) = self.conversation_answer_cards() {
+            let (_, height) = self.surface_size()?;
+            let top = cards.first().map_or(height as f32, |card| card.rect[1]);
+            let rise = re_ui::subtitle_rise_over(layout, height as f32, top);
+            let [_, foot, _, tall] = layout.subtitle_box;
+            let room = tall.min(480.0 - foot - rise);
+            return Some(re_ui::ConversationOverlayFrame {
+                subtitle_lines: self.conversation_subtitles.visible_lines(
+                    font,
+                    room as i32,
+                    layout.subtitle_spacing,
+                ),
+                subtitle_rise: rise,
+                ..re_ui::ConversationOverlayFrame::default()
+            });
+        }
         let subtitle_lines = self.conversation_subtitles.visible_lines(
             font,
             layout.subtitle_box[3] as i32,
@@ -190,6 +225,7 @@ impl WindowShell {
             subtitle_lines,
             choices_shown: self.conversation_choices.is_some(),
             choice_lines: re_ui::conversation_choice_lines(&rows, font, layout, hovered),
+            subtitle_rise: 0.0,
         })
     }
 }

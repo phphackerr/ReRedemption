@@ -2764,6 +2764,135 @@ fn a_wound_leaves_the_flames_burning() -> Result<()> {
     Ok(())
 }
 
+/// Has the player begin the conversation `name` and passes over what is said until there are
+/// answers to choose from.
+#[cfg(target_os = "windows")]
+fn talk_until_asked(shell: &mut WindowShell, clock: &mut Instant, name: &str) -> Result<()> {
+    use re_game::{CodexHost, CodexNativeCall, CodexNativeOutcome};
+    while runtime_of(shell).abort_live_conversation(true).is_some() {}
+    shell.apply_local_script_sequence_event_effects(&[ScriptSequenceEvent::ConversationUiClose]);
+    shell.conversation_choices = None;
+    let runtime = runtime_of(shell);
+    let leader = runtime.current_player_guid();
+    let session = runtime.sessions.first_mut().context("no scripts")?;
+    let host = session.session.script_runtime.host_mut();
+    let mut free = (9_000_000..).filter(|&handle| host.string_value(handle).is_none());
+    let handles = [free.next().unwrap_or(0), free.next().unwrap_or(0)];
+    host.register_string(handles[0], name.to_owned());
+    host.register_string(handles[1], format!("Conversations\\{name}.nco"));
+    let begun = host.call_native(CodexNativeCall {
+        class_name: "Codex",
+        method_name: "ExecuteConversation",
+        descriptor: "(ILjava/lang/String;Ljava/lang/String;III)Z",
+        static_method: false,
+        args: &[
+            CodexHostValue::Object(1),
+            CodexHostValue::Int(-1),
+            CodexHostValue::Object(handles[0]),
+            CodexHostValue::Object(handles[1]),
+            CodexHostValue::Int(4),
+            CodexHostValue::Int(leader),
+            CodexHostValue::Int(leader),
+        ],
+    });
+    let begun_well = CodexNativeOutcome::Returned(CodexHostValue::Boolean(true));
+    anyhow::ensure!(begun == begun_well, "{name}: {begun:?}");
+    // What scripts ask for is taken up after one of them was called.
+    let runtime = runtime_of(shell);
+    let things = runtime.interactables().cloned().collect::<Vec<_>>();
+    for thing in things.iter().filter(|thing| thing.session_index == 0) {
+        let report = runtime_of(shell).activate_interactable(thing);
+        shell.apply_local_script_sequence_event_effects(&report.sequence_events);
+        if shell.conversation_ui_open {
+            break;
+        }
+    }
+    // The answers come one after another.
+    let mut after = 0;
+    for _ in 0..200 {
+        lead(shell, clock, 1);
+        let report = runtime_of(shell).advance_conversations();
+        shell.apply_script_advance_report(report);
+        if shell.conversation_choices.is_none() {
+            shell.skip_current_conversation();
+            continue;
+        }
+        after += 1;
+        if after > 30 {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("nobody asked anything")
+}
+
+/// The answers of a conversation are big enough for a finger, which gives the one it lifts
+/// off and may slide away from it.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA"]
+fn a_finger_gives_an_answer() -> Result<()> {
+    let mut clock = Instant::now();
+    let mut shell = in_the_mines_with_a_bar(&mut clock)?;
+    let (_, texts) = load_voice_catalog(&shell.provider);
+    shell.voice_subtitle_catalog = texts;
+    shell.conversation_skin = load_window_conversation_skin(&shell.provider);
+    let overlay = shell.console_overlay.as_mut().context("no overlay")?;
+    let renderer = shell.renderer.as_ref().context("no renderer")?;
+    let skin = shell.conversation_skin.as_ref();
+    overlay.set_conversation_skin(renderer.device(), renderer.queue(), skin);
+
+    shell.hands.led_by = LedBy::Mouse;
+    talk_until_asked(&mut shell, &mut clock, "12_1_Bill")?;
+    shell.add_conversation_subtitle("Bill", "Bill_12_1_113");
+    picture(&mut shell, &mut clock, "answers_mouse")?;
+    assert!(shell.conversation_answer_cards().is_none());
+    shell.hands.led_by = LedBy::Fingers;
+    let cards = shell.conversation_answer_cards().context("no answers")?;
+    assert_eq!(cards.len(), 2);
+    let middle = |card: &re_ui::ConversationAnswerCard| {
+        let [x, y, width, height] = card.rect;
+        [x + width * 0.5, y + height * 0.5]
+    };
+    let [first, second] = [middle(&cards[0]), middle(&cards[1])];
+    let speaks = |shell: &WindowShell| shell.conversation_choices.is_none();
+
+    // Too soon: the finger was passing over what was said.
+    finger(&mut shell, 1, TouchPhase::Started, second);
+    finger(&mut shell, 1, TouchPhase::Ended, second);
+    assert!(!speaks(&shell));
+    std::thread::sleep(Duration::from_millis(400));
+
+    // Slid off the answer, and onto another one.
+    finger(&mut shell, 1, TouchPhase::Started, second);
+    assert_eq!(shell.hands.answer, Some(1));
+    picture(&mut shell, &mut clock, "answers")?;
+    finger(&mut shell, 1, TouchPhase::Moved, first);
+    finger(&mut shell, 1, TouchPhase::Ended, first);
+    assert!(!speaks(&shell));
+    // Beside them.
+    finger(&mut shell, 1, TouchPhase::Started, [first[0], 200.0]);
+    finger(&mut shell, 1, TouchPhase::Ended, [first[0], 200.0]);
+    assert!(!speaks(&shell));
+
+    finger(&mut shell, 1, TouchPhase::Started, second);
+    finger(&mut shell, 1, TouchPhase::Ended, second);
+    assert!(speaks(&shell), "the answer is not given");
+
+    talk_until_asked(&mut shell, &mut clock, "1_1_MeetDominic")?;
+    picture(&mut shell, &mut clock, "answers_four")?;
+    assert_eq!(
+        shell.conversation_answer_cards().map(|cards| cards.len()),
+        Some(4)
+    );
+    talk_until_asked(&mut shell, &mut clock, "6_1_Unorna")?;
+    picture(&mut shell, &mut clock, "answers_five")?;
+    assert_eq!(
+        shell.conversation_answer_cards().map(|cards| cards.len()),
+        Some(5)
+    );
+    Ok(())
+}
+
 /// The fingers lead a player through the mines: the stick walks, the button strikes, the
 /// wheel chooses and the lists open.
 #[cfg(target_os = "windows")]

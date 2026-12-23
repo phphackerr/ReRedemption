@@ -1681,6 +1681,7 @@ fn the_answer_box_hides_the_subtitles_under_it() {
         subtitle_lines: vec![line(3.0), line(80.0)],
         choices_shown: false,
         choice_lines: vec![line(40.0)],
+        subtitle_rise: 0.0,
     };
     let mut vertices = Vec::new();
     push_conversation_overlay_vertices(&mut vertices, 640.0, 480.0, &frame, &layout, &font, true);

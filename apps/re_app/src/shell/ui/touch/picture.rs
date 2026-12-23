@@ -149,6 +149,9 @@ impl WindowShell {
         if self.hands.led_by == LedBy::Pad {
             self.picture_pad(&layout, &mut picture);
         }
+        if self.answers_wait_for_finger() {
+            self.picture_answers(&mut picture);
+        }
         if buttons.is_empty() {
             return picture.frame;
         }
@@ -452,6 +455,36 @@ impl WindowShell {
                 source: TouchPictureSource::BeltItem(item),
                 opacity: 1.0,
             });
+        }
+    }
+
+    /// The answers of a conversation, the one under the finger picked out.
+    fn picture_answers(&self, picture: &mut Picture) {
+        let under_finger = self
+            .desktop_input
+            .pointer
+            .last_cursor
+            .and_then(|cursor| self.conversation_choice_at([cursor.x as f32, cursor.y as f32]))
+            .filter(|&answer| self.hands.answer == Some(answer));
+        let cards = self.conversation_answer_cards().unwrap_or_default();
+        for (index, card) in cards.into_iter().enumerate() {
+            let (fill, rim, letters) = if under_finger == Some(index) {
+                (
+                    GROUND_PRESSED,
+                    RIM_BRIGHT,
+                    re_ui::CONVERSATION_CHOICE_HOVER_COLOR,
+                )
+            } else {
+                (GROUND_LIST, RIM, re_ui::CONVERSATION_CHOICE_COLOR)
+            };
+            picture.ground(TouchArea::Square(card.rect), fill, rim, 1.0);
+            for (rect, text) in card.lines {
+                picture.frame.over.push(TouchShape::Speech {
+                    rect,
+                    text,
+                    color: letters,
+                });
+            }
         }
     }
 

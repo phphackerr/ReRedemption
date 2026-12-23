@@ -120,7 +120,7 @@ pub(crate) fn push_touch_shapes(
     width: f32,
     height: f32,
     shapes: &[TouchShape],
-    font: Option<&UiFont>,
+    [font, speech_font]: [Option<&UiFont>; 2],
 ) {
     let screen = [width, height];
     for shape in shapes {
@@ -221,6 +221,23 @@ pub(crate) fn push_touch_shapes(
                     scale,
                 );
             }
+            TouchShape::Speech {
+                rect: [x, y, _, h],
+                text,
+                color,
+            } => {
+                let Some(font) = speech_font else {
+                    continue;
+                };
+                let scale = h / font.nominal_height.max(1) as f32;
+                let text = RolloverOverlayFrame {
+                    text: text.clone(),
+                    color: *color,
+                };
+                push_rollover_text(
+                    vertices, width, height, *x, *y, 0.0, *h, &text, font, scale, scale,
+                );
+            }
         }
     }
 }
@@ -274,11 +291,14 @@ impl UiOverlayPipeline {
         height: f32,
         frame: &TouchOverlayFrame,
     ) {
-        let font = self.rollover_font.as_ref();
+        let fonts = [
+            self.rollover_font.as_ref(),
+            self.rollover_large_font.as_ref(),
+        ];
         let mut shapes = Vec::new();
-        push_touch_shapes(&mut shapes, width, height, &frame.under, font);
+        push_touch_shapes(&mut shapes, width, height, &frame.under, fonts);
         self.touch.under = shapes.len() as u32;
-        push_touch_shapes(&mut shapes, width, height, &frame.over, font);
+        push_touch_shapes(&mut shapes, width, height, &frame.over, fonts);
         self.touch.shapes.fill(device, queue, &shapes);
 
         let icon_sizes = self.inventory_skin.as_ref().map(|skin| &skin.icon_sizes);
@@ -446,7 +466,7 @@ mod tests {
             outer: 20.0,
             color: [1.0; 4],
         };
-        push_touch_shapes(&mut vertices, 100.0, 100.0, &[ring], None);
+        push_touch_shapes(&mut vertices, 100.0, 100.0, &[ring], [None; 2]);
         assert!(!vertices.is_empty() && vertices.len() % 3 == 0);
         for vertex in &vertices {
             let away = vertex.position[0].hypot(vertex.position[1]) * 50.0;

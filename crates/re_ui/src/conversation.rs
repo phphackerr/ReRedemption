@@ -26,6 +26,8 @@ pub struct ConversationOverlayFrame {
     pub choices_shown: bool,
     /// Lines showing in the answer box, in its own units.
     pub choice_lines: Vec<MessageLogLine>,
+    /// How far above its usual place the subtitle box is, clear of answers laid out for fingers.
+    pub subtitle_rise: f32,
 }
 
 /// Where the conversation's boxes sit on the canvas, read from their layout files.
@@ -283,6 +285,85 @@ pub fn conversation_choice_lines(
     lines
 }
 
+/// An answer laid out for a finger, in pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConversationAnswerCard {
+    pub rect: [f32; 4],
+    /// Each line of its text and the rectangle it is written in.
+    pub lines: Vec<([f32; 4], String)>,
+}
+
+/// Lays `choices` out over the foot of a screen of `width` by `height` pixels as cards that a
+/// finger does not miss, the first at the top. A `unit` is a sixth of a millimetre or so.
+/// Letters get smaller when there is too much to say.
+pub fn conversation_answer_cards(
+    choices: &[String],
+    font: &RolloverBitmapFont,
+    [width, height]: [f32; 2],
+    unit: f32,
+) -> Vec<ConversationAnswerCard> {
+    const WIDTH: f32 = 660.0;
+    const LEAST_HEIGHT: f32 = 50.0;
+    const GAP: f32 = 7.0;
+    const FOOT: f32 = 10.0;
+    const LETTERS: f32 = 20.0;
+    const MARGINS: [f32; 2] = [18.0, 9.0];
+    /// What part of the screen the answers may take.
+    const ROOM: f32 = 0.72;
+    let card_width = (WIDTH * unit).min(width * 0.94);
+    let lay_out = |size: f32| {
+        let unit = unit * size;
+        let tall = LETTERS * unit;
+        let inside = card_width - MARGINS[0] * unit * 2.0;
+        let letters = tall / font.nominal_height.max(1) as f32;
+        let mut top = 0.0;
+        let mut cards = choices
+            .iter()
+            .map(|choice| {
+                let lines = message_log_wrap(choice, (inside / letters) as i32, font);
+                let written = lines.len() as f32 * tall;
+                let card_height = (written + MARGINS[1] * unit * 2.0).max(LEAST_HEIGHT * unit);
+                let x = (width - card_width) * 0.5;
+                let first = top + (card_height - written) * 0.5;
+                let lines = lines.into_iter().enumerate().map(|(index, line)| {
+                    let y = first + index as f32 * tall;
+                    ([x + MARGINS[0] * unit, y, inside, tall], line)
+                });
+                let card = ConversationAnswerCard {
+                    rect: [x, top, card_width, card_height],
+                    lines: lines.collect(),
+                };
+                top += card_height + GAP * unit;
+                card
+            })
+            .collect::<Vec<_>>();
+        let taken = top - GAP * unit;
+        let down = height - FOOT * unit - taken;
+        for card in &mut cards {
+            card.rect[1] += down;
+            for (rect, _) in &mut card.lines {
+                rect[1] += down;
+            }
+        }
+        (cards, taken)
+    };
+    let mut size = 1.0;
+    loop {
+        let (cards, taken) = lay_out(size);
+        if taken <= height * ROOM || size < 0.4 {
+            return cards;
+        }
+        size -= 0.1;
+    }
+}
+
+/// How far the subtitle box goes up to stand over answers that begin `top` pixels down.
+pub fn subtitle_rise_over(layout: &ConversationLayout, height: f32, top: f32) -> f32 {
+    const GAP: f32 = 4.0;
+    let [_, foot] = ui_canvas_point(0.0, height, [0.0, top]);
+    (foot + GAP - layout.subtitle_box[1]).max(0.0)
+}
+
 /// The answer box's art; `pane` holds an image for every art piece of the layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConversationSkinAssets {
@@ -305,6 +386,35 @@ mod tests {
                 ..RolloverBitmapGlyph::default()
             }; 256],
             bitmap: vec![0],
+        }
+    }
+
+    #[test]
+    fn answers_for_fingers_are_big_and_stay_on_the_screen() {
+        let font = font();
+        let screen = [2400.0, 1080.0];
+        let unit = 2.75;
+        let short = ["Yes.".to_owned(), "No, not at all.".to_owned()];
+        let cards = conversation_answer_cards(&short, &font, screen, unit);
+        // As tall as a finger is wide, one under the other over the foot of the screen.
+        assert!(cards.iter().all(|card| card.rect[3] >= 48.0 * unit));
+        assert!(cards[0].rect[1] + cards[0].rect[3] < cards[1].rect[1]);
+        let foot = cards[1].rect[1] + cards[1].rect[3];
+        assert!(foot < screen[1] && foot > screen[1] * 0.95);
+        let long = vec!["Many words about nothing. ".repeat(9); 5];
+        for screen in [[2400.0, 1080.0], [1280.0, 960.0]] {
+            let cards = conversation_answer_cards(&long, &font, screen, unit);
+            assert_eq!(cards.len(), 5);
+            assert!(cards[0].rect[1] >= screen[1] * 0.2);
+            for card in &cards {
+                let [x, y, width, height] = card.rect;
+                assert!(x >= 0.0 && x + width <= screen[0]);
+                for (line, text) in &card.lines {
+                    assert!(line[1] >= y && line[1] + line[3] <= y + height + 0.01);
+                    let letters = line[3] / font.nominal_height as f32;
+                    assert!(text.trim_end().len() as f32 * 6.0 * letters <= line[2] + 0.01);
+                }
+            }
         }
     }
 
