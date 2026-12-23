@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The game can be started from a computer, without the launcher: see the README. -->
+    <application>
+        <activity
+            android:name=".GameActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

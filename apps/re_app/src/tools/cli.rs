@@ -90,6 +90,10 @@ pub(crate) fn run_console_commands(commands: &[String]) {
 }
 
 pub(crate) fn parse_args() -> Result<Args> {
+    parse(std::env::args().skip(1))
+}
+
+pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Args> {
     let mut game_data = PathBuf::from(".");
     let mut check_assets = false;
     let mut particle_fx_plan = false;
@@ -120,7 +124,7 @@ pub(crate) fn parse_args() -> Result<Args> {
 
     let mut start = StartOptions::default();
 
-    let mut args = std::env::args().skip(1).peekable();
+    let mut args = args.peekable();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--video-catmull-rom" => video_filter = Some(re_render::VideoFilter::Enhanced),

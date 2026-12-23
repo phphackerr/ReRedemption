@@ -41,6 +41,16 @@ app is removed.
 Without that permission the launcher only looks in its own folder,
 `Android/data/com.reredemption.app/files`.
 
+## Starting in a scene
+
+A debug build (`.\gradlew :app:assembleDebug`) can be started from a computer, past the launcher and
+with the same arguments as on the PC:
+
+```powershell
+adb shell "am start -n com.reredemption.app/com.reredemption.launcher.GameActivity --es com.reredemption.EXTRA_GAME_DATA_PATH /sdcard/Games/Redemption --es com.reredemption.EXTRA_ARGUMENTS '--no-video --window-location OldTown --window-chronicle prague.nsc'"
+adb logcat -s RustStdoutStderr
+```
+
 ## How it works
 
 - `LauncherActivity` and `ui/` are what is seen; `LauncherModel` is what the launcher knows.

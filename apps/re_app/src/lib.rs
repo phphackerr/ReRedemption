@@ -82,14 +82,19 @@ mod tests;
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     configure_android_fullscreen(&app);
     let end = AndroidEnd::of(&app);
-    let game_data = android_game_data_path(&app);
-    let args = Args {
-        game_data,
-        window: true,
-        ..Args::default()
+    let run = || {
+        let args = android_intent_string_extra(&app, "com.reredemption.EXTRA_ARGUMENTS");
+        let args = args.unwrap_or_default();
+        let args = tools::parse(args.split_whitespace().map(str::to_owned))?;
+        let args = Args {
+            game_data: android_game_data_path(&app),
+            window: true,
+            ..args
+        };
+        run_window_shell_android(&args, app.clone())
     };
 
-    match run_window_shell_android(&args, app) {
+    match run() {
         Ok(()) => end.clear(),
         Err(error) => {
             eprintln!("android window failed: {error:#}");
