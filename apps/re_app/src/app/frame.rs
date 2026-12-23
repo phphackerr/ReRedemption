@@ -133,7 +133,7 @@ impl WindowShell {
     }
 
     /// Shows what scripts did in a step of the world.
-    fn apply_script_advance_report(&mut self, report: ScriptAdvanceReport) {
+    pub(super) fn apply_script_advance_report(&mut self, report: ScriptAdvanceReport) {
         if report.new_world_commands != 0
             && let Some(script_runtime) = &self.script_runtime
         {

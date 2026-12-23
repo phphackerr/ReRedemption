@@ -2130,3 +2130,113 @@ fn rings_and_drinks_do_their_part() -> Result<()> {
     assert!(drunk.sequence_events.is_empty());
     Ok(())
 }
+
+/// The view goes along with the leader through the lane to Unorna's house without a jerk: past
+/// the corners of the houses, over the talk before the door and when a script turns the leader.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "GAME_DATA and a Windows GPU"]
+fn the_view_goes_steadily_to_the_door() -> Result<()> {
+    const FULL: f32 = 354.87;
+    const FRAME: f32 = 0.016;
+    let root = PathBuf::from(std::env::var("GAME_DATA")?);
+    let mut provider = re_assets::AssetProvider::new();
+    re_assets::mount_default_game_data(&mut provider, &root)?;
+    let mut shell = WindowShell {
+        renderer: Some(hidden_renderer()?),
+        provider: Arc::new(provider),
+        ..Default::default()
+    };
+    let request = WindowLoadRequest::ChronicleScene {
+        chronicle: "prague.nsc".into(),
+        location: "GoldenLaneDay".into(),
+        scene: "GOLDD_4_1.nsd".into(),
+        entrance: None,
+    };
+    shell.try_scene_request(request, None, None)?;
+
+    // Seen from every side, a corner pushes the camera in once and not again and again.
+    let collision = &shell.player.as_ref().context("No player")?.collision;
+    let [from, to] = [[-400.0_f32, -1318.0], [-76.0, -1235.0]];
+    for heading in 0..72 {
+        let mut camera = shell.camera.context("no camera")?;
+        camera.yaw_radians = (heading as f32 * 5.0).to_radians();
+        camera.pitch_radians = PLAYER_CAMERA_PITCH_DEGREES.to_radians();
+        camera.distance = FULL;
+        let mut pushed_in: Option<i32> = None;
+        for step in 0..=300 {
+            let along = step as f32 / 300.0;
+            let [x, y] = [0, 1].map(|axis| from[axis] + (to[axis] - from[axis]) * along);
+            let floor = collision.floor_at_xy_near(x, y, 10.0, 96.0, 512.0);
+            let z = floor.map_or(0.0, |hit| hit.z);
+            camera.target = [x, y, z + re_input::PLAYER_CAMERA_AIM_HEIGHT];
+            let before = camera.distance;
+            follow_at_distance(&mut camera, FULL, FRAME, Some(collision));
+            if camera.distance < before - 20.0 {
+                let again = before > FULL - 1.0 && pushed_in.is_some_and(|last| step - last < 30);
+                assert!(!again, "{} degrees, step {step}", heading * 5);
+                pushed_in = Some(step);
+            }
+        }
+    }
+
+    let mut clock = Instant::now();
+    let mut last: Option<(re_scene::SceneDebugCamera, [f32; 3], bool)> = None;
+    let (mut talks, mut arrived) = (0, false);
+    for frame in 0..1500 {
+        std::thread::sleep(Duration::from_millis(2));
+        clock += Duration::from_secs_f32(FRAME);
+        re_core::clock::tick(clock);
+        shell.game_frame_dt = FRAME;
+        shell.advance_cutscene_camera(FRAME);
+        shell.apply_keyboard_camera_motion();
+        shell.advance_player_camera();
+        shell.tell_where_the_player_stands();
+        let runtime = shell.script_runtime.as_mut().unwrap();
+        let collision = shell.player.as_ref().map(|player| &player.collision);
+        let report = runtime.advance_timers(collision);
+        shell.apply_script_advance_report(report);
+        shell.advance_entered_triggers();
+        let report = runtime_of(&mut shell).advance_conversations();
+        shell.apply_script_advance_report(report);
+
+        let camera = shell.camera.context("no camera")?;
+        let at = shell.player.as_ref().unwrap().controller.position;
+        let held = shell.script_camera_owned;
+        if let Some((before, stood, was_held)) = last {
+            if held == was_held && !held {
+                let far = |a: [f32; 3], b: [f32; 3]| {
+                    glam::Vec3::from_array(a).distance(glam::Vec3::from_array(b))
+                };
+                let moved = far(before.eye_position(), camera.eye_position());
+                assert!(moved < far(stood, at) + 52.0, "{moved} in frame {frame}");
+                assert_eq!(before.yaw_radians, camera.yaw_radians);
+            }
+            talks += i32::from(held && !was_held);
+        }
+        last = Some((camera, at, held));
+        if held || shell.game_control.move_target.is_some() || frame % 30 != 0 {
+            continue;
+        }
+        let door = [-76.0, -1235.0, 0.0];
+        arrived = (at[0] - door[0]).hypot(at[1] - door[1]) < 20.0;
+        if arrived {
+            break;
+        }
+        let spot = [[-120.0, -1300.0, 0.0], door][usize::from(talks > 0)];
+        shell.game_control.move_target = Some(spot);
+    }
+    assert!(arrived && talks == 1);
+
+    let leader = runtime_of(&mut shell).current_player_guid();
+    let yaw = |shell: &WindowShell| shell.camera.unwrap().yaw_radians;
+    let facing = |shell: &WindowShell| shell.player.as_ref().unwrap().controller.yaw_radians;
+    let (view, faced) = (yaw(&shell), facing(&shell));
+    shell.apply_script_render_updates(&[ScriptRenderUpdate::DynamicModelSetOrientation {
+        thing_guid: leader,
+        to: [0.0, 0.0, 200.0],
+    }]);
+    assert_ne!(facing(&shell), faced);
+    assert_eq!(yaw(&shell), view);
+    Ok(())
+}

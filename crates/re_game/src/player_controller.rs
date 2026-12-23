@@ -459,7 +459,8 @@ impl WorldCollisionMesh {
     /// How far a sphere of `radius` goes from `origin` along `direction` before it touches a
     /// surface facing it, if it does so within `max_distance`. Surfaces seen from behind and
     /// those a view passes through are no hindrance; a sphere that starts out against a surface
-    /// it does not move away from goes nowhere.
+    /// it does not move away from goes nowhere. Each room is taken by itself: a sphere that
+    /// comes into one already against a wall of it stops where it comes in.
     pub fn sweep_sphere_facing(
         &self,
         origin: [f32; 3],
@@ -472,19 +473,27 @@ impl WorldCollisionMesh {
             return None;
         }
         let direction = direction.map(|value| value / length);
+        let mut stretches = std::collections::HashMap::new();
         self.triangles_along(origin, direction, max_distance, radius * 2.0)
             .filter_map(|(_, triangle)| {
+                let room = triangle.sector_index;
+                let [enters, leaves] = (*stretches.entry(room).or_insert_with(|| {
+                    match room.and_then(|room| self.game_sector_topology.get(room as usize)) {
+                        Some(room) => stretch_inside_sector(origin, direction, max_distance, room),
+                        None => Some([0.0, max_distance]),
+                    }
+                }))?;
                 let [x, y, z, d] = (*self.triangle_view_planes.get(triangle.source_index)?)?;
                 let normal = [x, y, z];
-                let height = dot3(origin, normal) - d;
                 let climb = dot3(direction, normal);
+                let height = dot3(origin, normal) - d + climb * enters;
                 if climb > 0.0 || height < -radius {
                     return None;
                 }
                 let distance = if height < radius {
-                    0.0
-                } else if height > radius && height + climb * max_distance < radius {
-                    (height - radius) / -climb
+                    enters
+                } else if height > radius && height + climb * (leaves - enters) < radius {
+                    enters + (height - radius) / -climb
                 } else {
                     return None;
                 };
@@ -1608,6 +1617,29 @@ fn ray_triangle_distance(
     (t >= 0.0).then_some(t)
 }
 
+/// From where to where the way of `length` from `origin` along the unit `direction` lies inside
+/// a sector, if it comes through it.
+fn stretch_inside_sector(
+    origin: [f32; 3],
+    direction: [f32; 3],
+    length: f32,
+    sector: &crate::RenderLevelSectorTopologyPlan,
+) -> Option<[f32; 2]> {
+    let (mut enters, mut leaves) = (0.0_f32, length);
+    for plane in &sector.containment_planes {
+        let height = dot3(origin, plane.normal) - plane.distance;
+        let climb = dot3(direction, plane.normal);
+        if climb < 0.0 {
+            leaves = leaves.min(height / -climb);
+        } else if climb > 0.0 {
+            enters = enters.max(-height / climb);
+        } else if height < 0.0 {
+            return None;
+        }
+    }
+    (enters <= leaves).then_some([enters, leaves])
+}
+
 fn point_inside_sector(point: [f32; 3], sector: &crate::RenderLevelSectorTopologyPlan) -> bool {
     sector.contains(point)
 }
@@ -2085,6 +2117,37 @@ mod tests {
         assert_eq!(view(&mesh), Some(10.0));
         mesh.set_view_planes(vec![None, None]);
         assert_eq!(view(&mesh), None);
+    }
+
+    #[test]
+    fn a_sphere_stops_where_it_comes_into_a_room_against_its_wall() {
+        // Beyond x = 100 lies a room with a wall along the way, 5 units off it.
+        let wall = [
+            [100.0, -5.0, -500.0],
+            [100.0, -5.0, 500.0],
+            [300.0, -5.0, 0.0],
+        ];
+        let mut mesh = WorldCollisionMesh::from_indexed_vertices(&wall, &[0, 1, 2]);
+        mesh.set_view_planes(vec![Some([0.0, 1.0, 0.0, -5.0])]);
+        mesh.triangles[0].sector_index = Some(0);
+        let plane =
+            |normal: [f32; 3], distance: f32| crate::RenderLevelPlanePlan { normal, distance };
+        mesh.set_sector_topology(&[crate::RenderLevelSectorTopologyPlan {
+            flags: 0,
+            containment_planes: vec![plane([1.0, 0.0, 0.0], 100.0), plane([0.0, 1.0, 0.0], -5.0)],
+            portals: Vec::new(),
+        }]);
+        let along_x = |y: f32, reach: f32| {
+            mesh.sweep_sphere_facing([0.0, y, 0.0], [1.0, 0.0, 0.0], reach, 10.0)
+        };
+        assert_eq!(along_x(0.0, 300.0), Some(100.0));
+        assert_eq!(
+            along_x(3.0, 300.0),
+            Some(100.0),
+            "as long as it is against it"
+        );
+        assert_eq!(along_x(6.0, 300.0), None, "clear of the wall");
+        assert_eq!(along_x(0.0, 90.0), None, "not in the room yet");
     }
 
     #[test]
