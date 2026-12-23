@@ -451,7 +451,7 @@ pub(crate) fn start_window_static_scene_preload_worker(
     game_data: PathBuf,
     user_folder: Option<PathBuf>,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: re_render::FrameQueue,
     surface_format: wgpu::TextureFormat,
 ) -> WindowStaticScenePreloadWorker {
     let (command_tx, command_rx) = mpsc::channel();
@@ -554,7 +554,7 @@ pub(crate) fn start_window_static_scene_preload_worker(
 pub(crate) fn preload_window_static_scene(
     provider: &re_assets::AssetProvider,
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &re_render::FrameQueue,
     surface_format: wgpu::TextureFormat,
     target: &WindowStaticScenePreloadTarget,
     bitmap_cache: &mut BitmapTextureLoadCache,

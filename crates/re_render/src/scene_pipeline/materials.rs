@@ -111,7 +111,7 @@ pub(crate) struct ModelShellRenderState {
 
 pub(crate) fn create_fallback_texture(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
 ) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("ReRedemption fallback texture"),
@@ -629,7 +629,7 @@ pub(crate) fn visual_uniform_params(visual: &crate::SceneVisualUpload) -> SceneV
 }
 
 impl SceneRenderPipeline {
-    pub(crate) fn write_screen_effect_uniforms(&self, queue: &wgpu::Queue) {
+    pub(crate) fn write_screen_effect_uniforms(&self, queue: &crate::FrameQueue) {
         let output = self.screen_effects.output();
         let flash = output.flash_additive_rgb();
         let fade = output.fade_subtractive_rgb();
@@ -651,7 +651,7 @@ impl SceneRenderPipeline {
 
     pub fn set_model_shell_for_thing_guid(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         material_name: &str,
         intensity: f32,
@@ -689,7 +689,7 @@ impl SceneRenderPipeline {
 
     pub(crate) fn update_shell_params_for_thing_guid(
         &self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
     ) -> bool {
         let Some(shell) = self.model_shells_by_thing_guid.get(&thing_guid) else {

@@ -274,7 +274,7 @@ impl UiOverlayPipeline {
     pub fn set_status_bar_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&StatusBarSkinAssets>,
     ) {
         self.status_bar_skin = assets.and_then(|assets| {

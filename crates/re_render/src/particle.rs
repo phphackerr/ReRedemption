@@ -152,7 +152,7 @@ pub struct ParticleRenderPipeline {
 impl ParticleRenderPipeline {
     pub fn new(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         surface_format: wgpu::TextureFormat,
         upload: ParticleUploadPlan,
         texture_uploads: &[ParticleTextureUpload],
@@ -366,31 +366,40 @@ impl ParticleRenderPipeline {
         }
     }
 
-    pub fn replace_upload(&mut self, device: &wgpu::Device, upload: ParticleUploadPlan) {
+    pub fn replace_upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::FrameQueue,
+        upload: ParticleUploadPlan,
+    ) {
         self.draw_plan = build_particle_draw_plan(&upload);
-        self.vertex_buffer = create_buffer_init_if_not_empty(
+        replace_contents(
             device,
+            queue,
+            &mut self.vertex_buffer,
             "ReRedemption particle vertex buffer",
             bytemuck::cast_slice(&upload.vertices),
-            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            wgpu::BufferUsages::VERTEX,
         );
-        self.index_buffer = create_buffer_init_if_not_empty(
+        replace_contents(
             device,
+            queue,
+            &mut self.index_buffer,
             "ReRedemption particle index buffer",
             bytemuck::cast_slice(&upload.indices),
-            wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            wgpu::BufferUsages::INDEX,
         );
         self.upload = upload;
     }
 
-    pub fn update_view_for_surface(&self, queue: &wgpu::Queue, width: u32, height: u32) {
+    pub fn update_view_for_surface(&self, queue: &crate::FrameQueue, width: u32, height: u32) {
         let globals = particle_globals_for_upload(&self.upload, width, height);
         queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
     }
 
     pub fn update_view_matrix(
         &self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         view_proj: [[f32; 4]; 4],
         camera_right: [f32; 3],
         camera_up: [f32; 3],
@@ -446,7 +455,7 @@ impl ParticleRenderPipeline {
     /// Takes over what a mirror shows this frame, after the plain view was set.
     pub fn update_mirror_view(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         mirror: Option<&crate::scene_pipeline::MirrorView>,
         camera_right: [f32; 3],
         camera_up: [f32; 3],
@@ -497,6 +506,9 @@ impl ParticleRenderPipeline {
         depth_load: wgpu::LoadOp<f32>,
         mirror_scissor: Option<[u32; 4]>,
     ) {
+        if self.upload.indices.is_empty() {
+            return;
+        }
         let Some(vertex_buffer) = &self.vertex_buffer else {
             return;
         };
@@ -975,7 +987,7 @@ fn validate_particle_texture_uploads(
 
 fn upload_particle_texture(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     upload: &ParticleTextureUpload,
 ) -> Result<GpuParticleTexture, crate::GpuUploadError> {
     let bitmap = &upload.texture;
@@ -1194,7 +1206,7 @@ fn create_particle_texture_bind_group(
 
 fn create_particle_fallback_texture(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
 ) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("ReRedemption particle fallback texture"),
@@ -1249,6 +1261,33 @@ fn create_buffer_init_if_not_empty(
             usage,
         }),
     )
+}
+
+/// Puts `contents` at the start of `buffer`, and makes a larger one if they do not fit.
+fn replace_contents(
+    device: &wgpu::Device,
+    queue: &crate::FrameQueue,
+    buffer: &mut Option<wgpu::Buffer>,
+    label: &str,
+    contents: &[u8],
+    usage: wgpu::BufferUsages,
+) {
+    let needed = contents.len() as u64;
+    if needed == 0 {
+        return;
+    }
+    if buffer.as_ref().is_none_or(|buffer| buffer.size() < needed) {
+        *buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            // Room for more, as the number of particles changes all the time.
+            size: needed.next_power_of_two(),
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+    }
+    if let Some(buffer) = buffer {
+        queue.write_buffer(buffer, 0, contents);
+    }
 }
 
 fn particle_globals_for_upload(

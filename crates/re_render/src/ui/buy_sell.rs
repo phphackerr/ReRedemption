@@ -73,7 +73,7 @@ impl UiOverlayPipeline {
     pub fn set_buy_sell_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&BuySellSkinAssets>,
     ) {
         self.buy_sell.skin = assets.and_then(|assets| {
@@ -119,7 +119,7 @@ impl UiOverlayPipeline {
     pub(crate) fn update_buy_sell(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         width: f32,
         height: f32,
         frame: Option<&BuySellOverlayFrame>,

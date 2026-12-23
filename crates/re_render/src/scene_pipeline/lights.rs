@@ -147,7 +147,7 @@ impl SceneRenderPipeline {
 
     pub fn relight_model_drawables_by_thing_sectors(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         updates: &[(usize, Option<u32>)],
     ) -> usize {
         let (relit, changed_silhouette_slots) = self

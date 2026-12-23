@@ -373,7 +373,7 @@ impl UiOverlayPipeline {
     pub fn update_frame(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         width: u32,
         height: u32,
         frame: &ConsoleOverlayFrame,
@@ -1440,7 +1440,7 @@ fn upload_glyph_atlas(
 }
 
 /// Copies the atlas texels into its texture.
-fn write_glyph_atlas(queue: &wgpu::Queue, target: &RolloverGpuTexture, atlas: &GlyphAtlas) {
+fn write_glyph_atlas(queue: &crate::FrameQueue, target: &RolloverGpuTexture, atlas: &GlyphAtlas) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &target._texture,

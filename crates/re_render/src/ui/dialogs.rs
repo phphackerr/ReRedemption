@@ -168,7 +168,7 @@ impl UiOverlayPipeline {
     pub fn set_conversation_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&ConversationSkinAssets>,
     ) {
         self.conversation_skin = assets.and_then(|assets| {
@@ -201,7 +201,7 @@ impl UiOverlayPipeline {
     pub fn set_quest_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&QuestSkinAssets>,
     ) {
         self.quest_skin = assets.and_then(|assets| {

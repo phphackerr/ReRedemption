@@ -1,4 +1,5 @@
 pub mod draw_plan;
+mod frame_queue;
 mod gpu_timer;
 pub mod gpu_upload;
 pub mod particle;
@@ -12,6 +13,7 @@ use re_scene::*;
 pub use draw_plan::{
     RenderPipelineKind, SceneDrawItem, SceneDrawPassPlan, build_scene_draw_pass_plan,
 };
+pub use frame_queue::FrameQueue;
 pub use gpu_upload::{
     BitmapMipLevelUpload, BitmapMipOptions, BitmapTextureUpload, GpuBitmapTexture,
     GpuLightmapTexture, GpuSceneBuffers, GpuSceneStaticResources, GpuUploadError,

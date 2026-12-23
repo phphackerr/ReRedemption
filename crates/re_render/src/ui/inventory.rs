@@ -182,7 +182,7 @@ impl UiOverlayPipeline {
     pub fn set_inventory_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&InventorySkinAssets>,
     ) {
         self.inventory_skin = assets.and_then(|assets| {

@@ -54,7 +54,7 @@ impl UiOverlayPipeline {
     pub fn set_frontend_menu_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&FrontendMenuSkinAssets>,
     ) {
         self.frontend_menu_skin = assets.map(|assets| FrontendMenuGpuSkin {

@@ -16,7 +16,7 @@ pub(crate) fn page_flip_frame_index(
 impl SceneRenderPipeline {
     pub fn translate_model_drawables_by_thing_indices(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         updates: &[(usize, [f32; 3])],
     ) -> usize {
         let (moved, changed_silhouette_slots) = self
@@ -35,7 +35,7 @@ impl SceneRenderPipeline {
 
     pub fn rotate_model_drawables_around_pivots_by_thing_indices(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         updates: &[(usize, [f32; 3], [f32; 3])],
     ) -> usize {
         let (moved, changed_silhouette_slots) = self

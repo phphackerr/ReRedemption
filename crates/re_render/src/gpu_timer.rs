@@ -38,7 +38,7 @@ impl GpuTimer {
         wgpu::Features::TIMESTAMP_QUERY.union(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
 
     /// `None` for a card that does not tell its time.
-    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
+    pub(crate) fn new(device: &wgpu::Device, queue: &crate::FrameQueue) -> Option<Self> {
         if !device.features().contains(Self::FEATURES) {
             return None;
         }

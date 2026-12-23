@@ -260,7 +260,7 @@ impl SceneRenderPipeline {
     pub fn set_marks(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         mut marks: Vec<SurfaceMark>,
     ) {
         marks.sort_by(|left, right| left.material_name.cmp(&right.material_name));

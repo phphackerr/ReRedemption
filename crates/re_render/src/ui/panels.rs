@@ -27,7 +27,7 @@ impl UiOverlayPipeline {
     pub fn set_panel_textures(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: &std::collections::BTreeMap<String, RolloverTextureAsset>,
     ) {
         self.panels.textures = assets
@@ -53,7 +53,7 @@ impl UiOverlayPipeline {
     pub(crate) fn update_panels(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         width: f32,
         height: f32,
         frames: &[UiPanelFrame],

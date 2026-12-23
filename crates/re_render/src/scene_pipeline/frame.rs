@@ -841,7 +841,7 @@ impl SceneRenderPipeline {
 
     pub fn new(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         surface_format: wgpu::TextureFormat,
         resources: GpuSceneStaticResources,
         bounds: Option<SceneBounds>,
@@ -860,7 +860,7 @@ impl SceneRenderPipeline {
     pub fn rebuilt_with_resources(
         &self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         resources: GpuSceneStaticResources,
         bounds: Option<SceneBounds>,
         changed_drawables: &[usize],
@@ -900,7 +900,7 @@ impl SceneRenderPipeline {
     pub fn update_models(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         upload: &crate::RenderSceneUpload,
         bitmaps: &[crate::BitmapTextureUpload],
         remade: &BTreeSet<usize>,
@@ -977,7 +977,7 @@ impl SceneRenderPipeline {
     fn update_draws_of_models(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         remade: &BTreeSet<usize>,
         numbers: &crate::resources::DrawNumbers,
     ) {
@@ -1036,7 +1036,7 @@ impl SceneRenderPipeline {
 
     fn with_pipeline_set(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         pipeline_set: ScenePipelineSet,
         resources: GpuSceneStaticResources,
         bounds: Option<SceneBounds>,
@@ -1375,7 +1375,7 @@ impl SceneRenderPipeline {
 
     pub fn apply_camera_screen_effect_command(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         now_ms: u32,
         command: CameraScreenEffectCommand,
     ) -> bool {
@@ -1384,7 +1384,7 @@ impl SceneRenderPipeline {
         accepted
     }
 
-    pub fn set_screen_effect_time_ms(&mut self, queue: &wgpu::Queue, now_ms: u32) {
+    pub fn set_screen_effect_time_ms(&mut self, queue: &crate::FrameQueue, now_ms: u32) {
         self.screen_effects.update(now_ms);
         self.write_screen_effect_uniforms(queue);
     }
@@ -1393,7 +1393,11 @@ impl SceneRenderPipeline {
         &self.screen_effects
     }
 
-    pub fn set_screen_effects(&mut self, queue: &wgpu::Queue, effects: CameraScreenEffectRuntime) {
+    pub fn set_screen_effects(
+        &mut self,
+        queue: &crate::FrameQueue,
+        effects: CameraScreenEffectRuntime,
+    ) {
         self.screen_effects = effects;
         self.write_screen_effect_uniforms(queue);
     }
@@ -1465,7 +1469,7 @@ impl SceneRenderPipeline {
 
     pub fn set_model_scale_for_thing_guid(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         scale: [f32; 3],
     ) -> usize {
@@ -1488,7 +1492,7 @@ impl SceneRenderPipeline {
 
     pub fn set_model_alpha_for_thing_guid(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         alpha: f32,
     ) -> usize {
@@ -1524,7 +1528,7 @@ impl SceneRenderPipeline {
 
     pub fn set_model_viewer_visibility_for_thing_guid(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         hidden: bool,
         scale: f32,
@@ -1571,7 +1575,7 @@ impl SceneRenderPipeline {
     /// `color_rgb` is added over the thing's texture.
     pub fn set_model_rollover_for_thing_guid(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         intensity: f32,
         color_rgb: [u8; 3],
@@ -1741,7 +1745,7 @@ impl SceneRenderPipeline {
         self.hidden_model_thing_indices.contains(&thing_index)
     }
 
-    pub fn update_view_for_surface(&mut self, queue: &wgpu::Queue, width: u32, height: u32) {
+    pub fn update_view_for_surface(&mut self, queue: &crate::FrameQueue, width: u32, height: u32) {
         let camera = self.default_debug_camera();
         let sky_bones = self.sky_bone_matrices();
         let visual = visual_uniform_params(&self.resources.blueprint.visual);
@@ -1790,7 +1794,7 @@ impl SceneRenderPipeline {
         );
     }
 
-    pub fn update_view_matrix(&mut self, queue: &wgpu::Queue, view_proj: [[f32; 4]; 4]) {
+    pub fn update_view_matrix(&mut self, queue: &crate::FrameQueue, view_proj: [[f32; 4]; 4]) {
         let visual = visual_uniform_params(&self.resources.blueprint.visual);
         let (world_lights, world_light_count) = self.world_dynamic_light_uniforms();
         let globals = SceneGlobalsUniform {
@@ -1829,7 +1833,7 @@ impl SceneRenderPipeline {
 
     pub fn update_camera_view(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         camera: &SceneDebugCamera,
         width: u32,
         height: u32,
@@ -1865,7 +1869,7 @@ impl SceneRenderPipeline {
 
     pub(crate) fn update_model_lod_for_camera(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         camera: &SceneDebugCamera,
     ) {
         let visual = self.resources.blueprint.visual.clone();
@@ -1879,7 +1883,7 @@ impl SceneRenderPipeline {
     }
 
     /// Leaves every model `factor` of the vertices it can do without.
-    pub fn set_model_detail(&mut self, queue: &wgpu::Queue, factor: f32) {
+    pub fn set_model_detail(&mut self, queue: &crate::FrameQueue, factor: f32) {
         for drawable_index in 0..self.resources.model_drawables.len() {
             let changed = self
                 .resources

@@ -403,7 +403,7 @@ impl WindowShell {
                 self.particle_renderer = None;
             }
             if let Some(particle_renderer) = &mut self.particle_renderer {
-                particle_renderer.replace_upload(renderer.device(), upload);
+                particle_renderer.replace_upload(renderer.device(), renderer.queue(), upload);
             } else if !billboards.is_empty()
                 && let Some(particle_plan) = self.particle_fx_plan_cache.as_ref()
             {

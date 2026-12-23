@@ -67,7 +67,7 @@ impl SceneRenderPipeline {
     /// into being start now; the models in `changed` start theirs afresh.
     pub(crate) fn carry_animations_from(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         previous: &Self,
         changed: &[usize],
     ) {
@@ -109,7 +109,7 @@ impl SceneRenderPipeline {
     /// was never posed at all has nothing to stand in.
     fn pose_frozen_models_once(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         drawables: Option<&BTreeSet<usize>>,
     ) {
         let is_due = |index: &usize| drawables.is_none_or(|drawables| drawables.contains(index));
@@ -140,7 +140,7 @@ impl SceneRenderPipeline {
     /// for `paused_ms`: the clip picks up where it stopped, fading in from the pose shown now.
     pub fn resume_model_animation_snapshot(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         snapshot: &SceneModelAnimationSnapshot,
         animation_time_ms: u64,
         paused_ms: u64,
@@ -170,7 +170,7 @@ impl SceneRenderPipeline {
 
     pub fn set_model_animation_for_thing_guid(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         animation: crate::ModelAnimationUpload,
         animation_time_ms: u64,
@@ -187,7 +187,7 @@ impl SceneRenderPipeline {
 
     pub fn set_model_animation_for_thing_guid_with_looping(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         animation: crate::ModelAnimationUpload,
         animation_time_ms: u64,
@@ -216,7 +216,7 @@ impl SceneRenderPipeline {
 
     pub fn set_model_animation_for_drawable_index(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         drawable_index: usize,
         animation: crate::ModelAnimationUpload,
         animation_time_ms: u64,
@@ -233,7 +233,7 @@ impl SceneRenderPipeline {
 
     pub fn set_model_animation_for_drawable_index_with_looping(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         drawable_index: usize,
         animation: crate::ModelAnimationUpload,
         animation_time_ms: u64,
@@ -273,7 +273,7 @@ impl SceneRenderPipeline {
 
     pub fn set_animation_time_ms(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         animation_time_ms: u64,
         frozen_model_thing_guids: Option<&BTreeSet<u32>>,
     ) -> Vec<(u32, u32)> {
@@ -358,7 +358,7 @@ impl SceneRenderPipeline {
     }
 
     /// Moves on the materials that slide, flip, glow or flicker.
-    fn write_animated_materials(&self, queue: &wgpu::Queue) {
+    fn write_animated_materials(&self, queue: &crate::FrameQueue) {
         for index in &self.animated_material_bind_group_indices {
             let Some(uniform) = self.material_params_uniform_for_draw_bind_group(*index) else {
                 continue;
@@ -392,7 +392,7 @@ impl SceneRenderPipeline {
     /// Poses the models that came into view since the scene was animated. Only models in view
     /// are posed each frame, so after the camera cuts elsewhere the ones it finds there would
     /// otherwise show the pose they were last seen in, or none at all.
-    pub(crate) fn pose_models_coming_into_view(&mut self, queue: &wgpu::Queue) {
+    pub(crate) fn pose_models_coming_into_view(&mut self, queue: &crate::FrameQueue) {
         let Some(posed) = &self.posed_model_drawables else {
             return;
         };

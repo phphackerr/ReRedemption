@@ -55,7 +55,7 @@ pub(crate) fn create_buffer_with_room<T: bytemuck::Pod>(
 /// `first` on. What it holds already never leaves the graphics card.
 pub(crate) fn add_to_buffer<T: bytemuck::Pod>(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     label: &str,
     buffer: &mut Option<wgpu::Buffer>,
     contents: &[T],

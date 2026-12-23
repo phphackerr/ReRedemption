@@ -151,7 +151,7 @@ pub struct HeadlessRenderer {
     _instance: wgpu::Instance,
     _adapter: wgpu::Adapter,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::FrameQueue,
     config: OffscreenRenderConfig,
 }
 
@@ -178,7 +178,7 @@ impl HeadlessRenderer {
         &self.device
     }
 
-    pub fn queue(&self) -> &wgpu::Queue {
+    pub fn queue(&self) -> &crate::FrameQueue {
         &self.queue
     }
 
@@ -529,7 +529,7 @@ pub struct SurfaceRenderer {
     surface: wgpu::Surface<'static>,
     _adapter: wgpu::Adapter,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::FrameQueue,
     config: wgpu::SurfaceConfiguration,
     scene_depth: Option<SurfaceDepthTarget>,
     scene_color: Option<SurfaceSceneColorTarget>,
@@ -619,7 +619,7 @@ impl SurfaceRenderer {
         &self.device
     }
 
-    pub fn queue(&self) -> &wgpu::Queue {
+    pub fn queue(&self) -> &crate::FrameQueue {
         &self.queue
     }
 
@@ -1519,7 +1519,7 @@ async fn request_preferred_adapter(
 
 async fn request_default_device(
     adapter: &wgpu::Adapter,
-) -> Result<(wgpu::Device, wgpu::Queue), RenderBackendError> {
+) -> Result<(wgpu::Device, crate::FrameQueue), RenderBackendError> {
     let info = adapter.get_info();
     tracing::info!(
         backend = ?info.backend,
@@ -1541,6 +1541,7 @@ async fn request_default_device(
             trace: wgpu::Trace::Off,
         })
         .await
+        .map(|(device, queue)| (device.clone(), crate::FrameQueue::new(device, queue)))
         .map_err(RenderBackendError::RequestDevice)
 }
 

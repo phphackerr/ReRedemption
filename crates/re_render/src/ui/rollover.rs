@@ -19,7 +19,7 @@ pub(crate) struct RolloverGpuTexture {
 
 pub(crate) fn upload_rollover_texture(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
     label: &str,
@@ -647,7 +647,7 @@ impl UiOverlayPipeline {
     pub fn set_rollover_backgrounds(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&RolloverBackgroundAssets>,
     ) {
         self.rollover_backgrounds = assets.and_then(|assets| {
@@ -675,7 +675,7 @@ impl UiOverlayPipeline {
     pub fn set_rollover_large_backgrounds(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&RolloverBackgroundAssets>,
     ) {
         self.rollover_large_backgrounds = assets.and_then(|assets| {

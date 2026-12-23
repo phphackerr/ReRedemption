@@ -87,7 +87,7 @@ impl UiOverlayPipeline {
     pub fn set_map_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&MapSkinAssets>,
     ) {
         self.map_skin = assets.and_then(|assets| {

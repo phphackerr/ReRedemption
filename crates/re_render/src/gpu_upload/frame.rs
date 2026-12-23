@@ -264,7 +264,7 @@ impl GpuSceneStaticResources {
     /// changed, each with the number of indices it draws now.
     pub(crate) fn set_drawable_detail(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         drawable_index: usize,
         factor: f32,
     ) -> Vec<(usize, u32, u32)> {
@@ -327,7 +327,7 @@ impl GpuSceneStaticResources {
 
     pub fn update_model_lod_for_camera(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         camera_eye: [f32; 3],
         camera_forward: [f32; 3],
         visual: &SceneVisualUpload,
@@ -364,7 +364,7 @@ impl GpuSceneStaticResources {
 
     pub fn set_model_scale_for_thing_guid(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         scale: [f32; 3],
         animation_time_ms: u64,

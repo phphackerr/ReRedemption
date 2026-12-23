@@ -957,7 +957,7 @@ impl UiOverlayPipeline {
     pub fn set_advancement_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&AdvancementSkinAssets>,
     ) {
         self.advancement_skin = assets.and_then(|assets| {

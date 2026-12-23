@@ -223,7 +223,7 @@ impl VideoTexture {
         [self.image.width(), self.image.height()]
     }
 
-    pub fn upload(&self, queue: &wgpu::Queue, rgba: &[u8]) {
+    pub fn upload(&self, queue: &crate::FrameQueue, rgba: &[u8]) {
         queue.write_texture(
             self.image.as_image_copy(),
             rgba,

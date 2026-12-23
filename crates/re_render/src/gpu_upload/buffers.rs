@@ -71,7 +71,7 @@ pub(crate) fn model_lod_vertex_count(min_vertices: u32, max_vertices: u32, facto
 }
 
 pub(crate) fn write_model_vertex_ranges(
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     buffer: &wgpu::Buffer,
     vertices: &[ModelUploadVertex],
     ranges: &mut [(usize, usize)],
@@ -80,7 +80,7 @@ pub(crate) fn write_model_vertex_ranges(
 }
 
 pub(crate) fn write_vertex_ranges<T: bytemuck::Pod>(
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     buffer: &wgpu::Buffer,
     vertices: &[T],
     ranges: &mut [(usize, usize)],
@@ -106,7 +106,7 @@ pub(crate) fn write_vertex_ranges<T: bytemuck::Pod>(
 }
 
 pub(crate) fn write_vertex_range<T: bytemuck::Pod>(
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     buffer: &wgpu::Buffer,
     vertices: &[T],
     start: usize,
@@ -143,7 +143,7 @@ pub(crate) fn model_vertex_slice_bounds(
 
 pub fn upload_scene_static_resources(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     upload: &RenderSceneUpload,
 ) -> Result<GpuSceneStaticResources, GpuUploadError> {
     upload_scene_static_resources_with_bitmaps(device, queue, upload, &[])
@@ -155,7 +155,7 @@ pub(crate) fn _assert_world_vertex_pod(_: &[WorldUploadVertex]) {}
 impl GpuSceneStaticResources {
     pub fn translate_model_drawables_by_thing_indices(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         updates: &[(usize, [f32; 3])],
         light_styles: &re_scene::LightStyleRuntime,
     ) -> (usize, Vec<usize>) {
@@ -228,7 +228,7 @@ impl GpuSceneStaticResources {
 
     pub fn rotate_model_drawables_around_pivots_by_thing_indices(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         updates: &[(usize, [f32; 3], [f32; 3])],
     ) -> (usize, Vec<usize>) {
         if self.buffers.model_vertex.is_none() {

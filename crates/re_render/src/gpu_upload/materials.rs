@@ -55,7 +55,7 @@ pub struct GpuBitmapTexture {
 
 pub fn upload_scene_static_resources_with_bitmaps(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     upload: &RenderSceneUpload,
     bitmap_textures: &[BitmapTextureUpload],
 ) -> Result<GpuSceneStaticResources, GpuUploadError> {
@@ -66,7 +66,7 @@ pub fn upload_scene_static_resources_with_bitmaps(
 /// already on the graphics card stay there.
 pub fn upload_changed_scene_static_resources(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     upload: &RenderSceneUpload,
     bitmap_textures: &[BitmapTextureUpload],
     previous: Option<&GpuSceneStaticResources>,
@@ -475,7 +475,7 @@ impl GpuSceneStaticResources {
     pub(crate) fn update_models(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         upload: &RenderSceneUpload,
         bitmaps: &[BitmapTextureUpload],
         remade: &BTreeSet<usize>,
@@ -602,7 +602,7 @@ impl GpuSceneStaticResources {
     fn update_shadows_of_models(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         upload: &RenderSceneUpload,
         remade: &BTreeSet<usize>,
     ) {
@@ -819,7 +819,7 @@ pub(crate) fn generate_bitmap_mip_levels_from_base(
 
 pub(crate) fn upload_bitmap_texture(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     bitmap: &BitmapTextureUpload,
 ) -> Result<GpuBitmapTexture, GpuUploadError> {
     let expected_bytes = usize::from(bitmap.width) * usize::from(bitmap.height) * 4;

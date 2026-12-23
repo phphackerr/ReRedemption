@@ -61,7 +61,7 @@ impl UiOverlayPipeline {
     pub fn set_read_text_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&ReadTextSkinAssets>,
     ) {
         self.read_text.skin = assets.and_then(|assets| {
@@ -105,7 +105,7 @@ impl UiOverlayPipeline {
     pub(crate) fn update_read_text(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         width: f32,
         height: f32,
         frame: Option<&ReadTextOverlayFrame>,

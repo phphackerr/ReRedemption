@@ -783,7 +783,7 @@ pub(crate) fn reframe_silhouette_shadow_from_runtime_source(
 
 pub(crate) fn upload_silhouette_shadow_mask_texture(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::FrameQueue,
     scene_name: &str,
     index: usize,
     mask: &[u8],
@@ -807,7 +807,7 @@ pub(crate) fn upload_silhouette_shadow_mask_texture(
     GpuSilhouetteShadowMask { texture, view }
 }
 
-fn write_silhouette_shadow_mask(queue: &wgpu::Queue, texture: &wgpu::Texture, mask: &[u8]) {
+fn write_silhouette_shadow_mask(queue: &crate::FrameQueue, texture: &wgpu::Texture, mask: &[u8]) {
     queue.write_texture(
         texture.as_image_copy(),
         mask,
@@ -1048,7 +1048,7 @@ impl GpuSceneStaticResources {
     /// Brings the shadows about to be seen up to date: draws their pictures and finds what they
     /// fall on. However often a model has moved since the last frame, this is done once. Returns
     /// whether any round shadows have changed.
-    pub(crate) fn renew_shadows(&mut self, queue: &wgpu::Queue) -> bool {
+    pub(crate) fn renew_shadows(&mut self, queue: &crate::FrameQueue) -> bool {
         let is_set = |flags: &[bool], index: usize| flags.get(index) == Some(&true);
         let due = self
             .active_silhouette_shadow_indices

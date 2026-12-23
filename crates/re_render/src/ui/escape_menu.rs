@@ -54,7 +54,7 @@ impl UiOverlayPipeline {
     pub fn set_escape_menu_skin(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         assets: Option<&EscapeMenuSkinAssets>,
     ) {
         self.escape_menu_skin = assets.and_then(|assets| {
@@ -107,7 +107,7 @@ impl UiOverlayPipeline {
     pub(crate) fn upload_escape_menu(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         width: u32,
         height: u32,
         frame: Option<EscapeMenuOverlayFrame>,

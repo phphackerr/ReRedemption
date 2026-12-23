@@ -48,7 +48,7 @@ impl UniformSlot {
         })
     }
 
-    pub(crate) fn write<T: Pod>(&self, queue: &wgpu::Queue, uniform: &T) {
+    pub(crate) fn write<T: Pod>(&self, queue: &crate::FrameQueue, uniform: &T) {
         debug_assert_eq!(std::mem::size_of::<T>() as u64, self.size.get());
         queue.write_buffer(&self.buffer, self.offset, bytemuck::bytes_of(uniform));
     }

@@ -1776,7 +1776,11 @@ fn overlay_draws_text_from_the_glyph_atlas_on_a_gpu() {
     }
 }
 
-fn overlay_text_frame(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) {
+fn overlay_text_frame(
+    device: &wgpu::Device,
+    queue: &crate::FrameQueue,
+    format: wgpu::TextureFormat,
+) {
     let mut overlay = UiOverlayPipeline::new(device, format);
     let mut glyphs = [RolloverBitmapGlyph::default(); 256];
     glyphs[b'A' as usize] = RolloverBitmapGlyph {

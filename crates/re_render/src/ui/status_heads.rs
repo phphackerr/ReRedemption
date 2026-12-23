@@ -38,7 +38,7 @@ impl StatusBarHeads {
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
         width: u32,

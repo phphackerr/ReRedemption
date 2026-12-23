@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 #[derive(Clone)]
 pub(crate) struct SceneGpu {
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: re_render::FrameQueue,
     scene_format: wgpu::TextureFormat,
 }
 
@@ -24,7 +24,7 @@ impl SceneGpu {
         &self.device
     }
 
-    pub(crate) fn queue(&self) -> &wgpu::Queue {
+    pub(crate) fn queue(&self) -> &re_render::FrameQueue {
         &self.queue
     }
 

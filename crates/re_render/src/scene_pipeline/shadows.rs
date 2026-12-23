@@ -273,7 +273,7 @@ pub(crate) fn world_lightblob_style_value(
 }
 
 impl SceneRenderPipeline {
-    pub(crate) fn update_world_shadowblob_bind_groups(&mut self, queue: &wgpu::Queue) {
+    pub(crate) fn update_world_shadowblob_bind_groups(&mut self, queue: &crate::FrameQueue) {
         for (index, (shadowblob, set)) in self
             .resources
             .blueprint
@@ -307,7 +307,7 @@ impl SceneRenderPipeline {
 
     pub(crate) fn update_silhouette_shadow_receiver_bind_groups_for_indices(
         &self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         indices: &[usize],
     ) {
         for &index in indices {
@@ -349,7 +349,7 @@ impl SceneRenderPipeline {
 
     pub(crate) fn update_silhouette_shadows_for_camera(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         camera_position: [f32; 3],
         camera_focus: [f32; 3],
         camera_forward: [f32; 3],

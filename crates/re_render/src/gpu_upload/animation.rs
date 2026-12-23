@@ -460,7 +460,7 @@ impl GpuSceneStaticResources {
 
     pub fn update_model_animations(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         animation_time_ms: u64,
         active_model_drawables: Option<&BTreeSet<usize>>,
         frozen_model_thing_guids: Option<&BTreeSet<u32>>,
@@ -552,7 +552,7 @@ impl GpuSceneStaticResources {
 
     pub fn set_model_animation_for_thing_guid(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         animation: ModelAnimationUpload,
         animation_time_ms: u64,
@@ -570,7 +570,7 @@ impl GpuSceneStaticResources {
 
     pub fn set_model_animation_for_thing_guid_with_looping(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         thing_guid: u32,
         animation: ModelAnimationUpload,
         animation_time_ms: u64,
@@ -598,7 +598,7 @@ impl GpuSceneStaticResources {
 
     pub fn set_model_animation_for_drawable_index(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         drawable_index: usize,
         animation: ModelAnimationUpload,
         animation_time_ms: u64,
@@ -616,7 +616,7 @@ impl GpuSceneStaticResources {
 
     pub fn set_model_animation_for_drawable_index_with_looping(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         drawable_index: usize,
         animation: ModelAnimationUpload,
         animation_time_ms: u64,
@@ -646,7 +646,7 @@ impl GpuSceneStaticResources {
     /// was at `animation_start_time_ms`'s offset, fading in over the pose shown now.
     pub fn resume_model_animation_for_drawable_index(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         drawable_index: usize,
         animation: ModelAnimationUpload,
         animation_time_ms: u64,
@@ -705,7 +705,7 @@ impl GpuSceneStaticResources {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn set_model_animation_for_drawable_info(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         drawable_info: GpuModelDrawableInfo,
         mut animation: ModelAnimationUpload,
         animation_time_ms: u64,

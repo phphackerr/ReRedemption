@@ -211,7 +211,7 @@ pub fn validate_lightmap_payloads(upload: &RenderSceneUpload) -> Result<(), GpuU
 impl GpuSceneStaticResources {
     pub fn relight_model_drawables_by_thing_sectors(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         updates: &[(usize, Option<u32>)],
         light_styles: &re_scene::LightStyleRuntime,
     ) -> (usize, Vec<usize>) {
@@ -303,7 +303,7 @@ impl GpuSceneStaticResources {
     /// before and no longer do.
     pub(crate) fn relight_models_near_thing_lights(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         light_styles: &re_scene::LightStyleRuntime,
         active_model_drawables: Option<&BTreeSet<usize>>,
     ) {
@@ -357,7 +357,7 @@ impl GpuSceneStaticResources {
 
     pub fn update_model_light_styles(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         light_styles: &re_scene::LightStyleRuntime,
         active_model_drawables: Option<&BTreeSet<usize>>,
     ) -> bool {

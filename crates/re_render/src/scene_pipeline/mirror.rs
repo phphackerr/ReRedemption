@@ -99,7 +99,7 @@ impl SceneRenderPipeline {
     /// Finds the reflecting surfaces in sight and how the scene looks in them.
     pub(crate) fn update_mirror(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &crate::FrameQueue,
         globals: &SceneGlobalsUniform,
         width: u32,
         height: u32,
