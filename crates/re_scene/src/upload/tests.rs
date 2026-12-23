@@ -1774,7 +1774,6 @@ fn full_shadow_groups_actor_and_weapon_into_attachment_slots() {
 
     let uploads = vec![build_model_upload(&actor), build_model_upload(&weapon)];
     assert!(uploads[0].casts_full_shadow);
-    assert!(!uploads[1].casts_full_shadow);
     let mut plan = crate::RenderScenePlan::default();
     plan.visual.max_thing_shadows = 4;
     plan.visual.shadow_max_distance = 6000.0;
@@ -1933,6 +1932,20 @@ fn shadow_render_flags_match_capability_bits() {
     drawable.render_flags = Some(0x08);
     assert!(should_cast_world_shadow(&drawable));
     assert!(should_cast_full_world_shadow(&drawable));
+
+    drawable.render_flags = None;
+    assert!(should_cast_world_shadow(&drawable));
+
+    // A spider's sack casts one, as its template says. A sword's says nothing of the kind.
+    const ITEM: u32 = 5;
+    drawable.thing_type = Some(ITEM);
+    drawable.render_flags = Some(0x0c);
+    assert!(should_cast_world_shadow(&drawable));
+    assert!(should_cast_full_world_shadow(&drawable));
+    for render_flags in [None, Some(0x20)] {
+        drawable.render_flags = render_flags;
+        assert!(!should_cast_world_shadow(&drawable));
+    }
 }
 
 #[test]

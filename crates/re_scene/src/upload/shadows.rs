@@ -493,12 +493,12 @@ pub(crate) fn should_cast_world_shadow(drawable: &crate::RenderSceneDrawable) ->
     if !should_upload_drawable_for_render(drawable) {
         return false;
     }
-    if !is_actor_or_player_thing_type(drawable.thing_type) {
-        return false;
-    }
+    // An actor casts a shadow unless its template says otherwise, anything else only if it
+    // says so.
+    let actor = is_actor_or_player_thing_type(drawable.thing_type);
     if drawable
         .render_flags
-        .is_some_and(|render_flags| render_flags & 0x0c == 0)
+        .map_or(!actor, |render_flags| render_flags & 0x0c == 0)
     {
         return false;
     }
