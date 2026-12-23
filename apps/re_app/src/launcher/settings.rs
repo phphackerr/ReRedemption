@@ -128,7 +128,7 @@ const PART: Limits = limits(0., 1., 0.05);
 const SETTINGS: &[Setting] = &[
     setting(Page::Display, "display", "Screen", "", Store::Choice(Choice::Display)),
     setting(Page::Display, "resolution", "Resolution", "", Store::Choice(Choice::Resolution)),
-    setting(Page::Display, "backend", "Graphics", "If the computer lacks the chosen one, another is used", Store::Choice(Choice::Backend)),
+    setting(Page::Display, "backend", "Graphics", "If the chosen one is missing, another is used", Store::Choice(Choice::Backend)),
     setting(Page::Display, "frameRate", "Frame rate", "V-Sync at the left end, no limit at the right", Store::FrameRate),
     setting(Page::Display, "performance", "Performance display", "Shown in a corner while playing", Store::Choice(Choice::Performance)),
     setting(Page::Display, "performanceSide", "Its corner", "", Store::Choice(Choice::PerformanceSide)),
@@ -462,17 +462,28 @@ fn screen_sizes() -> Vec<(u32, u32)> {
     sizes
 }
 
+/// Settings of the window, the screen and the mouse, which a phone leaves no choice about.
+const NOT_ON_PHONES: [&str; 3] = ["display", "resolution", "pitch"];
+
 pub(crate) fn rows(page: Page, choices: &Choices) -> Vec<Row> {
-    let settings = SETTINGS.iter().filter(|setting| setting.page == page);
+    let settings = SETTINGS.iter().filter(|setting| {
+        setting.page == page
+            && !(cfg!(target_os = "android") && NOT_ON_PHONES.contains(&setting.id))
+    });
     settings.map(|setting| choices.row(setting)).collect()
+}
+
+/// The settings of the game in `folder` with one of them changed.
+pub(super) fn choices_with(folder: &Path, id: &str, value: f32) -> Choices {
+    let mut choices = Choices::read(Some(folder));
+    choices.set(id, value);
+    choices
 }
 
 /// Changes one setting of the game in `folder` and keeps it there. The game has options of its
 /// own that write the same file, so it is read anew each time.
 pub(crate) fn change(folder: &Path, id: &str, value: f32) -> Result<(), String> {
-    let mut choices = Choices::read(Some(folder));
-    choices.set(id, value);
-    choices
+    choices_with(folder, id, value)
         .user
         .save_user(folder)
         .map_err(|error| format!("The setting could not be saved in the game's folder: {error}"))

@@ -1,72 +1,50 @@
-# Android launcher scaffold
+# Android launcher
 
-This is a Gradle/Kotlin launcher shell for the Rust game.
-
-The current production Android path still works through `cargo apk`. This project is intentionally separate so the launcher can evolve without breaking the fast native test loop.
-
-## How it starts Rust
-
-Android does not start `re_app.exe`. The Rust crate is built as `libre_app.so` for `arm64-v8a`.
-
-`LauncherActivity` is normal Kotlin UI built with Jetpack Compose and Material 3. When the user presses launch, it starts `RustGameActivity`:
-
-```kotlin
-startActivity(Intent(this, RustGameActivity::class.java).apply {
-    putExtra("com.reredemption.EXTRA_GAME_DATA_PATH", gameData.absolutePath)
-})
-```
-
-`RustGameActivity` subclasses `android.app.NativeActivity`. The manifest points NativeActivity at the Rust library:
-
-```xml
-<meta-data android:name="android.app.lib_name" android:value="re_app" />
-```
-
-NativeActivity loads `libre_app.so`; the `android-activity` glue inside `winit` calls Rust `android_main(app)`.
+The launcher finds the game's files, changes its settings and starts it. It is made with Kotlin and
+Jetpack Compose. The game itself is `re_app` built as a library, which also reads and writes the
+settings for the launcher.
 
 ## Build
 
-From this directory:
-
 ```powershell
-gradle :app:assembleDebug
+cd apps\re_android
+.\gradlew :app:assembleRelease
 ```
 
-The Gradle task runs cargo under the NDK environment:
+The package is `app/build/outputs/apk/release/app-release.apk`, for 64-bit ARM phones with Android 8
+or newer. Gradle builds the Rust library by itself. It needs:
 
-```powershell
-cargo apk -- build -p re_app --release --target aarch64-linux-android --target-dir target-android-launcher
+- Java 17 or newer
+- Android SDK Platform 35 and NDK 29.0.14206865, with `ANDROID_HOME` set
+- `rustup target add aarch64-linux-android`
+- `cargo install cargo-ndk`
+
+Without a key of your own the package is signed with the debug key of your computer. To sign with
+your own, write `keystore.properties` in this folder. Git ignores it.
+
+```properties
+storeFile=release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
 ```
 
-and copies `target-android-launcher/aarch64-linux-android/release/libre_app.so` into generated `jniLibs`.
-
-## Required local tools
-
-Install:
-
-- Android Studio, or Android SDK command line tools.
-- Android SDK Platform 35.
-- Android SDK Build Tools 35.
-- Android Platform Tools, for `adb`.
-- Android NDK.
-- Java 17 or newer.
-- Rust target: `rustup target add aarch64-linux-android`.
-- `cargo-apk`: `cargo install cargo-apk`.
-
-Recommended environment on Windows:
-
-```powershell
-$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
-$env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
-$env:PATH="$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:ANDROID_HOME\emulator;$env:PATH"
-```
+An update only installs over a package signed with the same key.
 
 ## Game files
 
-The launcher currently expects:
+Copy the folder of the PC game anywhere on the phone or its card, for example to `Games/Redemption`.
+The launcher asks to see all files, looks for the game by itself, and has a list of folders to choose
+from by hand. Settings and saves are kept in the game's folder, as on the PC, so they stay when the
+app is removed.
 
-```text
-/sdcard/Android/data/com.reredemption.app/files/game
-```
+Without that permission the launcher only looks in its own folder,
+`Android/data/com.reredemption.app/files`.
 
-The Rust side also reads the `com.reredemption.EXTRA_GAME_DATA_PATH` intent extra and falls back to app external/internal `game` folders.
+## How it works
+
+- `LauncherActivity` and `ui/` are what is seen; `LauncherModel` is what the launcher knows.
+- `Engine` calls the library: `apps/re_app/src/launcher/phone.rs`.
+- `GameActivity` is the game. It has a process of its own, because the library can start only once in
+  one. The process ends with the game, and the launcher is there again.
+- If the game ends with an error, it leaves the reason in a file, and the launcher shows it.

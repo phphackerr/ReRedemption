@@ -63,7 +63,6 @@ mod android;
 #[cfg(target_os = "android")]
 use android::*;
 mod args;
-#[cfg(not(target_os = "android"))]
 mod launcher;
 use args::*;
 mod presenter;
@@ -82,6 +81,7 @@ mod tests;
 #[unsafe(no_mangle)]
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     configure_android_fullscreen(&app);
+    let end = AndroidEnd::of(&app);
     let game_data = android_game_data_path(&app);
     let args = Args {
         game_data,
@@ -89,7 +89,11 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
         ..Args::default()
     };
 
-    if let Err(error) = run_window_shell_android(&args, app) {
-        eprintln!("android window failed: {error:#}");
+    match run_window_shell_android(&args, app) {
+        Ok(()) => end.clear(),
+        Err(error) => {
+            eprintln!("android window failed: {error:#}");
+            end.tell(&format!("{error:#}"));
+        }
     }
 }

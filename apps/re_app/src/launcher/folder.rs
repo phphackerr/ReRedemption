@@ -1,5 +1,6 @@
 //! Where the game is, and what the launcher remembers from one start to the next.
 
+use super::is_game;
 use re_config::Settings;
 use std::path::{Path, PathBuf};
 
@@ -64,11 +65,6 @@ pub(crate) fn find_game(typed: &str) -> Option<PathBuf> {
         vec![std::path::absolute(typed).ok()]
     };
     folders.into_iter().flatten().find(|folder| is_game(folder))
-}
-
-/// What the game cannot do without.
-fn is_game(folder: &Path) -> bool {
-    folder.join("Resource.nob").is_file() && folder.join("Chronicles").is_dir()
 }
 
 pub(crate) fn found(folder: &Option<PathBuf>) -> String {

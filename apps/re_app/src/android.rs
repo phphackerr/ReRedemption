@@ -98,6 +98,43 @@ pub(crate) fn android_intent_string_extra(
     .flatten()
 }
 
+/// Tells the launcher why the game ended, in a file the launcher looks for.
+#[cfg(target_os = "android")]
+pub(crate) struct AndroidEnd(Option<PathBuf>);
+
+#[cfg(target_os = "android")]
+impl AndroidEnd {
+    /// From now on a panic is told of as well.
+    pub(crate) fn of(app: &winit::platform::android::activity::AndroidApp) -> Self {
+        let file = app
+            .internal_data_path()
+            .map(|folder| folder.join("game-error.txt"));
+        let end = Self(file.clone());
+        end.clear();
+        let usual = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            usual(panic);
+            let words = panic.payload_as_str().unwrap_or("the game panicked");
+            Self(file.clone()).tell(words);
+        }));
+        end
+    }
+
+    pub(crate) fn clear(&self) {
+        if let Some(file) = &self.0 {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    pub(crate) fn tell(&self, why: &str) {
+        if let Some(file) = &self.0
+            && let Err(error) = std::fs::write(file, why)
+        {
+            eprintln!("why the game ended could not be written: {error}");
+        }
+    }
+}
+
 #[cfg(target_os = "android")]
 #[allow(dead_code)]
 pub(crate) fn configure_android_fullscreen(app: &winit::platform::android::activity::AndroidApp) {

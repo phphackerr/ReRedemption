@@ -1,19 +1,26 @@
 //! The window that opens when the program is started by itself: it finds the game, holds its
 //! settings and starts it. The game runs as another process of the same program, and the
 //! launcher waits for it out of sight.
+//!
+//! On a phone the window is another, and only the settings are shared with it.
 
+#[cfg(not(target_os = "android"))]
 mod console;
+#[cfg(not(target_os = "android"))]
 mod folder;
+#[cfg(any(test, target_os = "android"))]
+mod phone;
+#[cfg(not(target_os = "android"))]
 mod play;
 mod settings;
 
+#[cfg(not(target_os = "android"))]
 pub(crate) use folder::*;
+#[cfg(not(target_os = "android"))]
 pub(crate) use play::play;
 pub(crate) use settings::*;
 
-use anyhow::Context;
-use fused::prelude::{Image, WindowOptions, run_with};
-
+#[cfg(not(target_os = "android"))]
 mod window {
     include!(concat!(env!("OUT_DIR"), "/fused.rs"));
 }
@@ -52,7 +59,16 @@ impl Page {
     }
 }
 
+/// Whether the folder has what the game cannot do without.
+fn is_game(folder: &std::path::Path) -> bool {
+    folder.join("Resource.nob").is_file() && folder.join("Chronicles").is_dir()
+}
+
+#[cfg(not(target_os = "android"))]
 pub(crate) fn run() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use fused::prelude::{Image, WindowOptions, run_with};
+
     console::leave_own();
     let options = WindowOptions {
         min_size: Some((720, 480)),

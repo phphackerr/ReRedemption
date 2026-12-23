@@ -35,7 +35,7 @@ the last game had to say if there was no console to say it in.
   (which also runs on DirectX 11 class GPUs), then Vulkan, then OpenGL; elsewhere Vulkan, then
   Metal, then OpenGL. Choose one in the launcher, or set `WGPU_BACKEND` (`dx12`, `vulkan`, `metal`,
   `gl`), which counts for more.
-- For Android: the Android NDK and [`cargo-apk`](https://crates.io/crates/cargo-apk).
+- For Android: see [its launcher](apps/re_android/README.md).
 
 Bink movies play inside the game window with audio. Space, Enter, Escape or a tap skips them.
 The `re_video` crate uses `infinitier_bik_decoder` (GPL-3.0-or-later).
@@ -149,12 +149,12 @@ features available in this engine.
 
 ### Android
 
-`apps/re_android` is the Android launcher. It builds the engine as a native library and shows where
-to copy the game files on the device:
+`apps/re_android` is the Android launcher. It builds the engine as a library, finds the game
+wherever it was copied to on the phone, changes its settings and starts it:
 
 ```powershell
 cd apps\re_android
-gradle :app:assembleDebug
+.\gradlew :app:assembleRelease
 ```
 
 ## Project layout
