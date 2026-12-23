@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 
 [dependencies]
+ab_glyph = "0.2.32"
 tempfile = "3"
 anyhow.workspace = true
 re_video = { path = "../../crates/re_video" }
@@ -41,9 +42,13 @@ fused.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
+    "Wdk_Graphics_Direct3D",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_System_Console",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
 ] }
 
 [target.'cfg(windows)'.build-dependencies]

@@ -140,6 +140,8 @@ pub(crate) fn run_window_shell_with_event_loop(
     if let re_config::FrameRate::Limit(most) = engine.frame_rate {
         app.console.max_fps = most as f32;
     }
+    app.console.performance = engine.performance;
+    app.console.performance_side = engine.performance_side;
     event_loop.run_app(&mut app)?;
     app.failure.take().map_or(Ok(()), Err)
 }
@@ -349,6 +351,9 @@ pub(crate) struct WindowShell {
     /// A scene was loaded during the current frame.
     pub(crate) scene_just_loaded: bool,
     pub(crate) perf: WindowPerfDiagnostics,
+    pub(crate) performance: Performance,
+    /// The size the system's font was last made ready in for the overlay there is.
+    pub(crate) performance_letter_size: Option<u32>,
     pub(crate) bitmap_cache: BitmapTextureLoadCache,
     pub(crate) particle_texture_cache: ParticleTextureLoadCache,
     pub(crate) render_build_cache: re_scene::RenderSceneBuildCache,

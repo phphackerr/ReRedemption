@@ -32,9 +32,21 @@ pub struct ConsoleOverlayLine {
     pub text: String,
 }
 
+/// How the game runs, told in an upper corner of the screen.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PerformanceOverlayFrame {
+    pub rows: Vec<Vec<String>>,
+    /// The longest texts that the columns usually have.
+    pub widest: &'static [&'static str],
+    /// In the left corner instead of the right one.
+    pub left: bool,
+    /// The size of the letters in pixels.
+    pub letter_size: f32,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConsoleOverlayFrame {
-    pub fps: Option<f32>,
+    pub performance: PerformanceOverlayFrame,
     pub skin: Option<std::sync::Arc<ConsoleSkin>>,
     pub active: bool,
     pub input: String,

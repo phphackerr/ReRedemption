@@ -18,18 +18,6 @@ pub(crate) fn build_console_overlay_vertices_with_rollover_font(
         advancement_skinned,
     );
     let (width, height) = (width as f32, height as f32);
-    if let Some(fps) = frame.fps {
-        push_text_px(
-            &mut vertices,
-            width,
-            height,
-            (width - 100.).max(0.),
-            6.,
-            &format!("{fps:.0} FPS"),
-            [1., 1., 1., 1.],
-            2.,
-        );
-    }
     if !frame.active {
         return vertices;
     }

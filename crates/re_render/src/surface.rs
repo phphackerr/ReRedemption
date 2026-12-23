@@ -1,3 +1,4 @@
+use crate::gpu_timer::GpuTimer;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -539,6 +540,8 @@ pub struct SurfaceRenderer {
     /// How the gamma setting maps the presented scene.
     display_gamma_ramp: crate::GammaRamp,
     last_frame_timing: SurfaceFrameTiming,
+    /// There while the card's work is measured.
+    gpu_timer: Option<GpuTimer>,
 }
 
 #[derive(Debug)]
@@ -604,6 +607,7 @@ impl SurfaceRenderer {
             scene_present_gamma,
             display_gamma_ramp: crate::GammaRamp::default(),
             last_frame_timing: SurfaceFrameTiming::default(),
+            gpu_timer: None,
         })
     }
 
@@ -637,6 +641,25 @@ impl SurfaceRenderer {
 
     pub fn last_frame_timing(&self) -> SurfaceFrameTiming {
         self.last_frame_timing
+    }
+
+    /// Begins or ends measuring how long the graphics card works on the frames.
+    pub fn measure_gpu(&mut self, on: bool) {
+        self.gpu_timer = on
+            .then(|| GpuTimer::new(&self.device, &self.queue))
+            .flatten();
+    }
+
+    /// The milliseconds the card has worked on a frame on average since this was last asked.
+    /// `None` when it is not measured or the card cannot tell.
+    pub fn take_average_gpu_ms(&mut self) -> Option<f32> {
+        self.gpu_timer.as_mut()?.take_average_ms()
+    }
+
+    /// The memory taken from the graphics card, where the backend keeps count.
+    pub fn reserved_video_memory(&self) -> Option<u64> {
+        let report = self.device.generate_allocator_report()?;
+        Some(report.total_reserved_bytes)
     }
 
     /// How the gamma setting maps the presented scene.
@@ -1005,12 +1028,21 @@ impl SurfaceRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ReRedemption clear frame"),
             });
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.begin(&mut encoder);
+        }
         encode(&mut encoder, &view);
+        if let Some(timer) = &self.gpu_timer {
+            timer.end(&mut encoder);
+        }
         let command_buffer = encoder.finish();
         let encode_ms = elapsed_ms(encode_start);
 
         let submit_present_start = Instant::now();
         self.queue.submit(Some(command_buffer));
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.submitted();
+        }
         self.queue.present(frame);
         let submit_present_ms = elapsed_ms(submit_present_start);
         self.last_frame_timing = SurfaceFrameTiming {
@@ -1498,7 +1530,7 @@ async fn request_default_device(
     adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("ReRedemption device"),
-            required_features: wgpu::Features::empty(),
+            required_features: adapter.features() & GpuTimer::FEATURES,
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             // Memory is taken in small blocks: taking a large one stops every thread that draws
@@ -1558,6 +1590,54 @@ fn is_srgb_surface_format(format: wgpu::TextureFormat) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_card_tells_how_long_it_worked() {
+        let renderer = pollster::block_on(HeadlessRenderer::new(OffscreenRenderConfig::default()))
+            .expect("headless renderer");
+        let (device, queue) = (&renderer.device, &renderer.queue);
+        let Some(mut timer) = GpuTimer::new(device, queue) else {
+            return;
+        };
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 1024,
+                height: 1024,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        // More frames than there are slots: they have to come free again.
+        for _ in 0..10 {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            timer.begin(&mut encoder);
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations::default(),
+                    depth_slice: None,
+                })],
+                ..Default::default()
+            });
+            timer.end(&mut encoder);
+            queue.submit(Some(encoder.finish()));
+            timer.submitted();
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("the card finishes");
+            let ms = timer.take_average_ms().expect("the frame was measured");
+            assert!((0. ..1000.).contains(&ms), "{ms}");
+        }
+        assert_eq!(timer.take_average_ms(), None);
+    }
 
     #[test]
     fn surface_frame_status_is_copyable() {

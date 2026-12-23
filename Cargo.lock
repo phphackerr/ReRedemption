@@ -2516,6 +2516,7 @@ dependencies = [
 name = "re_app"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "fused",
  "fused-compiler",

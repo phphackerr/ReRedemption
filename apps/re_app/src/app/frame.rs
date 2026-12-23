@@ -248,7 +248,12 @@ impl WindowShell {
             }
         }
         let frame_start = Instant::now();
-        self.console.last_draw = Some(frame_start);
+        // The loading of a scene is not a slow frame.
+        if let Some(last) = self.console.last_draw.replace(frame_start)
+            && !self.scene_just_loaded
+        {
+            self.performance.frame(frame_start - last);
+        }
         self.scene_just_loaded = false;
         self.sync_game_pause();
         self.sync_background_volume();

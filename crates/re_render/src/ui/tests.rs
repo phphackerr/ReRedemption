@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn inactive_overlay_builds_no_vertices() {
     let frame = ConsoleOverlayFrame {
-        fps: None,
+        performance: Default::default(),
         skin: None,
         active: false,
         input: "help".to_owned(),
@@ -41,7 +41,7 @@ fn inactive_overlay_builds_no_vertices() {
 #[test]
 fn active_overlay_builds_background_and_prompt_vertices() {
     let frame = ConsoleOverlayFrame {
-        fps: None,
+        performance: Default::default(),
         skin: None,
         active: true,
         input: "map p1_cast".to_owned(),
@@ -1795,7 +1795,7 @@ fn overlay_text_frame(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::
         bitmap: vec![255, 128, 64, 255],
     }));
     let frame = ConsoleOverlayFrame {
-        fps: None,
+        performance: Default::default(),
         skin: None,
         active: true,
         rollover: Some(RolloverOverlayFrame {
@@ -1930,4 +1930,37 @@ fn inventory_icons_draw_one_texel_per_unit_cut_to_their_cells() {
         inventory_icon_extent([27.0, 32.0], None),
         ([27.0, 32.0], [0.0, 0.0, 1.0, 1.0])
     );
+}
+
+#[test]
+fn the_performance_display_stays_in_its_corner() {
+    let cells = |row: &[&str]| row.iter().map(|cell| (*cell).to_owned()).collect();
+    let mut frame = ConsoleOverlayFrame {
+        performance: PerformanceOverlayFrame {
+            left: false,
+            rows: vec![
+                cells(&["FPS 60", "0.1% 41", "AVG 58"]),
+                cells(&["CPU 5.8%", "RAM 640 MB"]),
+            ],
+            widest: &["CPU 00.0%"],
+            letter_size: 13.,
+        },
+        ..Default::default()
+    };
+    let mut vertices = Vec::new();
+    push_performance(&mut vertices, 1280., 720., &frame.performance, None);
+    assert!(vertices.len() > 6);
+    for vertex in &vertices {
+        let [x, y] = vertex.position;
+        assert!((0.5..1.).contains(&x) && (0.8..1.).contains(&y), "{x} {y}");
+    }
+    frame.performance.left = true;
+    vertices.clear();
+    push_performance(&mut vertices, 1280., 720., &frame.performance, None);
+    for vertex in &vertices {
+        assert!((-1. ..-0.5).contains(&vertex.position[0]));
+    }
+    vertices.clear();
+    push_performance(&mut vertices, 1280., 720., &Default::default(), None);
+    assert!(vertices.is_empty());
 }

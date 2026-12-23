@@ -63,6 +63,27 @@ named!(
     }
 );
 
+named!(
+    /// What the corner of the screen tells about how the game runs.
+    PerformanceDisplay {
+        #[default]
+        Off = "off",
+        /// The frame rate alone.
+        Fps = "fps",
+        /// The frame rate, the slowest frames, and what the game takes of the computer.
+        Full = "full",
+    }
+);
+
+named!(
+    /// The upper corner that tells it.
+    PerformanceSide {
+        #[default]
+        Right = "right",
+        Left = "left",
+    }
+);
+
 impl Backend {
     /// Those that can exist on this system.
     pub fn of_this_system() -> &'static [Self] {
@@ -94,6 +115,8 @@ pub struct EngineSettings {
     pub frame_rate: FrameRate,
     pub skip_videos: bool,
     pub video_scaling: VideoScaling,
+    pub performance: PerformanceDisplay,
+    pub performance_side: PerformanceSide,
 }
 
 impl Default for EngineSettings {
@@ -125,6 +148,8 @@ impl EngineSettings {
             },
             skip_videos: settings.flag(ENGINE, "skipVideos").unwrap_or(false),
             video_scaling: choice(settings, "videoScaling", VideoScaling::from_name),
+            performance: choice(settings, "performance", PerformanceDisplay::from_name),
+            performance_side: choice(settings, "performanceSide", PerformanceSide::from_name),
         }
     }
 
@@ -140,6 +165,8 @@ impl EngineSettings {
         settings.set(ENGINE, "maxFps", most);
         settings.set(ENGINE, "skipVideos", u32::from(self.skip_videos));
         settings.set(ENGINE, "videoScaling", self.video_scaling.name());
+        settings.set(ENGINE, "performance", self.performance.name());
+        settings.set(ENGINE, "performanceSide", self.performance_side.name());
     }
 }
 
@@ -155,6 +182,8 @@ mod tests {
             frame_rate: FrameRate::Limit(144),
             skip_videos: true,
             video_scaling: VideoScaling::FsrDenoise,
+            performance: PerformanceDisplay::Full,
+            performance_side: PerformanceSide::Left,
         };
         let mut settings = Settings::parse("[render]\nmaxMips=6\n");
         chosen.write(&mut settings);

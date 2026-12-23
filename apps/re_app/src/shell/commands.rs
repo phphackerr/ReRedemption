@@ -59,7 +59,16 @@ impl WindowShell {
                     .print(format!("timescale {}", re_core::clock::time_scale()));
             }
             "framerate" => {
-                self.console.show_fps = first()?.parse::<i32>()? != 0;
+                use re_config::{PerformanceDisplay, PerformanceSide};
+                if let Some(side) = args.get(1) {
+                    self.console.performance_side =
+                        PerformanceSide::from_name(side).context("The side is left or right")?;
+                }
+                self.console.performance = match first()?.parse::<i32>()? {
+                    0 => PerformanceDisplay::Off,
+                    2 => PerformanceDisplay::Full,
+                    _ => PerformanceDisplay::Fps,
+                };
             }
             "getcls" => {
                 let (chronicle, location) = self
@@ -703,7 +712,7 @@ mod tests {
             shell.execute_window_console_line(line);
         }
         assert_eq!(shell.console.max_fps, 90.5);
-        assert!(shell.console.hide_particles && shell.console.hide_heads && shell.console.show_fps);
+        assert!(shell.console.hide_particles && shell.console.hide_heads);
         assert_eq!(
             shell.console.runtime.output().last().unwrap().text,
             "hello world"
@@ -714,6 +723,15 @@ mod tests {
         assert_eq!(shell.console.max_fps, 90.5);
         shell.execute_window_console_line("maxfps");
         assert_eq!(shell.console.max_fps, 0.);
+        use re_config::PerformanceDisplay;
+        assert_eq!(shell.console.performance, PerformanceDisplay::Full);
+        shell.execute_window_console_line("framerate 1 left");
+        assert_eq!(shell.console.performance, PerformanceDisplay::Fps);
+        let left = re_config::PerformanceSide::Left;
+        assert_eq!(shell.console.performance_side, left);
+        shell.execute_window_console_line("framerate 0");
+        assert_eq!(shell.console.performance, PerformanceDisplay::Off);
+        assert_eq!(shell.console.performance_side, left);
         shell.execute_window_console_line("clear");
         assert!(shell.console.runtime.output().is_empty());
     }

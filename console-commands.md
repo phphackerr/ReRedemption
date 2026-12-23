@@ -690,10 +690,28 @@ For `roomtype`.
 
 | Command | What it does |
 | --- | --- |
-| `framerate <number>` | Any whole number but `0` shows the frame counter, `0` hides it. |
+| `framerate <number> [side]` | `0` hides the counter in the corner of the screen, `1` shows the frame rate, `2` shows the frame rate, the slowest frames and what the game takes of the computer, see [below](#the-performance-display). Any other whole number is the same as `1`. `left` or `right` after it moves it to that side: `framerate 2 left`. |
 | `maxfps [frames]` | Sets the most frames a second, `maxfps 60`. `0` or nothing removes the limit. Fractions are allowed. |
 | `stats` | Prints how much of the scene is drawn and how long the last frame took. |
 | `perf [mode]`<br>`profile [mode]` | Measures frame times: `on` prints a summary every second, `off` stops, `toggle` switches, `reset` starts the count anew. Without a value prints the summary. |
+
+### The performance display
+
+It can be chosen in the launcher as well: **Display**, **Performance display**. It is kept as
+`performance` in the `[engine]` section of `reredemption.ini`: `off`, `fps` or `full`, and its corner
+as `performanceSide`: `right` or `left`. The command changes both until the game is closed.
+
+| Line | What it tells |
+| --- | --- |
+| `FPS` | The frame rate of the last half a second. |
+| `0.1%` | The frame rate of the slowest thousandth of the frames of the last minute. |
+| `AVG` | The average frame rate of the last minute. Loading a place does not count. |
+| `CPU` | How busy the game keeps the whole processor, all its cores together: one core of sixteen is 6%. |
+| `RAM` | The memory the game takes. |
+| `GPU` | The part of the time the graphics card spends on the frames of the game. |
+| `VRAM` | The memory of the graphics card the game takes. On Android, where the memory is shared, what it takes for graphics. |
+
+A `-` stands for what the device does not tell.
 
 ## Network
 

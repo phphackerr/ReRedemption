@@ -1,4 +1,5 @@
 pub mod draw_plan;
+mod gpu_timer;
 pub mod gpu_upload;
 pub mod particle;
 pub mod resources;

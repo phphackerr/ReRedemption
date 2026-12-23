@@ -89,6 +89,8 @@ pub struct UiOverlayPipeline {
     pub(crate) game_over_font: Option<UiFont>,
     /// The status bar message box's font.
     pub(crate) status_bar_font: Option<UiFont>,
+    /// The system's font, for how the game runs.
+    pub(crate) performance_font: Option<UiFont>,
     /// The glyph atlas the plain overlay reads text from.
     pub(crate) glyph_atlas: RolloverGpuTexture,
     /// A glyph atlas packed since the last frame, still to be uploaded.
@@ -364,6 +366,7 @@ impl UiOverlayPipeline {
             status_bar_font: None,
             glyph_atlas,
             pending_glyph_atlas: None,
+            performance_font: None,
         }
     }
 
@@ -402,6 +405,13 @@ impl UiOverlayPipeline {
             self.rollover_large_font.as_ref(),
             self.status_bar_font.as_ref(),
             advancement_skinned,
+        );
+        push_performance(
+            &mut vertices,
+            width.max(1) as f32,
+            height.max(1) as f32,
+            &frame.performance,
+            self.performance_font.as_ref(),
         );
         let conversation_pane_vertices =
             match (frame.conversation.as_ref(), &self.conversation_skin) {

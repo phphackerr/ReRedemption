@@ -351,11 +351,42 @@ impl WindowShell {
         }
     }
 
+    fn performance_overlay(&mut self, height: u32) -> re_ui::PerformanceOverlayFrame {
+        let shown = self.console.performance;
+        let (Some(renderer), Some(overlay)) = (&mut self.renderer, &mut self.console_overlay)
+        else {
+            return Default::default();
+        };
+        let rows = self.performance.rows(shown, renderer).to_vec();
+        if rows.is_empty() {
+            return Default::default();
+        }
+        let scale_factor = self
+            .window
+            .as_ref()
+            .map_or(1., |window| window.scale_factor());
+        let size = letter_size(height, scale_factor);
+        if self.performance_letter_size.replace(size) != Some(size) {
+            overlay.set_performance_font(system_font(size));
+        }
+        re_ui::PerformanceOverlayFrame {
+            widest: if shown == re_config::PerformanceDisplay::Full {
+                Performance::WIDEST
+            } else {
+                &[]
+            },
+            rows,
+            left: self.console.performance_side == re_config::PerformanceSide::Left,
+            letter_size: size as f32,
+        }
+    }
+
     pub(crate) fn console_overlay_frame(
         &mut self,
         width: u32,
         height: u32,
     ) -> re_ui::ConsoleOverlayFrame {
+        let performance = self.performance_overlay(height);
         self.sync_buy_sell_shopper();
         let buy_sell = self
             .frontend_menu
@@ -989,10 +1020,7 @@ impl WindowShell {
                 message_slider: self.message_log_slider(),
             });
         re_ui::ConsoleOverlayFrame {
-            fps: self
-                .console
-                .show_fps
-                .then(|| self.perf.accumulated.summary().fps),
+            performance,
             skin: self.console.skin.clone(),
             active: self.console.active,
             input: self.console.input.clone(),
