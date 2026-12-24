@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -136,6 +136,8 @@ jobs:
           fi
           cd apps/re_android
           base64 --decode <<< "$KEYSTORE" > release.jks
+          # Such a file reads a backslash as the start of a sign.
+          PASSWORD=${PASSWORD//\\/\\\\}
           {
             echo "storeFile=release.jks"
             echo "storePassword=$PASSWORD"
