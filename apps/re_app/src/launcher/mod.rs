@@ -84,7 +84,9 @@ impl Page {
 
 /// Whether the folder has what the game cannot do without.
 fn is_game(folder: &std::path::Path) -> bool {
-    folder.join("Resource.nob").is_file() && folder.join("Chronicles").is_dir()
+    let there = |name| re_assets::on_disk(folder, name);
+    there("Resource.nob").is_some_and(|path| path.is_file())
+        && there("Chronicles").is_some_and(|path| path.is_dir())
 }
 
 #[cfg(not(target_os = "android"))]

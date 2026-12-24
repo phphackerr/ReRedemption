@@ -1,3 +1,6 @@
+mod disk;
+
+pub use disk::on_disk;
 use re_core::{join_asset_path, normalize_asset_path};
 use re_formats::{decode_tga, tga::TgaError};
 use std::collections::{HashMap, HashSet};
@@ -220,12 +223,8 @@ impl AssetProvider {
         let mut seen = HashSet::new();
 
         for root in &self.loose_roots {
-            let disk_dir = if directory.is_empty() {
-                root.clone()
-            } else {
-                root.join(directory.replace('\\', std::path::MAIN_SEPARATOR_STR))
-            };
-            let Ok(read_dir) = fs::read_dir(&disk_dir) else {
+            let disk_dir = on_disk(root, &directory);
+            let Some(Ok(read_dir)) = disk_dir.map(fs::read_dir) else {
                 continue;
             };
             for entry in read_dir.flatten() {
@@ -300,8 +299,8 @@ impl AssetProvider {
         let normalized = normalize_asset_path(candidate);
 
         for root in &self.loose_roots {
-            let disk_path = root.join(candidate.replace('\\', std::path::MAIN_SEPARATOR_STR));
-            if disk_path.is_file() {
+            let disk_path = on_disk(root, candidate);
+            if let Some(disk_path) = disk_path.filter(|path| path.is_file()) {
                 let bytes = fs::read(&disk_path).map_err(|source| AssetError::Io {
                     path: disk_path.display().to_string(),
                     source,
@@ -336,13 +335,10 @@ impl AssetProvider {
 
     fn candidate_exists(&self, candidate: &str) -> bool {
         let normalized = normalize_asset_path(candidate);
-        self.loose_roots.iter().any(|root| {
-            root.join(candidate.replace('\\', std::path::MAIN_SEPARATOR_STR))
-                .is_file()
-        }) || self
-            .archives
-            .iter()
-            .any(|archive| archive.members.contains_key(&normalized))
+        let mut roots = self.loose_roots.iter();
+        let mut archives = self.archives.iter();
+        roots.any(|root| on_disk(root, candidate).is_some_and(|path| path.is_file()))
+            || archives.any(|archive| archive.members.contains_key(&normalized))
     }
 }
 
@@ -425,7 +421,9 @@ pub fn mount_default_game_data(
         "Codex.nob",
         "classes.zip",
     ] {
-        mounted_any |= provider.mount_archive(root.join(archive))?;
+        if let Some(path) = on_disk(root, archive) {
+            mounted_any |= provider.mount_archive(path)?;
+        }
     }
     Ok(mounted_any)
 }
