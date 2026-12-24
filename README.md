@@ -21,6 +21,11 @@ Network play and the Storyteller mode are not implemented. Android is at an earl
 Take the archive for Windows or Linux, or the package for Android, from the
 [releases](https://github.com/phphackerr/ReRedemption/releases) and unpack it anywhere.
 
+On Linux the program needs glibc 2.35 or newer (Ubuntu 22.04 and later), the libraries of ALSA,
+Fontconfig and libxkbcommon, and a driver for Vulkan or OpenGL. A desktop usually has them all; a
+bare Ubuntu or Debian gets them with
+`sudo apt install libasound2-plugins libfontconfig1 libxkbcommon-x11-0 mesa-vulkan-drivers`.
+
 Start `ReRedemption`: its launcher opens. If the program is not in the game's own folder, choose that
 folder there. *Settings* has a page each for the screen (window, borderless window or full screen,
 resolution, DirectX 12, Vulkan or OpenGL), detail, sound, controls, gameplay and the launcher
